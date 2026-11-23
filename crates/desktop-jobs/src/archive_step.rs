@@ -4,6 +4,7 @@
 //! The server decides whether the step runs: it answers the token request with "archive off"
 //! while the setting `media.archive_enabled` is off.
 
+use call_finalize::HeldFolder;
 use lifefs_core::{CallAudioLine, CaptureEnd, MediaManifest};
 use lifefs_media_archive::{ArchiveReceipt, archive_call};
 use lifefs_outbox::Outbox;
@@ -26,10 +27,12 @@ use crate::transcribe::enqueue_line;
 ///
 /// Returns `DriveGrant` or `DriveNeedsConsent` when the server gives no token, `Archive` when
 /// an upload or its check fails, `ArchiveRuntime`, `UnreadableRecord`, or `WriteFile` for the
-/// receipt, or `Outbox`. Returns `LiveCallHold` while a call records and an upload is due, and
+/// receipt, or `Outbox`. Returns `CutAfterFinalize` when a Stop's cut changed the media after
+/// the mux. Returns `LiveCallHold` while a call records and an upload is due, and
 /// `LiveCallProbe` when that cannot be told.
 pub(crate) fn archive_finalized_call(
     job: &ClaimedJob,
+    held: &HeldFolder,
     manifest: &MediaManifest,
     grants: &DriveGrantClient,
     outbox: &Outbox,
@@ -44,7 +47,7 @@ pub(crate) fn archive_finalized_call(
                 .enable_all()
                 .build()
                 .map_err(DesktopJobError::ArchiveRuntime)?;
-            let Some(receipt) = runtime.block_on(upload_call(job, manifest, grants))? else {
+            let Some(receipt) = runtime.block_on(upload_call(job, held, manifest, grants))? else {
                 return Ok(());
             };
             save_record(&job.folder, RECEIPT_FILE_NAME, &receipt)?;
@@ -62,6 +65,7 @@ pub(crate) fn archive_finalized_call(
 /// this call's memory only.
 async fn upload_call(
     job: &ClaimedJob,
+    held: &HeldFolder,
     manifest: &MediaManifest,
     grants: &DriveGrantClient,
 ) -> Result<Option<ArchiveReceipt>, DesktopJobError> {
@@ -69,6 +73,9 @@ async fn upload_call(
         DriveAccess::ArchiveOff => Ok(None),
         DriveAccess::NeedsConsent { reason } => Err(DesktopJobError::DriveNeedsConsent { reason }),
         DriveAccess::Granted(drive) => {
+            if call_finalize::has_media_newer_than_call_file(held) {
+                return Err(DesktopJobError::CutAfterFinalize);
+            }
             hold_for_live_call(job)?;
             Ok(Some(archive_call(&job.folder, manifest, &drive).await?))
         }

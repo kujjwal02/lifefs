@@ -15,7 +15,7 @@ use sqlx::PgConnection;
 
 use super::book::Arrival;
 use super::row::{self, CallRow};
-use super::{RefusedSettle, sessions, split};
+use super::{RefusedSettle, sessions, split, stop};
 use crate::Result;
 
 /// A session end line on an ended call: settles the call's drop end to the newest stored session
@@ -27,6 +27,7 @@ pub(super) async fn settle_end(
     ended: &CallRow,
     current: Call,
 ) -> Result<Option<RefusedSettle>> {
+    let held_before = stop::held_before_popup_stop(connection, &arrival.intake.line, ended).await?;
     let current =
         split::split_next_meeting(connection, ended, current, arrival.version, arrival.limits)
             .await?;
@@ -47,9 +48,16 @@ pub(super) async fn settle_end(
     )
     .await?;
     if let Ok(settled_call) = &settled {
-        let source = arrival.new.source_kind;
-        sessions::stop_sessions_after_user_stop(connection, ended.call_id(), source, settled_call)
-            .await?;
+        stop::after_popup_stop(
+            connection,
+            ended,
+            arrival.new.source_kind,
+            &held_before,
+            settled_call,
+            arrival.version,
+            arrival.limits,
+        )
+        .await?;
     }
     Ok(refused(ended, settled))
 }

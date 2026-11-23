@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod cut;
 mod durable;
 mod manifest;
 mod playlist;
@@ -23,6 +24,7 @@ mod writer;
 #[cfg(target_os = "macos")]
 pub mod mac;
 
+pub use cut::{VideoCut, VideoFolderCut, run_held_cuts};
 pub use manifest::{
     ClockRecord, FragmentRecord, FrameCounts, MANIFEST_FILE_NAME, MANIFEST_SCHEMA_VERSION,
     PartRecord, VideoCodec, VideoGapCause, VideoGapRecord, VideoManifest, VideoRepair,
@@ -83,6 +85,8 @@ pub enum VideoWriterError {
     },
     #[error("the call folder's audio record could not be read: {0}")]
     Audio(#[from] stem_writer::StemWriterError),
+    #[error("the call folder's user Stop record could not be read: {0}")]
+    StopRecord(#[source] stem_writer::StemWriterError),
     #[error("a fragment arrived before its part's init segment")]
     NoPart,
     #[error("the system clock is outside the range a timestamp holds")]

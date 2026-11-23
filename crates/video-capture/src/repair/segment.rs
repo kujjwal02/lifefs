@@ -56,7 +56,7 @@ fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> VideoWriterError {
 }
 
 /// Writes the playlist beside the old one and renames it over, so a crash leaves one whole.
-fn replace_playlist(
+pub(crate) fn replace_playlist(
     segment_dir: &Path,
     playlist_path: &Path,
     playlist: &Playlist,

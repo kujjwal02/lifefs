@@ -18,6 +18,7 @@ use serde::Serialize;
 use stem_writer::FolderLock;
 
 use self::segment::repair_segment;
+pub(crate) use self::segment::replace_playlist;
 use crate::manifest::{
     FrameCounts, VideoCodec, VideoManifest, VideoSegmentRecord, VideoSegmentState, VideoSource,
 };
@@ -221,5 +222,6 @@ fn unlisted_segment(
         stopped_by: None,
         playback_latency_ms: None,
         repair: None,
+        cut: None,
     }
 }

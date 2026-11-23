@@ -221,8 +221,8 @@ stops nothing. A Stop of a huddle is stored with the cursor at once and lasts un
 Its time is the Stop's instant: the menu's press on the Mac's clock, or for a Stop from another
 client the server's stop time from the call's end transition, not the time the reader heard of it. A
 Stop from another client reaches the reader through the capture's live read, as for a Meet tab, up
-to 10 s after the Stop, and a second Stop changes nothing. A content line the reader sent
-between the Stop and the relay reaches the server, which keeps its arrival and not its content
+to 10 s after the Stop, and a second Stop keeps the first Stop's time. A content line the reader
+sent between the Stop and the relay reaches the server, which keeps its arrival and not its content
 (decision 104). Five seconds after start with no huddle open, the log says `no huddle window`.
 
 ## Main window

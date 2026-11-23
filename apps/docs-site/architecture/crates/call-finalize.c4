@@ -3,7 +3,7 @@ model {
     call-finalize = module 'call-finalize' {
       #crate
       technology 'Rust, AVFoundation'
-      description 'finalize_folder turns a call folder into one call.mp4: the video segments as one track, and the mic and remote stems mixed into one AAC track, each at its place in time. A call with no video gets a call.mp4 with the mix alone. It writes finalize.json and returns a MediaManifest that lists call.mp4, every stem and the finalize record with bytes and SHA-256. Placing and mixing are portable; writing the MP4 is macOS only. The video passes through as it was encoded. It deletes no input.'
+      description 'finalize_folder turns a call folder into one call.mp4: the video segments as one track, and the mic and remote stems mixed into one AAC track, each at its place in time. A call with no video gets a call.mp4 with the mix alone. It writes finalize.json and returns a MediaManifest that lists call.mp4, every stem and the finalize record with bytes and SHA-256. Placing and mixing are portable; writing the MP4 is macOS only. The video passes through as it was encoded. It deletes no input. hold_folder gives the call job the folder hold (stem-writer HeldFolder) for its whole run, and has_media_newer_than_call_file tells the archive a Stop cut ran after the mux.'
       summary 'Stems and video to call.mp4'
       metadata { cargo 'lifefs-call-finalize' }
     }
@@ -12,8 +12,8 @@ model {
   lifefs.check -> lifefs.call-finalize 'clippy, cargo deny' { #runtime }
   lifefs.call-finalize -> lifefs.core 'MediaManifest, MediaFile, MediaRole'
   lifefs.call-finalize -> lifefs.stem-timing 'places each stem by its host time'
-  lifefs.call-finalize -> lifefs.stem-writer 'reads audio.json and the WAV segments'
-  lifefs.call-finalize -> lifefs.video-capture 'video.json, folder repair, the fragments'
+  lifefs.call-finalize -> lifefs.stem-writer 'reads audio.json and the WAV segments, runs the Stop cut'
+  lifefs.call-finalize -> lifefs.video-capture 'video.json, folder repair, the Stop cut, the fragments'
 }
 
 views {

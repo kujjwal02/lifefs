@@ -41,7 +41,7 @@ without a matching scope gets 403.
 | `GET /calls/live` | 200 with the calls that have not ended, newest first |
 | `GET /calls/recent?limit=` | 200 with the newest calls and each one's note state. `limit` 1 to 100, default 5 |
 | `GET /calls/{call_id}/transitions` | 200 with every state change of the call, oldest first. 404 for an unknown call |
-| `POST /calls/{call_id}/stop` | 200 with the call, ended with `user_stopped`. It also stops each call a session of it is in now, as after a split moved the live tab into the next meeting. A call that already ended for another reason takes the Stop at its own end time (a drop end inside the rejoin window settles to the Stop's time), and a second Stop changes nothing (decision 104). `session_ids` lists every session the Stop ended, which the tray tells to stop |
+| `POST /calls/{call_id}/stop` | 200 with the call, ended with `user_stopped`. It also stops each call a session of it is in now, as after a split moved the live tab into the next meeting. A call that already ended for another reason takes the Stop at its own end time (a drop end inside the rejoin window settles to the Stop's time). A second Stop keeps the first Stop's time and stops only each next call, started before the first Stop, that the first left running (decision 104). `session_ids` lists every session the Stop ended, which the tray tells to stop |
 | `GET /sources/health` | 200 with one row per source: its worst connection state, for the tray |
 | `GET /settings/notes` | 200 with the absolute notes folder and the file name pattern |
 | `PUT /settings/notes` | 200 after storing `{ folder }`. 422 when the folder is not absolute. Notes already written stay put |
@@ -122,8 +122,10 @@ stores the observation. The upload answers only after both commit.
     end past the rejoin window) takes `user_stopped` at its own end time, as does one a popup Stop
     line reaches late, since it holds nothing said after its end, so the withheld text applies to
     its late lines. A drop end inside the rejoin window settles to the Stop's time, as before. A
-    second Stop returns 200 and changes nothing: it keeps the first Stop's time and stops no other
-    call, since a popup Resume after the first may have moved the session into a new call.
+    popup Stop that ends a call, by its line or by settling a drop end, stops the same next calls
+    as the menu's Stop. A second Stop returns 200 and keeps the first Stop's time. It stops, at
+    that time, each next call that started before the first Stop and is still running. A call
+    that started after the first Stop is a popup Resume's or a new meeting's, and stays open.
   - After a drop, it rejoins the call within the rejoin window of the end, or opens a new call and
     moves the session there.
 - A session whose first stored line is not its `call_started` gets a call keyed by the

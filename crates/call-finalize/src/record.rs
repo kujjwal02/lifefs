@@ -142,6 +142,18 @@ pub(crate) fn finalize_standing(folder: &Path) -> FinalizeStanding {
     }
 }
 
+/// Whether the manifests changed after the run that wrote `call.mp4`, as when a user Stop's cut
+/// ran after the mux. A `call.mp4` with no written run that reads, or a manifest whose stamp
+/// does not read, counts as changed: what it holds cannot be told.
+pub(crate) fn changed_since_written(folder: &Path) -> bool {
+    let written =
+        read_record(folder).filter(|record| matches!(record.run, RecordedRun::Written { .. }));
+    match written {
+        Some(record) => InputStamp::read(folder).map_or(true, |inputs| inputs != record.inputs),
+        None => folder.join(OUTPUT_FILE_NAME).exists(),
+    }
+}
+
 /// An audio-only call has `audio.json` alone, and it is finalized too.
 fn has_manifest(folder: &Path) -> bool {
     folder.join(stem_writer::MANIFEST_FILE_NAME).exists()

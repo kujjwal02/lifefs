@@ -149,6 +149,8 @@ pub enum OwnerAction {
     /// pinned the Mac route and the installed model no longer covers the language. The host
     /// loads the new model before its next job.
     InstallMultilingualModel,
+    /// A user Stop's cut did not end the call's media. Nothing is sent or archived until it does.
+    RetryStopCut,
 }
 
 impl OwnerAction {
@@ -160,6 +162,7 @@ impl OwnerAction {
             Self::SetServerKey => "set_server_key",
             Self::FixSettingsFile => "fix_settings_file",
             Self::InstallMultilingualModel => "install_multilingual_model",
+            Self::RetryStopCut => "retry_stop_cut",
         }
     }
 }
@@ -225,6 +228,11 @@ pub enum DesktopJobEvent {
     ArchiveHeldForLiveCall {
         at: Timestamp,
     },
+    /// The lifefs server was out of reach or failed inside. The job waits and spends no attempt:
+    /// the same request works once the server is back.
+    RunFailedServerDown {
+        at: Timestamp,
+    },
     RunFailedForGood {
         failure: JobFailure,
     },
@@ -256,6 +264,7 @@ impl DesktopJobEvent {
             Self::RunFailedOverBudget { .. } => "run_failed_over_budget",
             Self::RunFailedAwaitingOwner { .. } => "run_failed_awaiting_owner",
             Self::ArchiveHeldForLiveCall { .. } => "archive_held_for_live_call",
+            Self::RunFailedServerDown { .. } => "run_failed_server_down",
             Self::RunFailedForGood { .. } => "run_failed_for_good",
             Self::RequeueRequested => "requeue_requested",
             Self::RetryDue => "retry_due",

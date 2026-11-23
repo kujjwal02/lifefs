@@ -125,8 +125,8 @@ impl DesktopJobQueue {
         }
     }
 
-    /// Deletes the job row of an erased `folder`, with its transitions and owner alerts: they
-    /// name a call that no longer exists. The folder is gone, so no app start queues it again.
+    /// Deletes the job row of an erased `folder`, with its transitions, owner alerts and
+    /// kept Stops and resumes: they name a call that no longer exists. The folder is gone, so no app start queues it again.
     ///
     /// # Errors
     ///
@@ -134,7 +134,14 @@ impl DesktopJobQueue {
     pub fn forget_erased_job(&self, folder: &Path) -> Result<(), DesktopJobError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(folder_text) = folder.to_str() {
+            transaction.execute(
+                "DELETE FROM stop_marks WHERE folder = ?1",
+                params![folder_text],
+            )?;
+        }
         let Some((job_id, _)) = stored_job(&transaction, folder)? else {
+            transaction.commit()?;
             return Ok(());
         };
         for statement in [

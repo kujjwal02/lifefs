@@ -61,10 +61,21 @@ pub enum DesktopJobError {
     ModelFiles(#[source] lifefs_stt_local::InstallError),
     #[error("could not archive the call's media: {0}")]
     Archive(#[from] lifefs_media_archive::ArchiveError),
-    /// The server gave no Drive token for a reason that may pass: it is down, or the device
-    /// token was replaced.
-    #[error("could not get a Drive token from the server: {detail}")]
-    DriveGrant { detail: String },
+    /// The server gave no Drive token: it was out of reach, failed, or sent no grant.
+    #[error("could not get a Drive token from the server: {failure}")]
+    DriveGrant {
+        failure: crate::drive_grant::GrantFailure,
+    },
+    /// A user Stop or resume kept in the queue could not be written to the call folder. No step
+    /// may read the folder until it is.
+    #[error("could not write a kept user Stop or resume to the call folder: {0}")]
+    StopMarkNotHeld(#[source] stem_writer::StemWriterError),
+    #[error("a kept user Stop or resume does not read: {text}")]
+    StopMarkUnreadable { text: String },
+    /// A user Stop's cut changed the media after `call.mp4` was written, so `call.mp4` may hold
+    /// media from after the Stop. It is not uploaded.
+    #[error("a user Stop's cut ran after call.mp4 was written, so it is not archived")]
+    CutAfterFinalize,
     /// The archive setting is on and the owner has not given Drive access.
     #[error("the archive needs a Google sign-in with Drive access: {reason}")]
     DriveNeedsConsent {
@@ -151,6 +162,9 @@ impl DesktopJobError {
             Self::ModelFiles(error) => error.kind(),
             Self::Archive(error) => error.log_fields().error_kind,
             Self::DriveGrant { .. } => "drive_grant",
+            Self::StopMarkNotHeld(_) => "stop_mark_not_held",
+            Self::StopMarkUnreadable { .. } => "stop_mark_unreadable",
+            Self::CutAfterFinalize => "cut_after_finalize",
             Self::DriveNeedsConsent { .. } => "drive_needs_consent",
             Self::ArchiveRuntime(_) => "archive_runtime",
             Self::ServerUrl { .. } => "server_url",
@@ -169,6 +183,18 @@ impl DesktopJobError {
     }
 }
 
+impl DesktopJobError {
+    /// Why the Drive grant failed, for the log's `error.type` and `http.response.status_code`.
+    #[must_use]
+    pub(crate) const fn grant_failure(&self) -> Option<crate::drive_grant::GrantFailure> {
+        if let Self::DriveGrant { failure } = self {
+            Some(*failure)
+        } else {
+            None
+        }
+    }
+}
+
 const fn finalize_kind(error: &call_finalize::FinalizeError) -> &'static str {
     use call_finalize::FinalizeError;
     match error {
@@ -183,5 +209,7 @@ const fn finalize_kind(error: &call_finalize::FinalizeError) -> &'static str {
         FinalizeError::Recording => "finalize_recording",
         FinalizeError::NoMedia => "finalize_no_media",
         FinalizeError::MediaPath(_) => "finalize_bad_media_path",
+        FinalizeError::StemCut(_) => "finalize_stem_cut",
+        FinalizeError::VideoCut(_) => "finalize_video_cut",
     }
 }

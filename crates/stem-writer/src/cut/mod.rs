@@ -1,8 +1,8 @@
 //! The cut at a user Stop (decision 104): every stem file of a call folder ends at the Stop, so
 //! no step that reads the folder (speech to text, the mix, diarization, the archive) gets audio
 //! recorded after it. The app holds the cut in the folder (`held.rs`). It runs when no writer
-//! holds the folder: after the helper closed the segment, or at the next repair, which every
-//! reader of the folder runs first. It repairs the folder first so each header matches its file.
+//! holds the folder: after the helper closed the segment, or when call finalize repairs the
+//! folder, before any step reads it. It repairs the folder first so each header matches its file.
 //! A stem that started after a resume that followed the Stop is never cut.
 //!
 //! A file position maps to UTC linearly from the stem's `started_at`, the same mapping that
@@ -18,7 +18,7 @@ use std::path::Path;
 
 use jiff::Timestamp;
 
-pub use held::{hold_cut, note_resume};
+pub use held::{HeldCuts, StopMark, held_cuts, hold_mark};
 
 use crate::folder_lock::FolderLock;
 use crate::manifest::{AudioManifest, StemCut, StemRecord};
@@ -46,7 +46,7 @@ pub enum FolderCut {
 /// rest.
 pub fn run_held_cuts(folder: &Path) -> Result<FolderCut, StemWriterError> {
     // Most closes hold no cut, and need no repair here.
-    if held::held_cuts(folder)?.stops.is_empty() {
+    if held_cuts(folder)?.is_empty() {
         return Ok(FolderCut::Clean);
     }
     let Some(_lock) = FolderLock::try_take(folder, LOCK_FILE_NAME)? else {
@@ -57,9 +57,9 @@ pub fn run_held_cuts(folder: &Path) -> Result<FolderCut, StemWriterError> {
 }
 
 /// Runs every cut held for `folder`. The caller holds its lock and repaired it.
-pub(crate) fn run_held_cuts_locked(folder: &Path) -> Result<FolderCut, StemWriterError> {
-    let held = held::held_cuts(folder)?;
-    if held.stops.is_empty() || !folder.join(MANIFEST_FILE_NAME).exists() {
+fn run_held_cuts_locked(folder: &Path) -> Result<FolderCut, StemWriterError> {
+    let held = held_cuts(folder)?;
+    if held.is_empty() || !folder.join(MANIFEST_FILE_NAME).exists() {
         return Ok(FolderCut::Clean);
     }
     let mut manifest = AudioManifest::load(folder)?;

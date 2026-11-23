@@ -42,17 +42,16 @@ pub(crate) struct Shared {
     pub(crate) segments: SegmentStore,
     pub(crate) reports: broadcast::Sender<CaptureReport>,
     pub(crate) call_log_key: telemetry::CallLogKey,
+    pub(crate) kept_marks: Arc<dyn crate::KeptMarks>,
+    /// Stops and resumes neither their folder nor `kept_marks` took, until the app takes them.
+    pub(crate) unkept_marks: std::sync::Mutex<Vec<(CallKey, stem_writer::StopMark)>>,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Request {
-    Pause {
-        pause: PauseId,
-    },
+    Pause { pause: PauseId },
     Resume,
     Stop,
-    /// A user Stop's cut is held for the folder: run it now if no helper writes the folder.
-    RunHeldCut,
 }
 
 pub(crate) enum Input {
@@ -71,6 +70,8 @@ pub(crate) enum Input {
     },
     /// The huddle watcher saw the call's window.
     Window(capture_protocol::WindowHint),
+    /// A user Stop's cut is held for the folder: run it now if no helper writes the folder.
+    RunHeldCut,
 }
 
 /// Why a helper run ended without a request.
@@ -155,6 +156,11 @@ impl CallRun {
                     self.take_video_output(generation, output);
                 }
                 Ok(Input::Window(window_hint)) => self.window_seen(window_hint),
+                Ok(Input::RunHeldCut) => {
+                    if self.helper.is_none() {
+                        self.run_held_cut();
+                    }
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }

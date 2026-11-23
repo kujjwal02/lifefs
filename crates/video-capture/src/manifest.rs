@@ -148,6 +148,8 @@ pub struct VideoSegmentRecord {
     pub playback_latency_ms: Option<f64>,
     #[serde(default)]
     pub repair: Option<VideoRepair>,
+    #[serde(default)]
+    pub cut: Option<crate::VideoCut>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

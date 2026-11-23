@@ -42,7 +42,8 @@ pub use capture_protocol::{PermissionService, WindowHint};
 pub use error::CaptureError;
 pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
-pub use stop_cut::cut_ended_capture;
+pub use stem_writer::StopMark;
+pub use stop_cut::{KeptMarks, StopCutError};
 
 use helper_slot::SharedHelperSlot;
 use lifecycle::CaptureProcess;
@@ -109,6 +110,12 @@ pub enum CaptureReport {
     /// Window video stopped until the next audio segment: macOS refused it or its restarts ran
     /// out. Sent once per call. The audio goes on.
     VideoFailed { call_key: CallKey },
+    /// A user Stop or a resume was not written to the call folder, and the call job will find
+    /// it in `KeptMarks`. A resume records either way.
+    MarkKeptForJob { call_key: CallKey, mark: StopMark },
+    /// A Stop or a resume neither its folder nor `KeptMarks` took. Read them with
+    /// `take_unkept_marks`.
+    MarksNotKept,
 }
 
 /// The captures of every call in progress. Share it by reference or in an `Arc`.
@@ -122,6 +129,7 @@ impl Supervisor {
     /// `helper_log_folders` are the app's log and debug folders; each helper gets them as
     /// `--log-dir` and `--debug-dir`, so its log is one of the telemetry files. `call_log_key`
     /// turns each call key into the id its lines carry, so no line names the call.
+    /// `kept_marks` keeps a Stop or a resume a call folder does not take.
     ///
     /// Segment rows and `capture_ended` lines an app that died left open are settled here, before
     /// any capture starts.
@@ -137,6 +145,7 @@ impl Supervisor {
         segments_db: &Path,
         media_root: &Path,
         call_log_key: CallLogKey,
+        kept_marks: Arc<dyn KeptMarks>,
     ) -> Result<Self, CaptureError> {
         if !helper.is_file() {
             return Err(CaptureError::HelperMissing(helper.to_owned()));
@@ -164,6 +173,8 @@ impl Supervisor {
                 segments,
                 reports,
                 call_log_key,
+                kept_marks,
+                unkept_marks: Mutex::new(Vec::new()),
             }),
             media_root: media_root.to_owned(),
             calls: Mutex::new(HashMap::new()),
@@ -274,8 +285,7 @@ impl Supervisor {
                 | CaptureError::HelperMissing(_)
                 | CaptureError::CreateFolder { .. }
                 | CaptureError::SpawnThread(_)
-                | CaptureError::Segments(_)
-                | CaptureError::HoldCut(_),
+                | CaptureError::Segments(_),
             ) => {}
         }
         outcome
@@ -320,8 +330,7 @@ impl Supervisor {
                 | CaptureError::HelperMissing(_)
                 | CaptureError::CreateFolder { .. }
                 | CaptureError::SpawnThread(_)
-                | CaptureError::Segments(_)
-                | CaptureError::HoldCut(_),
+                | CaptureError::Segments(_),
             ) => {}
         }
         outcome

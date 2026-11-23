@@ -34,6 +34,7 @@ mod restore_gate;
 mod speaker_models;
 mod stems;
 mod step_record;
+mod stop_marks;
 mod transcribe;
 
 pub use diarize_step::{VoiceErase, erase_diarized_voices};
@@ -51,3 +52,4 @@ pub use queue_read::{ListedJob, ListedState};
 pub use restore_gate::RestoreRefusal;
 pub use speaker_models::{SpeakerStep, SpeakerStepSkip};
 pub use step_record::delete_job_records;
+pub use stop_marks::MarkKeeping;

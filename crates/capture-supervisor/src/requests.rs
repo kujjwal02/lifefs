@@ -1,4 +1,4 @@
-//! What a pause, a resume, a stop and a Stop's cut do to the call's capture.
+//! What a pause, a resume and a stop do to the call's capture.
 
 use jiff::Timestamp;
 use lifefs_core::CallAudioLine;
@@ -21,12 +21,6 @@ impl CallRun {
                 self.apply(CaptureEvent::ResumeRequested)?;
                 self.note_resume();
                 self.start_helper();
-                Ok(())
-            }
-            Request::RunHeldCut => {
-                if self.helper.is_none() {
-                    self.run_held_cut();
-                }
                 Ok(())
             }
             Request::Stop => {
