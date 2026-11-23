@@ -46,6 +46,11 @@ pub(super) async fn settle_end(
         arrival.limits,
     )
     .await?;
+    if let Ok(settled_call) = &settled {
+        let source = arrival.new.source_kind;
+        sessions::stop_sessions_after_user_stop(connection, ended.call_id(), source, settled_call)
+            .await?;
+    }
     Ok(refused(ended, settled))
 }
 

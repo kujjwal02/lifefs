@@ -103,7 +103,8 @@ pub(crate) async fn put_in(
 pub(crate) enum ReplacedSearch {
     /// The new body's strings, as for any stored body.
     IndexBody,
-    /// Nothing: the body holds no text worth finding.
+    /// Nothing: the body holds no text worth finding. A pass that re-indexes stored bodies must
+    /// skip such a row too.
     NoText,
 }
 

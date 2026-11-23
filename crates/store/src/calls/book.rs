@@ -104,19 +104,25 @@ async fn step_line(
             Err(_refused) => break,
         }
     }
-    // A popup Stop that ended the call ends every other session as the tray's Stop does, so a
-    // silent tab's later line joins the record and opens no new call (decision 101).
-    if let (CallLine::UserStopped, Call::Ended { ended_at, .. }) = (&arrival.intake.line, &current)
-    {
-        sessions::stop_sessions(
-            connection,
-            call_row.call_id(),
-            arrival.new.source_kind,
-            *ended_at,
-        )
-        .await?;
+    match arrival.intake.line {
+        CallLine::UserStopped => {
+            let source = arrival.new.source_kind;
+            sessions::stop_sessions_after_user_stop(
+                connection,
+                call_row.call_id(),
+                source,
+                &current,
+            )
+            .await
+        }
+        CallLine::Opened { .. }
+        | CallLine::Heard(_)
+        | CallLine::PauseRequested
+        | CallLine::ResumeRequested
+        | CallLine::SourceEnded(_)
+        | CallLine::Titled { .. }
+        | CallLine::Unrecognised => Ok(()),
     }
-    Ok(())
 }
 
 async fn late_line(

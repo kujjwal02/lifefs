@@ -96,7 +96,7 @@ pub enum LineContent {
 
 /// The body the store keeps for a content line said after a user Stop: when it was said, and
 /// why its content is gone (decision 101).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "withheld", rename_all = "snake_case")]
 pub enum WithheldLine {
     AfterUserStop { at: jiff::Timestamp },
