@@ -43,7 +43,6 @@ export const DEV = {
   appDataDir,
   outbox: join(appDataDir, "outbox.sqlite"),
   callMedia: join(appDataDir, "calls"),
-  desktopBundleId: "app.lifefs.dev.desktop",
 } as const;
 
 export const SLACK_BUNDLE_ID = "com.tinyspeck.slackmacgap";

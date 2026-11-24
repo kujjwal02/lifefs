@@ -57,10 +57,26 @@ async function speakAndSee(huddleId: string, sentence: string): Promise<number> 
   return Date.now() - spokenAt;
 }
 
+/** Slack starts captioning a few seconds after the reader opens the Captions tab and drops
+ * speech before that, so the first sentence gets one more try. */
+const FIRST_SENTENCE_TRIES = 2;
+
 async function captions(huddleId: string, evidence: string[]): Promise<void> {
   for (const [index, sentence] of SENTENCES.slice(0, MIN_CAPTION_SEGMENTS).entries()) {
-    const delayMs = await speakAndSee(huddleId, sentence);
-    evidence.push(`caption row ${String(index + 1)} seen ${String(delayMs)} ms after speech began`);
+    const tries = index === 0 ? FIRST_SENTENCE_TRIES : 1;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const delayMs = await speakAndSee(huddleId, sentence);
+        evidence.push(
+          `caption row ${String(index + 1)} seen ${String(delayMs)} ms after speech began` +
+            (attempt > 1 ? ` (try ${String(attempt)})` : ""),
+        );
+        break;
+      } catch (error) {
+        if (attempt >= tries) throw error;
+        evidence.push(`caption row ${String(index + 1)}: Slack dropped try ${String(attempt)}`);
+      }
+    }
   }
 }
 

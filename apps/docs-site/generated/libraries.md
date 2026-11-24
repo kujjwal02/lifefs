@@ -37,7 +37,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `objc2-application-services` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-accessibility`, `lifefs-desktop-macos`, `lifefs-permissions` |
 | `objc2-av-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-permissions` |
 | `objc2-core-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-accessibility`, `lifefs-permissions` |
-| `objc2-core-graphics` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos`, `lifefs-permissions` |
+| `objc2-core-graphics` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-accessibility`, `lifefs-desktop-macos`, `lifefs-permissions` |
 | `objc2-event-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-permissions` |
 | `objc2-foundation` | 0.3.2 | MIT | `lifefs-accessibility`, `lifefs-desktop-macos`, `lifefs-permissions` |
 | `objc2-service-management` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-permissions` |

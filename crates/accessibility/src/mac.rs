@@ -7,10 +7,13 @@ use std::ptr::NonNull;
 
 use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions,
-    AXUIElement,
+    AXUIElement, AXValue, AXValueType,
 };
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
+    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGSize,
+};
+use objc2_core_graphics::{
+    CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, CGWarpMouseCursorPosition,
 };
 
 pub use app::{RunningApp, running_app};
@@ -283,6 +286,41 @@ impl Element {
     /// The element is gone, has no press action, or the app did not answer.
     pub fn press(&self) -> Result<(), AxFailure> {
         self.perform("AXPress")
+    }
+
+    /// Clicks the middle of the element with a real left mouse click, then puts the pointer back.
+    /// For controls that open on mouse events and ignore `AXPress`, such as a status item
+    /// whose app opens its menu on mouse-up.
+    ///
+    /// # Errors
+    /// The element is gone, has no frame, or the app did not answer.
+    pub fn click(&self) -> Result<(), AxFailure> {
+        let origin: CGPoint = self.ax_value("AXPosition", AXValueType::CGPoint)?;
+        let size: CGSize = self.ax_value("AXSize", AXValueType::CGSize)?;
+        let target = CGPoint::new(origin.x + size.width / 2.0, origin.y + size.height / 2.0);
+        let pointer_was = CGEvent::location(CGEvent::new(None).as_deref());
+        for kind in [CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
+            let event = CGEvent::new_mouse_event(None, kind, target, CGMouseButton::Left);
+            CGEvent::post(CGEventTapLocation::HIDEventTap, event.as_deref());
+        }
+        // Moving the pointer back is cosmetic, so a refusal is not an error.
+        let _ = CGWarpMouseCursorPosition(pointer_was);
+        Ok(())
+    }
+
+    fn ax_value<T: Default>(&self, name: &str, kind: AXValueType) -> Result<T, AxFailure> {
+        let value = self
+            .attribute(name)?
+            .downcast::<AXValue>()
+            .map_err(|_| AxFailure(AXError::NoValue.0))?;
+        let mut decoded = T::default();
+        // SAFETY: `kind` names the C type of `T` (CGPoint or CGSize), so the copy fits.
+        let is_decoded = unsafe { value.value(kind, NonNull::from(&mut decoded).cast()) };
+        if is_decoded {
+            Ok(decoded)
+        } else {
+            Err(AxFailure(AXError::NoValue.0))
+        }
     }
 
     /// Performs an accessibility action, such as `AXPress`, `AXCancel` or `AXShowMenu`.

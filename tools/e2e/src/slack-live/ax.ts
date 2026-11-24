@@ -2,8 +2,8 @@
 // accessibility API. Each call reads the app once and answers in one JSON line.
 
 import { z } from "zod";
-import { DEV, SLACK_BUNDLE_ID } from "./config";
-import { run } from "./shell";
+import { SLACK_BUNDLE_ID } from "./config";
+import { pidsOf, run } from "./shell";
 
 const axAnswer = z.looseObject({
   elapsed_ms: z.number().optional(),
@@ -50,7 +50,9 @@ export const isAppRunning = async (bundleId: string): Promise<boolean> =>
   (await ax(["app", "--bundle-id", bundleId])).isFound;
 
 const slack = ["--bundle-id", SLACK_BUNDLE_ID, "--root", "main-window"] as const;
+/** The channel header shows it while in the huddle; that header may sit in any Slack window. */
 const LEAVE_HUDDLE = ["--description", "Leave huddle"] as const;
+const slackAnyWindow = ["--bundle-id", SLACK_BUNDLE_ID, "--root", "any-window"] as const;
 
 /** Presses Slack's header button for the channel's huddle, then the preview's Start, if shown. */
 export async function startHuddle(channelName: string, timeoutMs: number): Promise<AxOutcome> {
@@ -83,10 +85,10 @@ export const pressPreviewStart = (timeoutMs: number): Promise<AxOutcome> =>
   ]);
 
 export const waitInHuddle = (timeoutMs: number): Promise<AxOutcome> =>
-  ax(["wait", ...slack, ...LEAVE_HUDDLE, "--timeout-ms", String(timeoutMs)]);
+  ax(["wait", ...slackAnyWindow, ...LEAVE_HUDDLE, "--timeout-ms", String(timeoutMs)]);
 
 export const isInHuddle = async (): Promise<boolean> =>
-  (await ax(["state", ...slack, ...LEAVE_HUDDLE])).isFound;
+  (await ax(["state", ...slackAnyWindow, ...LEAVE_HUDDLE])).isFound;
 
 export const waitHuddleButton = (channelName: string, timeoutMs: number): Promise<AxOutcome> =>
   ax([
@@ -99,21 +101,48 @@ export const waitHuddleButton = (channelName: string, timeoutMs: number): Promis
   ]);
 
 export async function leaveHuddle(timeoutMs: number): Promise<AxOutcome> {
-  const pressed = await ax(["press", ...slack, ...LEAVE_HUDDLE, "--timeout-ms", "2000"]);
+  const pressed = await ax(["press", ...slackAnyWindow, ...LEAVE_HUDDLE, "--timeout-ms", "2000"]);
   if (!pressed.isFound) throw new Error('no "Leave huddle" button in Slack');
-  await ax(["wait", ...slack, ...LEAVE_HUDDLE, "--gone", "--timeout-ms", String(timeoutMs)]);
+  await ax([
+    "wait",
+    ...slackAnyWindow,
+    ...LEAVE_HUDDLE,
+    "--gone",
+    "--timeout-ms",
+    String(timeoutMs),
+  ]);
   return pressed;
 }
 
-const tray = ["--bundle-id", DEV.desktopBundleId, "--root", "menu-extras"] as const;
+/** The dev app runs as a bare binary under `cargo tauri dev`, so macOS lists it with no bundle
+ * id; the tray is found by the binary's pid instead. */
+async function tray(): Promise<readonly string[]> {
+  const targetDir = process.env["LIFEFS_TARGET_DIR"];
+  if (!targetDir)
+    throw new Error("LIFEFS_TARGET_DIR is unset: run the pass through `just live-slack`");
+  const [pid] = await pidsOf(`${targetDir}/debug/lifefs-desktop$`);
+  if (pid === undefined) throw new Error("the dev desktop app is not running");
+  return ["--pid", String(pid), "--root", "menu-extras"];
+}
 
 /** Opens the lifefs dev tray menu and presses its Stop item. */
 export async function pressTrayStop(timeoutMs: number): Promise<AxOutcome> {
-  const opened = await ax(["press", ...tray, "--role", "AXMenuBarItem", "--timeout-ms", "2000"]);
+  const trayScope = await tray();
+  const opened = await ax([
+    "press",
+    ...trayScope,
+    "--role",
+    "AXMenuBarItem",
+    // The app opens its menu on a mouse-up and ignores AXPress.
+    "--action",
+    "click",
+    "--timeout-ms",
+    "2000",
+  ]);
   if (!opened.isFound) throw new Error("no lifefs dev tray item in the menu bar");
   const stopped = await ax([
     "press",
-    ...tray,
+    ...trayScope,
     "--role",
     "AXMenuItem",
     "--title-prefix",
@@ -122,7 +151,16 @@ export async function pressTrayStop(timeoutMs: number): Promise<AxOutcome> {
     String(timeoutMs),
   ]);
   if (!stopped.isFound) {
-    await ax(["press", ...tray, "--role", "AXMenu", "--action", "cancel", "--timeout-ms", "500"]);
+    await ax([
+      "press",
+      ...trayScope,
+      "--role",
+      "AXMenu",
+      "--action",
+      "cancel",
+      "--timeout-ms",
+      "500",
+    ]);
     throw new Error('the lifefs tray menu has no "Stop recording" item');
   }
   return stopped;

@@ -14,8 +14,9 @@ import { waitFor } from "./wait";
 const CHANNEL_SHOWN_MS = 10_000;
 /** Slack joins the huddle after its media setup. */
 const JOINED_MS = 10_000;
-/** The preview's Start button shows only on some Slack builds; a missing one costs this. */
-const PREVIEW_MS = 1_500;
+/** Slack 4.52 opens the preview window 2 to 3 s after the header press; the wait ends as soon
+ * as its Start button shows. */
+const PREVIEW_MS = 8_000;
 
 export interface StartedHuddle {
   readonly huddleId: string;
@@ -41,7 +42,10 @@ export async function startHuddle(
   );
   const preview = await ax.pressPreviewStart(PREVIEW_MS);
   if (preview.isFound) evidence.push("pressed the preview's Start Huddle");
-  await ax.waitInHuddle(JOINED_MS);
+  const joined = await ax.waitInHuddle(JOINED_MS);
+  if (!joined.isFound)
+    throw new Error(`Slack showed no "Leave Huddle" button within ${String(JOINED_MS)} ms`);
+  evidence.push(`in the huddle ${String(Date.now() - pressedAt)} ms after the press`);
   const started = await waitFor(
     "the reader's started line in the outbox",
     HUDDLE_SEEN_MS + JOINED_MS,

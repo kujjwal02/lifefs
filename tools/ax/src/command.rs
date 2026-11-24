@@ -60,7 +60,7 @@ pub enum Command {
     },
 }
 
-/// The accessibility action `press` performs.
+/// What `press` does to the control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Action {
     /// `AXPress`: a click.
@@ -69,30 +69,50 @@ pub enum Action {
     Cancel,
     /// `AXShowMenu`: opens a control's menu.
     ShowMenu,
-}
-
-impl Action {
-    #[must_use]
-    pub const fn ax_name(self) -> &'static str {
-        match self {
-            Self::Press => "AXPress",
-            Self::Cancel => "AXCancel",
-            Self::ShowMenu => "AXShowMenu",
-        }
-    }
+    /// A real left mouse click at the control's middle, for a control that ignores `AXPress`
+    /// and opens on mouse events, such as the lifefs status item.
+    Click,
 }
 
 /// The app and where in it the walk starts.
 #[derive(Debug, Args)]
 pub struct Scope {
-    #[arg(long)]
-    pub bundle_id: String,
+    #[command(flatten)]
+    pub app: AppTarget,
     /// `main-window`, `focused-window`, `any-window`, `menu-extras`, or `title:<prefix>`.
     #[arg(long, value_parser = Root::parse, default_value = "main-window")]
     pub root: Root,
     /// The most elements one walk reads before it gives up.
     #[arg(long, default_value_t = 8_000)]
     pub max_nodes: usize,
+}
+
+/// The app to read: by bundle id, or by pid for a bare binary such as the dev desktop app,
+/// which macOS lists with no bundle id.
+#[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
+pub struct AppTarget {
+    #[arg(long)]
+    bundle_id: Option<String>,
+    #[arg(long)]
+    pid: Option<i32>,
+}
+
+pub enum App<'scope> {
+    BundleId(&'scope str),
+    Pid(i32),
+}
+
+impl AppTarget {
+    /// Clap's group holds exactly one of the two, so the last arm never runs.
+    #[must_use]
+    pub fn app(&self) -> App<'_> {
+        match (&self.bundle_id, self.pid) {
+            (Some(bundle_id), _) => App::BundleId(bundle_id),
+            (None, Some(pid)) => App::Pid(pid),
+            (None, None) => unreachable!("clap requires --bundle-id or --pid"),
+        }
+    }
 }
 
 /// What the control matches. At least one option is needed; all given must hold.

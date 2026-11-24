@@ -8,7 +8,7 @@ use lifefs_accessibility::{AttributeValue, Element, is_trusted, running_app};
 use serde_json::{Value, json};
 
 use crate::Answer;
-use crate::command::{Action, Cli, Command, Find, Scope};
+use crate::command::{Action, App, Cli, Command, Find, Scope};
 use crate::selector::{Root, Selector};
 use crate::walk::{Seen, walk};
 
@@ -78,10 +78,14 @@ fn with_roots(scope: &Scope, body: impl FnOnce(&dyn Fn() -> Vec<Element>) -> Ans
                         Privacy & Security > Accessibility",
         );
     }
-    let Some(app) = running_app(&scope.bundle_id) else {
-        return refused(&format!("no running app has bundle id {}", scope.bundle_id));
+    let pid = match scope.app.app() {
+        App::Pid(pid) => pid,
+        App::BundleId(bundle_id) => match running_app(bundle_id) {
+            Some(app) => app.pid,
+            None => return refused(&format!("no running app has bundle id {bundle_id}")),
+        },
     };
-    let app = Element::application(app.pid);
+    let app = Element::application(pid);
     // Electron builds its tree only for a client that asks; other apps ignore the attribute.
     app.enable_manual_accessibility();
     body(&|| roots_of(&app, &scope.root))
@@ -204,7 +208,7 @@ fn press(
     };
     // A press that opens a menu holds the app until the menu closes, so the call can time out
     // after the press took. The caller checks the effect it expects.
-    let press = match seen.element.perform(action.ax_name()) {
+    let press = match act(&seen.element, action) {
         Ok(()) => "sent",
         Err(failure) if failure.is_busy() => "sent_unanswered",
         Err(_) => "refused",
@@ -276,4 +280,13 @@ fn json_of(value: Option<AttributeValue>) -> Value {
 
 fn elapsed_ms(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+fn act(element: &Element, action: Action) -> Result<(), lifefs_accessibility::AxFailure> {
+    match action {
+        Action::Press => element.perform("AXPress"),
+        Action::Cancel => element.perform("AXCancel"),
+        Action::ShowMenu => element.perform("AXShowMenu"),
+        Action::Click => element.click(),
+    }
 }

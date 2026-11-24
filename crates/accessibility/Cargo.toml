@@ -13,13 +13,21 @@ objc2-application-services = { workspace = true, features = [
   "HIServices",
   "AXError",
   "AXUIElement",
+  "AXValue",
   "libc",
+] }
+objc2-core-graphics = { workspace = true, features = [
+  "CGEvent",
+  "CGEventTypes",
+  "CGRemoteOperation",
+  "CGError",
 ] }
 objc2-core-foundation = { workspace = true, features = [
   "CFArray",
   "CFDictionary",
   "CFNumber",
   "CFString",
+  "CFCGTypes",
 ] }
 objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator", "NSString", "NSURL"] }
 
