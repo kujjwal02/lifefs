@@ -9,7 +9,11 @@ until a normal window opens, and closing the last one returns it to the menu bar
 ## The menu bar menu
 
 A left or right click on the menu bar icon opens a native macOS menu (decision 71). Tauri's menu
-API draws it as an `NSMenu`. An Option-click opens the inspector instead.
+API draws it as an `NSMenu`. An Option-click opens the inspector instead. An accessibility press
+(`AXPress`, from VoiceOver, Switch Control or a script) opens the same menu. tray-icon covers the
+status item's button with its own view and attaches the menu only during a click, so the app gives
+the button an action that opens the menu on the next turn of the event loop. The press returns at
+once, before the menu starts tracking.
 
 | Row | Shows or does |
 |---|---|

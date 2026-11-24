@@ -1,5 +1,6 @@
 //! The menu bar item (decision 71). A left or right click opens a native menu built from one
-//! `TrayState`; an Option-click opens the inspector.
+//! `TrayState`; an Option-click opens the inspector. An accessibility press opens the menu, so
+//! `VoiceOver` and Switch Control reach every item.
 
 mod icon;
 pub mod model;
@@ -43,6 +44,9 @@ pub struct TrayMenu {
     picture: MenuBarPicture,
     shown: Mutex<Shown>,
     rebuilding: Mutex<()>,
+    /// `None` when macOS gave the status item no button: then no press reaches it either.
+    #[cfg(target_os = "macos")]
+    _accessibility_press: Option<lifefs_desktop_macos::StatusItemPress>,
 }
 
 /// Builds the icon and its menu, and keeps their handles in app state.
@@ -66,6 +70,8 @@ pub fn install(app: &AppHandle, on_action: OnAction) -> tauri::Result<()> {
         .on_menu_event(move |app, event| on_menu_event(app, &event, on_action))
         .build(app)?;
     app.manage(TrayMenu {
+        #[cfg(target_os = "macos")]
+        _accessibility_press: answer_accessibility_press(app, &icon)?,
         picture: MenuBarPicture::new(app, icon)?,
         shown: Mutex::new(Shown {
             state,
@@ -175,12 +181,39 @@ fn on_icon_event(app: &AppHandle, event: &TrayIconEvent) {
         ..
     } = event
     {
-        if is_option_held() {
-            windows::open_inspector(app, None);
-        } else {
-            open_menu(app);
-        }
+        on_press(app);
     }
+}
+
+fn on_press(app: &AppHandle) {
+    if is_option_held() {
+        windows::open_inspector(app, None);
+    } else {
+        open_menu(app);
+    }
+}
+
+/// Opens the menu when an accessibility client presses the status item, as a click does.
+#[cfg(target_os = "macos")]
+fn answer_accessibility_press(
+    app: &AppHandle,
+    icon: &tauri::tray::TrayIcon<tauri::Wry>,
+) -> tauri::Result<Option<lifefs_desktop_macos::StatusItemPress>> {
+    let app = app.clone();
+    icon.with_inner_tray_icon(move |inner| {
+        let status_item = inner.ns_status_item()?;
+        lifefs_desktop_macos::StatusItemPress::start(&status_item, move || {
+            // The client's press waits for this action to return, and the menu tracks the
+            // pointer until it closes, so the menu opens on the next turn of the event loop.
+            let pressed_app = app.clone();
+            if app
+                .run_on_main_thread(move || on_press(&pressed_app))
+                .is_err()
+            {
+                crate::log::debug("tray.menu_open_failed", "could not open the menu");
+            }
+        })
+    })
 }
 
 #[cfg(target_os = "macos")]

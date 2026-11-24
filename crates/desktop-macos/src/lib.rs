@@ -13,6 +13,8 @@ mod appearance;
 pub mod key_press;
 #[cfg(target_os = "macos")]
 mod notifications;
+#[cfg(target_os = "macos")]
+mod status_press;
 
 #[cfg(target_os = "macos")]
 pub use app_kit::{activate_app, is_option_held};
@@ -20,3 +22,5 @@ pub use app_kit::{activate_app, is_option_held};
 pub use appearance::{MenuBarShade, MenuBarShadeWatch};
 #[cfg(target_os = "macos")]
 pub use notifications::{Alert, NotificationCenter, SubmitError};
+#[cfg(target_os = "macos")]
+pub use status_press::StatusItemPress;
