@@ -27,6 +27,9 @@ const SENTENCES = [
 
 /** One press of the tray item; the outer wait gives the item time to show. */
 const TRAY_PRESS_MS = 1_000;
+/** The reader opens the Captions tab on its next poll after the huddle; Slack then shows the
+ * language header. */
+const CAPTIONS_ON_MS = 10_000;
 
 export const HUDDLE_STEPS = ["huddle detected", "captions", "stems", "tray Stop"] as const;
 
@@ -57,26 +60,18 @@ async function speakAndSee(huddleId: string, sentence: string): Promise<number> 
   return Date.now() - spokenAt;
 }
 
-/** Slack starts captioning a few seconds after the reader opens the Captions tab and drops
- * speech before that, so the first sentence gets one more try. */
-const FIRST_SENTENCE_TRIES = 2;
-
 async function captions(huddleId: string, evidence: string[]): Promise<void> {
+  // Slack drops speech until its captions are on; the reader writes the panel's language line then.
+  const waitStartedAt = Date.now();
+  const language = await waitFor("the captions language line", CAPTIONS_ON_MS, () =>
+    Promise.resolve(linesOf(huddleId, "language")[0]),
+  );
+  evidence.push(
+    `captions on (outbox row ${String(language.id)}) ${String(Date.now() - waitStartedAt)} ms into the step`,
+  );
   for (const [index, sentence] of SENTENCES.slice(0, MIN_CAPTION_SEGMENTS).entries()) {
-    const tries = index === 0 ? FIRST_SENTENCE_TRIES : 1;
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        const delayMs = await speakAndSee(huddleId, sentence);
-        evidence.push(
-          `caption row ${String(index + 1)} seen ${String(delayMs)} ms after speech began` +
-            (attempt > 1 ? ` (try ${String(attempt)})` : ""),
-        );
-        break;
-      } catch (error) {
-        if (attempt >= tries) throw error;
-        evidence.push(`caption row ${String(index + 1)}: Slack dropped try ${String(attempt)}`);
-      }
-    }
+    const delayMs = await speakAndSee(huddleId, sentence);
+    evidence.push(`caption row ${String(index + 1)} seen ${String(delayMs)} ms after speech began`);
   }
 }
 

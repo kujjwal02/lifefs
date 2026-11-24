@@ -18,9 +18,10 @@ export const MIN_CAPTION_SEGMENTS = 3;
 
 /**
  * Slack's own delay from speech to a caption row. No lifefs constant bounds it; each report
- * records the measured delay, so this value can follow the evidence.
+ * records the measured delay, so this value follows the evidence: 3.4 to 4.9 s over the passes
+ * of 2026-11-24, plus 1.1 s of margin. It also bounds the after-Stop check that no row arrives.
  */
-const SLACK_CAPTION_DELAY_MS = 10_000;
+const SLACK_CAPTION_DELAY_MS = 6_000;
 
 /** A huddle is seen after one discovery and one reader poll, and the row reaches the outbox. */
 export const HUDDLE_SEEN_MS = WINDOW_DISCOVERY_MS * 2 + READER_POLL_MS;
