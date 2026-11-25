@@ -1,13 +1,13 @@
-import { AsyncView, Badge, type BadgeTone, Button, Skeleton } from "@lifefs/ui";
+// The speech and speaker model sets on this Mac, each with its install.
+import { AsyncView, Button, Skeleton } from "@lifefs/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { commands, type LocalModelSet, type ModelSet, type ModelSetInstall } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { filledState } from "../server/queries";
-import { CallLanguageSetting } from "./call-language";
 import { modelSetKey, useLocalModelSet } from "./local-models-query";
-import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
-import { TranscriptionJobs } from "./transcription-jobs";
+import { modelInstallStatus, type RowStatus } from "./row-status";
+import { SettingError, SettingList, SettingRow } from "./rows";
 
 /** The row's title in plain words. Model names stay out of the pane. */
 function modelSetTitle(set: ModelSet): string {
@@ -16,22 +16,6 @@ function modelSetTitle(set: ModelSet): string {
       return "Speech recognition";
     case "speakers":
       return "Speaker detection";
-  }
-}
-
-function installBadge(install: ModelSetInstall): {
-  readonly tone: BadgeTone;
-  readonly word: string;
-} {
-  switch (install.state) {
-    case "not_installed":
-      return { tone: "warning", word: "Not installed" };
-    case "installing":
-      return { tone: "neutral", word: "Installing" };
-    case "installed":
-      return { tone: "success", word: "Installed" };
-    case "failed":
-      return { tone: "danger", word: "Failed" };
   }
 }
 
@@ -106,18 +90,13 @@ function ModelSetRows({
     mutationFn: () => commands.installLocalModels(set),
     onSuccess: () => client.invalidateQueries({ queryKey: modelSetKey(set) }),
   });
-  const badge = installBadge(model.install);
   const title = modelSetTitle(set);
   return (
     <div className="flex flex-col gap-2">
       <SettingList label={title}>
         <SettingRow
-          title={
-            <span className="flex items-center gap-2">
-              {title}
-              <Badge tone={badge.tone}>{badge.word}</Badge>
-            </span>
-          }
+          title={title}
+          status={modelInstallStatus(model.install)}
           subtitle={<span className="tabular-nums">{installDetail(title, model, purpose)}</span>}
           control={
             canInstall(model.install) ? (
@@ -129,7 +108,7 @@ function ModelSetRows({
                   install.mutate();
                 }}
               >
-                Install
+                {model.install.state === "failed" ? "Install again" : "Install"}
               </Button>
             ) : undefined
           }
@@ -141,7 +120,22 @@ function ModelSetRows({
 }
 
 /** One model set's row, from its first read to its install. */
-function ModelSetSetting({ set, purpose }: { readonly set: ModelSet; readonly purpose: string }) {
+/** The statuses of both model sets, for the Recording pane's Needs you dot. */
+export function useModelStatuses(): RowStatus[] {
+  const speech = useLocalModelSet("speech").data;
+  const speakers = useLocalModelSet("speakers").data;
+  return [speech, speakers].flatMap((model) =>
+    model === undefined ? [] : [modelInstallStatus(model.install)],
+  );
+}
+
+export function ModelSetSetting({
+  set,
+  purpose,
+}: {
+  readonly set: ModelSet;
+  readonly purpose: string;
+}) {
   const model = useLocalModelSet(set);
   return (
     <AsyncView
@@ -151,17 +145,5 @@ function ModelSetSetting({ set, purpose }: { readonly set: ModelSet; readonly pu
     >
       {(value) => <ModelSetRows set={set} purpose={purpose} model={value} />}
     </AsyncView>
-  );
-}
-
-export function LocalModelsPane() {
-  return (
-    <div className="flex flex-col gap-4">
-      <PaneHeading title="Local models">Turns call audio into text on this Mac.</PaneHeading>
-      <ModelSetSetting set="speech" purpose="Writes the transcript." />
-      <ModelSetSetting set="speakers" purpose="Optional. Tells the speakers of a call apart." />
-      <CallLanguageSetting />
-      <TranscriptionJobs />
-    </div>
   );
 }

@@ -5,7 +5,19 @@ import type { Appearance } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { filledState } from "../server/queries";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
+import { type PermissionNeed, PermissionNeeds, permissionStatuses } from "./permission-rows";
+import { usePermissionRows } from "./permissions-query";
+import type { RowStatus } from "./row-status";
 import { PaneHeading, SettingCell, SettingError, SettingList, SettingRow } from "./rows";
+
+const notificationNeeds: readonly PermissionNeed[] = [
+  { permission: "notifications", purpose: "Note ready alerts and calendar reminders" },
+];
+
+/** Every General row's status, for the pane's Needs you dot. */
+export function useGeneralStatuses(): RowStatus[] {
+  return permissionStatuses(usePermissionRows().data, notificationNeeds);
+}
 
 const appearances = [
   {
@@ -99,12 +111,15 @@ function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences
           label="Notify when a note is ready"
           hint="Click the notification to open the note"
         />
-        <PreferenceSwitch
-          preferences={preferences}
-          setting="remind_calendar_events"
-          label="Remind me when a calendar event starts"
-          hint="Only when no recording of it runs. Needs notifications on in System Settings"
-        />
+        <div className="flex flex-col">
+          <PreferenceSwitch
+            preferences={preferences}
+            setting="remind_calendar_events"
+            label="Remind me when a calendar event starts"
+            hint="Only when no recording of it runs"
+          />
+          <PermissionNeeds needs={notificationNeeds} />
+        </div>
       </SettingList>
       <SettingError message={change.isError ? failureMessage(change.error) : null} />
     </div>

@@ -2,9 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
   "description": "The Settings window: hears app events and calls the commands its panes need. It emits no event. HTTP to the server is granted at start for its one origin (see lib.rs).",
-  "windows": [
-    "settings"
-  ],
+  "windows": ["settings"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",

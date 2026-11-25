@@ -57,9 +57,9 @@ const languageOptions: readonly SelectOption<CallLanguage>[] = languages.map(
 function routeText(route: CallRoute): string {
   switch (route) {
     case "on_mac":
-      return "Heard on this Mac. Deepgram hears only speech the Mac put no words to.";
+      return "Transcribed on this Mac. Deepgram gets only the speech this Mac could not transcribe.";
     case "on_mac_only":
-      return "Heard on this Mac only. Deepgram does not take this language.";
+      return "Transcribed on this Mac only. Deepgram does not take this language.";
     case "deepgram":
       return "Speech goes to Deepgram through your server. Silence is not sent.";
     case "needs_speech_model":
@@ -89,11 +89,10 @@ function CallLanguageRow({ preferences }: { readonly preferences: DesktopPrefere
         <SettingRow
           title="Call language"
           subtitle={
-            // The row truncates subtitles; where the speech goes must stay whole.
-            <span className="whitespace-normal">
+            <>
               Applies from the next call.
               {route.data === undefined ? null : ` ${routeText(route.data)}`}
-            </span>
+            </>
           }
           control={
             <Select

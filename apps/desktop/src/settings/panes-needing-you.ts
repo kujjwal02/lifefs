@@ -1,0 +1,29 @@
+// Which panes hold a `needs_you` row, for the dots in the Settings nav. Each pane exports the
+// hook that lists its rows' statuses, from the same mapping its rows show, so a dot and a badge
+// never disagree.
+import type { SettingsPane } from "../gen/bindings";
+import { settingsPanes } from "../shell/route";
+import { useAccountsStatuses } from "./accounts-pane";
+import { useGeneralStatuses } from "./general-pane";
+import { useNotesStatuses } from "./notes-pane";
+import { useRecordingStatuses } from "./recording-pane";
+import { hasNeedsYou, type RowStatus } from "./row-status";
+
+/** Each pane's row statuses. A pane with no status rows lists none. */
+function usePaneStatuses(): Readonly<Record<SettingsPane, readonly RowStatus[]>> {
+  return {
+    setup: [],
+    accounts: useAccountsStatuses(),
+    recording: useRecordingStatuses(),
+    notes: useNotesStatuses(),
+    storage: [],
+    general: useGeneralStatuses(),
+    advanced: [],
+  };
+}
+
+/** The panes whose rows include one that needs the user. */
+export function usePanesNeedingYou(): ReadonlySet<SettingsPane> {
+  const statuses = usePaneStatuses();
+  return new Set(settingsPanes.filter((pane) => hasNeedsYou(statuses[pane])));
+}

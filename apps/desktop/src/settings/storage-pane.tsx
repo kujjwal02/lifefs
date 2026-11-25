@@ -1,6 +1,5 @@
-// Where call recordings go after a call: how long they stay on this Mac (decision 84), the
-// Google Drive rows, and the calls the last removal check kept here, with why and a way to check
-// again (decision 79).
+// How long call recordings stay on this Mac (decision 84), and the calls the last removal check
+// kept here, with why and a way to check again (decision 79).
 import { Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
@@ -9,9 +8,8 @@ import { keptReasonText } from "../media-kept";
 import { failureMessage } from "../server/api";
 import { useKeptRecordings, useRetryPurge } from "../server/queries";
 import type { KeptRecording } from "../server/schema";
-import { DriveRow, DriveStreamRow } from "./drive-rows";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
-import { SettingError, SettingList, SettingRow } from "./rows";
+import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
 const presetDays = [7, 14, 30, 60, 90, 180, 365] as const;
 
@@ -55,11 +53,7 @@ function RetentionRow() {
     return (
       <SettingRow
         title="Keep recordings on this Mac"
-        subtitle={
-          <span className="whitespace-normal">
-            {retentionText} Set it in the lifefs app on the Mac that records.
-          </span>
-        }
+        subtitle={`${retentionText} Set it in the lifefs app on the Mac that records.`}
       />
     );
   }
@@ -71,11 +65,7 @@ function RetentionRowInApp() {
   return (
     <SettingRow
       title="Keep recordings on this Mac"
-      subtitle={
-        <span className="whitespace-normal">
-          {preferences.isError ? failureMessage(preferences.error) : retentionText}
-        </span>
-      }
+      subtitle={preferences.isError ? failureMessage(preferences.error) : retentionText}
       control={
         preferences.data === undefined ? (
           preferences.isError ? undefined : (
@@ -99,10 +89,10 @@ function KeptRow({ kept }: { readonly kept: KeptRecording }) {
         </span>
       }
       subtitle={
-        <span className="whitespace-normal">
+        <>
           {keptReasonText(kept.reason)}{" "}
           <span className="tabular-nums">Kept {istStamp(kept.kept_at)}</span>
-        </span>
+        </>
       }
     />
   );
@@ -163,16 +153,15 @@ function useClearedLanding(keptCount: number) {
   return { cleared, isCleared };
 }
 
-export function RecordingsRows() {
+export function StoragePane() {
   const kept = useKeptRecordings();
   const keptCount = kept.data?.length ?? 0;
   const { cleared, isCleared } = useClearedLanding(keptCount);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
+      <PaneHeading title="Storage">How long call recordings stay on this Mac.</PaneHeading>
       <SettingList label="Call recordings">
         <RetentionRow />
-        <DriveRow />
-        <DriveStreamRow />
       </SettingList>
       {kept.data !== undefined && keptCount > 0 ? <KeptList kept={kept.data} /> : null}
       {isCleared ? (

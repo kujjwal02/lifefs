@@ -13,6 +13,7 @@ import {
 import { importedStateOf, type MeetingDetail } from "../client/schema";
 import { type AppCommand, useCommands } from "../commands";
 import type { MeetingAt } from "../view";
+import { CallJobStatus } from "./call-job-status";
 import { useClocks, wholeCall } from "./meeting-clocks";
 import { MeetingHeader, type NowPlayingVisibility } from "./meeting-header";
 import { useCite, useOpening } from "./meeting-opening";
@@ -104,6 +105,7 @@ function MeetingPage({
           setTab("transcript");
         }}
       />
+      <CallJobStatus folderName={meeting.call_folder} />
       <MeetingTabs
         tab={tab}
         onTab={setTab}
