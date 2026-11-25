@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use clap::Parser;
-use lifefs_agents::{ClaudeCode, ClaudeModel};
+use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile};
 use lifefs_core::{InputRevision, MeetingId, Transcript};
 use lifefs_extraction::{CallContext, ExtractionOutcome};
 use lifefs_store::Store;
@@ -42,7 +42,7 @@ async fn main() -> anyhow::Result<()> {
             .with_context(|| format!("reading {}", args.transcript.display()))?,
     )
     .context("the transcript file is not a core Transcript")?;
-    let runner = ClaudeCode::new(args.model);
+    let runner = ClaudeCode::new(args.model, ClaudeProfile::Default);
     let context = CallContext {
         my_name: args.my_name.as_deref(),
         invitees: &[],

@@ -3,11 +3,15 @@
 
 use std::io::Write as _;
 
-use lifefs_agents::{ClaudeCode, ClaudeModel, HealthOutcome, check};
+use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile, HealthOutcome, check};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::io::Result<std::process::ExitCode> {
-    let health = check(&ClaudeCode::new(ClaudeModel::default())).await;
+    let health = check(&ClaudeCode::new(
+        ClaudeModel::default(),
+        ClaudeProfile::Default,
+    ))
+    .await;
     writeln!(std::io::stdout(), "{health}")?;
     Ok(match health.outcome {
         HealthOutcome::Ready => std::process::ExitCode::SUCCESS,

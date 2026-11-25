@@ -1,6 +1,8 @@
 //! The server's settings document: the shape that callers read and write. Secrets are not part of
 //! it; they live in the secrets table (see `secret.rs`).
 
+use std::path::PathBuf;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +58,11 @@ pub struct LlmSettings {
     /// `claude-code` only. Claude Code's own default when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
+    /// `claude-code` only. The Claude Code profile folder that every `claude` run uses, as an
+    /// absolute path, for example `/Users/me/.claude-personal`. Claude Code's own default
+    /// profile when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claude_config_dir: Option<PathBuf>,
     /// Names and terms the captions often mishear, given to the model to spell right.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub glossary: Vec<String>,

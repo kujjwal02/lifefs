@@ -6,16 +6,24 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_agents::{AgentRunner as _, ClaudeCode, ClaudeModel, check};
+use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile, RunnerKind, check};
 use tokio::time::Instant;
 
 use crate::routes::settings::{AgentHealthView, AgentStatus, agent_status};
 
 const FRESH_FOR: Duration = Duration::from_mins(5);
 
+/// What a check runs: the model and the profile it signs in with. A result for one target never
+/// answers for another, so a profile change shows "checking" until its own check finishes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HealthTarget {
+    pub model: ClaudeModel,
+    pub profile: ClaudeProfile,
+}
+
 #[derive(Debug, Clone)]
 struct Checked {
-    model: ClaudeModel,
+    target: HealthTarget,
     view: AgentHealthView,
     finished: Instant,
 }
@@ -36,7 +44,7 @@ enum AgentCheck {
 
 enum CheckEvent {
     Asked {
-        model: ClaudeModel,
+        target: HealthTarget,
         now: Instant,
         at: Timestamp,
     },
@@ -46,29 +54,29 @@ enum CheckEvent {
 }
 
 impl AgentCheck {
-    /// The next state, and the model to check when a new check must start.
-    fn step(self, event: CheckEvent) -> (Self, Option<ClaudeModel>) {
+    /// The next state, and the target to check when a new check must start.
+    fn step(self, event: CheckEvent) -> (Self, Option<HealthTarget>) {
         match (self, event) {
-            (Self::Checked(checked), CheckEvent::Asked { model, now, .. })
-                if checked.model == model
+            (Self::Checked(checked), CheckEvent::Asked { target, now, .. })
+                if checked.target == target
                     && now.saturating_duration_since(checked.finished) < FRESH_FOR =>
             {
                 (Self::Checked(checked), None)
             }
             (running @ Self::Running { .. }, CheckEvent::Asked { .. }) => (running, None),
-            (Self::NotRun, CheckEvent::Asked { model, at, .. }) => (
+            (Self::NotRun, CheckEvent::Asked { target, at, .. }) => (
                 Self::Running {
                     started_at: at,
                     last: None,
                 },
-                Some(model),
+                Some(target),
             ),
-            (Self::Checked(checked), CheckEvent::Asked { model, at, .. }) => (
+            (Self::Checked(checked), CheckEvent::Asked { target, at, .. }) => (
                 Self::Running {
                     started_at: at,
                     last: Some(checked),
                 },
-                Some(model),
+                Some(target),
             ),
             (
                 Self::NotRun | Self::Running { .. } | Self::Checked(_),
@@ -80,24 +88,24 @@ impl AgentCheck {
         }
     }
 
-    /// What the route answers for `model`. A result for another model is never shown.
-    fn view(&self, model: ClaudeModel) -> AgentHealthView {
+    /// What the route answers for `target`. A result for another target is never shown.
+    fn view(&self, target: &HealthTarget) -> AgentHealthView {
         let shown = match self {
             Self::NotRun => None,
             Self::Running { last, .. } => last.as_ref(),
             Self::Checked(checked) => Some(checked),
         };
         match (shown, self) {
-            (Some(checked), _) if checked.model == model => checked.view.clone(),
-            (_, Self::Running { started_at, .. }) => checking(model, *started_at),
-            (_, Self::NotRun | Self::Checked(_)) => checking(model, Timestamp::now()),
+            (Some(checked), _) if checked.target == *target => checked.view.clone(),
+            (_, Self::Running { started_at, .. }) => checking(*started_at),
+            (_, Self::NotRun | Self::Checked(_)) => checking(Timestamp::now()),
         }
     }
 }
 
-fn checking(model: ClaudeModel, started_at: Timestamp) -> AgentHealthView {
+fn checking(started_at: Timestamp) -> AgentHealthView {
     AgentHealthView {
-        runner: ClaudeCode::new(model).kind().as_str().to_owned(),
+        runner: RunnerKind::ClaudeCode.as_str().to_owned(),
         status: AgentStatus::Checking,
         checked_at: started_at,
     }
@@ -118,25 +126,27 @@ struct Guarded {
 }
 
 impl AgentHealthCache {
-    /// The newest health for `model`, starting a background check when it is missing or older
+    /// The newest health for `target`, starting a background check when it is missing or older
     /// than `FRESH_FOR`. Never waits on the check.
-    pub fn current(self: &Arc<Self>, model: ClaudeModel) -> AgentHealthView {
+    pub fn current(self: &Arc<Self>, target: &HealthTarget) -> AgentHealthView {
         let started = self.apply(CheckEvent::Asked {
-            model,
+            target: target.clone(),
             now: Instant::now(),
             at: Timestamp::now(),
         });
-        if let Some((model, generation)) = started {
+        if let Some((checking_target, generation)) = started {
             let cache = Arc::clone(self);
             let task = tokio::spawn(async move {
-                let health = check(&ClaudeCode::new(model)).await;
+                let runner =
+                    ClaudeCode::new(checking_target.model, checking_target.profile.clone());
+                let health = check(&runner).await;
                 let view = AgentHealthView {
                     runner: health.runner.as_str().to_owned(),
                     status: agent_status(health.outcome),
                     checked_at: health.checked_at,
                 };
                 Checked {
-                    model,
+                    target: checking_target,
                     view,
                     finished: Instant::now(),
                 }
@@ -154,7 +164,7 @@ impl AgentHealthCache {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .state
-            .view(model)
+            .view(target)
     }
 
     /// Forgets the result and lets any running check finish unseen. Called when settings change,
@@ -165,11 +175,11 @@ impl AgentHealthCache {
         guarded.state = AgentCheck::NotRun;
     }
 
-    fn apply(&self, event: CheckEvent) -> Option<(ClaudeModel, u64)> {
+    fn apply(&self, event: CheckEvent) -> Option<(HealthTarget, u64)> {
         let mut guarded = self.check.lock().unwrap_or_else(PoisonError::into_inner);
         let (next, started) = std::mem::take(&mut guarded.state).step(event);
         guarded.state = next;
-        started.map(|model| (model, guarded.generation))
+        started.map(|target| (target, guarded.generation))
     }
 
     fn apply_if_current(&self, generation: u64, event: CheckEvent) {

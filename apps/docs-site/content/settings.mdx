@@ -19,6 +19,8 @@ account and the shortest huddle that gets a note. Secrets are not in it.
    "openai-compatible", "claude-code"`.
 2. `validate` checks what serde cannot: an IANA time zone, a Google client id, email-shaped
    accounts, an https model URL, a speech model name and language code, a Drive folder name.
+   `llm.effort` and `llm.claude_config_dir` are for `claude-code` only, and the profile folder
+   must be an absolute path.
    Each error names the dotted field and what it accepts. It reads no file and no clock.
 
 ## Changes are commands
@@ -64,9 +66,10 @@ text, which can hold a secret. `SettingsService::import` merges the imported set
 stored ones field by field (decision 100). The import is a one-time cutover step onto a fresh
 lifefs; later imports are unsupported. An imported value fills each field that holds its
 default, and every other field stays. `notes` and `media` take nothing from mc. The LLM
-endpoint (`provider`, `model`, `base_url`, `effort`) merges as one field, `llm`, and the
-transcription service as one field, `transcription`, because their values validate only
-together. `SettingsImport` says, per `SettingsField`, whether the import filled it, kept the
+endpoint (`provider`, `model`, `base_url`, `effort`, `claude_config_dir`) merges as one field,
+`llm`, and the transcription service as one field, `transcription`, because their values
+validate only together. mc has no profile setting, so the import leaves `claude_config_dir`
+empty. `SettingsImport` says, per `SettingsField`, whether the import filled it, kept the
 stored value, found the same value, or had no value for it. It writes only when a field was
 filled, and the merged settings must validate.
 
@@ -80,10 +83,11 @@ filled, and the merged settings must validate.
   mc. It runs once, onto a fresh lifefs, where no default was chosen yet.
 - Only the Google and Drive sign-ins, `lifefs secrets set` for the Google client and the notes
   folder route write settings today. No command edits `my_name`, `time_zone`, `llm.glossary`,
+  `llm.claude_config_dir`,
   `transcription`, `drive.root_folder` or `slack.min_huddle_seconds`.
 - Nothing stops `notes.folder` from pointing into mc's vault. lifefs no longer knows where mc's
   vault is, so it cannot refuse it; keep the notes folder outside it (decision 99).
-- `ChangeLlmEndpoint` does not clear `llm.effort`. Moving from `claude-code` to `anthropic` with an
-  effort set fails validation until a save removes it.
+- `ChangeLlmEndpoint` does not clear `llm.effort` or `llm.claude_config_dir`. Moving from
+  `claude-code` to another provider with either set fails validation until a save removes it.
 - Missing secrets show up when a feature uses them, not when settings are saved: a `deepgram`
   provider with no key saves fine and fails at the first transcription.

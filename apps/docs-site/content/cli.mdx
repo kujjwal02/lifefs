@@ -10,7 +10,7 @@ command tree.
 
 | Command | What it does |
 |---|---|
-| `lifefs agents check [--model opus\|sonnet\|haiku]` | Runs one tiny typed call through the claude-code runner. Prints the runner, model, IST time and the outcome. Exits 1 when the check fails |
+| `lifefs agents check [--model opus\|sonnet\|haiku] [--claude-config-dir <folder>]` | Runs one tiny typed call through the claude-code runner, in the given Claude Code profile or the default one. Prints the runner, model, IST time and the outcome. Exits 1 when the check fails |
 | `lifefs jobs [--failed] [--kind <k>] [--limit <n>]` | Lists jobs: state, tries per wait kind, last error, lease or due time, all in IST |
 | `lifefs retry <job>` | Queues one failed or cancelled job again through the job lifecycle and prints each state change. A cancelled job releases its meeting's hold, which queues every job the cancel stopped. A job in another state is refused with the reason |
 | `lifefs retry --failed [--kind <k>]` | Queues every failed job again, or those of one step, and prints each state change |

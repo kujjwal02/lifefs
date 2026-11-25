@@ -1,9 +1,10 @@
 //! `lifefs agents check`: one tiny typed call through the claude-code runner.
 
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use lifefs_agents::{ClaudeCode, ClaudeModel, HealthOutcome, RunnerHealth, check};
+use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile, HealthOutcome, RunnerHealth, check};
 
 use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
@@ -13,15 +14,33 @@ pub(crate) struct AgentsCheck {
     /// The model alias: opus, sonnet or haiku.
     #[arg(long, default_value = "sonnet", value_parser = parse_model)]
     model: ClaudeModel,
+    /// The Claude Code profile folder, as `llm.claude_config_dir` sets it. Absent: the default
+    /// profile.
+    #[arg(long, value_parser = parse_config_dir)]
+    claude_config_dir: Option<PathBuf>,
 }
 
 fn parse_model(text: &str) -> Result<ClaudeModel, lifefs_agents::UnknownClaudeModel> {
     text.parse()
 }
 
+// `claude` runs in an empty temp folder, so a relative folder would name the wrong profile.
+fn parse_config_dir(text: &str) -> Result<PathBuf, String> {
+    let folder = PathBuf::from(text);
+    if folder.is_absolute() {
+        Ok(folder)
+    } else {
+        Err(format!("`{text}` is not an absolute path"))
+    }
+}
+
 impl RunCommand for AgentsCheck {
     async fn run(self, _context: &Context) -> anyhow::Result<ExitCode> {
-        let health = check(&ClaudeCode::new(self.model)).await;
+        let health = check(&ClaudeCode::new(
+            self.model,
+            ClaudeProfile::from_config_dir(self.claude_config_dir.as_deref()),
+        ))
+        .await;
         writeln!(std::io::stdout().lock(), "{}", health_line(&health))?;
         Ok(match health.outcome {
             HealthOutcome::Ready => ExitCode::SUCCESS,

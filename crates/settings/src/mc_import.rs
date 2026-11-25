@@ -206,6 +206,8 @@ impl McFile {
                 model: self.llm.model,
                 base_url: self.llm.base_url,
                 effort: self.llm.effort,
+                // mc has no Claude Code profile setting.
+                claude_config_dir: None,
                 glossary: self.llm.glossary,
             },
             transcription: TranscriptionSettings {

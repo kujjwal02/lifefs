@@ -67,7 +67,7 @@ the same observations, so the full note replaces the partial one.
 
 `settings.llm.provider` picks the runner. No provider means no extraction: the step succeeds and
 the note has the transcript only. `claude-code` runs Claude Code with `llm.model`, Sonnet by
-default. Any other provider fails as `NeedsUser`.
+default, in the profile `llm.claude_config_dir` names. Any other provider fails as `NeedsUser`.
 
 A complete extraction is reused when its prompt version matches and its transcript sha256 equals
 the current one. So a rerun of an unchanged call makes no model call and writes 0 bytes.

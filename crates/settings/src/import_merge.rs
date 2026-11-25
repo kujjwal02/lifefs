@@ -2,9 +2,10 @@
 //! fills a field lifefs has not set, and a field lifefs has set stays. A field is unset while it
 //! holds its default: the import is a one-time cutover step onto a fresh lifefs, so a default
 //! is one nobody chose. Later imports are unsupported. Fields that only make sense together merge as one: the LLM endpoint
-//! (`provider`, `model`, `base_url`, `effort`) and the transcription service.
+//! (`provider`, `model`, `base_url`, `effort`, `claude_config_dir`) and the transcription service.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use crate::document::{
     DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
@@ -82,6 +83,7 @@ type LlmEndpoint = (
     Option<String>,
     Option<String>,
     Option<Effort>,
+    Option<PathBuf>,
 );
 
 fn endpoint(llm: &LlmSettings) -> LlmEndpoint {
@@ -90,6 +92,7 @@ fn endpoint(llm: &LlmSettings) -> LlmEndpoint {
         llm.model.clone(),
         llm.base_url.clone(),
         llm.effort,
+        llm.claude_config_dir.clone(),
     )
 }
 
@@ -172,6 +175,7 @@ impl Merge {
             model: _,
             base_url: _,
             effort: _,
+            claude_config_dir: _,
             glossary,
         } = imported;
         let mut stored = endpoint(&self.merged.llm);
@@ -182,7 +186,13 @@ impl Merge {
         );
         self.fields.insert(SettingsField::LlmEndpoint, outcome);
         let llm = &mut self.merged.llm;
-        (llm.provider, llm.model, llm.base_url, llm.effort) = stored;
+        (
+            llm.provider,
+            llm.model,
+            llm.base_url,
+            llm.effort,
+            llm.claude_config_dir,
+        ) = stored;
         self.fill(SettingsField::LlmGlossary, glossary, |s| {
             &mut s.llm.glossary
         });

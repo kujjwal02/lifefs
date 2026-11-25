@@ -175,6 +175,7 @@ checks each tool's scope.
 - Search ranks are not normalized for length: a long note that repeats a word can outrank a
   title match.
 - Ask needs `llm.provider = claude-code`. Another provider fails the turn with `no_runner`.
+- Ask runs Claude Code in the profile `llm.claude_config_dir` names, or the default one.
 - An answer arrives whole, not token by token.
 - A correction reaches the note file at the next render, not at the edit.
 - A title change re-runs the render. When the owner edited the note file so that the markers no
