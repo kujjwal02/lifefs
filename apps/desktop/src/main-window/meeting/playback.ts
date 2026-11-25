@@ -28,7 +28,7 @@ export interface Playback {
 }
 
 /** How the page moves the media element without holding it. */
-export interface Transport {
+interface Transport {
   /** Moves the element, then plays it or leaves it as it was. */
   readonly jump: (positionMs: number, then: "play" | "stay") => void;
   readonly resume: () => void;

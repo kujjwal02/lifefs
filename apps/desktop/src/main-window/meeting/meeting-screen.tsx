@@ -14,12 +14,13 @@ import {
 import { importedStateOf, type MeetingDetail } from "../client/schema";
 import { type AppCommand, useCommands } from "../commands";
 import { atPosition, type MeetingAt, useNavigation } from "../view";
-import { MeetingHeader } from "./meeting-header";
+import type { CiteTarget } from "./cite-target";
+import { MeetingHeader, type NowPlayingVisibility } from "./meeting-header";
 import { type MeetingTab, MeetingTabs, meetingTabs } from "./meeting-tabs";
 import { edgeScrollClass, pageInsetClass } from "./page-inset";
-import { createPlayback, type Playback } from "./playback";
-import { Player } from "./player";
+import { createPlayback, type Playback, type Run, useRun } from "./playback";
 import { type PlayerMedia, playerMediaOf } from "./player-media";
+import { createSegmentFocus } from "./segment-focus";
 
 function useMeetingCommands(showTab: (tab: MeetingTab) => void, exportNote: () => void) {
   const commands = useMemo(
@@ -135,6 +136,34 @@ function useClocks(player: PlayerMedia) {
   };
 }
 
+/**
+ * The header's pill stands in for the player while it is out of sight: media under way and a
+ * tab other than Transcript open.
+ */
+function nowPlayingOf(run: Run, tab: MeetingTab): NowPlayingVisibility {
+  switch (run) {
+    case "idle":
+      return "hidden";
+    case "playing":
+    case "paused":
+      return tab === "transcript" ? "hidden" : "shown";
+  }
+}
+
+/** A citation opens the Transcript at its segment, shows it, and plays from there. */
+function useCite(showTab: (tab: MeetingTab) => void, seekLine: (positionMs: number) => void) {
+  const [focus] = useState(createSegmentFocus);
+  const onCite = useCallback(
+    (cite: CiteTarget) => {
+      showTab("transcript");
+      focus.show(cite.seq);
+      seekLine(cite.startMs);
+    },
+    [showTab, focus, seekLine],
+  );
+  return { focus, onCite };
+}
+
 function MeetingPage({
   meeting,
   at,
@@ -159,18 +188,40 @@ function MeetingPage({
     startExport(meeting.id);
   }, [startExport, meeting.id]);
   useMeetingCommands(setTab, exportNote);
+  const { focus, onCite } = useCite(setTab, seekLine);
+  const run = useRun(playerPlayback);
+  // A pill or tab change rerenders the page; the transcript pane need not follow.
+  const transcriptPlayer = useMemo(
+    () => ({
+      media: player,
+      playerPlayback,
+      transcriptPlayback,
+      seekLine,
+      onPlayWholeCall: playWholeCall,
+      focus,
+    }),
+    [player, playerPlayback, transcriptPlayback, seekLine, playWholeCall, focus],
+  );
   return (
     // A window too short for the tabs' minimum scrolls the whole page.
     <div className={cn("flex h-full flex-col gap-3 overflow-y-auto", edgeScrollClass)}>
-      <MeetingHeader meeting={meeting} exported={exported} onExport={exportNote} />
-      <Player media={player} playback={playerPlayback} onPlayWholeCall={playWholeCall} />
+      <MeetingHeader
+        meeting={meeting}
+        exported={exported}
+        onExport={exportNote}
+        playback={playerPlayback}
+        nowPlaying={nowPlayingOf(run, tab)}
+        onOpenTranscript={() => {
+          setTab("transcript");
+        }}
+      />
       <MeetingTabs
         tab={tab}
         onTab={setTab}
         meetingId={meeting.id}
         transcript={transcript}
-        playback={transcriptPlayback}
-        seekLine={seekLine}
+        player={transcriptPlayer}
+        onCite={onCite}
       />
     </div>
   );
