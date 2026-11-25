@@ -234,6 +234,7 @@ export function MeetingScreen({
     <AsyncView
       state={asyncState(meeting, (opened) => opened === null)}
       loadingLabel="Opening the meeting"
+      fillsHeight
       empty={emptyMeeting}
     >
       {(opened) =>
@@ -258,6 +259,7 @@ export function CallScreen({
     <AsyncView
       state={asyncState(meeting, (opened) => opened === null)}
       loadingLabel="Finding the call's meeting"
+      fillsHeight
       empty={emptyMeeting}
     >
       {(opened) =>
