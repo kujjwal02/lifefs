@@ -34,6 +34,7 @@ mod search;
 mod settings;
 mod sources;
 mod token;
+mod token_files;
 mod transcript_pages;
 pub mod voice_redaction;
 
@@ -84,6 +85,7 @@ pub use reminder_deliveries::{OpenCall, OpenCallPause, ReminderClaim, ReminderOu
 pub use search::{NoteHit, SearchHit, SearchQuery, SearchTarget};
 pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
+pub use token_files::IssueToFileError;
 pub use transcript_pages::{TranscriptLine, TranscriptPage};
 
 /// How long a caller waits for a free connection before the call fails.
@@ -140,6 +142,20 @@ impl Store {
     pub async fn migrate(&self) -> Result<Vec<call_audio::UnreadablePinLine>> {
         sqlx::migrate!().run(&self.pool).await?;
         call_audio::pin_confirmed_calls(&self.pool).await
+    }
+
+    /// Moves the `vector` extension to the version of the library Postgres loads. The desktop app
+    /// ships its own pgvector, so an app update can bring a newer library than the database's
+    /// extension scripts ran for. A database at that version already is left as it is.
+    ///
+    /// # Errors
+    /// Returns [`Error::Database`] when the update fails.
+    pub async fn update_vector_extension(&self) -> Result<()> {
+        // DDL with no parameters and no rows: the checked `query!` macros add nothing here.
+        sqlx::raw_sql("ALTER EXTENSION vector UPDATE")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     /// The connection pool, for the pipeline crates that take a `PgPool` (speakers).

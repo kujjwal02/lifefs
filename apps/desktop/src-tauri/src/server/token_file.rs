@@ -15,8 +15,8 @@ pub enum TokenFile {
     MainWindow,
 }
 
-/// Overrides the folder of both token files. `just dev` points it at the dev server's tokens, so
-/// a dev run never reads or replaces the tokens of the live server.
+/// Overrides the folder of both token files of a server the app does not run. `just dev` points it
+/// at the dev server's tokens, so a dev run never reads or replaces the tokens of the live server.
 const TOKEN_DIR_VARIABLE: &str = "LIFEFS_TOKEN_DIR";
 
 /// The token folder relative to the home folder.
@@ -25,44 +25,9 @@ const DEFAULT_TOKEN_DIR: &str = ".config/lifefs";
 impl TokenFile {
     const fn file_name(self) -> &'static str {
         match self {
-            Self::Device => "device.token",
-            Self::MainWindow => "main-window.token",
+            Self::Device => lifefs_device_token::DEVICE_TOKEN_FILE_NAME,
+            Self::MainWindow => lifefs_device_token::MAIN_WINDOW_TOKEN_FILE_NAME,
         }
-    }
-
-    /// The file. `None` with no home folder and no `LIFEFS_TOKEN_DIR`, or with a
-    /// `LIFEFS_TOKEN_DIR` that is not an absolute path.
-    fn path(self) -> Option<PathBuf> {
-        let folder = match std::env::var_os(TOKEN_DIR_VARIABLE) {
-            Some(folder) if Path::new(&folder).is_absolute() => PathBuf::from(folder),
-            // A relative folder would follow the working directory; falling back to the default
-            // would read the live server's tokens. The app reads no token instead.
-            Some(_) => {
-                crate::log::warn(
-                    "token_file.dir_relative",
-                    "LIFEFS_TOKEN_DIR is not an absolute path; the app reads no token",
-                );
-                return None;
-            }
-            None => directories::BaseDirs::new()?
-                .home_dir()
-                .join(DEFAULT_TOKEN_DIR),
-        };
-        Some(folder.join(self.file_name()))
-    }
-
-    /// The file as the user writes it, for a message. `~` stands for the home folder.
-    #[must_use]
-    pub fn shown_path(self) -> String {
-        std::env::var_os(TOKEN_DIR_VARIABLE).map_or_else(
-            || format!("~/{DEFAULT_TOKEN_DIR}/{}", self.file_name()),
-            |folder| {
-                PathBuf::from(folder)
-                    .join(self.file_name())
-                    .display()
-                    .to_string()
-            },
-        )
     }
 
     const fn name(self) -> &'static str {
@@ -81,8 +46,9 @@ pub(super) struct ReadToken {
 }
 
 impl ReadToken {
-    pub(super) fn read(file: TokenFile) -> Self {
-        let path = file.path();
+    /// Reads `file` in `folder`. No folder: no token, and no path.
+    pub(super) fn read(file: TokenFile, folder: Option<&Path>) -> Self {
+        let path = folder.map(|folder| folder.join(file.file_name()));
         Self {
             token: read_token(file, path.as_deref()),
             path,
@@ -90,11 +56,41 @@ impl ReadToken {
     }
 }
 
-/// The device token file, for the job host that reads it itself. `None` when [`TokenFile::path`]
-/// has none.
+/// The token folder of a server the app does not run: `LIFEFS_TOKEN_DIR`, else `~/.config/lifefs`.
+/// `None` with no home folder, or with a `LIFEFS_TOKEN_DIR` that is not an absolute path.
 #[must_use]
-pub fn device_token_path() -> Option<PathBuf> {
-    TokenFile::Device.path()
+pub fn external_token_dir() -> Option<PathBuf> {
+    match std::env::var_os(TOKEN_DIR_VARIABLE) {
+        Some(folder) if Path::new(&folder).is_absolute() => Some(PathBuf::from(folder)),
+        // A relative folder would follow the working directory; falling back to the default
+        // would read the live server's tokens. The app reads no token instead.
+        Some(_) => {
+            crate::log::warn(
+                "token_file.dir_relative",
+                "LIFEFS_TOKEN_DIR is not an absolute path; the app reads no token",
+            );
+            None
+        }
+        None => Some(
+            directories::BaseDirs::new()?
+                .home_dir()
+                .join(DEFAULT_TOKEN_DIR),
+        ),
+    }
+}
+
+/// `path` as the user writes it, for a message: `~` stands for the home folder. With no path,
+/// the file name alone.
+#[must_use]
+pub fn shown_path(file: TokenFile, path: Option<&Path>) -> String {
+    let Some(path) = path else {
+        return file.file_name().to_owned();
+    };
+    let home = directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf());
+    match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
+        Some(inside_home) => format!("~/{}", inside_home.display()),
+        None => path.display().to_string(),
+    }
 }
 
 /// Reads the token at `path`. A problem other than a missing file is logged, as only the log

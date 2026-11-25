@@ -1,0 +1,20 @@
+[package]
+name = "lifefs-embedded-postgres"
+description = "The desktop app's own Postgres 17 with pgvector: installs it from the server binary, starts it on loopback and stops it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+postgresql_embedded = { workspace = true }
+sysinfo = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+getrandom = { workspace = true }
+
+[lints]
+workspace = true

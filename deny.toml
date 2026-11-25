@@ -48,6 +48,9 @@ allow = [
   # models with it, and zip in the sherpa-onnx build script uses it. A BSD-style licence: keep
   # the notice and mark altered sources.
   "bzip2-1.0.6",
+  # postgresql_embedded and its crates: the desktop app's own database. The PostgreSQL licence is
+  # BSD-style: keep the notice.
+  "PostgreSQL",
 ]
 
 [bans]

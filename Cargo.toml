@@ -83,6 +83,14 @@ ogg = "0.9"
 # Pure Rust Opus: no C toolchain or system libopus.
 opus-rs = "0.1.42"
 pgvector = { version = "0.4", features = ["sqlx"] }
+# Postgres 17 inside `lifefs-server`, for the desktop app's own database. `bundled` stages the
+# release archive at build time, so a first run downloads nothing. `.cargo/config.toml` pins
+# the release.
+postgresql_embedded = { version = "0.22", default-features = false, features = [
+  "bundled",
+  "tokio",
+  "tls-rustls-ring",
+] }
 # Reads an app bundle's Info.plist, XML or binary (`lifefs-accessibility`).
 plist = "1.10"
 # rustls on every platform, so the Linux server needs no OpenSSL.

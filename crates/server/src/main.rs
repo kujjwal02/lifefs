@@ -6,8 +6,8 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use lifefs_server::app::openapi_json;
-use lifefs_server::config::ServerConfig;
-use lifefs_server::serve::{open_store, serve};
+use lifefs_server::serve::{StopWhen, run};
+use lifefs_server_config::ServerConfig;
 
 #[derive(Parser)]
 #[command(name = "lifefs-server", version)]
@@ -22,6 +22,9 @@ enum Command {
     Serve {
         #[arg(long)]
         config: PathBuf,
+        /// Also stop when stdin closes. The desktop app starts the server with this.
+        #[arg(long)]
+        stop_when_stdin_closes: bool,
     },
     /// Write the `OpenAPI` document, which `packages/api-client` is generated from.
     WriteOpenapi { path: PathBuf },
@@ -35,7 +38,17 @@ enum Command {
 #[tokio::main]
 async fn main() -> ExitCode {
     let outcome = match Cli::parse().command {
-        Command::Serve { config } => run_serve(&config).await,
+        Command::Serve {
+            config,
+            stop_when_stdin_closes,
+        } => {
+            let stop_when = if stop_when_stdin_closes {
+                StopWhen::SignalOrStdinClosed
+            } else {
+                StopWhen::Signal
+            };
+            run_serve(&config, stop_when).await
+        }
         Command::WriteOpenapi { path } => write_openapi(&path),
         Command::CheckConfig { config } => ServerConfig::load(&config)
             .map(|_loaded| ())
@@ -51,15 +64,12 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run_serve(config_path: &Path) -> Result<(), String> {
+async fn run_serve(config_path: &Path, stop_when: StopWhen) -> Result<(), String> {
     // Loading the key checks it, so a bad key file stops the start (decision 28). The meeting
     // steps and the calendar pull read settings and secrets with it.
-    let (config, secret_key) =
-        ServerConfig::load(config_path).map_err(|error| error.to_string())?;
-    let store = open_store(&config)
-        .await
-        .map_err(|error| error.to_string())?;
-    serve(config, store, secret_key)
+    let (config, secret_key, key_origin) =
+        ServerConfig::load_for_serve(config_path).map_err(|error| error.to_string())?;
+    run(config, secret_key, key_origin, stop_when)
         .await
         .map_err(|error| error.to_string())
 }

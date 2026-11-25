@@ -261,10 +261,28 @@ See [Live-run kit](/live).
 ## Config
 
 The server reads one TOML file at start and validates it once. An error names the field, such as
-`config field 'worker.poll_interval_ms': must be 100 to 60000`. It then loads the secrets key
-with `lifefs-settings`, which refuses a key file whose mode is not 0600. The key only gates the
-start for now: no route reads a secret yet. The config's `Debug` output masks the password in
-`database_url`.
+`config field 'worker.poll_interval_ms': must be 100 to 60000`. It then loads the secrets key with
+`lifefs-settings`, which refuses a key file whose mode is not 0600. The key only gates the start for
+now: no route reads a secret yet. With `missing_secrets_key = "create"`, `serve` writes a missing
+key file first, in an owner-only folder, while the embedded data folder holds no database. A missing
+key beside an existing database stops the start, because that database may hold secrets sealed with
+the lost key. `"create"` needs an embedded database. The default, `"refuse"`, stops the start.
+`check-config` writes nothing. The config type lives in `lifefs-server-config`; the desktop app
+writes its own server's file with it. The config's `Debug` output masks the password in
+`database.url`.
+
+`[database]` names the Postgres. `kind = "external"` takes a `url` that starts with `postgres://`
+or `postgresql://`. `kind = "embedded"` takes `data_dir`, `install_dir`, `pgvector_library` and
+`pgvector_sql_dir`, all absolute paths: the server starts that Postgres before it connects and
+stops it after it stops serving (see [Own server and database](/embedded-postgres)). An optional
+`token_dir` makes the server issue the desktop app's device and main window tokens there, after
+its migrations and before it listens. `serve --stop-when-stdin-closes` also stops the server when
+its stdin closes; the desktop app starts it so.
+
+A config that names its database in a top-level `database_url` is refused, and the error says how
+to move it: delete the line and add a `[database]` table with `kind = "external"` and the same
+`url`. `just dev` moves the dev config's line itself. Other configs, such as a live server's,
+need the move by hand before the server starts.
 
 `listen_addr` must be a loopback address, such as `127.0.0.1:7420` or `[::1]:7420`. The server
 serves plain HTTP, so tokens and observation content must not cross a network. A client on

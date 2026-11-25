@@ -22,14 +22,13 @@ worktree name branch base="HEAD":
       git worktree add -b "{{ branch }}" "$dir" "{{ base }}"
     fi
     mkdir -p "$dir/.cargo"
-    # The target dir goes in the config file, not CARGO_TARGET_DIR: sccache hashes every CARGO_*
-    # variable, and a per-worktree value would stop dependencies hitting the shared cache.
+    # The target dir goes in the untracked .cargo/local.toml, not CARGO_TARGET_DIR: sccache hashes
+    # every CARGO_* variable, and a per-worktree value would stop dependencies hitting the cache.
     {
       echo '[build]'
       echo "target-dir = \"$parent/lifefs-wt-target/{{ name }}\""
       if command -v sccache >/dev/null; then echo 'rustc-wrapper = "sccache"'; fi
-    } >"$dir/.cargo/config.toml"
-    grep -qx '/.cargo/' "$main/.git/info/exclude" || echo '/.cargo/' >>"$main/.git/info/exclude"
+    } >"$dir/.cargo/local.toml"
     (cd "$dir" && bun install --frozen-lockfile >/dev/null)
     echo "$dir"
 

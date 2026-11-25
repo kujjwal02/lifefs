@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tauri::{Manager as _, RunEvent};
 
 use crate::windows::main_draft::{self, Leave, LeaveAnswer};
-use crate::{capture, jobs, updater};
+use crate::{capture, jobs, server_keeper, updater};
 
 pub fn on_run_event(app: &tauri::AppHandle, event: RunEvent) {
     match event {
@@ -42,13 +42,17 @@ pub fn on_run_event(app: &tauri::AppHandle, event: RunEvent) {
         #[cfg(target_os = "macos")]
         RunEvent::Ready => crate::media_links::on_ready(app),
         RunEvent::Exit => {
-            // A helper or a job host must not outlive the app. The quit stopped the captures
-            // already, unless the exit came another way.
+            // A helper, a job host or the app's own server must not outlive the app. The quit
+            // stopped the captures already, unless the exit came another way.
             if let Some(driver) = app.try_state::<Arc<capture::CaptureDriver>>() {
                 driver.stop_all();
             }
             if let Some(job_host) = app.try_state::<jobs::JobHostProcess>() {
                 job_host.close();
+            }
+            // Last, so the captures and the job host stop before the server they send to.
+            if let Some(server) = app.try_state::<server_keeper::ServerProcess>() {
+                server.close();
             }
             updater::install_at_quit(app);
         }

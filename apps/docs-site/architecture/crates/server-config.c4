@@ -1,0 +1,15 @@
+model {
+  extend lifefs {
+    server-config = module 'server-config' {
+      #crate
+      technology 'Rust, serde, toml'
+      description 'The lifefs-server config file as one type: ServerConfig with its [database], [logs], [worker], [calls] and [backups] tables. The server reads and validates it once at start; load_for_serve also creates a missing secrets key for a fresh embedded database. The desktop app builds its own server\'s config with the same type and writes it through file_text, which runs the same checks, so a renamed field fails the app\'s build instead of its start.'
+      summary 'The server config, read by the server and written by the app'
+      metadata { cargo 'lifefs-server-config' }
+    }
+  }
+
+  lifefs.server-config -> lifefs.core 'CallLimits, IdleFloor'
+  lifefs.server-config -> lifefs.settings 'loads and creates the secrets key'
+  lifefs.check -> lifefs.server-config 'clippy, cargo deny' { #runtime }
+}

@@ -30,8 +30,11 @@ config() {
   if [ ! -e "$dev_dir/server.toml" ]; then
     cat >"$dev_dir/server.toml" <<EOF
 listen_addr = "$listen_addr"
-database_url = "$database_url"
 secrets_key_path = "$dev_dir/secrets.key"
+
+[database]
+kind = "external"
+url = "$database_url"
 
 [logs]
 sink = "daily_files"
@@ -40,6 +43,13 @@ dir = "$log_dir"
 [worker]
 poll_interval_ms = 2000
 EOF
+  fi
+  # A config from before the `[database]` table names the database in a top-level `database_url`,
+  # which the server refuses. Move it into the table; the rest stays as the user left it.
+  if grep -q '^database_url *=' "$dev_dir/server.toml"; then
+    perl -0pi -e 's/^database_url *= *(\S.*)\n//m and $_ .= "\n[database]\nkind = \"external\"\nurl = $1\n"' \
+      "$dev_dir/server.toml"
+    echo "dev config: moved database_url into a [database] table"
   fi
   echo "dev config: $dev_dir/server.toml"
 }

@@ -94,7 +94,7 @@ fn connection_of(server: &crate::server::ServerClient, file: TokenFile) -> Serve
         },
         Err(DeviceTokenProblem::Exposed) => ServerConnection::TokenFileExposed {
             base_url,
-            path: file.shown_path(),
+            path: server.shown_token_path(file),
         },
         Err(
             DeviceTokenProblem::Missing
@@ -102,7 +102,7 @@ fn connection_of(server: &crate::server::ServerClient, file: TokenFile) -> Serve
             | DeviceTokenProblem::Malformed,
         ) => ServerConnection::NoToken {
             base_url,
-            path: file.shown_path(),
+            path: server.shown_token_path(file),
         },
     }
 }

@@ -41,12 +41,13 @@ model {
 
     postgres = tool 'Postgres' {
       technology 'Postgres 17'
-      description 'The database the store migrates and queries. In development a docker container on afk-agents, one database per worktree.'
+      description 'The database the store migrates and queries. In development a docker container on afk-agents, one database per worktree. The desktop app\'s own server runs one through lifefs-embedded-postgres.'
       summary 'Source of truth'
     }
   }
 
   lifefs.store -> lifefs.core 'uses ids, Job and step'
+  lifefs.store -> lifefs.device-token 'writes an issued token to its owner-only file'
   lifefs.store -> lifefs.settings 'implements SettingsRepository over the settings and secrets tables'
   lifefs.check -> lifefs.store 'clippy, cargo deny, sqlx offline cache' { #runtime }
   lifefs.store -> lifefs.postgres 'migrates and queries' { #runtime }

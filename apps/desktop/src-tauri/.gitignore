@@ -1,1 +1,3 @@
 binaries/
+# stage-pgvector.sh output.
+pgvector/

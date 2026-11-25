@@ -51,11 +51,17 @@ pub struct Server {
 #[derive(Serialize)]
 struct ConfigFile<'a> {
     listen_addr: String,
-    database_url: &'a str,
     secrets_key_path: &'a Path,
+    database: DatabaseSection<'a>,
     logs: LogsSection<'a>,
     worker: WorkerSection,
     calls: CallsSection,
+}
+
+#[derive(Serialize)]
+struct DatabaseSection<'a> {
+    kind: &'static str,
+    url: &'a str,
 }
 
 #[derive(Serialize)]
@@ -99,7 +105,10 @@ impl Server {
         std::fs::create_dir_all(&log_dir)?;
         let config = ConfigFile {
             listen_addr: format!("127.0.0.1:{port}"),
-            database_url,
+            database: DatabaseSection {
+                kind: "external",
+                url: database_url,
+            },
             secrets_key_path: secrets_key,
             logs: LogsSection {
                 sink: "daily_files",

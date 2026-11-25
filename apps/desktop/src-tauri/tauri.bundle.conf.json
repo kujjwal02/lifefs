@@ -4,6 +4,8 @@
     "beforeBuildCommand": "bun run build && src-tauri/stage-helpers.sh"
   },
   "bundle": {
-    "externalBin": ["binaries/lifefs-capture", "binaries/lifefs-jobs"]
+    "externalBin": ["binaries/lifefs-capture", "binaries/lifefs-jobs", "binaries/lifefs-server"],
+    "resources": { "pgvector/sql/": "pgvector/", "pgvector/notices/": "notices/" },
+    "macOS": { "frameworks": ["pgvector/vector.dylib"] }
   }
 }

@@ -23,7 +23,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos` |
 | `fs2` | 0.4.3 | MIT/Apache-2.0 | `lifefs-stt-local` |
 | `futures` | 0.3.34 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-server`, `lifefs-stt-local` |
-| `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-desktop`, `lifefs-store`, `lifefs-telemetry` |
+| `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-desktop`, `lifefs-embedded-postgres`, `lifefs-store`, `lifefs-telemetry` |
 | `governor` | 0.10.4 | MIT | `lifefs-server` |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-settings`, `lifefs-telemetry` |
@@ -48,6 +48,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-desktop` |
 | `pgvector` | 0.4.2 | MIT OR Apache-2.0 | `lifefs-speakers` |
 | `plist` | 1.10.4 | MIT | `lifefs-accessibility` |
+| `postgresql_embedded` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | `lifefs-embedded-postgres` |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-live`, `lifefs-media-archive`, `lifefs-server`, `lifefs-stt`, `lifefs-stt-local` |
 | `rmcp` | 3.11.0 | Apache-2.0 | `lifefs-server` |
 | `rtrb` | 0.4.1 | MIT OR Apache-2.0 | `lifefs-capture-audio` |
@@ -56,9 +57,9 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `lifefs-cli`, `lifefs-desktop`, `lifefs-device-token`, `lifefs-live` |
 | `schemars` | 0.8.22 | MIT | `lifefs-desktop` |
 | `schemars` | 1.2.3 | MIT | `lifefs-agents`, `lifefs-core`, `lifefs-extraction`, `lifefs-meetings`, `lifefs-server`, `lifefs-settings`, `lifefs-speakers` |
-| `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-accessibility`, `lifefs-agents`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-core`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-timing`, `lifefs-stem-writer`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
+| `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-accessibility`, `lifefs-agents`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-core`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-server-config`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-timing`, `lifefs-stem-writer`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-ax`, `lifefs-call-finalize`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-writer`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
-| `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-source-meet`, `lifefs-source-slack-huddle` |
+| `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-import-mc`, `lifefs-server`, `lifefs-server-config`, `lifefs-settings`, `lifefs-source-meet`, `lifefs-source-slack-huddle` |
 | `serde-saphyr` | 2.2.0 | MIT OR Apache-2.0 | `lifefs-import-mc`, `lifefs-projector` |
 | `sha2` | 0.11.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-call-finalize`, `lifefs-core`, `lifefs-desktop`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-projector`, `lifefs-settings`, `lifefs-store`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry` |
 | `sherpa-onnx` | 2.0.2 | Apache-2.0 | `lifefs-diarize`, `lifefs-stt-local` |
@@ -68,7 +69,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-live`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
 | `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-source-meet` |
 | `subtle` | 2.6.1 | BSD-3-Clause | `lifefs-source-google-calendar` |
-| `sysinfo` | 0.40.4 | MIT | `lifefs-desktop-macos` |
+| `sysinfo` | 0.40.4 | MIT | `lifefs-desktop-macos`, `lifefs-embedded-postgres` |
 | `tar` | 0.4.46 | MIT OR Apache-2.0 | `lifefs-stt-local` |
 | `tauri` | 2.12.7 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-build` | 2.7.6 | Apache-2.0 OR MIT | `lifefs-desktop` |
@@ -80,18 +81,18 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `tauri-plugin-single-instance` | 2.5.5 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-plugin-updater` | 2.14.1 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-specta` | 2.0.0-rc.29 | MIT | `lifefs-desktop` |
-| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-backup`, `lifefs-desktop`, `lifefs-permissions`, `lifefs-projector`, `lifefs-settings`, `lifefs-stem-writer`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
-| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-backup`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-diarize`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-writer`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-backup`, `lifefs-desktop`, `lifefs-embedded-postgres`, `lifefs-permissions`, `lifefs-projector`, `lifefs-settings`, `lifefs-stem-writer`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-backup`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-diarize`, `lifefs-embedded-postgres`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-server-config`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-writer`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `time` | 0.3.55 | MIT OR Apache-2.0 | `lifefs-store`, `lifefs-store-import-mc` |
-| `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-backup`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-permissions`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt-local` |
+| `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-backup`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-desktop-macos`, `lifefs-embedded-postgres`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-permissions`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt-local` |
 | `tokio-util` | 0.7.20 | MIT | `lifefs-agents`, `lifefs-live`, `lifefs-server`, `lifefs-stt-local` |
-| `toml` | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-settings` |
-| `tracing` | 0.1.44 | MIT | `lifefs-agents`, `lifefs-backup`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-server`, `lifefs-stem-writer`, `lifefs-telemetry`, `lifefs-video-capture` |
+| `toml` | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server-config`, `lifefs-settings` |
+| `tracing` | 0.1.44 | MIT | `lifefs-agents`, `lifefs-backup`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-desktop-macos`, `lifefs-embedded-postgres`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-server`, `lifefs-stem-writer`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `tracing-subscriber` | 0.3.23 | MIT | `lifefs-huddle-captions`, `lifefs-telemetry` |
 | `ts-rs` | 12.0.1 | MIT | `lifefs-native-host`, `lifefs-source-meet` |
 | `typify` | 0.10.1 | Apache-2.0 | `lifefs-desktop` |
 | `unicode-segmentation` | 1.13.3 | MIT OR Apache-2.0 | `lifefs-desktop` |
-| `url` | 2.5.9 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-stt` |
+| `url` | 2.5.9 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-server-config`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-stt` |
 | `utoipa` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `utoipa-axum` | 0.3.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `uuid` | 1.29.3 | Apache-2.0 OR MIT | `lifefs-backup`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop-macos`, `lifefs-server`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |

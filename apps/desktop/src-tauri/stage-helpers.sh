@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds the two helper binaries and copies them to `binaries/<name>-<target triple>`, where
-# Tauri's `externalBin` takes them into `Contents/MacOS/` of the bundle and signs them with the
-# app. `cargo tauri build` runs it as part of `beforeBuildCommand` and sets the two variables.
+# Builds the helper binaries and the app's own server, and copies them to
+# `binaries/<name>-<target triple>`, where Tauri's `externalBin` takes them into `Contents/MacOS/` of
+# the bundle and signs them with the app. Then `stage-pgvector.sh` builds the server's pgvector.
+# `cargo tauri build` runs it as part of `beforeBuildCommand` and sets the two variables.
 # `just dev` runs it with `TAURI_ENV_DEBUG=true` before `cargo tauri dev`.
 set -euo pipefail
 
@@ -25,9 +26,11 @@ if [ "$triple" != "$host" ]; then
 fi
 cargo build ${profile_flag[@]+"${profile_flag[@]}"} ${target_flag[@]+"${target_flag[@]}"} \
   -p lifefs-capture-helper --bin lifefs-capture \
-  -p lifefs-desktop-jobs --bin lifefs-jobs
+  -p lifefs-desktop-jobs --bin lifefs-jobs \
+  -p lifefs-server --bin lifefs-server
 target_dir="$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)"
 mkdir -p "$here/binaries"
-for name in lifefs-capture lifefs-jobs; do
+for name in lifefs-capture lifefs-jobs lifefs-server; do
   cp "$target_dir/$target_subdir$profile_dir/$name" "$here/binaries/$name-$triple"
 done
+"$here/stage-pgvector.sh"

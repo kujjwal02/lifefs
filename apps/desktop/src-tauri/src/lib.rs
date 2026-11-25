@@ -38,7 +38,10 @@ mod permission_rows;
 mod purge_retry;
 mod run_events;
 mod server;
+mod server_host;
+mod server_keeper;
 mod server_replies;
+mod server_source;
 mod server_watch;
 mod sibling_binary;
 mod state;
@@ -200,7 +203,8 @@ pub fn run() -> anyhow::Result<()> {
     })?;
     let settings = DesktopSettings::load(&dirs.desktop_settings())
         .unwrap_or_else(|_| set_aside_unreadable(&dirs.desktop_settings()));
-    let server = server::ServerClient::from_environment()?;
+    let source = server_source::ServerSource::choose(&dirs)?;
+    let server = server::ServerClient::new(source.address())?;
     let bindings = bindings();
     let builder = media_protocol::register(tauri::Builder::default());
     // Managed before the app runs: macOS may hand over the launching link before setup.
@@ -222,7 +226,12 @@ pub fn run() -> anyhow::Result<()> {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init())
-        .manage(DesktopState::new(dirs, settings, server))
+        .manage(DesktopState::new(
+            dirs,
+            settings,
+            source.address().clone(),
+            server,
+        ))
         .manage(windows::PendingMainView::default())
         .manage(windows::MainDraft::default())
         .manage(purge_retry::PurgeWake::default())
@@ -235,7 +244,7 @@ pub fn run() -> anyhow::Result<()> {
         .setup(move |app| {
             bindings.mount_events(app);
             // Tauri panics on a setup error, and a login item has no terminal: log it first.
-            setup(app).inspect_err(|error| {
+            setup(app, &source).inspect_err(|error| {
                 tracing::error!(exception.message = %error, "app setup failed");
             })
         })
@@ -340,7 +349,10 @@ fn allow_server_http(app: &tauri::AppHandle, base_url: &url::Url) -> tauri::Resu
     )
 }
 
-fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+fn setup(
+    app: &mut tauri::App,
+    source: &server_source::ServerSource,
+) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
     if updater::is_configured(app.handle()) {
@@ -353,6 +365,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     state::apply_appearance(&handle, state.settings().appearance);
     notifications::initialize(&handle);
     tray::install(&handle, menu_actions::run)?;
+    match source {
+        server_source::ServerSource::External(_) => {}
+        server_source::ServerSource::Own(own) => server_keeper::start(&handle, own),
+    }
     // A dev build would point every browser at the debug binary and take events from the
     // installed app, so only a release build writes the manifest.
     if cfg!(debug_assertions) {

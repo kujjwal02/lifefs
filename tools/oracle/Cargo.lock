@@ -1708,6 +1708,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lifefs-device-token"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
 name = "lifefs-oracle"
 version = "0.0.0"
 dependencies = [
@@ -1769,6 +1776,7 @@ dependencies = [
  "getrandom 0.3.4",
  "jiff",
  "lifefs-core",
+ "lifefs-device-token",
  "lifefs-settings",
  "lifefs-source-sdk",
  "serde_json",

@@ -1,0 +1,35 @@
+model {
+  extend lifefs {
+    embedded-postgres = module 'embedded-postgres' {
+      #crate
+      technology 'Rust, postgresql_embedded'
+      description 'The desktop app\'s own Postgres 17 with pgvector, run by lifefs-server (decision 105). postgresql_embedded with bundled puts the Postgres 17.12.0 archive into the server binary at build time; POSTGRESQL_VERSION in .cargo/config.toml pins the release. start locks server.claim beside the data folder so one server uses it at a time, extracts the release on the first run, runs initdb and switches pg_hba.conf to SCRAM, reads postmaster.pid, stops a leftover Postgres or clears a stale lock, copies the app\'s pgvector files into the install, starts Postgres on 127.0.0.1 on a free port with no unix socket, creates the lifefs database when it is missing, and removes earlier releases. The superuser password is random on the first run and lives in an owner-only 0600 file beside the data folder. RunningPostgres::stop runs a fast shutdown, then releases the claim. PostgresLifecycle is one enum with a pure step.'
+      summary 'The app\'s own Postgres and pgvector'
+      metadata { cargo 'lifefs-embedded-postgres' }
+    }
+  }
+
+  lifefs.embedded-postgres -> lifefs.postgres 'installs, starts and stops on loopback' { #runtime }
+  lifefs.check -> lifefs.embedded-postgres 'clippy, cargo deny' { #runtime }
+}
+
+views {
+  view embedded-postgres of lifefs.embedded-postgres {
+    title 'Own server and database'
+    description 'The desktop app starts lifefs-server, and the server starts its own Postgres.'
+    include *, lifefs.server, lifefs.desktop.server-keeper, lifefs.postgres
+    autoLayout LeftRight
+  }
+
+  dynamic view own-server-start {
+    title 'Own server start and stop'
+    description 'One launch of the app: the server and its Postgres start, then stop at quit.'
+    lifefs.desktop.server-keeper -> lifefs.server 'spawn lifefs-server serve --stop-when-stdin-closes'
+    lifefs.server -> lifefs.embedded-postgres 'start: set up, check the lock, add pgvector, start, create lifefs'
+    lifefs.embedded-postgres -> lifefs.postgres 'listen on 127.0.0.1 on a free port'
+    lifefs.server -> lifefs.store 'connect, migrate, issue the app tokens'
+    lifefs.desktop.server-keeper -> lifefs.server 'GET /health until it answers'
+    lifefs.desktop.server-keeper -> lifefs.server 'at quit: close stdin, wait 20 s, then kill'
+    lifefs.server -> lifefs.embedded-postgres 'stop after serving ends'
+  }
+}

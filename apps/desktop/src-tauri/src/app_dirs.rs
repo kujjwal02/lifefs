@@ -84,6 +84,12 @@ impl AppDirs {
         self.data_dir.join("desktop-jobs.sqlite")
     }
 
+    /// The app's own server: its config, secrets key, both tokens and its Postgres. Owner-only.
+    #[must_use]
+    pub fn server(&self) -> PathBuf {
+        self.data_dir.join("server")
+    }
+
     /// The installed local models: the speech set and the speaker set.
     #[must_use]
     pub fn models(&self) -> PathBuf {

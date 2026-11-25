@@ -30,6 +30,7 @@ lifefs-outbox = { path = "../../../crates/outbox" }
 lifefs-permissions = { path = "../../../crates/permissions" }
 lifefs-source-meet = { path = "../../../crates/sources/meet" }
 lifefs-stt-local = { path = "../../../crates/stt-local" }
+lifefs-server-config = { path = "../../../crates/server-config" }
 lifefs-settings = { path = "../../../crates/settings", features = ["specta"] }
 percent-encoding = "2.3"
 reqwest = { workspace = true }

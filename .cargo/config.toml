@@ -1,0 +1,10 @@
+# Checked in, so every cargo run in this repo gets these settings. A checkout's own settings, such
+# as its target dir and the sccache wrapper, go in the untracked `.cargo/local.toml`.
+include = [{ path = "local.toml", optional = true }]
+
+[env]
+# The Postgres release that `postgresql_embedded` bundles into `lifefs-server`. Unset, its build
+# script takes the newest release, and it keeps the first archive it staged, so the pin must
+# reach every build. `stage-pgvector.sh` builds pgvector against the same release. A new major
+# version needs a data migration first.
+POSTGRESQL_VERSION = "=17.12.0"
