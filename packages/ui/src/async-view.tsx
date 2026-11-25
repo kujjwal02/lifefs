@@ -98,6 +98,11 @@ export type AsyncViewProps<T> = {
   readonly loadingLabel: string;
   /** A custom placeholder. The default is four list rows. */
   readonly loading?: ReactNode;
+  /**
+   * The ready view takes the parent's full height. Set it when the children size themselves
+   * with `h-full`, such as a page whose panes scroll on their own.
+   */
+  readonly fillsHeight?: boolean;
   readonly children: (value: T) => ReactNode;
 } & (
   | { readonly state: AsyncState<T>; readonly empty: EmptyProps }
@@ -105,7 +110,14 @@ export type AsyncViewProps<T> = {
 );
 
 /** Renders the right view for each async state, so no screen forgets one. */
-export function AsyncView<T>({ state, loadingLabel, loading, empty, children }: AsyncViewProps<T>) {
+export function AsyncView<T>({
+  state,
+  loadingLabel,
+  loading,
+  fillsHeight = false,
+  empty,
+  children,
+}: AsyncViewProps<T>) {
   switch (state.status) {
     case "loading":
       // One status announcement for the whole placeholder, not one per row.
@@ -120,6 +132,10 @@ export function AsyncView<T>({ state, loadingLabel, loading, empty, children }: 
     case "error":
       return <Failure {...state} />;
     case "ready":
-      return <motion.div {...presets.fade}>{children(state.value)}</motion.div>;
+      return (
+        <motion.div {...presets.fade} className={fillsHeight ? "h-full" : undefined}>
+          {children(state.value)}
+        </motion.div>
+      );
   }
 }
