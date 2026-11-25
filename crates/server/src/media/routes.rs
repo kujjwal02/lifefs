@@ -4,6 +4,8 @@
 //! erase (decision 87). `GET /media/purge-kept`: the records whose files the desktop kept, for
 //! the Settings list (decision 79).
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
@@ -113,6 +115,10 @@ pub struct CallMediaView {
     pub call_id: Uuid,
     /// The Meet code or the huddle id. With `media_at` it names the call folder's capture.
     pub call_key: String,
+    /// The meeting's title, else the call's. Set by `GET /media/purge-kept` only, and absent
+    /// when the call has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// The end of the capture's last sample: the `at` of the call's media lines.
     #[schema(value_type = String, format = DateTime)]
     pub media_at: CaptureEnd,
@@ -158,6 +164,7 @@ impl From<CallMediaRecord> for CallMediaView {
         Self {
             call_id: record.call_id.as_uuid(),
             call_key: record.call_key,
+            title: None,
             media_at: record.media_at,
             state: record.state,
             manifest,
@@ -361,7 +368,25 @@ pub async fn media_purge_kept(
         return Ok(Json(Vec::new()));
     }
     let records = app.media.media_purge_kept().await.map_err(call_failure)?;
-    Ok(Json(records.into_iter().map(CallMediaView::from).collect()))
+    let call_ids: Vec<CallId> = records.iter().map(|record| record.call_id).collect();
+    let mut titles: HashMap<CallId, String> = app
+        .media
+        .call_titles(&call_ids)
+        .await
+        .map_err(call_failure)?
+        .into_iter()
+        .collect();
+    let views = records
+        .into_iter()
+        .map(|record| {
+            let title = titles.remove(&record.call_id);
+            CallMediaView {
+                title,
+                ..CallMediaView::from(record)
+            }
+        })
+        .collect();
+    Ok(Json(views))
 }
 
 async fn purge_enabled(app: &AppState) -> Result<bool, ApiError> {

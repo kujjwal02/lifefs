@@ -6473,6 +6473,10 @@
                   "erase_due",
                   "erased"
                 ]
+              },
+              "title": {
+                "type": ["string", "null"],
+                "description": "The meeting's title, else the call's. Set by `GET /media/purge-kept` only, and absent\nwhen the call has none."
               }
             }
           }

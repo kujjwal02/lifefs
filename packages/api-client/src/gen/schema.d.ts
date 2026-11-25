@@ -1384,6 +1384,11 @@ export interface components {
             restored_at?: string | null;
             /** @enum {string} */
             state: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
+            /**
+             * @description The meeting's title, else the call's. Set by `GET /media/purge-kept` only, and absent
+             *     when the call has none.
+             */
+            title?: string | null;
         };
         /** @description Where a call is: core's `Call`, tagged by `state`. */
         CallStatus: {
