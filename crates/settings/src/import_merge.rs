@@ -17,11 +17,9 @@ pub enum SettingsField {
     MyName,
     TimeZone,
     GoogleClientId,
-    GoogleAccounts,
     LlmEndpoint,
     LlmGlossary,
     Transcription,
-    DriveAccount,
     DriveRootFolder,
     SlackMinHuddleSeconds,
 }
@@ -34,11 +32,9 @@ impl SettingsField {
             Self::MyName => "my_name",
             Self::TimeZone => "time_zone",
             Self::GoogleClientId => "google.client_id",
-            Self::GoogleAccounts => "google.accounts",
             Self::LlmEndpoint => "llm",
             Self::LlmGlossary => "llm.glossary",
             Self::Transcription => "transcription",
-            Self::DriveAccount => "drive.account",
             Self::DriveRootFolder => "drive.root_folder",
             Self::SlackMinHuddleSeconds => "slack.min_huddle_seconds",
         }
@@ -104,16 +100,10 @@ pub(crate) fn merge(stored: &Settings, imported: &Settings) -> (Settings, Settin
         my_name,
         time_zone,
         notes: _,
-        google: GoogleSettings {
-            client_id,
-            accounts,
-        },
+        google: GoogleSettings { client_id },
         llm,
         transcription,
-        drive: DriveSettings {
-            account,
-            root_folder,
-        },
+        drive: DriveSettings { root_folder },
         slack: SlackSettings { min_huddle_seconds },
         media: _,
     } = imported;
@@ -126,15 +116,9 @@ pub(crate) fn merge(stored: &Settings, imported: &Settings) -> (Settings, Settin
     merge.fill(SettingsField::GoogleClientId, client_id, |s| {
         &mut s.google.client_id
     });
-    merge.fill(SettingsField::GoogleAccounts, accounts, |s| {
-        &mut s.google.accounts
-    });
     merge.fill_llm(llm);
     merge.fill(SettingsField::Transcription, transcription, |s| {
         &mut s.transcription
-    });
-    merge.fill(SettingsField::DriveAccount, account, |s| {
-        &mut s.drive.account
     });
     merge.fill(SettingsField::DriveRootFolder, root_folder, |s| {
         &mut s.drive.root_folder

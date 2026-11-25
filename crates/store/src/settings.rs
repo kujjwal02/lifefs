@@ -62,12 +62,14 @@ impl SettingsRepository for Store {
         )
         .execute(&mut *transaction)
         .await?;
-        // The scopes of a Drive sign-in name its account, so they go with its refresh token.
-        if dropped_secrets.contains(&SecretKind::DriveRefreshToken) {
-            sqlx::query!("DELETE FROM drive_grant_scopes")
-                .execute(&mut *transaction)
-                .await?;
-        }
+        // A grant row says which secret holds the account's token, so it goes with the token.
+        // `token_kind` takes only the refresh token kinds; other kinds match no row.
+        sqlx::query!(
+            "DELETE FROM google_account_grants WHERE token_kind = ANY($1::text[])",
+            &dropped_kinds as &[&str],
+        )
+        .execute(&mut *transaction)
+        .await?;
         transaction.commit().await?;
         Ok(SettingsWrite::Written(SettingsRevision(revision)))
     }

@@ -6,12 +6,13 @@ use lifefs_core::SourceKind;
 use lifefs_source_sdk::{
     Backlog, ObservationSink, PullFault, PullOutcome, Source, SourceError, SourceObservation,
 };
-use oauth2::RefreshToken;
 use serde::{Deserialize, Serialize};
 
 use crate::api::{EVENTS_URL, EventsRequest, events_page};
 use crate::event::{ApiEvent, StoredBody};
 use crate::oauth::OAuthClient;
+use crate::scopes::CALENDAR_EVENTS_READONLY;
+use oauth2::RefreshToken;
 
 /// How far back the first pull reaches, and the most any pull reaches back.
 const MAX_LOOKBACK: SignedDuration = SignedDuration::from_hours(30 * 24);
@@ -35,6 +36,7 @@ pub struct CalendarCursor {
 pub struct GoogleCalendar {
     client: OAuthClient,
     account: String,
+    /// oauth2's type, whose `Debug` redacts the value.
     refresh_token: RefreshToken,
     events_url: String,
 }
@@ -94,7 +96,12 @@ impl Source for GoogleCalendar {
             .and_then(|cursor| cursor.pulled_at.checked_sub(OVERLAP_LOOKBACK).ok())
             .map_or(earliest, |from| from.max(earliest));
         let time_max = now.saturating_add(LOOKAHEAD).unwrap_or(now);
-        let access_token = self.client.access_token(&self.refresh_token).await?;
+        // The account's token may also open Drive; the calendar reads get a token for events only.
+        let access_token = self
+            .client
+            .narrowed_access_token(self.refresh_token.secret(), CALENDAR_EVENTS_READONLY)
+            .await?
+            .access_token;
         let mut page_token: Option<String> = None;
         for _ in 0..MAX_PAGES {
             let request = EventsRequest {

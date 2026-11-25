@@ -35,7 +35,7 @@ pub use document::{
 };
 pub use import_merge::{FieldImport, SettingsField, SettingsImport};
 pub use key_file::SecretKey;
-pub use mc_import::{McDesktopSwitches, McSettings};
+pub use mc_import::{McDesktopSwitches, McGoogleAccounts, McSettings};
 pub use media::{MediaRetention, MediaRetentionError, MediaSettings};
 pub use notes::{DEFAULT_NOTES_FOLDER, NoteFileName, NotesSettings};
 pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};

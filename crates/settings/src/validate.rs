@@ -61,12 +61,6 @@ impl Settings {
         self.llm.validate()?;
         self.transcription.validate()?;
         self.drive.validate()?;
-        if self.media.archive_enabled && self.drive.account.is_none() {
-            return Err(invalid(
-                "media.archive_enabled",
-                "needs drive.account: sign in to Drive before the archive is turned on",
-            ));
-        }
         Ok(())
     }
 }
@@ -80,15 +74,6 @@ impl GoogleSettings {
                 "google.client_id",
                 format!("must end in {GOOGLE_CLIENT_ID_SUFFIX:?}"),
             ));
-        }
-        for (index, email) in self.accounts.iter().enumerate() {
-            let earlier = self.accounts.get(..index).unwrap_or_default();
-            if !email.contains('@') || earlier.contains(email) {
-                return Err(invalid(
-                    "google.accounts",
-                    format!("entry {index} is not an email address or is listed twice"),
-                ));
-            }
         }
         Ok(())
     }
@@ -224,11 +209,6 @@ impl TranscriptionSettings {
 
 impl DriveSettings {
     fn validate(&self) -> Result<(), SettingsError> {
-        if let Some(email) = &self.account
-            && !email.contains('@')
-        {
-            return Err(invalid("drive.account", "must be an email address"));
-        }
         // Drive takes a '/' as part of one name, but the user would read it as a nested path.
         if self.root_folder.trim().is_empty() || self.root_folder.contains('/') {
             return Err(invalid(

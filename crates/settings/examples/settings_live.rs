@@ -257,12 +257,12 @@ fn describe_mc(mc: &McSettings) -> anyhow::Result<()> {
             .transcription
             .provider
             .map(TranscriptionProvider::as_str),
-        settings.google.accounts.len(),
+        mc.google_accounts.calendar.len(),
         settings.google.client_id.is_some()
     ))?;
     say(&format!(
         "drive account set {}, root_folder {:?}, slack.min_huddle_seconds {}",
-        settings.drive.account.is_some(),
+        mc.google_accounts.drive.is_some(),
         settings.drive.root_folder,
         settings.slack.min_huddle_seconds
     ))?;

@@ -21,7 +21,6 @@
 //! record, and the desktop's `media_erased` line moves it to `Erased`. [`LocalFiles`] reads the
 //! times that belong to each state, so no reader compares a state with a null time.
 
-mod drive_connection;
 mod erase;
 mod lines;
 mod local_files;
@@ -39,7 +38,6 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-pub use drive_connection::{DriveConnection, DriveConnectionWrite};
 pub use erase::MediaErase;
 pub(crate) use lines::apply_line_in;
 pub use purge_mark::PurgeSweep;
