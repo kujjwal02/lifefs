@@ -47,15 +47,30 @@ function isApproximate(verdict: CiteVerdict): boolean {
   }
 }
 
+/** Compares text ignoring case only, so a match never needs a lowercased copy of the line. */
+const caseless = new Intl.Collator(undefined, { sensitivity: "accent", usage: "search" });
+
+/**
+ * Where `quote` starts in `text`, ignoring case, or -1. Each window is a slice of `text` as
+ * it is: `toLowerCase` changes the length of some characters ("İ"), so its indexes drift.
+ */
+function quoteStart(text: string, quote: string): number {
+  for (let start = 0; start + quote.length <= text.length; start += 1) {
+    if (caseless.compare(text.slice(start, start + quote.length), quote) === 0) return start;
+  }
+  return -1;
+}
+
 /** The line with the quote marked. A quote the line does not hold shows the line as it is. */
 function MarkedLine({ text, quote }: { readonly text: string; readonly quote: string }) {
-  const start = text.toLowerCase().indexOf(quote.toLowerCase());
-  if (start < 0 || quote === "") return <>{text}</>;
+  if (quote === "") return <>{text}</>;
+  const start = quoteStart(text, quote);
+  if (start < 0) return <>{text}</>;
   const end = start + quote.length;
   return (
     <>
       {text.slice(0, start)}
-      <mark className="rounded-[3px] bg-accent-soft px-0.5 text-ink">{text.slice(start, end)}</mark>
+      <mark className="rounded-sm bg-accent-soft px-0.5 text-ink">{text.slice(start, end)}</mark>
       {text.slice(end)}
     </>
   );
@@ -66,7 +81,7 @@ function CitePreview({ cite, clock }: { readonly cite: CiteView; readonly clock:
   const line = lineOf(cite.seq);
   const quoted: ReactNode =
     line === undefined ? (
-      <mark className="rounded-[3px] bg-accent-soft px-0.5 text-ink">{cite.quote}</mark>
+      <mark className="rounded-sm bg-accent-soft px-0.5 text-ink">{cite.quote}</mark>
     ) : (
       <MarkedLine text={line.text} quote={cite.quote} />
     );
@@ -100,7 +115,7 @@ function CitationChip({ cite }: { readonly cite: CiteView }) {
           onCite({ seq: cite.seq, startMs: cite.start_ms });
         }}
         className={cn(
-          "h-4.5 rounded-[5px] border border-transparent bg-tint px-1.5 font-mono text-caption leading-none text-muted tabular-nums",
+          "h-4.5 rounded-sm border border-transparent bg-tint px-1.5 font-mono text-caption leading-none text-muted tabular-nums",
           "transition-colors duration-(--duration-press) motion-reduce:transition-none",
           "hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent",
           isApproximate(cite.verdict) && "border-dashed border-control",

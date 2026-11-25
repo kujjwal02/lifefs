@@ -2,7 +2,7 @@ import { AsyncView, Skeleton } from "@lifefs/ui";
 import { useMemo } from "react";
 import { filledState } from "../../server/queries";
 import { useMeetingNotes } from "../client/note-queries";
-import { useWholeTranscript } from "../client/queries";
+import type { WholeTranscript } from "../client/queries";
 import type { TranscriptLine } from "../client/schema";
 import { type CallLines, CallLinesProvider } from "./citation-chip";
 import type { CiteTarget } from "./cite-target";
@@ -13,11 +13,13 @@ import { speakerColours } from "./speaker-colours";
 const noLines: readonly TranscriptLine[] = [];
 
 /**
- * The call's lines for chips and owner colours. The page already reads the transcript, so this
- * reuses its cache; until it loads, chips show their quote alone and owners are neutral.
+ * The call's lines for chips and owner colours, from the transcript the page reads. Until it
+ * loads, chips show their quote alone and owners are neutral.
  */
-function useCallLinesOf(meetingId: string, onCite: (cite: CiteTarget) => void): CallLines {
-  const transcript = useWholeTranscript(meetingId);
+function useCallLinesOf(
+  transcript: WholeTranscript,
+  onCite: (cite: CiteTarget) => void,
+): CallLines {
   const lines =
     transcript.status === "reading" || transcript.status === "complete"
       ? transcript.lines
@@ -45,13 +47,15 @@ function NotesLoading() {
  */
 export function NotePane({
   meetingId,
+  transcript,
   onCite,
 }: {
   readonly meetingId: string;
+  readonly transcript: WholeTranscript;
   readonly onCite: (cite: CiteTarget) => void;
 }) {
   const notes = useMeetingNotes(meetingId);
-  const callLines = useCallLinesOf(meetingId, onCite);
+  const callLines = useCallLinesOf(transcript, onCite);
   return (
     <CallLinesProvider value={callLines}>
       <div className="pb-6">

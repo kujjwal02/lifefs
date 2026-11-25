@@ -1,5 +1,6 @@
 import { AsyncView, Button, Skeleton } from "@lifefs/ui";
 import { useId, useState } from "react";
+import { istDayClock } from "../../format";
 import { asyncState, filledState } from "../../server/queries";
 import { useOwnerNotes } from "../client/note-queries";
 import { useNote } from "../client/queries";
@@ -18,6 +19,16 @@ type FocusOnOpen = "keep" | "edit_button";
 type OwnerNotesEditing =
   | { readonly mode: "reading"; readonly focus: FocusOnOpen }
   | ({ readonly mode: "editing" } & OwnerNotesDraft);
+
+/** When the owner last saved, in IST; nothing for notes never saved. */
+function SavedAt({ notes }: { readonly notes: OwnerNotesState }) {
+  switch (notes.kind) {
+    case "blank":
+      return null;
+    case "written":
+      return <p className="text-caption text-muted">Saved {istDayClock(notes.written_at)}</p>;
+  }
+}
 
 /** The saved markdown, or `null` when there is none to show: never saved, or saved blank. */
 function shownMarkdown(notes: OwnerNotesState): string | null {
@@ -42,6 +53,7 @@ function OwnerNotesReading({
   const markdown = shownMarkdown(notes);
   return (
     <div className="flex flex-col items-start gap-3">
+      <SavedAt notes={notes} />
       {markdown === null ? (
         <p className="text-body text-muted italic">Notes you write about this call show here.</p>
       ) : (
@@ -54,22 +66,31 @@ function OwnerNotesReading({
   );
 }
 
-/** The rendered note file the owner edited before typed notes, read once the disclosure opens. */
-function EarlierNote({ meetingId }: { readonly meetingId: string }) {
+/** The vault note as it stands now, read once the disclosure opens. */
+function VaultNote({ meetingId }: { readonly meetingId: string }) {
   const note = useNote(meetingId);
   return (
     <AsyncView
       state={asyncState(note, (read) => read === null)}
-      loadingLabel="Reading your earlier edits"
-      empty={{ title: "No earlier note", children: "The earlier note is no longer stored." }}
+      loadingLabel="Reading the vault note"
+      empty={{ title: "No vault note", children: "The vault note is no longer stored." }}
     >
       {(read) => (read === null ? null : <NoteMarkdown markdown={read.markdown} />)}
     </AsyncView>
   );
 }
 
-/** Mounts the earlier note only when opened, so a closed disclosure reads nothing. */
-function EarlierEdits({ meetingId }: { readonly meetingId: string }) {
+/**
+ * The vault note the owner edited before typed notes, read-only. It mounts only when opened, so
+ * a closed disclosure reads nothing.
+ */
+function EarlierVaultNote({
+  meetingId,
+  editCount,
+}: {
+  readonly meetingId: string;
+  readonly editCount: number;
+}) {
   const [disclosure, setDisclosure] = useState<"closed" | "open">("closed");
   return (
     <details
@@ -85,10 +106,10 @@ function EarlierEdits({ meetingId }: { readonly meetingId: string }) {
         <span aria-hidden className="hidden w-3 group-open:inline-block">
           ▾
         </span>
-        Your edits to the earlier note
+        Vault note, with your {String(editCount)} earlier {editCount === 1 ? "edit" : "edits"}
       </summary>
       <div className="mt-2">
-        {disclosure === "open" ? <EarlierNote meetingId={meetingId} /> : null}
+        {disclosure === "open" ? <VaultNote meetingId={meetingId} /> : null}
       </div>
     </details>
   );
@@ -148,7 +169,9 @@ export function OwnerNotes({ meetingId }: { readonly meetingId: string }) {
         {(view) => (
           <>
             <OwnerNotesBody meetingId={meetingId} view={view} />
-            {view.earlier_note_edit_count > 0 ? <EarlierEdits meetingId={meetingId} /> : null}
+            {view.earlier_note_edit_count > 0 ? (
+              <EarlierVaultNote meetingId={meetingId} editCount={view.earlier_note_edit_count} />
+            ) : null}
           </>
         )}
       </AsyncView>

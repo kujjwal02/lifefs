@@ -95,7 +95,7 @@ export function MeetingTabs({
       panelClassName={edgePanelClass}
       panels={{
         transcript: <TranscriptPane transcript={transcript} player={player} />,
-        note: <NotePane meetingId={meetingId} onCite={onCite} />,
+        note: <NotePane meetingId={meetingId} transcript={transcript} onCite={onCite} />,
         speakers: <SpeakersPanel meetingId={meetingId} />,
       }}
     />

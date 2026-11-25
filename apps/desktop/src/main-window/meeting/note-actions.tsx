@@ -42,7 +42,7 @@ function OwnerAvatar({ group }: { readonly group: OwnerGroup }) {
         <span
           aria-hidden
           className={cn(
-            "grid size-4.5 place-items-center rounded-full text-[0.6875rem] leading-none font-bold text-surface",
+            "grid size-4.5 place-items-center rounded-full text-caption leading-none font-bold text-surface",
             colourOfName(colours, group.name).fill,
           )}
         >
