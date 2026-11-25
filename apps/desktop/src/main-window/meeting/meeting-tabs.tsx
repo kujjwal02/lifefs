@@ -51,7 +51,14 @@ export function MeetingTabs({
             scroller={transcriptScroller}
           />
         ),
-        note: <NotePane meetingId={meetingId} />,
+        note: (
+          <NotePane
+            meetingId={meetingId}
+            onCite={() => {
+              onTab("transcript");
+            }}
+          />
+        ),
         speakers: <SpeakersPanel meetingId={meetingId} />,
       }}
     />

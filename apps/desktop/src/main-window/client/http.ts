@@ -102,7 +102,39 @@ function deletionRoutes(): Pick<LibraryApi, "deleteMeeting" | "restoreMeeting"> 
   };
 }
 
-function noteRoutes(): Pick<LibraryApi, "note" | "editNote" | "exportNote"> {
+/** The typed notes and the owner's own notes. Their views are the screen types as they are. */
+function notesRoutes(): Pick<LibraryApi, "meetingNotes" | "ownerNotes" | "saveOwnerNotes"> {
+  const meeting = meetingPath;
+  return {
+    meetingNotes: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      return replyOf(
+        client.GET("/meetings/{meeting_id}/notes", { params, signal: signal ?? null }),
+      );
+    },
+    ownerNotes: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      return replyOf(
+        client.GET("/meetings/{meeting_id}/owner-notes", { params, signal: signal ?? null }),
+      );
+    },
+    saveOwnerNotes: async ({ meetingId, expectedRevision, markdown }, signal) => {
+      const client = await lifefsClient();
+      const body = { expected_revision: expectedRevision, markdown };
+      const params = meeting(meetingId);
+      const sent = client.POST("/meetings/{meeting_id}/owner-notes", {
+        params,
+        body,
+        signal: signal ?? null,
+      });
+      return replyOf(sent);
+    },
+  };
+}
+
+function noteRoutes(): Pick<LibraryApi, "note" | "exportNote"> {
   const meeting = meetingPath;
   return {
     note: async ({ meetingId }, signal) => {
@@ -113,17 +145,6 @@ function noteRoutes(): Pick<LibraryApi, "note" | "editNote" | "exportNote"> {
           client.GET("/meetings/{meeting_id}/note", { params, signal: signal ?? null }),
         ),
       );
-    },
-    editNote: async ({ meetingId, expectedRevision, oldText, newText }, signal) => {
-      const client = await lifefsClient();
-      const body = { expected_revision: expectedRevision, old_text: oldText, new_text: newText };
-      const params = meeting(meetingId);
-      const sent = client.POST("/meetings/{meeting_id}/note/edits", {
-        params,
-        body,
-        signal: signal ?? null,
-      });
-      return noteOf(await replyOf(sent));
     },
     exportNote: async ({ meetingId }, signal) => {
       const client = await lifefsClient();
@@ -155,13 +176,15 @@ function chatRoutes(): Pick<LibraryApi, "createChat" | "cancelTurn"> {
   };
 }
 
-function peopleRoutes(): Omit<
-  LibraryApi,
+/** The operations the other route groups serve. */
+type OtherRoutes =
   | keyof ReturnType<typeof meetingRoutes>
   | keyof ReturnType<typeof deletionRoutes>
   | keyof ReturnType<typeof noteRoutes>
-  | keyof ReturnType<typeof chatRoutes>
-> {
+  | keyof ReturnType<typeof notesRoutes>
+  | keyof ReturnType<typeof chatRoutes>;
+
+function peopleRoutes(): Omit<LibraryApi, OtherRoutes> {
   return {
     people: async (_params, signal) => {
       const client = await lifefsClient();
@@ -246,6 +269,7 @@ export function httpLibraryClient(): LibraryClient {
       ...meetingRoutes(),
       ...deletionRoutes(),
       ...noteRoutes(),
+      ...notesRoutes(),
       ...peopleRoutes(),
       ...chatRoutes(),
     },

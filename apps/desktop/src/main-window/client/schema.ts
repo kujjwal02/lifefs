@@ -167,3 +167,20 @@ export interface ImportedRecording {
   readonly on_mac: MediaManifest;
   readonly drive_copies: readonly DriveCopy[];
 }
+
+// The notes read model and the owner's notes, as the server sends them.
+export type CiteView = Schemas["CiteView"];
+export type CiteVerdict = Schemas["CiteVerdict"];
+export type CommitmentView = Schemas["CommitmentView"];
+export type CommitmentStrength = Schemas["CommitmentStrengthView"];
+export type ActionItemView = Schemas["ActionItemView"];
+export type DecisionView = Schemas["DecisionView"];
+export type OpenQuestionView = Schemas["OpenQuestionView"];
+export type CaptionFixView = Schemas["CaptionFixView"];
+export type NotesBody = Schemas["NotesBody"];
+export type QuoteTally = Schemas["QuoteTally"];
+export type NotesFailure = Schemas["NotesFailure"];
+export type NotesState = Schemas["NotesState"];
+export type NotesView = Schemas["NotesView"];
+export type OwnerNotesState = Schemas["OwnerNotesState"];
+export type OwnerNotesView = Schemas["OwnerNotesView"];
