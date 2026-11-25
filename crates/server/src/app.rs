@@ -378,7 +378,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(ask_routes())
         .merge(people_routes())
         .merge(library_routes())
-        .merge(crate::routes::google_accounts::routes())
+        .merge(crate::routes::google_routes::routes())
 }
 
 /// The served router.

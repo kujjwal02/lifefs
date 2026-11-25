@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_accounts SET calendar_use = $2 WHERE email = $1 AND calendar_use = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bfdfa4346ab054d9ee576986634a10ed4b67e09e7fb416c8eec797d07c05464a"
+}

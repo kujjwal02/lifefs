@@ -101,7 +101,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
             account: "you@example.com",
             connection: { state: "needs_auth", problem: "revoked", since: minutesAgo(180) },
           }
-        : { drive: "not_checked" },
+        : { drive: "not_checked", account: "you@example.com" },
     // A grant from before drive.readonly, so Settings shows the playback row.
     driveStreamAccess: () => (isPopulated ? "needs_sign_in" : "granted"),
     keptRecordings: () => (isPopulated ? populatedKept() : []),

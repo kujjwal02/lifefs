@@ -173,32 +173,25 @@ fn source_health(connections: &[(ConnectionKey, StoredConnection)]) -> Vec<Sourc
     let mut sources: Vec<SourceHealthView> = Vec::new();
     for (key, stored) in connections {
         let connection = ConnectionName::of(ConnectionStatus::from(stored.state));
-        let index = sources
-            .iter()
-            .position(|view| view.source == key.kind)
-            .unwrap_or_else(|| {
-                sources.push(SourceHealthView {
-                    source: key.kind,
-                    connection,
-                    last_synced_at: stored.last_success_at,
-                    accounts: Vec::new(),
-                });
-                sources.len() - 1
+        let account = (!key.account.is_empty()).then(|| AccountHealthView {
+            account: key.account.clone(),
+            connection,
+            last_synced_at: stored.last_success_at,
+        });
+        let Some(view) = sources.iter_mut().find(|view| view.source == key.kind) else {
+            sources.push(SourceHealthView {
+                source: key.kind,
+                connection,
+                last_synced_at: stored.last_success_at,
+                accounts: account.into_iter().collect(),
             });
-        let Some(view) = sources.get_mut(index) else {
             continue;
         };
         if connection.severity() > view.connection.severity() {
             view.connection = connection;
         }
         view.last_synced_at = view.last_synced_at.max(stored.last_success_at);
-        if !key.account.is_empty() {
-            view.accounts.push(AccountHealthView {
-                account: key.account.clone(),
-                connection,
-                last_synced_at: stored.last_success_at,
-            });
-        }
+        view.accounts.extend(account);
     }
     sources
 }

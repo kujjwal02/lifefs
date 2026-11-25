@@ -1234,7 +1234,7 @@ export interface components {
             email: string;
             /** @enum {string} */
             outcome: "needs_sign_in";
-            uses: string[];
+            uses: ("calendar" | "drive_playback")[];
         };
         /** @description One account's connection of a source, such as one Google account's calendar. */
         AccountHealthView: {
@@ -1745,13 +1745,14 @@ export interface components {
          */
         DriveConnectionReply: {
             /** @enum {string} */
+            drive: "no_keeper";
+        } | {
+            account: string;
+            /** @enum {string} */
             drive: "not_checked";
         } | {
-            /**
-             * @description The account that keeps recordings. Absent when no account keeps them, and then the
-             *     connection is `needs_auth` with `not_signed_in`.
-             */
-            account?: string | null;
+            /** @description The account that keeps recordings. */
+            account: string;
             connection: components["schemas"]["ConnectionStatus"];
             /** @enum {string} */
             drive: "known";
@@ -2421,7 +2422,7 @@ export interface components {
          * @description Why a sign-in ended without an account.
          * @enum {string}
          */
-        RefusalReasonView: "denied" | "google_error" | "token_exchange_failed" | "no_refresh_token" | "email_unreadable" | "not_stored";
+        RefusalReasonView: "denied" | "google_error" | "token_exchange_failed" | "no_refresh_token" | "email_unreadable" | "not_stored" | "client_changed";
         /**
          * @description Whether to keep the speaker's voice so later calls can name the person.
          * @enum {string}
@@ -2439,7 +2440,7 @@ export interface components {
          * @description How the revoke at Google went.
          * @enum {string}
          */
-        RevokeView: "revoked" | "already_invalid" | "no_token" | "unreachable";
+        RevokeView: "revoked" | "already_invalid" | "no_token" | "client_not_set" | "google_failed";
         SearchHitView: {
             /** @description Matches in `snippet` as `[start, end)` Unicode scalar offsets. */
             highlights: number[][];
@@ -2507,8 +2508,7 @@ export interface components {
         SignInInput: {
             /** @description An email Google's account chooser opens on. Without it Google shows the chooser. */
             login_hint?: string | null;
-            /** @description One or more of `calendar`, `drive_playback`. Each asked use is switched on. */
-            uses: string[];
+            uses: ("calendar" | "drive_playback")[];
         };
         /** @description One sign-in's state. */
         SignInStateView: {

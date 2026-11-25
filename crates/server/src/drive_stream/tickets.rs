@@ -149,6 +149,18 @@ impl StreamTickets {
             .retain(|_hash, entry| entry.binding.meeting != meeting);
     }
 
+    /// Ends every ticket `account` read, so a removed account or one with Drive playback off
+    /// stops streaming at its next `Range`.
+    pub fn revoke_account(&self, account: &str) {
+        self.lock()
+            .retain(|_hash, entry| !entry.source.account.eq_ignore_ascii_case(account));
+    }
+
+    /// Ends every ticket, as an OAuth client change does.
+    pub fn revoke_all(&self) {
+        self.lock().clear();
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<TicketHash, TicketEntry>> {
         // Each write leaves the map whole, so a panic elsewhere leaves nothing half-done.
         self.entries.lock().unwrap_or_else(PoisonError::into_inner)

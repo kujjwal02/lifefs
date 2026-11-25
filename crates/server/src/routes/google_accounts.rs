@@ -10,99 +10,33 @@ use axum::http::StatusCode;
 use jiff::Timestamp;
 use lifefs_core::{GoogleUse, RecordingsKeeper, UseSwitch};
 use lifefs_google_accounts::uses::{UseHealth, use_of};
-use lifefs_google_accounts::{
-    AccountChange, AccountHealth, AccountsError, Removal, RevokeOutcome, SignInNeeded,
-};
+use lifefs_google_accounts::{AccountChange, AccountHealth, Removal, RevokeOutcome, SignInNeeded};
 use lifefs_store::google_accounts::MatchOrderWrite;
 use serde::{Deserialize, Serialize};
+use utoipa::openapi::schema::ArrayBuilder;
 use utoipa::openapi::{RefOr, Schema};
 use utoipa::{IntoParams, ToSchema};
 
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
-
 use super::closed_set_schema;
-use super::google_sign_in;
+use super::google_routes::{accounts_failure, parse_use};
 use super::sources::{AuthProblemView, ConnectionStatus};
-use crate::access::{ApiRoute, GoogleRoute};
 use crate::api_error::{ApiError, ErrorCode, body_refused, path_refused};
-use crate::app::{AppState, guarded};
-
-/// The OAuth client, sign-in and account routes, each behind its own guard.
-pub(crate) fn routes() -> OpenApiRouter<AppState> {
-    let route = |route, handler| guarded(ApiRoute::Google(route), handler);
-    OpenApiRouter::new()
-        .merge(route(
-            GoogleRoute::GetOAuthClient,
-            routes!(google_sign_in::get_oauth_client),
-        ))
-        .merge(route(
-            GoogleRoute::PutOAuthClient,
-            routes!(google_sign_in::put_oauth_client),
-        ))
-        .merge(route(
-            GoogleRoute::StartSignIn,
-            routes!(google_sign_in::start_sign_in),
-        ))
-        .merge(route(
-            GoogleRoute::SignInState,
-            routes!(google_sign_in::sign_in_state),
-        ))
-        .merge(route(GoogleRoute::ListAccounts, routes!(list_accounts)))
-        .merge(route(GoogleRoute::SetAccountUse, routes!(set_account_use)))
-        .merge(route(GoogleRoute::SetMatchOrder, routes!(set_match_order)))
-        .merge(route(GoogleRoute::RemoveAccount, routes!(remove_account)))
-        .merge(route(
-            GoogleRoute::SetRecordingsKeeper,
-            routes!(set_recordings_keeper),
-        ))
-}
+use crate::app::AppState;
 
 fn google_use_schema() -> RefOr<Schema> {
     closed_set_schema::<GoogleUse>()
 }
 
+/// A list of Google uses, each one of the closed set.
+pub(super) fn google_uses_schema() -> RefOr<Schema> {
+    ArrayBuilder::new()
+        .items(closed_set_schema::<GoogleUse>())
+        .build()
+        .into()
+}
+
 fn use_switch_schema() -> RefOr<Schema> {
     closed_set_schema::<UseSwitch>()
-}
-
-/// Parses a use name, with an error that lists the valid names.
-pub(crate) fn parse_use(text: &str) -> Result<GoogleUse, ApiError> {
-    text.parse::<GoogleUse>()
-        .map_err(|unknown| ApiError::new(ErrorCode::InvalidParams, unknown.to_string()))
-}
-
-/// The reply for a failed accounts call. The log names the kind; no reply holds an email.
-pub(crate) fn accounts_failure(error: AccountsError) -> ApiError {
-    tracing::warn!(error.kind = error.kind(), "google accounts call failed");
-    match error {
-        AccountsError::ClientNotSet => ApiError::new(
-            ErrorCode::Conflict,
-            "The Google OAuth client id or secret is not set.",
-        ),
-        AccountsError::Client(_) => ApiError::new(
-            ErrorCode::Conflict,
-            "The stored Google OAuth client is not valid. Store it again.",
-        ),
-        AccountsError::Listen => ApiError::new(
-            ErrorCode::Unavailable,
-            "No port on 127.0.0.1 could take Google's redirect.",
-        ),
-        AccountsError::Store(_) => {
-            ApiError::new(ErrorCode::Unavailable, "The database cannot be reached.")
-        }
-        AccountsError::Settings(lifefs_settings::SettingsError::Invalid { field, reason }) => {
-            ApiError::new(ErrorCode::InvalidParams, format!("{field}: {reason}"))
-        }
-        AccountsError::Settings(lifefs_settings::SettingsError::StaleWrite) => ApiError::new(
-            ErrorCode::Conflict,
-            "The settings changed while saving. Try again.",
-        ),
-        AccountsError::Settings(_) => ApiError::new(
-            ErrorCode::Internal,
-            "The settings store failed. The server log has the kind.",
-        ),
-    }
 }
 
 /// One use's health on one account.
@@ -225,7 +159,7 @@ pub enum AccountChangeView {
     /// `POST /google/sign-ins` with `login_hint` = `email` and `uses`.
     NeedsSignIn {
         email: String,
-        #[schema(value_type = Vec<String>)]
+        #[schema(schema_with = google_uses_schema)]
         uses: Vec<GoogleUse>,
     },
 }
@@ -303,6 +237,9 @@ pub async fn set_account_use(
         .set_use(&path.email, google_use, switch)
         .await
         .map_err(accounts_failure)?;
+    if google_use == GoogleUse::DrivePlayback && switch == UseSwitch::Off {
+        app.drive_stream.forget_account(&path.email);
+    }
     change_view(change).map(Json)
 }
 
@@ -356,9 +293,12 @@ pub enum RevokeView {
     AlreadyInvalid,
     /// No refresh token was stored.
     NoToken,
-    /// Google could not be reached. The token is deleted here; the owner can revoke it at
-    /// myaccount.google.com/connections.
-    Unreachable,
+    /// No OAuth client is stored, so nothing asked Google. The token is deleted here; the owner
+    /// can revoke it at myaccount.google.com/connections.
+    ClientNotSet,
+    /// Google could not be reached, or refused. The token is deleted here; the owner can revoke
+    /// it at myaccount.google.com/connections.
+    GoogleFailed,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -396,12 +336,14 @@ pub async fn remove_account(
         .await
         .map_err(accounts_failure)?
         .ok_or_else(unknown_account)?;
+    app.drive_stream.forget_account(&path.email);
     Ok(Json(RemovedAccountView {
         revoke: match revoke {
             RevokeOutcome::Revoked => RevokeView::Revoked,
             RevokeOutcome::AlreadyInvalid => RevokeView::AlreadyInvalid,
             RevokeOutcome::NoToken => RevokeView::NoToken,
-            RevokeOutcome::Unreachable => RevokeView::Unreachable,
+            RevokeOutcome::ClientNotSet => RevokeView::ClientNotSet,
+            RevokeOutcome::GoogleFailed => RevokeView::GoogleFailed,
         },
         recordings_keeper: keeper.into(),
     }))

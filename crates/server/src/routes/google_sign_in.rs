@@ -17,7 +17,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::checked_key;
-use super::google_accounts::{accounts_failure, parse_use};
+use super::google_accounts::google_uses_schema;
+use super::google_routes::{accounts_failure, parse_use};
 use crate::api_error::{ApiError, ErrorCode, body_refused, path_refused};
 use crate::app::AppState;
 
@@ -120,7 +121,13 @@ pub async fn put_oauth_client(
         .map_err(accounts_failure)?;
     Ok(Json(match change {
         ClientChange::SameClient => OAuthClientChangeView::SameClient,
-        ClientChange::NewClient => OAuthClientChangeView::NewClient,
+        ClientChange::NewClient => {
+            // Every token is gone: a waiting sign-in on the old client and every cached Drive
+            // access token stop too.
+            app.sign_ins.stop();
+            app.drive_stream.forget_every_account();
+            OAuthClientChangeView::NewClient
+        }
     }))
 }
 
@@ -129,7 +136,7 @@ pub async fn put_oauth_client(
 #[serde(deny_unknown_fields)]
 pub struct SignInInput {
     /// One or more of `calendar`, `drive_playback`. Each asked use is switched on.
-    #[schema(value_type = Vec<String>)]
+    #[schema(schema_with = google_uses_schema)]
     pub uses: Vec<String>,
     /// An email Google's account chooser opens on. Without it Google shows the chooser.
     pub login_hint: Option<String>,
@@ -223,6 +230,8 @@ pub enum RefusalReasonView {
     NoRefreshToken,
     EmailUnreadable,
     NotStored,
+    /// The OAuth client changed while the owner was on Google's page. Sign in again.
+    ClientChanged,
 }
 
 /// One sign-in's state.
@@ -292,5 +301,6 @@ const fn refusal_view(reason: RefusalReason) -> RefusalReasonView {
         RefusalReason::NoRefreshToken => RefusalReasonView::NoRefreshToken,
         RefusalReason::EmailUnreadable => RefusalReasonView::EmailUnreadable,
         RefusalReason::NotStored => RefusalReasonView::NotStored,
+        RefusalReason::ClientChanged => RefusalReasonView::ClientChanged,
     }
 }

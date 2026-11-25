@@ -61,6 +61,20 @@ impl DriveStream {
         }
     }
 
+    /// Ends the streams `account` reads and drops its Drive clients: the account was removed or
+    /// its Drive playback switched off.
+    pub fn forget_account(&self, account: &str) {
+        self.tickets.revoke_account(account);
+        self.readers.forget_account(account);
+    }
+
+    /// Ends every stream and drops every Drive client: the OAuth client changed, so every token
+    /// is gone.
+    pub fn forget_every_account(&self) {
+        self.tickets.revoke_all();
+        self.readers.forget_all();
+    }
+
     /// Ends the stream of every file of a deleted meeting.
     pub fn revoke_meeting(&self, meeting: MeetingId) {
         self.tickets.revoke_meeting(meeting);

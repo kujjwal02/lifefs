@@ -6197,7 +6197,8 @@
               "uses": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": ["calendar", "drive_playback"]
                 }
               }
             }
@@ -7521,9 +7522,23 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "No Drive token was asked for the account yet.",
+            "description": "No account keeps recordings, so the archive has no Drive to copy to.",
             "required": ["drive"],
             "properties": {
+              "drive": {
+                "type": "string",
+                "enum": ["no_keeper"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "No Drive token was asked for the account that keeps recordings yet.",
+            "required": ["account", "drive"],
+            "properties": {
+              "account": {
+                "type": "string"
+              },
               "drive": {
                 "type": "string",
                 "enum": ["not_checked"]
@@ -7532,11 +7547,11 @@
           },
           {
             "type": "object",
-            "required": ["connection", "drive"],
+            "required": ["account", "connection", "drive"],
             "properties": {
               "account": {
-                "type": ["string", "null"],
-                "description": "The account that keeps recordings. Absent when no account keeps them, and then the\nconnection is `needs_auth` with `not_signed_in`."
+                "type": "string",
+                "description": "The account that keeps recordings."
               },
               "connection": {
                 "$ref": "#/components/schemas/ConnectionStatus"
@@ -9183,7 +9198,8 @@
           "token_exchange_failed",
           "no_refresh_token",
           "email_unreadable",
-          "not_stored"
+          "not_stored",
+          "client_changed"
         ]
       },
       "RememberVoiceChoice": {
@@ -9207,7 +9223,7 @@
       "RevokeView": {
         "type": "string",
         "description": "How the revoke at Google went.",
-        "enum": ["revoked", "already_invalid", "no_token", "unreachable"]
+        "enum": ["revoked", "already_invalid", "no_token", "client_not_set", "google_failed"]
       },
       "SearchHitView": {
         "type": "object",
@@ -9395,9 +9411,9 @@
           "uses": {
             "type": "array",
             "items": {
-              "type": "string"
-            },
-            "description": "One or more of `calendar`, `drive_playback`. Each asked use is switched on."
+              "type": "string",
+              "enum": ["calendar", "drive_playback"]
+            }
           }
         },
         "additionalProperties": false

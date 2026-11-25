@@ -25,7 +25,7 @@ use lifefs_source_sdk::SourceError;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::google_accounts::accounts_failure;
+use super::google_routes::accounts_failure;
 use super::sources::ConnectionStatus;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
@@ -255,13 +255,13 @@ fn log_drive_unrecorded(kind: &'static str) {
 #[derive(Serialize, ToSchema)]
 #[serde(tag = "drive", rename_all = "snake_case")]
 pub enum DriveConnectionReply {
-    /// No Drive token was asked for the account yet.
-    NotChecked,
+    /// No account keeps recordings, so the archive has no Drive to copy to.
+    NoKeeper,
+    /// No Drive token was asked for the account that keeps recordings yet.
+    NotChecked { account: String },
     Known {
-        /// The account that keeps recordings. Absent when no account keeps them, and then the
-        /// connection is `needs_auth` with `not_signed_in`.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        account: Option<String>,
+        /// The account that keeps recordings.
+        account: String,
         connection: ConnectionStatus,
     },
 }
@@ -288,14 +288,7 @@ pub async fn drive_connection(
         .await
         .map_err(accounts_failure)?;
     let RecordingsKeeper::Account(account) = keeper else {
-        return Ok(Json(DriveConnectionReply::Known {
-            account: None,
-            connection: SourceConnection::NeedsAuth {
-                problem: AuthProblem::NotSignedIn,
-                since: Timestamp::now(),
-            }
-            .into(),
-        }));
+        return Ok(Json(DriveConnectionReply::NoKeeper));
     };
     let connection = app
         .google
@@ -304,10 +297,10 @@ pub async fn drive_connection(
         .map_err(accounts_failure)?;
     Ok(Json(match connection {
         Some(connection) => DriveConnectionReply::Known {
-            account: Some(account),
+            account,
             connection: connection.into(),
         },
-        None => DriveConnectionReply::NotChecked,
+        None => DriveConnectionReply::NotChecked { account },
     }))
 }
 

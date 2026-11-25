@@ -26,7 +26,7 @@ use utoipa::ToSchema;
 
 use crate::api_error::{ApiError, ErrorCode};
 use crate::routes::drive_token::{TokenRefusal, auth_lost, record, recorded_token};
-use crate::routes::google_accounts::accounts_failure;
+use crate::routes::google_routes::accounts_failure;
 
 /// A token narrowed to `scope`, with no write to the Drive connection: a refusal of a scope the
 /// archive does not use says nothing about the archive's grant.
@@ -254,6 +254,22 @@ impl DriveReaders {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(key, Arc::clone(&client));
         Ok(client)
+    }
+
+    /// Drops the Drive clients of `account`, so no cached access token outlives its use.
+    pub fn forget_account(&self, account: &str) {
+        self.clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(cached, _scope), _client| !cached.eq_ignore_ascii_case(account));
+    }
+
+    /// Drops every Drive client, as an OAuth client change does.
+    pub fn forget_all(&self) {
+        self.clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 
     fn cached(&self, key: &ReaderKey) -> Option<Arc<DriveReader>> {

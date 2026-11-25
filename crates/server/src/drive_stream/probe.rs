@@ -1,6 +1,6 @@
 //! Which account reads a meeting file at ticket issue. The accounts with Drive playback on are
 //! tried in match order, the account that keeps recordings first for an archived copy, until
-//! one's Drive gives the file. When none does, the reply names each account's failure; it names
+//! one's Drive gives the file. A faulted account is skipped. When none does, the reply names each account's failure; it names
 //! only stored accounts, never an owner the file's Drive metadata reports.
 
 use lifefs_core::{DriveFileId, RecordingsKeeper};
@@ -14,7 +14,7 @@ use super::readers::{DriveReaders, ReadRefusal};
 use super::ticket_routes::{DriveStreamFailure, refusal_reply, stream_failure};
 use crate::api_error::ApiError;
 use crate::app::AppState;
-use crate::routes::google_accounts::accounts_failure;
+use crate::routes::google_routes::accounts_failure;
 
 /// Why one account's Drive gave no bytes of the file.
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -37,20 +37,32 @@ pub enum Probe {
     },
 }
 
-/// Tries each account until one reads `copy`.
+/// Tries each account until one reads `copy`. An account whose Drive client or Drive faulted is
+/// skipped, so one broken account never hides a file another account reads.
 ///
 /// # Errors
-/// The store, the OAuth client, Google's token endpoint or Drive failed: no account's answer
-/// says anything about the file then.
+/// The store failed, or every account faulted: no account's answer says anything about the
+/// file then.
 pub async fn probe(app: &AppState, copy: &DriveCopy) -> Result<Probe, ApiError> {
     let scope = copy.scope();
     let readers = &app.drive_stream.readers;
     let mut failures = Vec::new();
+    let mut first_fault = None;
     for account in candidates(app, scope).await? {
-        match try_account(readers, &account, copy).await? {
+        match try_account(readers, &account, copy).await {
             Ok(file_id) => return Ok(Probe::Readable { account, file_id }),
-            Err(failure) => failures.push(AccountStreamFailure { account, failure }),
+            Err(AccountAnswer::Unreadable(failure)) => {
+                failures.push(AccountStreamFailure { account, failure });
+            }
+            Err(AccountAnswer::Faulted(fault)) => {
+                first_fault.get_or_insert(fault);
+            }
         }
+    }
+    if failures.is_empty()
+        && let Some(fault) = first_fault
+    {
+        return Err(fault);
     }
     let failure = failures
         .iter()
@@ -92,23 +104,38 @@ async fn candidates(app: &AppState, scope: DriveReadScope) -> Result<Vec<String>
     Ok(playback)
 }
 
+/// Why one account gave no file id.
+enum AccountAnswer {
+    /// Drive answered about the file, or the account needs a sign-in.
+    Unreadable(DriveStreamFailure),
+    /// The token endpoint or Drive faulted: the answer says nothing about the file.
+    Faulted(ApiError),
+}
+
 /// One account's answer: the file's Drive id, or why its Drive gave no bytes.
 async fn try_account(
     readers: &DriveReaders,
     account: &str,
     copy: &DriveCopy,
-) -> Result<Result<DriveFileId, DriveStreamFailure>, ApiError> {
+) -> Result<DriveFileId, AccountAnswer> {
     let scope = copy.scope();
     let reader = match readers.reader(account, scope).await {
         Ok(reader) => reader,
-        Err(ReadRefusal::NeedsSignIn) => return Ok(Err(DriveStreamFailure::NeedsSignIn)),
-        Err(refusal @ ReadRefusal::Failed { .. }) => return Err(refusal_reply(refusal)),
+        Err(ReadRefusal::NeedsSignIn) => {
+            return Err(AccountAnswer::Unreadable(DriveStreamFailure::NeedsSignIn));
+        }
+        Err(refusal @ ReadRefusal::Failed { .. }) => {
+            return Err(AccountAnswer::Faulted(refusal_reply(refusal)));
+        }
     };
     match readable_file(&reader, copy.clone()).await {
-        Ok(file_id) => Ok(Ok(file_id)),
+        Ok(file_id) => Ok(file_id),
         Err(error) => {
             readers.note_refusal(account, scope, &error).await;
-            stream_failure(&error, scope).map(Err)
+            Err(match stream_failure(&error, scope) {
+                Ok(failure) => AccountAnswer::Unreadable(failure),
+                Err(fault) => AccountAnswer::Faulted(fault),
+            })
         }
     }
 }

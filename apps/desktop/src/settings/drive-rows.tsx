@@ -38,15 +38,21 @@ interface DriveView {
 }
 
 function driveView(reply: DriveConnection): DriveView {
+  if (reply.drive === "no_keeper") {
+    return {
+      tone: "neutral",
+      word: "No account",
+      text: "No Google account keeps recordings, so calls stay on this Mac.",
+    };
+  }
   if (reply.drive === "not_checked") {
     return {
       tone: "neutral",
       word: "Not checked",
-      text: "lifefs checks Google Drive when it first copies a call.",
+      text: `${reply.account} · lifefs checks Google Drive when it first copies a call.`,
     };
   }
-  const account = reply.account ?? null;
-  const who = account === null ? "" : `${account} · `;
+  const who = `${reply.account} · `;
   const { connection } = reply;
   switch (connection.state) {
     case "healthy":
