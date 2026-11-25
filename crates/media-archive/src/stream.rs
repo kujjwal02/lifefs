@@ -111,7 +111,7 @@ impl DriveMedia {
     }
 }
 
-impl DriveClient {
+impl<Root> DriveClient<Root> {
     /// Opens Drive file `id` for reading, the whole file or `range` of it. No total timeout: a
     /// player may read a long video for as long as it plays.
     ///

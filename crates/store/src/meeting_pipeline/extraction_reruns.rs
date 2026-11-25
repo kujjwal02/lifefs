@@ -1,0 +1,124 @@
+//! Re-extractions the transcript-hash migration recorded in `extraction_reruns_due`: meetings
+//! whose newest complete run kept no hash of the transcript it read. Each is queued as the
+//! meeting's extract job on its current revision, so the run goes through the job chain like
+//! any other.
+
+use lifefs_core::{ClosedSet as _, JobEvent, JobKind, JobState, MeetingId};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use super::chain::{is_held, lock_meeting, queue_on};
+use crate::jobs::row::{ErrorNote, JobRow, apply};
+use crate::jobs::select_jobs;
+use crate::{Result, Store, clock};
+
+/// What the drain did with one due meeting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RerunStep {
+    /// The extract job is queued on the current revision.
+    Queued,
+    /// Nothing to queue: the meeting is deleted, its current revision has no kept transcript
+    /// (its chain extracts when transcribe keeps one), its extract job is already pending, or it
+    /// failed and waits for a person's retry.
+    Settled,
+    /// A person's cancel holds the meeting. The row stays for a later sweep.
+    Held,
+}
+
+impl Store {
+    /// Queues the extract job of up to `limit` meetings in `extraction_reruns_due` and removes
+    /// each one it settled. A held meeting stays due. Returns how many jobs it queued.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`], or [`crate::Error::Transition`] for a job row the job
+    /// lifecycle refuses.
+    pub async fn queue_due_extraction_reruns(&self, limit: u32) -> Result<u64> {
+        let due = sqlx::query_scalar!(
+            "SELECT meeting_id FROM extraction_reruns_due
+             ORDER BY recorded_at, meeting_id LIMIT $1",
+            i64::from(limit),
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut queued = 0;
+        for meeting in due {
+            let mut transaction = self.pool.begin().await?;
+            let step = rerun_step(&mut transaction, MeetingId::from_uuid(meeting)).await?;
+            match step {
+                RerunStep::Queued | RerunStep::Settled => {
+                    remove_due(&mut transaction, meeting).await?;
+                }
+                RerunStep::Held => {}
+            }
+            transaction.commit().await?;
+            if step == RerunStep::Queued {
+                queued += 1;
+            }
+        }
+        Ok(queued)
+    }
+}
+
+async fn rerun_step(connection: &mut PgConnection, meeting: MeetingId) -> Result<RerunStep> {
+    let current = lock_meeting(&mut *connection, meeting).await?;
+    let is_settled = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)
+              OR NOT EXISTS (SELECT 1 FROM meeting_transcripts
+                             WHERE meeting_id = $1 AND input_revision = $2
+                               AND verdict = 'kept') AS "is_settled!""#,
+        meeting.as_uuid(),
+        current.as_i64(),
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if is_settled {
+        return Ok(RerunStep::Settled);
+    }
+    if is_held(&mut *connection, meeting).await? {
+        return Ok(RerunStep::Held);
+    }
+    let row: Option<JobRow> = select_jobs!(
+        "WHERE meeting_id = $1 AND kind = $2 FOR UPDATE",
+        meeting.as_uuid(),
+        JobKind::Extract.as_str(),
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
+    let Some(row) = row else {
+        // An extraction made by `lifefs reprocess` or before jobs existed has no job row.
+        queue_on(&mut *connection, meeting, JobKind::Extract, current).await?;
+        return Ok(RerunStep::Queued);
+    };
+    if row.input_revision != current.as_i64() {
+        // The chain on the current revision reaches extract after the calendar match.
+        return Ok(RerunStep::Settled);
+    }
+    Ok(match row.progress()?.state.kind() {
+        JobState::Succeeded => {
+            let now = clock::now(&mut *connection).await?;
+            apply(
+                &mut *connection,
+                &row,
+                &JobEvent::OutputStale,
+                now,
+                ErrorNote::Clear,
+            )
+            .await?;
+            RerunStep::Queued
+        }
+        JobState::Queued | JobState::Leased | JobState::WaitingRetry | JobState::Failed => {
+            RerunStep::Settled
+        }
+        JobState::Cancelled => RerunStep::Held,
+    })
+}
+
+async fn remove_due(connection: &mut PgConnection, meeting: Uuid) -> Result<()> {
+    sqlx::query!(
+        "DELETE FROM extraction_reruns_due WHERE meeting_id = $1",
+        meeting
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}

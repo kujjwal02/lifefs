@@ -5,12 +5,11 @@
 
 use lifefs_core::{
     ClosedSet as _, InputRevision, MeetingId, ObservationId, PipelineVersion, SourceKind,
-    Transcript,
+    Transcript, TranscriptSha256,
 };
 use lifefs_settings::Settings;
 use lifefs_store::call_audio::rerun_transcript_of_meeting;
 use lifefs_store::{InputObservation, NewTranscript, Store, TranscriptVerdict};
-use sha2::{Digest as _, Sha256};
 
 use crate::echo;
 use crate::fault::StepFault;
@@ -153,7 +152,7 @@ fn new_transcript(
 ) -> Result<NewTranscript, StepFault> {
     let transcript_json = serde_json::to_value(transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;
-    let transcript_sha256: [u8; 32] = Sha256::digest(transcript_json.to_string().as_bytes()).into();
+    let transcript_sha256 = TranscriptSha256::of_json_text(&transcript_json.to_string());
     Ok(NewTranscript {
         meeting,
         input_revision: revision,
@@ -285,7 +284,7 @@ fn log_with_unreadable_bodies(source_kind: SourceKind, new: &NewTranscript, outc
 /// A transcript the transcribe step stored, with its hash.
 pub(crate) struct KeptTranscript {
     pub transcript: Transcript,
-    pub sha256: Vec<u8>,
+    pub sha256: TranscriptSha256,
 }
 
 /// The kept transcript of `revision`. The steps after transcribe run only on a kept one.

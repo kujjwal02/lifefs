@@ -56,12 +56,40 @@ impl ImportedDriveLink {
     }
 }
 
+/// The Drive copy of one imported file as mc recorded it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImportedDriveCopy {
+    Linked(ImportedDriveLink),
+    /// mc recorded an id that is no Drive id. The copy is kept as mc wrote it, but nothing can
+    /// stream it or open it in Drive.
+    IdUnreadable,
+}
+
 /// Where one imported file is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportedPlace {
     Mac,
-    Drive(ImportedDriveLink),
-    MacAndDrive(ImportedDriveLink),
+    Drive(ImportedDriveCopy),
+    MacAndDrive(ImportedDriveCopy),
+}
+
+/// The `media_files.drive_file_id_form` values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DriveFileIdForm {
+    DriveId,
+    Unreadable,
+}
+
+impl DriveFileIdForm {
+    fn parse(stored: Option<&str>) -> Result<Self> {
+        match stored {
+            Some("drive_id") => Ok(Self::DriveId),
+            Some("unreadable") => Ok(Self::Unreadable),
+            Some(_) | None => Err(Error::Corrupt {
+                field: "drive_file_id_form",
+            }),
+        }
+    }
 }
 
 /// What one playable imported file holds. A stem's segment counts from 1.
@@ -180,7 +208,8 @@ impl Store {
         meeting: MeetingId,
     ) -> Result<Option<ImportedRecording>> {
         let rows = sqlx::query!(
-            r#"SELECT f.relative_path, f.role, f.placement, f.drive_file_id, f.drive_web_view_link
+            r#"SELECT f.relative_path, f.role, f.placement, f.drive_file_id, f.drive_web_view_link,
+                      f.drive_file_id_form
                FROM meetings m
                JOIN legacy_mc_meetings l ON l.meeting_id = m.id
                JOIN media_files f ON f.call_folder = m.stream_key
@@ -203,8 +232,11 @@ impl Store {
                     &row.role,
                     &row.relative_path,
                     &row.placement,
-                    row.drive_file_id.as_deref(),
-                    row.drive_web_view_link.as_deref(),
+                    StoredDriveCopy {
+                        file_id: row.drive_file_id.as_deref(),
+                        web_view_link: row.drive_web_view_link.as_deref(),
+                        form: row.drive_file_id_form.as_deref(),
+                    },
                 )
             })
             .collect::<Result<Vec<_>>>()?;
@@ -212,12 +244,40 @@ impl Store {
     }
 }
 
+/// The Drive columns of one `media_files` row.
+#[derive(Clone, Copy)]
+struct StoredDriveCopy<'a> {
+    file_id: Option<&'a str>,
+    web_view_link: Option<&'a str>,
+    form: Option<&'a str>,
+}
+
+impl StoredDriveCopy<'_> {
+    fn copy(self) -> Result<ImportedDriveCopy> {
+        let corrupt = || Error::Corrupt {
+            field: "drive_file_id",
+        };
+        match DriveFileIdForm::parse(self.form)? {
+            DriveFileIdForm::DriveId => {
+                let file_id = self
+                    .file_id
+                    .and_then(|file_id| DriveFileId::parse(file_id).ok())
+                    .ok_or_else(corrupt)?;
+                Ok(ImportedDriveCopy::Linked(ImportedDriveLink::of(
+                    file_id,
+                    self.web_view_link,
+                )))
+            }
+            DriveFileIdForm::Unreadable => Ok(ImportedDriveCopy::IdUnreadable),
+        }
+    }
+}
+
 fn imported_file(
     role: &str,
     relative_path: &str,
     placement: &str,
-    drive_file_id: Option<&str>,
-    drive_web_view_link: Option<&str>,
+    drive: StoredDriveCopy<'_>,
 ) -> Result<ImportedFile> {
     let relative_path = MediaPath::parse(relative_path).map_err(|_bad| Error::Corrupt {
         field: "relative_path",
@@ -236,18 +296,10 @@ fn imported_file(
             segment: segment()?,
         },
     };
-    let drive = || {
-        drive_file_id
-            .and_then(|file_id| DriveFileId::parse(file_id).ok())
-            .map(|file_id| ImportedDriveLink::of(file_id, drive_web_view_link))
-            .ok_or(Error::Corrupt {
-                field: "drive_file_id",
-            })
-    };
     let place = match ReachablePlacement::parse(placement)? {
         ReachablePlacement::Local => ImportedPlace::Mac,
-        ReachablePlacement::Drive => ImportedPlace::Drive(drive()?),
-        ReachablePlacement::LocalAndDrive => ImportedPlace::MacAndDrive(drive()?),
+        ReachablePlacement::Drive => ImportedPlace::Drive(drive.copy()?),
+        ReachablePlacement::LocalAndDrive => ImportedPlace::MacAndDrive(drive.copy()?),
     };
     Ok(ImportedFile {
         kind,

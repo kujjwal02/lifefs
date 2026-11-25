@@ -14,7 +14,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::meetings::{MeetingKey, library_failure, meeting_id, no_such_meeting};
-use crate::api_error::ApiError;
+use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -28,8 +28,10 @@ pub struct NotesView {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NotesState {
-    /// No extraction run yet.
+    /// No extraction run yet. One is due, so a client polls.
     Pending,
+    /// No extraction run will come until the reason changes, so a client stops polling.
+    WillNotExtract { reason: NoExtractionReason },
     Ready {
         made_at: Timestamp,
         notes: NotesBody,
@@ -151,6 +153,16 @@ pub struct QuoteTally {
     pub dropped_item_count: u32,
 }
 
+/// Why no extraction run will come.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoExtractionReason {
+    /// The transcript is too short for a note.
+    CallTooShort,
+    /// Settings name no model (`llm.provider`).
+    ExtractionOff,
+}
+
 /// Why the run gave no notes.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -182,6 +194,7 @@ pub enum NotesFailure {
         (status = 403, description = "The token lacks the scope", body = ApiError),
         (status = 404, description = "No such meeting", body = ApiError),
         (status = 422, description = "A parameter is invalid", body = ApiError),
+        (status = 500, description = "The settings could not be read", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
@@ -202,13 +215,30 @@ pub async fn get_meeting_notes(
         .map_err(library_failure)?;
     Ok(Json(NotesView {
         meeting_id: meeting,
-        state: notes_state(standing),
+        state: notes_state(&app, standing).await?,
     }))
 }
 
-fn notes_state(standing: StandingNotes) -> NotesState {
-    match standing {
-        StandingNotes::None => NotesState::Pending,
+/// A meeting with no run yet gets one only when settings name a model.
+async fn pending_state(app: &AppState) -> Result<NotesState, ApiError> {
+    let settings =
+        app.settings.settings().await.map_err(|_error| {
+            ApiError::new(ErrorCode::Internal, "The settings could not be read.")
+        })?;
+    Ok(match settings.llm.provider {
+        Some(_) => NotesState::Pending,
+        None => NotesState::WillNotExtract {
+            reason: NoExtractionReason::ExtractionOff,
+        },
+    })
+}
+
+async fn notes_state(app: &AppState, standing: StandingNotes) -> Result<NotesState, ApiError> {
+    Ok(match standing {
+        StandingNotes::None => pending_state(app).await?,
+        StandingNotes::CallTooShort => NotesState::WillNotExtract {
+            reason: NoExtractionReason::CallTooShort,
+        },
         StandingNotes::Current {
             made_at,
             extraction,
@@ -227,7 +257,7 @@ fn notes_state(standing: StandingNotes) -> NotesState {
             made_at,
             failure: notes_failure(failure),
         },
-    }
+    })
 }
 
 fn notes_body(

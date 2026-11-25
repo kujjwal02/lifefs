@@ -28,6 +28,7 @@ use super::ticket_routes::{DriveStreamFailure, MeetingFileKey, refusal_reply, st
 use super::tickets::DriveSource;
 use crate::api_error::{ApiError, ErrorCode, path_refused};
 use crate::app::AppState;
+use crate::routes::meetings::library_failure;
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -44,7 +45,8 @@ pub struct AdmittedStream(DriveSource);
 /// expired one and an unknown one get the same 401, so a caller learns nothing from the reply.
 ///
 /// # Errors
-/// 422 for a path that names no meeting file, 401 for a missing or refused ticket.
+/// 422 for a path that names no meeting file, 401 for a missing or refused ticket or a deleted
+/// meeting, 503 when the database cannot be reached.
 pub async fn admit(
     app: &AppState,
     request: Request,
@@ -67,6 +69,18 @@ pub async fn admit(
         .tickets
         .admit(&query.ticket, &binding, Timestamp::now())
         .ok_or_else(refused)?;
+    // The delete route revokes its meeting's tickets, but `lifefs meetings delete` writes the
+    // store from another process. So every request checks the meeting is still there.
+    let is_present = app
+        .library
+        .meeting_detail(binding.meeting)
+        .await
+        .map_err(library_failure)?
+        .is_some();
+    if !is_present {
+        app.drive_stream.tickets.revoke_meeting(binding.meeting);
+        return Err(refused());
+    }
     Ok((AdmittedStream(source), Request::from_parts(parts, body)))
 }
 
@@ -79,12 +93,12 @@ pub async fn admit(
     responses(
         (status = 200, description = "The whole file", content_type = "application/octet-stream"),
         (status = 206, description = "The asked range, with Drive's Content-Range", content_type = "application/octet-stream"),
-        (status = 401, description = "No ticket, or one that is unknown, expired or for another file", body = ApiError),
+        (status = 401, description = "No ticket, or one that is unknown, expired, for another file or for a deleted meeting", body = ApiError),
         (status = 403, description = "The Google grant needs a new Drive sign-in, or Drive refused the file", body = ApiError),
         (status = 404, description = "Drive no longer holds the file", body = ApiError),
         (status = 405, description = "HEAD: the route answers GET only"),
         (status = 416, description = "The range starts past the end of the file; Drive's Content-Range names its size"),
-        (status = 503, description = "Google Drive or its token endpoint cannot be reached", body = ApiError),
+        (status = 503, description = "Google Drive, its token endpoint or the database cannot be reached", body = ApiError),
     )
 )]
 pub async fn stream_drive_media(

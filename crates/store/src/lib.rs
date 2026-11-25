@@ -62,10 +62,10 @@ pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use library::{
-    ContentErasure, DueMeetingPurge, ImportedFile, ImportedFileKind, ImportedMedia, ImportedPlace,
-    ImportedRecording, MediaGone, MeetingDeletion, MeetingDetail, MeetingListPage,
-    MeetingListQuery, MeetingMedia, MeetingPurge, MeetingPurgeStep, MeetingRestoreOutcome,
-    MeetingSummary, MeetingTitleSource, StepWait, StrayStemsErase,
+    ContentErasure, DueMeetingPurge, ImportedDriveCopy, ImportedFile, ImportedFileKind,
+    ImportedMedia, ImportedPlace, ImportedRecording, MediaGone, MeetingDeletion, MeetingDetail,
+    MeetingListPage, MeetingListQuery, MeetingMedia, MeetingPurge, MeetingPurgeStep,
+    MeetingRestoreOutcome, MeetingSummary, MeetingTitleSource, StepWait, StrayStemsErase,
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, ChainLink, ChainScope, ImportedNoteSource, InputObservation,

@@ -3138,7 +3138,7 @@
             }
           },
           "401": {
-            "description": "No ticket, or one that is unknown, expired or for another file",
+            "description": "No ticket, or one that is unknown, expired, for another file or for a deleted meeting",
             "content": {
               "application/json": {
                 "schema": {
@@ -3174,7 +3174,7 @@
             "description": "The range starts past the end of the file; Drive's Content-Range names its size"
           },
           "503": {
-            "description": "Google Drive or its token endpoint cannot be reached",
+            "description": "Google Drive, its token endpoint or the database cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -3638,6 +3638,16 @@
           },
           "422": {
             "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The settings could not be read",
             "content": {
               "application/json": {
                 "schema": {
@@ -7148,9 +7158,29 @@
                 "enum": ["mac_and_drive"]
               }
             }
+          },
+          {
+            "type": "object",
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["drive_unreadable"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["mac_and_drive_unreadable"]
+              }
+            }
           }
         ],
-        "description": "Where one imported file is. `drive_url` opens the Drive copy in a browser."
+        "description": "Where one imported file is. `drive_url` opens the Drive copy in a browser. The `_unreadable`\nkinds name a Drive copy whose id mc recorded wrongly: Open in Drive is unavailable for it."
       },
       "ImportedRecordingView": {
         "type": "object",
@@ -7645,6 +7675,11 @@
         },
         "additionalProperties": false
       },
+      "NoExtractionReason": {
+        "type": "string",
+        "description": "Why no extraction run will come.",
+        "enum": ["call_too_short", "extraction_off"]
+      },
       "NoteEditRequest": {
         "type": "object",
         "required": ["expected_revision", "old_text", "new_text"],
@@ -7815,12 +7850,26 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "No extraction run yet.",
+            "description": "No extraction run yet. One is due, so a client polls.",
             "required": ["kind"],
             "properties": {
               "kind": {
                 "type": "string",
                 "enum": ["pending"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "No extraction run will come until the reason changes, so a client stops polling.",
+            "required": ["reason", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["will_not_extract"]
+              },
+              "reason": {
+                "$ref": "#/components/schemas/NoExtractionReason"
               }
             }
           },

@@ -1,7 +1,7 @@
 //! Extraction runs in the store: one append-only row per run, with the prompt version.
 
 use jiff::Timestamp;
-use lifefs_core::{InputRevision, MeetingId};
+use lifefs_core::{InputRevision, MeetingId, TranscriptSha256};
 use lifefs_store::{ExtractionBody, NewExtraction, Store};
 
 use crate::{Extraction, ExtractionOutcome, ExtractionRun, FailureCode};
@@ -40,9 +40,9 @@ pub enum StoredExtractionError {
 /// JSON. A rerun can replace a revision's transcript, so the hash names the one the citations
 /// index.
 #[derive(Debug, Clone, Copy)]
-pub struct TranscriptRead<'a> {
+pub struct TranscriptRead {
     pub input_revision: InputRevision,
-    pub transcript_sha256: &'a [u8],
+    pub transcript_sha256: TranscriptSha256,
 }
 
 /// Records `run` for `meeting`, made from the transcript `read`. Returns the row id.
@@ -52,7 +52,7 @@ pub struct TranscriptRead<'a> {
 pub async fn save(
     store: &Store,
     meeting: MeetingId,
-    read: TranscriptRead<'_>,
+    read: TranscriptRead,
     run: &ExtractionRun,
 ) -> Result<i64, StoredExtractionError> {
     let body = match &run.outcome {
@@ -67,7 +67,7 @@ pub async fn save(
     let new = NewExtraction {
         meeting_id: meeting,
         input_revision: read.input_revision,
-        transcript_sha256: read.transcript_sha256.to_vec(),
+        transcript_sha256: read.transcript_sha256,
         prompt_version: run.prompt_version.to_owned(),
         runner: run.runner.as_str().to_owned(),
         model: run.model.clone(),
@@ -109,6 +109,36 @@ pub(crate) async fn latest_complete_of_current_transcript(
         .transpose()
 }
 
+/// The newest run of any status of `meeting` that read a transcript equal to its current one.
+///
+/// # Errors
+/// As [`latest`].
+pub(crate) async fn latest_of_current_transcript(
+    store: &Store,
+    meeting: MeetingId,
+) -> Result<Option<StoredExtraction>, StoredExtractionError> {
+    store
+        .current_transcript_latest_extraction(meeting)
+        .await?
+        .map(stored_extraction)
+        .transpose()
+}
+
+/// The newest complete extraction of `meeting`, whatever transcript it read.
+///
+/// # Errors
+/// As [`latest`].
+pub(crate) async fn newest_complete(
+    store: &Store,
+    meeting: MeetingId,
+) -> Result<Option<StoredExtraction>, StoredExtractionError> {
+    store
+        .newest_complete_extraction(meeting)
+        .await?
+        .map(stored_extraction)
+        .transpose()
+}
+
 /// The newest complete extraction of `meeting` that read a transcript with `transcript_sha256`.
 /// A failed or empty run after it does not hide it.
 ///
@@ -117,10 +147,28 @@ pub(crate) async fn latest_complete_of_current_transcript(
 pub async fn latest_complete(
     store: &Store,
     meeting: MeetingId,
-    transcript_sha256: &[u8],
+    transcript_sha256: &TranscriptSha256,
 ) -> Result<Option<StoredExtraction>, StoredExtractionError> {
     store
         .latest_complete_extraction(meeting, transcript_sha256)
+        .await?
+        .map(stored_extraction)
+        .transpose()
+}
+
+/// The newest complete extraction of `meeting` recorded before runs kept their transcript's
+/// hash, whose revision's transcript now has `transcript_sha256`. A render keeps its notes until
+/// a run on `transcript_sha256` replaces them.
+///
+/// # Errors
+/// As [`latest`].
+pub async fn unhashed_complete(
+    store: &Store,
+    meeting: MeetingId,
+    transcript_sha256: &TranscriptSha256,
+) -> Result<Option<StoredExtraction>, StoredExtractionError> {
+    store
+        .unhashed_complete_extraction(meeting, transcript_sha256)
         .await?
         .map(stored_extraction)
         .transpose()

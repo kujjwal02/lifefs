@@ -38,38 +38,34 @@ pub(crate) enum Retries {
     Playback,
 }
 
-/// One signed-in account's Drive, with one short-lived access token at a time. `Debug` hides
-/// the token.
-pub struct DriveClient {
+/// One signed-in account's Drive, with one short-lived access token at a time. `Root` says what
+/// the client may do: [`ArchiveFolder`] writes the archive under its top folder, [`ReadOnly`]
+/// only reads files by id or under a known folder and has no folder or write operation.
+/// `Debug` hides the token.
+pub struct DriveClient<Root = ArchiveFolder> {
     pub(crate) http: reqwest::Client,
     access_token: RwLock<AccessToken>,
     token_source: Arc<dyn AccessTokenSource>,
-    pub(crate) root: ArchiveRoot,
+    pub(crate) root: Root,
 }
 
-/// The archive's top folder in My Drive, which only a client that writes the archive needs.
+/// The archive's top folder in My Drive, the setting `drive.root_folder`. Only a client that
+/// writes the archive has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ArchiveRoot {
-    /// The setting `drive.root_folder`.
-    Folder(String),
-    /// A client that only reads files by id or under a known folder, as the stream route does.
-    ReadOnly,
-}
+pub struct ArchiveFolder(String);
 
-impl ArchiveRoot {
-    /// The folder name.
-    ///
-    /// # Errors
-    /// [`DriveError::Other`] for a read-only client, which has no archive folder.
-    pub(crate) fn folder_name(&self) -> Result<&str, DriveError> {
-        match self {
-            Self::Folder(name) => Ok(name),
-            Self::ReadOnly => Err(DriveError::Other {
-                message: "a read-only Drive client has no archive folder".to_owned(),
-            }),
-        }
+impl ArchiveFolder {
+    pub(crate) fn name(&self) -> &str {
+        &self.0
     }
 }
+
+/// A client that only reads, as the stream route's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadOnly;
+
+/// A Drive client with no folder or write operation.
+pub type DriveReader = DriveClient<ReadOnly>;
 
 /// A new access token on its way, from [`AccessTokenSource::renew`].
 pub type TokenRenewal<'source> =
@@ -124,13 +120,15 @@ impl DriveClient {
                 message: "drive.root_folder must not be blank".to_owned(),
             });
         }
-        Self::build(access_token, ArchiveRoot::Folder(root_folder), token_source)
+        Self::build(access_token, ArchiveFolder(root_folder), token_source)
     }
+}
 
+impl DriveReader {
     /// A client that reads Drive files and never writes, so it needs no `drive.root_folder`.
     ///
     /// # Errors
-    /// As [`Self::with_access_token`], less the root folder check.
+    /// As [`DriveClient::with_access_token`], less the root folder check.
     pub fn for_reading(
         access_token: String,
         token_source: Arc<dyn AccessTokenSource>,
@@ -138,12 +136,14 @@ impl DriveClient {
         if access_token.trim().is_empty() {
             return Err(DriveError::AccessTokenExpired);
         }
-        Self::build(access_token, ArchiveRoot::ReadOnly, token_source)
+        Self::build(access_token, ReadOnly, token_source)
     }
+}
 
+impl<Root> DriveClient<Root> {
     fn build(
         access_token: String,
-        root: ArchiveRoot,
+        root: Root,
         token_source: Arc<dyn AccessTokenSource>,
     ) -> Result<Self, DriveError> {
         let http = reqwest::Client::builder()
@@ -238,7 +238,7 @@ impl DriveClient {
     }
 }
 
-impl std::fmt::Debug for DriveClient {
+impl<Root: std::fmt::Debug> std::fmt::Debug for DriveClient<Root> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("DriveClient")

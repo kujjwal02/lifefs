@@ -166,6 +166,8 @@ export interface ImportedRecording {
   /** The files on this Mac, in the app's calls folder under the meeting's call folder. */
   readonly on_mac: MediaManifest;
   readonly drive_copies: readonly DriveCopy[];
+  /** Drive copies whose id meeting-capture recorded wrongly: they cannot be streamed or opened. */
+  readonly unreadable_drive_copies: readonly MediaFile[];
 }
 
 // The notes read model and the owner's notes, as the server sends them.

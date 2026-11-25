@@ -59,6 +59,14 @@ export function GeneratedNotes({ state }: { readonly state: NotesState }) {
           Settings.
         </Empty>
       );
+    case "will_not_extract":
+      return (
+        <Empty title="No notes for this call" className="py-6">
+          {state.reason === "call_too_short"
+            ? "The call is too short for a summary."
+            : "The summary step is off. Choose a model in Settings to turn it on."}
+        </Empty>
+      );
     case "ready":
       return (
         <>

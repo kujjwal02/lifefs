@@ -32,7 +32,7 @@ pub use run::extract;
 pub use standing::{StandingNotes, standing_notes};
 pub use stored::{
     StoredExtraction, StoredExtractionError, StoredOutcome, TranscriptRead, latest,
-    latest_complete, save,
+    latest_complete, save, unhashed_complete,
 };
 
 /// The version of the system prompt, the envelope and the reply schema. Stored with each

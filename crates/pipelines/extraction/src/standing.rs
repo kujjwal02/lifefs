@@ -1,35 +1,40 @@
-//! The notes a meeting shows now: the newest complete extraction of its current transcript, or
-//! else what its newest run left.
+//! The notes a meeting shows now: the newest complete extraction of its current transcript, else
+//! the newest run of that transcript, else the newest notes of an older transcript.
 
 use jiff::Timestamp;
 use lifefs_core::MeetingId;
-use lifefs_store::Store;
+use lifefs_store::{Store, TranscriptVerdict};
 
-use crate::stored::latest_complete_of_current_transcript;
+use crate::stored::{
+    latest_complete_of_current_transcript, latest_of_current_transcript, newest_complete,
+};
 use crate::{
     CheckedNotes, Extraction, FailureCode, PromptVersion, StoredExtractionError, StoredOutcome,
-    latest,
 };
 
 /// A meeting's notes as its pane shows them. `made_at` is when the run was recorded.
 #[derive(Debug, Clone)]
 pub enum StandingNotes {
-    /// No extraction run yet.
+    /// No run read the current transcript and no run left notes. A run is due once the
+    /// transcript is kept and a model is set.
     None,
+    /// The current transcript is too short for a note, and no run left notes: no run will come.
+    CallTooShort,
     /// Complete, made from a transcript equal to the current one: citations index it.
     Current {
         made_at: Timestamp,
         extraction: Extraction,
     },
     /// Complete, made from an older transcript, or by a prompt whose line numbering this build
-    /// does not know: its citations would name the wrong lines.
+    /// does not know: its citations would name the wrong lines. A failed or empty run on an
+    /// older transcript says nothing of the current one, so the older notes stand here too.
     Outdated {
         made_at: Timestamp,
         notes: CheckedNotes,
     },
-    Empty {
-        made_at: Timestamp,
-    },
+    /// The newest run on the current transcript found no spoken line.
+    Empty { made_at: Timestamp },
+    /// The newest run on the current transcript gave no notes.
     Partial {
         made_at: Timestamp,
         failure: FailureCode,
@@ -62,16 +67,27 @@ pub async fn standing_notes(
             },
         });
     }
-    let Some(stored) = latest(store, meeting).await? else {
-        return Ok(StandingNotes::None);
-    };
-    let made_at = stored.recorded_at;
-    Ok(match stored.outcome {
-        StoredOutcome::Complete(extraction) => StandingNotes::Outdated {
-            made_at,
+    if let Some(stored) = latest_of_current_transcript(store, meeting).await? {
+        let made_at = stored.recorded_at;
+        match stored.outcome {
+            StoredOutcome::Partial { failure } => {
+                return Ok(StandingNotes::Partial { made_at, failure });
+            }
+            StoredOutcome::Empty => return Ok(StandingNotes::Empty { made_at }),
+            // The first read found none, so a complete run read another transcript since.
+            StoredOutcome::Complete(_) => {}
+        }
+    }
+    if let Some(stored) = newest_complete(store, meeting).await?
+        && let StoredOutcome::Complete(extraction) = stored.outcome
+    {
+        return Ok(StandingNotes::Outdated {
+            made_at: stored.recorded_at,
             notes: extraction.notes,
-        },
-        StoredOutcome::Partial { failure } => StandingNotes::Partial { made_at, failure },
-        StoredOutcome::Empty => StandingNotes::Empty { made_at },
+        });
+    }
+    Ok(match store.current_transcript_verdict(meeting).await? {
+        Some(TranscriptVerdict::TooShort) => StandingNotes::CallTooShort,
+        Some(TranscriptVerdict::Kept) | None => StandingNotes::None,
     })
 }

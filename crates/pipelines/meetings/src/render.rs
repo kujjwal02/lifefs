@@ -21,7 +21,7 @@ use lifefs_store::{
     RenderedNoteOutcome, Store, StoredCorrection, reapply_corrections,
 };
 
-use crate::extract::complete_extraction;
+use crate::extract::note_extraction;
 use crate::fault::StepFault;
 use crate::{LeaseCheck, StepSettings, imported, note_model, transcribe};
 
@@ -170,7 +170,7 @@ async fn note(
         .calendar_match(meeting, revision)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let extraction = match complete_extraction(store, meeting, &kept.sha256).await? {
+    let extraction = match note_extraction(store, meeting, &kept.sha256).await? {
         Some(stored) => match stored.outcome {
             StoredOutcome::Complete(extraction) => Extraction::Complete {
                 notes: note_model::extracted_notes(extraction.notes),

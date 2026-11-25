@@ -10,6 +10,7 @@
 //! The store still does not know the step order (decision 33): the caller names the next step.
 
 mod chain;
+mod extraction_reruns;
 mod guard;
 mod mc_imported;
 mod notes;

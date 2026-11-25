@@ -62,6 +62,12 @@ impl SettingsRepository for Store {
         )
         .execute(&mut *transaction)
         .await?;
+        // The scopes of a Drive sign-in name its account, so they go with its refresh token.
+        if dropped_secrets.contains(&SecretKind::DriveRefreshToken) {
+            sqlx::query!("DELETE FROM drive_grant_scopes")
+                .execute(&mut *transaction)
+                .await?;
+        }
         transaction.commit().await?;
         Ok(SettingsWrite::Written(SettingsRevision(revision)))
     }

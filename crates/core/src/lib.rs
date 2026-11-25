@@ -22,6 +22,7 @@ pub mod reminder;
 pub mod speaker;
 mod stt_proxy;
 mod transcript;
+mod transcript_sha;
 mod transcription_source;
 
 pub use call::{
@@ -69,4 +70,5 @@ pub use transcript::{
     Attendee, CaptionRefusal, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle,
     SpeakerNaming, Transcript, TranscriptOrigin,
 };
+pub use transcript_sha::{TranscriptSha256, TranscriptSha256Error};
 pub use transcription_source::{FallbackReason, TranscriptionSource};
