@@ -30,11 +30,11 @@ use std::path::PathBuf;
 
 pub use api_key::{ApiKey, SecretState};
 pub use call_language::CallLanguage;
-pub use command::SettingsCommand;
+pub use command::{FieldChange, SettingsCommand};
 pub use desktop::{Appearance, DesktopSettings};
 pub use document::{
-    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
-    TranscriptionProvider, TranscriptionSettings,
+    ArchiveAccount, DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings,
+    SlackSettings, TranscriptionProvider, TranscriptionSettings,
 };
 pub use import_merge::{FieldImport, SettingsField, SettingsImport};
 pub use key_file::SecretKey;
@@ -64,6 +64,8 @@ pub enum SettingsError {
         "a stored {kind} secret does not open with this key file: the key file is not the one that sealed it, or the row changed"
     )]
     Open { kind: SecretKind },
+    #[error("media.archive_enabled needs an account that keeps recordings; connect Drive first")]
+    ArchiveNeedsAccount,
     #[error("the settings changed since they were read; read them again and retry")]
     StaleWrite,
     #[error("desktop settings file {}: {reason}", .path.display())]

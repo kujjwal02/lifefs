@@ -29,6 +29,26 @@ pub struct Settings {
     pub media: MediaSettings,
 }
 
+/// Whether an account keeps recordings in its Drive. `media.archive_enabled` needs one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveAccount {
+    Chosen,
+    NotChosen,
+}
+
+impl Settings {
+    /// Whether an account keeps recordings: the one place the archive switch and its readers
+    /// learn it.
+    #[must_use]
+    pub const fn archive_account(&self) -> ArchiveAccount {
+        if self.drive.account.is_some() {
+            ArchiveAccount::Chosen
+        } else {
+            ArchiveAccount::NotChosen
+        }
+    }
+}
+
 /// The Google OAuth client and the signed-in calendar accounts. The client secret and refresh
 /// tokens are secrets. `client_id` changes only through `SettingsCommand::ChangeGoogleClient`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

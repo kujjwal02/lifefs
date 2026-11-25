@@ -193,6 +193,7 @@ fn settings_routes() -> OpenApiRouter<AppState> {
             routes!(settings::agents_health),
         ))
         .merge(owner_settings::routes())
+        .merge(crate::routes::api_keys::routes())
 }
 
 fn reminder_routes() -> OpenApiRouter<AppState> {

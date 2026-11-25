@@ -5,7 +5,8 @@ use jiff::tz::TimeZone;
 
 use crate::SettingsError;
 use crate::document::{
-    DriveSettings, GoogleSettings, LlmProvider, LlmSettings, Settings, TranscriptionSettings,
+    ArchiveAccount, DriveSettings, GoogleSettings, LlmProvider, LlmSettings, Settings,
+    TranscriptionSettings,
 };
 
 const GOOGLE_CLIENT_ID_SUFFIX: &str = ".apps.googleusercontent.com";
@@ -61,11 +62,8 @@ impl Settings {
         self.llm.validate()?;
         self.transcription.validate()?;
         self.drive.validate()?;
-        if self.media.archive_enabled && self.drive.account.is_none() {
-            return Err(invalid(
-                "media.archive_enabled",
-                "needs drive.account: sign in to Drive before the archive is turned on",
-            ));
+        if self.media.archive_enabled && self.archive_account() == ArchiveAccount::NotChosen {
+            return Err(SettingsError::ArchiveNeedsAccount);
         }
         Ok(())
     }

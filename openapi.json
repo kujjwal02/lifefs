@@ -5884,7 +5884,7 @@
           }
         }
       },
-      "ArchiveAccount": {
+      "ArchiveAccountState": {
         "type": "string",
         "description": "Whether an account keeps recordings in its Drive. `media.archive_enabled` needs one.",
         "enum": ["chosen", "not_chosen"]
@@ -8554,7 +8554,7 @@
         "required": ["llm", "media_archive_enabled", "media_purge_enabled", "archive_account"],
         "properties": {
           "archive_account": {
-            "$ref": "#/components/schemas/ArchiveAccount"
+            "$ref": "#/components/schemas/ArchiveAccountState"
           },
           "llm": {
             "$ref": "#/components/schemas/LlmView"

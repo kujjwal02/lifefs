@@ -35,6 +35,7 @@ next settings and a list of effects, and the service runs them.
 | `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret and every calendar and Drive refresh token. Google issued them to the old client |
 | `QueueMissingExtractions` | Nothing in settings | Asks the caller to queue extraction for every note without one. Refused while no provider is set |
 | `ClearApiKey` | Nothing in settings | Deletes the stored transcription or model API key |
+| `SetField` | Changes one `FieldChange` (`my_name`, `time_zone`, the notes folder, the two media switches) on the settings read inside the write | None. Turning the archive on with no account that keeps recordings fails with `ArchiveNeedsAccount` |
 
 The settings write and the secret deletes it causes are one transaction. Two writers cannot
 overwrite each other: each write names the revision it read. A stale write fails with
@@ -51,7 +52,9 @@ kind and account are bound in as associated data, so a sealed value copied to an
 not open. The store keeps the nonce and the ciphertext and never sees the clear text.
 `SecretValue` prints as `<set>`, so a log line cannot show one.
 
-`ApiKey` names the two keys the owner types in: `Transcription` (Deepgram) and `Llm`.
+`ApiKey` names the two keys the owner types in: `Transcription` (Deepgram) and `Llm`. An
+`llm_api_key` is refused while `llm.provider` takes no key, since the next provider change would
+drop it unseen.
 `SettingsService::set_api_key` checks the text and stores it. It drops surrounding whitespace and
 refuses a blank key, a key over 4096 bytes, or one with whitespace or a control character inside.
 The error names the key, never the text. `api_key_state` reports `Set`, `NotSet` or `Unreadable`
@@ -66,7 +69,7 @@ agent and no main window token opens these routes.
 | Route | What it does |
 |---|---|
 | `GET /settings` | The note model (`provider`, `model`, `base_url`), `my_name`, `time_zone`, `media_archive_enabled`, `media_purge_enabled`, and `archive_account`: `chosen` or `not_chosen` |
-| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_archive_enabled" \| "media_purge_enabled", "value": ... }`. `llm` takes one shape per provider and runs `ChangeLlmEndpoint`; the others run `Save`. Turning on the Drive copy with no account that keeps recordings gets 409 |
+| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_archive_enabled" \| "media_purge_enabled", "value": ... }`. `llm` takes one shape per provider and runs `ChangeLlmEndpoint`; the others run `SetField`. Turning on the Drive copy with no account that keeps recordings gets 409 |
 | `GET /settings/api-keys` | `set`, `not_set` or `unreadable` for `transcription_api_key` and `llm_api_key` |
 | `PUT /settings/api-keys/{api_key}` | Stores `{ "value" }` through `set_api_key`. The reply holds the states only |
 | `DELETE /settings/api-keys/{api_key}` | Runs `ClearApiKey` |
@@ -107,6 +110,10 @@ filled, and the merged settings must validate.
   mc. It runs once, onto a fresh lifefs, where no default was chosen yet.
 - No route or command edits `llm.glossary`, `llm.effort`, `llm.claude_config_dir`,
   `transcription`, `drive.root_folder` or `slack.min_huddle_seconds`.
+- The CLI Google and Drive sign-ins still build a `Save` from an earlier read, so a settings
+  change that lands during a sign-in is overwritten.
+- A key write is not bound to the settings revision. A `llm_api_key` stored while a provider
+  change runs can outlive it.
 - Nothing runs the `QueueMissingExtractions` follow-up yet. A call summarised before a provider is
   chosen keeps its transcript-only note.
 - Nothing stops `notes.folder` from pointing into mc's vault. lifefs no longer knows where mc's

@@ -1,6 +1,8 @@
 //! What a caller can ask of the settings, as values. A save never drops a secret or queues work:
 //! the commands that do are their own variants, and `Settings::apply` names their effects.
 
+use std::path::PathBuf;
+
 use crate::SettingsError;
 use crate::api_key::ApiKey;
 use crate::document::{LlmProvider, Settings};
@@ -28,6 +30,20 @@ pub enum SettingsCommand {
     QueueMissingExtractions,
     /// Delete the stored key. Clearing a key that is not stored changes nothing.
     ClearApiKey(ApiKey),
+    /// Change one field of the settings read inside the write, so a change made by another
+    /// writer since the caller last read stays.
+    SetField(FieldChange),
+}
+
+/// One setting a caller changes alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldChange {
+    MyName(Option<String>),
+    TimeZone(Option<String>),
+    NotesFolder(PathBuf),
+    /// Turning it on needs an account that keeps recordings: see [`Settings::archive_account`].
+    MediaArchiveEnabled(bool),
+    MediaPurgeEnabled(bool),
 }
 
 /// Work a command needs beyond writing the new settings.
@@ -114,9 +130,22 @@ impl Settings {
                 self.clone(),
                 vec![SettingsEffect::DeleteSecrets(key.kind())],
             ),
+            SettingsCommand::SetField(change) => (self.with_field(change), Vec::new()),
         };
         next.validate()?;
         Ok((next, effects))
+    }
+
+    fn with_field(&self, change: FieldChange) -> Self {
+        let mut next = self.clone();
+        match change {
+            FieldChange::MyName(name) => next.my_name = name,
+            FieldChange::TimeZone(zone) => next.time_zone = zone,
+            FieldChange::NotesFolder(folder) => next.notes.folder = Some(folder),
+            FieldChange::MediaArchiveEnabled(is_enabled) => next.media.archive_enabled = is_enabled,
+            FieldChange::MediaPurgeEnabled(is_enabled) => next.media.purge_enabled = is_enabled,
+        }
+        next
     }
 
     fn with_llm_endpoint(

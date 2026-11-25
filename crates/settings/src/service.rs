@@ -4,7 +4,7 @@
 use crate::SettingsError;
 use crate::api_key::{ApiKey, SecretState};
 use crate::command::{SettingsCommand, SettingsEffect};
-use crate::document::Settings;
+use crate::document::{LlmProvider, Settings};
 use crate::import_merge::{self, SettingsImport};
 use crate::key_file::SecretKey;
 use crate::repository::{SettingsRepository, SettingsRevision, SettingsWrite};
@@ -102,7 +102,8 @@ impl<R: SettingsRepository> SettingsService<R> {
     ///
     /// # Errors
     ///
-    /// `SettingsError::Invalid` naming the key when the text is not a key, `SettingsError::Seal`
+    /// `SettingsError::Invalid` naming the key when the text is not a key, or for `llm_api_key`
+    /// while `llm.provider` takes no key; `SettingsError::Seal`
     /// or `SettingsError::Repository`.
     pub async fn set_api_key(
         &self,
@@ -110,6 +111,19 @@ impl<R: SettingsRepository> SettingsService<R> {
         text: &str,
     ) -> Result<WriteOutcome, SettingsError> {
         let value = key.entry(text)?;
+        if key == ApiKey::Llm {
+            // A key no provider sends would be dropped unseen by the next provider change.
+            let provider = self.settings().await?.llm.provider;
+            if !provider.is_some_and(LlmProvider::takes_api_key) {
+                return Err(SettingsError::Invalid {
+                    field: "llm_api_key".to_owned(),
+                    reason: format!(
+                        "llm.provider {} takes no key; choose anthropic or openai-compatible first",
+                        provider.map_or("none", LlmProvider::as_str)
+                    ),
+                });
+            }
+        }
         self.put_secret(&key.slot(), &value).await
     }
 

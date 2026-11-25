@@ -1168,7 +1168,7 @@ export interface components {
          * @description Whether an account keeps recordings in its Drive. `media.archive_enabled` needs one.
          * @enum {string}
          */
-        ArchiveAccount: "chosen" | "not_chosen";
+        ArchiveAccountState: "chosen" | "not_chosen";
         /** @description One SSE event of a turn. The SSE event name is [`AskEvent::name`]; the data is this as JSON. */
         AskEvent: {
             text: string;
@@ -2217,7 +2217,7 @@ export interface components {
             notes: components["schemas"]["OwnerNotesState"];
         };
         OwnerSettingsView: {
-            archive_account: components["schemas"]["ArchiveAccount"];
+            archive_account: components["schemas"]["ArchiveAccountState"];
             llm: components["schemas"]["LlmView"];
             /** @description Copies finished call media to the Drive of the account that keeps recordings. */
             media_archive_enabled: boolean;

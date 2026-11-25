@@ -17,18 +17,14 @@ pub enum ApiKey {
 }
 
 impl ApiKey {
-    pub const ALL: &'static [Self] = &[Self::Transcription, Self::Llm];
-
-    #[must_use]
-    pub const fn slot(self) -> SecretSlot {
+    pub(crate) const fn slot(self) -> SecretSlot {
         match self {
             Self::Transcription => SecretSlot::TranscriptionApiKey,
             Self::Llm => SecretSlot::LlmApiKey,
         }
     }
 
-    #[must_use]
-    pub const fn kind(self) -> SecretKind {
+    pub(crate) const fn kind(self) -> SecretKind {
         match self {
             Self::Transcription => SecretKind::TranscriptionApiKey,
             Self::Llm => SecretKind::LlmApiKey,

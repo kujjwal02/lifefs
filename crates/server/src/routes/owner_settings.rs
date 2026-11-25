@@ -6,16 +6,15 @@ use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use lifefs_agents::ClaudeModel;
-use lifefs_settings::{LlmProvider, Settings, SettingsCommand};
+use lifefs_settings::{ArchiveAccount, FieldChange, LlmProvider, Settings, SettingsCommand};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::api_keys;
 use super::settings::settings_failure;
 use crate::access::{ApiRoute, SettingsRoute};
-use crate::api_error::{ApiError, ErrorCode, body_refused};
+use crate::api_error::{ApiError, body_refused};
 use crate::app::{AppState, guarded};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -28,7 +27,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
             ApiRoute::Settings(SettingsRoute::ChangeOwnerSetting),
             routes!(change_owner_setting),
         ))
-        .merge(api_keys::routes())
 }
 
 /// The provider that writes notes, as `llm.provider` names it.
@@ -85,9 +83,16 @@ pub struct LlmView {
 /// Whether an account keeps recordings in its Drive. `media.archive_enabled` needs one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum ArchiveAccount {
+pub enum ArchiveAccountState {
     Chosen,
     NotChosen,
+}
+
+const fn archive_account_state(account: ArchiveAccount) -> ArchiveAccountState {
+    match account {
+        ArchiveAccount::Chosen => ArchiveAccountState::Chosen,
+        ArchiveAccount::NotChosen => ArchiveAccountState::NotChosen,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -101,7 +106,7 @@ pub struct OwnerSettingsView {
     pub media_archive_enabled: bool,
     /// Lets the Mac delete a call's local media after its retention, once Drive holds a copy.
     pub media_purge_enabled: bool,
-    pub archive_account: ArchiveAccount,
+    pub archive_account: ArchiveAccountState,
 }
 
 /// The model that writes notes, one shape per provider.
@@ -143,15 +148,6 @@ pub enum SettingChange {
     MediaPurgeEnabled(bool),
 }
 
-/// Whether an account keeps recordings. The one place the Drive copy switch learns it.
-pub(crate) fn archive_account(settings: &Settings) -> ArchiveAccount {
-    if settings.drive.account.is_some() {
-        ArchiveAccount::Chosen
-    } else {
-        ArchiveAccount::NotChosen
-    }
-}
-
 fn owner_view(settings: &Settings) -> OwnerSettingsView {
     OwnerSettingsView {
         llm: LlmView {
@@ -163,7 +159,7 @@ fn owner_view(settings: &Settings) -> OwnerSettingsView {
         time_zone: settings.time_zone.clone(),
         media_archive_enabled: settings.media.archive_enabled,
         media_purge_enabled: settings.media.purge_enabled,
-        archive_account: archive_account(settings),
+        archive_account: archive_account_state(settings.archive_account()),
     }
 }
 
@@ -189,25 +185,18 @@ fn llm_command(choice: LlmChoice) -> SettingsCommand {
     }
 }
 
-/// The command for `change`, or the refusal when the switch needs what is not there.
-fn command(change: SettingChange, mut settings: Settings) -> Result<SettingsCommand, ApiError> {
+fn command(change: SettingChange) -> SettingsCommand {
     let trimmed = |text: Option<String>| text.map(|text| text.trim().to_owned());
-    match change {
-        SettingChange::Llm(choice) => return Ok(llm_command(choice)),
-        SettingChange::MyName(name) => settings.my_name = trimmed(name),
-        SettingChange::TimeZone(zone) => settings.time_zone = trimmed(zone),
+    let field = match change {
+        SettingChange::Llm(choice) => return llm_command(choice),
+        SettingChange::MyName(name) => FieldChange::MyName(trimmed(name)),
+        SettingChange::TimeZone(zone) => FieldChange::TimeZone(trimmed(zone)),
         SettingChange::MediaArchiveEnabled(is_enabled) => {
-            if is_enabled && archive_account(&settings) == ArchiveAccount::NotChosen {
-                return Err(ApiError::new(
-                    ErrorCode::Conflict,
-                    "No Google account keeps recordings. Connect Drive in Settings, Accounts, then turn this on.",
-                ));
-            }
-            settings.media.archive_enabled = is_enabled;
+            FieldChange::MediaArchiveEnabled(is_enabled)
         }
-        SettingChange::MediaPurgeEnabled(is_enabled) => settings.media.purge_enabled = is_enabled,
-    }
-    Ok(SettingsCommand::Save(Box::new(settings)))
+        SettingChange::MediaPurgeEnabled(is_enabled) => FieldChange::MediaPurgeEnabled(is_enabled),
+    };
+    SettingsCommand::SetField(field)
 }
 
 /// The settings the desktop Settings shows for notes, storage and the owner.
@@ -254,13 +243,8 @@ pub async fn change_owner_setting(
 ) -> Result<Json<OwnerSettingsView>, ApiError> {
     let Json(change) = body.map_err(|rejection| body_refused(&rejection))?;
     let changes_runner = matches!(change, SettingChange::Llm(_));
-    let current = app
-        .settings
-        .settings()
-        .await
-        .map_err(|error| settings_failure(&error))?;
     app.settings
-        .execute(command(change, current)?)
+        .execute(command(change))
         .await
         .map_err(|error| settings_failure(&error))?;
     if changes_runner {
