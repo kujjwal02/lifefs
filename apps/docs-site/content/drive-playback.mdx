@@ -19,7 +19,7 @@ under the video.
 | `POST /meetings/{meeting_id}/media/{file}/ticket` | main window | Finds the file on Drive, checks access, and issues a stream ticket |
 | `POST /meetings/{meeting_id}/media/{file}/ticket/renewal` | main window | Checks the meeting still holds the file, then extends a live ticket, so the player's URL stays the same |
 | `GET /meetings/{meeting_id}/media/{file}/stream?ticket=...` | none: the ticket authorizes it | Streams the file from Drive with the browser's Range |
-| `GET /google/drive/stream-access` | device or main window | Says whether the Drive grant can stream meeting-capture uploads: `granted` or `needs_sign_in` |
+| `GET /google/drive/stream-access` | device or main window | Says whether any account with Drive playback on can stream meeting-capture uploads: `granted` or `needs_sign_in` |
 
 ## Finding the file
 
@@ -31,12 +31,30 @@ The ticket route resolves the file's Drive id first.
   importer parses each id, and the `media_files` table checks it, so the read never meets a
   malformed id.
 
+## Which account reads the file
+
+The ticket route tries each [Google account](/google-accounts) with Drive playback on, in the
+calendar match order. For an archived call the account that keeps recordings goes first, since
+its Drive holds the archive. Each try asks Drive for the file: a folder walk for an archived
+copy, a one-byte read for an imported one. The first account whose Drive gives the file wins.
+An account whose token request or Drive read faults, as when Google cannot be reached, is
+skipped. The route fails with that fault only when every account faulted.
+
+The ticket keeps that account, and the stream route reads with it. When no account reads the
+file, the reply is `unavailable` with the file's failure and an `accounts` list: each tried
+account and its failure. The list names stored accounts only, never an owner the file's Drive
+metadata reports. With no account's Drive playback on, the list is empty and the failure is
+`needs_sign_in`.
+
+Removing an account, or turning its Drive playback off, ends the tickets that read with it and
+drops its cached Drive clients. A new OAuth client ends every ticket and drops every client.
+
 ## Stream tickets
 
 A `<video src>` cannot send a bearer token. A ticket in the URL authorizes the stream instead.
 
 - A ticket is 32 random bytes.
-- It is bound to one meeting and one file.
+- It is bound to one meeting, one file and the account that read it.
 - It is valid for 10 minutes. The player renews it before it ends.
 - The server holds tickets in memory only, in a capped table. It drops expired entries.
 - Deleting a meeting ends its tickets at once. A renewal checks the meeting again, so a deleted
@@ -62,7 +80,7 @@ On a Drive 401, the server refreshes the access token once. A Drive refusal beco
 
 | Failure | When |
 |---|---|
-| `needs_sign_in` | No Drive sign-in recorded `drive.readonly` for a meeting-capture upload, Google refused the grant, or Drive refused `drive.file` for an archived file |
+| `needs_sign_in` | No account could ask Drive: no grant holds the scope, Google refused the grant, or Drive refused `drive.file` for an archived file |
 | `not_found` | Drive answers 404, or the file is in the trash |
 | `refused` | Drive answers 403 for another reason, such as a meeting-capture upload another account owns |
 | `empty` | The Drive file has no bytes |
@@ -71,24 +89,25 @@ The desktop adds `remote_server` when the server is not on this Mac. See the kno
 
 ## Scopes
 
-The Google Drive sign-in asks for `drive.file` and `drive.readonly` (decision 107).
-`docs/oauth-scopes.md` lists each scope. Each route narrows its own access token:
+Drive playback needs `drive.file` and `drive.readonly` (decision 107). A sign-in for Drive
+playback asks both. `docs/oauth-scopes.md` lists each scope. Each route narrows its own access
+token:
 
-- `POST /google/drive/token`, for the archive, gets `drive.file` only.
+- `POST /google/drive/token`, for the archive, gets `drive.file` only, for the account that keeps
+  recordings.
 - The stream route gets `drive.file` for a lifefs-archived file.
 - The stream route gets `drive.readonly` only for a meeting-capture upload. `drive.file` cannot read
   files another OAuth client uploaded.
 
-The sign-in stores the scopes Google granted in `drive_grant_scopes`. `GET
-/google/drive/stream-access` reads them, so the answer holds across server restarts. A grant from
-before this table, or one without `drive.readonly`, is `needs_sign_in`. Settings shows it as
-"Drive needs a new sign-in", and the ticket route answers `needs_sign_in` with no Google request.
-Only imported meetings fall back then, to Open in Drive. An archived call reads with
-`drive.file`, so it streams on.
+The store keeps the scopes each account's grant holds. An account whose grant lacks the scope
+for a file is `needs_sign_in` for it, with no Google request. `GET /google/drive/stream-access`
+is `granted` when any account with Drive playback on holds `drive.readonly`. Without one, only
+imported meetings fall back, to Open in Drive. An archived call reads with `drive.file`, so it
+streams on.
 
-Every token request of the stream moves the Drive connection, through the same writer as the
-archive's token route. A grant Google refuses, and an archived file Drive refuses for
-`drive.file`, show in the Settings Drive row as "Sign in needed".
+Every `drive.file` token request of the stream moves that account's Drive connection, through
+the same writer as the archive's token route. A grant Google refuses, and an archived file Drive
+refuses for `drive.file`, show in the account's Drive playback health.
 
 ## The desktop side
 
@@ -129,8 +148,11 @@ In a dev build, `?scenario=populated` streams a bundled sample clip for the impo
 - Only a file on the call's clock streams: the call video, or an archived call's mixed audio. A
   link to one stem keeps the Drive notice, since the page gives a stem its own clock only when
   the file is on the Mac.
-- The server keeps one Drive client per scope until the server stops. After the owner changes
-  the Drive account, the old token works until Drive refuses it, at most one hour. A sign-in that
-  drops `drive.readonly` shows at the next ticket, since the ticket route reads the stored scopes.
-- The Drive sign-in is a CLI command with the secrets key file. An in-app sign-in is on the
-  roadmap.
+- The server keeps one Drive client per account and scope until the server stops. After an account
+  signs in again, its old access token works until Drive refuses it, at most one hour. A sign-in
+  that drops `drive.readonly` shows at the next ticket, since the ticket route reads the stored
+  scopes.
+- A ticket issue that finds the file late in the list costs one Drive request per account tried
+  before it.
+- Turning an account's Drive playback off stops new tickets from that account. A live ticket and
+  its renewals keep reading with it.

@@ -42,7 +42,7 @@ without a matching scope gets 403.
 | `GET /calls/recent?limit=` | 200 with the newest calls and each one's note state. `limit` 1 to 100, default 5 |
 | `GET /calls/{call_id}/transitions` | 200 with every state change of the call, oldest first. 404 for an unknown call |
 | `POST /calls/{call_id}/stop` | 200 with the call, ended with `user_stopped`. It also stops each call a session of it is in now, as after a split moved the live tab into the next meeting. A call that already ended for another reason takes the Stop at its own end time (a drop end inside the rejoin window settles to the Stop's time). A second Stop keeps the first Stop's time and stops only each next call, started before the first Stop, that the first left running (decision 104). `session_ids` lists every session the Stop ended, which the tray tells to stop |
-| `GET /sources/health` | 200 with one row per source: its worst connection state, for the tray |
+| `GET /sources/health` | 200 with one row per source: its worst connection state, for the tray. A row also lists each account's connection and last finished pull, such as each Google account's calendar |
 | `GET /settings/notes` | 200 with the absolute notes folder and the file name pattern |
 | `PUT /settings/notes` | 200 after storing `{ folder }`. 422 when the folder is not absolute. Notes already written stay put |
 | `GET /agents/health` | 200 with the summary runner's last check (`ready`, `signed_out`, `missing`, `failing`), at most 5 min old, for the model and profile the settings name now; a notes folder change or a panicked check clears it. The check is one model call that runs in the background, one at a time; until the first one ends, the state is `checking` |

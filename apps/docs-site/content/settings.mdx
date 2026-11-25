@@ -8,17 +8,18 @@ and secrets through it. It writes no SQL: the store implements its `SettingsRepo
 
 ## The settings document
 
-One document holds every server setting: the user's name, the time zone, the
-Google client and calendar accounts, the note model, the speech-to-text service, the Drive
-account and the shortest huddle that gets a note. Secrets are not in it.
+One document holds every server setting: the user's name, the time zone, the Google client id, the
+note model, the speech-to-text service, the Drive folder, the call media switches and the shortest
+huddle that gets a note. Secrets are not in it. The Google accounts live in the store, not in the
+document: see [Google accounts](/google-accounts).
 
 `Settings::parse` is the one way in, for a request body and for the stored row alike:
 
 1. Serde reads the JSON and refuses unknown fields. A wrong enum value fails with every valid
    option, such as `llm.provider: unknown variant "gpt", expected one of "anthropic",
    "openai-compatible", "claude-code"`.
-2. `validate` checks what serde cannot: an IANA time zone, a Google client id, email-shaped
-   accounts, an https model URL, a speech model name and language code, a Drive folder name.
+2. `validate` checks what serde cannot: an IANA time zone, a Google client id, an https
+   model URL, a speech model name and language code, a Drive folder name.
    `llm.effort` and `llm.claude_config_dir` are for `claude-code` only, and the profile folder
    must be an absolute path.
    Each error names the dotted field and what it accepts. It reads no file and no clock.
@@ -32,18 +33,27 @@ next settings and a list of effects, and the service runs them.
 |---|---|---|
 | `Save` | Replaces every setting | None. Refused when it changes `llm.provider`, `llm.base_url` or `google.client_id` |
 | `ChangeLlmEndpoint` | Sets the note model's provider and base URL | Deletes the model API key unless the endpoint is the same and takes a key. The old key would leak to a new host |
-| `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret and every calendar and Drive refresh token. Google issued them to the old client |
+| `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret, every Google refresh token and every Google account grant. Google issued them to the old client. The accounts, their switches, the match order and the keeper stay |
 | `QueueMissingExtractions` | Nothing in settings | Asks the caller to queue extraction for every note without one. Refused while no provider is set |
 
 The settings write and the secret deletes it causes are one transaction. Two writers cannot
 overwrite each other: each write names the revision it read. A stale write fails with
 `StaleWrite` and changes nothing, so no secret is lost to a write that did not happen.
 
+## Google routes
+
+Settings reads and changes the Google OAuth client and the Google accounts through the server's
+Google routes: see the [route list](/google-accounts#routes). `PUT /google/oauth-client` runs
+`ChangeGoogleClient` and stores the client secret. Choosing a recordings keeper leaves
+`media.archive_enabled` as it is. Choosing no keeper, or removing the keeper, turns it off in the
+store transaction that changes the keeper.
+
 ## Secrets
 
-The secrets are the Google client secret, a refresh token per calendar account, the Drive refresh
-token, and the API keys for the note model and for speech-to-text. `SecretKind` is the closed
-set; a `SecretSlot` adds the account for the per-account kinds.
+The secrets are the Google client secret, a refresh token per Google account, a Drive refresh token
+per account from the old split Drive sign-in, and the API keys for the note model and for
+speech-to-text. `SecretKind` is the closed set; a `SecretSlot` adds the account for the per-account
+kinds.
 
 Each secret is sealed with XChaCha20-Poly1305. Every seal draws a new random 24-byte nonce. The
 kind and account are bound in as associated data, so a sealed value copied to another row does
@@ -59,19 +69,18 @@ text, the decoded bytes and the derived ledger subkey are zeroized once the ciph
 ## Importing meeting-capture
 
 `McSettings::read` opens meeting-capture's `settings.toml` read-only. It splits the file into the
-settings document, the secrets by slot, and three desktop switches (Slack caption reading,
-pressing the Captions tab, hiding Meet captions) that the desktop app takes in phase 2. A key
-lifefs does not map fails the read. A parse error gives the line and column, never the line's
-text, which can hold a secret. `SettingsService::import` merges the imported settings into the
-stored ones field by field (decision 100). The import is a one-time cutover step onto a fresh
-lifefs; later imports are unsupported. An imported value fills each field that holds its
-default, and every other field stays. `notes` and `media` take nothing from mc. The LLM
-endpoint (`provider`, `model`, `base_url`, `effort`, `claude_config_dir`) merges as one field,
-`llm`, and the transcription service as one field, `transcription`, because their values
-validate only together. mc has no profile setting, so the import leaves `claude_config_dir`
-empty. `SettingsImport` says, per `SettingsField`, whether the import filled it, kept the
-stored value, found the same value, or had no value for it. It writes only when a field was
-filled, and the merged settings must validate.
+settings document, the secrets by slot, mc's Google accounts, and three desktop switches (Slack
+caption reading, pressing the Captions tab, hiding Meet captions) that the desktop app takes in
+phase 2. A key lifefs does not map fails the read. A parse error gives the line and column, never
+the line's text, which can hold a secret. `SettingsService::import` merges the imported settings
+into the stored ones field by field (decision 100). The import is a one-time cutover step onto a
+fresh lifefs; later imports are unsupported. An imported value fills each field that holds its
+default, and every other field stays. `notes` and `media` take nothing from mc. The LLM endpoint
+(`provider`, `model`, `base_url`, `effort`, `claude_config_dir`) merges as one field, `llm`, and the
+transcription service as one field, `transcription`, because their values validate only together. mc
+has no profile setting, so the import leaves `claude_config_dir` empty. `SettingsImport` says, per
+`SettingsField`, whether the import filled it, kept the stored value, found the same value, or had
+no value for it. It writes only when a field was filled, and the merged settings must validate.
 
 ## Known limits
 
@@ -81,7 +90,7 @@ filled, and the merged settings must validate.
   working when Google expires them.
 - The import cannot tell a default the owner chose from one never touched, so it fills both from
   mc. It runs once, onto a fresh lifefs, where no default was chosen yet.
-- Only the Google and Drive sign-ins, `lifefs secrets set` for the Google client and the notes
+- Only the Google routes and sign-ins, `lifefs secrets set` for the Google client and the notes
   folder route write settings today. No command edits `my_name`, `time_zone`, `llm.glossary`,
   `llm.claude_config_dir`,
   `transcription`, `drive.root_folder` or `slack.min_huddle_seconds`.

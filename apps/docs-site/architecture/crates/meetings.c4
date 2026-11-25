@@ -9,7 +9,7 @@ model {
 
       steps = module 'Steps' {
         technology 'Rust'
-        description 'transcribe parses the input observations with the Meet or huddle parser and stores the transcript with its sha256. match_calendar matches stored Google Calendar events. extract calls lifefs-extraction with the runner from settings. render_note plans the note, stores the pending hash, confirms the lease, then commits.'
+        description 'transcribe parses the input observations with the Meet or huddle parser and stores the transcript with its sha256. match_calendar matches stored Google Calendar events, with the match order the store keeps for the accounts with Calendar on. extract calls lifefs-extraction with the runner from settings. render_note plans the note, stores the pending hash, confirms the lease, then commits.'
         summary 'One step per job kind'
       }
       window-merge = module 'Window merge' {
@@ -48,8 +48,8 @@ model {
   lifefs.meetings -> lifefs.projector 'plan_note, then commit'
   lifefs.meetings -> lifefs.speakers 'splits and names remote lines by each capture\'s speakers, writes the speaker rows, asks for name suggestions after extraction'
   lifefs.meetings -> lifefs.agents 'ClaudeCode runner from settings'
-  lifefs.meetings -> lifefs.settings 'llm, google accounts, time zone'
-  lifefs.meetings -> lifefs.store 'inputs, transcripts, matches, note writes, jobs'
+  lifefs.meetings -> lifefs.settings 'llm, time zone'
+  lifefs.meetings -> lifefs.store 'inputs, transcripts, matches, calendar match order, note writes, jobs'
   lifefs.meetings.steps -> lifefs.store.owner-notes 'render_note reads the newest revision of Your notes' { #runtime }
   lifefs.server -> lifefs.meetings 'step handlers and the pipeline sweep'
   lifefs.cli -> lifefs.meetings 'reprocess'
