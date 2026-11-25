@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import type { Playback } from "./playback";
 import type { Playable, PlayerMedia } from "./player-media";
 import { DriveNotice, RemovalNote, RemovedNotice, StemNote } from "./player-notes";
-import { RecordingVideo } from "./recording-video";
+import { RecordingVideo, usePlaybackSeek } from "./recording-video";
 import { StreamedPlayer } from "./streamed-player";
 
 /** Whether the element could open its file. A missing file shows a reason, not a dead control. */
@@ -19,7 +19,7 @@ function MediaElement({
   readonly onPlayWholeCall: () => void;
 }) {
   const [state, setState] = useState<ElementState>("openable");
-  const isPlayingRef = useRef(false);
+  const element = usePlaybackSeek(playback);
   if (state === "unplayable") {
     return (
       <Notice>
@@ -34,8 +34,10 @@ function MediaElement({
         src={media.source}
         file={media.file}
         playback={playback}
-        isPlayingRef={isPlayingRef}
+        element={element}
         onUnplayable={() => {
+          // A failed element plays nothing, so the call is no longer under way.
+          playback.reportRun("idle");
           setState("unplayable");
         }}
       />

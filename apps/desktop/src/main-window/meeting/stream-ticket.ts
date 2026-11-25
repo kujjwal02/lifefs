@@ -1,60 +1,78 @@
-// The ticket behind a streamed recording's URL. It is renewed before it expires, so the URL and
-// the element playing it stay put; only a ticket that expired first brings a new URL.
+// The lifecycle of one streamed file: the ticket behind its URL, renewed before it expires so the
+// URL and the element stay put, and one new ticket when the element fails on a live one. A server
+// restart, a Mac asleep past the ticket's ten minutes, an evicted ticket and a Drive read cut
+// mid-body all show only as an element error, and a new ticket clears each of them.
 import { useEffect, useReducer } from "react";
 import { failureMessage } from "../../server/api";
+import { reportFailure } from "../app-log";
 import type { LibraryApi } from "../client/api";
 import { useStreamTicketApi } from "../client/queries";
-import type {
-  DriveStreamFailure,
-  StreamTarget,
-  StreamTicket,
-  StreamTicketRenewal,
-} from "../client/schema";
+import type { StreamFailure, StreamTarget, StreamTicket } from "../client/schema";
 
-type TicketState =
-  | { readonly kind: "asking" }
+/** Whether the file's element already failed once and got its one new ticket. */
+type Recovery = "unused" | "used";
+
+export type StreamState =
+  | { readonly kind: "asking"; readonly recovery: Recovery }
   | {
       readonly kind: "ready";
       readonly ticket: string;
       readonly url: string;
       /** UTC RFC 3339. */
       readonly expiresAt: string;
+      readonly recovery: Recovery;
     }
-  | { readonly kind: "unavailable"; readonly failure: DriveStreamFailure }
+  | { readonly kind: "unavailable"; readonly failure: StreamFailure }
   /** The server did not answer the ask; the message says why. */
-  | { readonly kind: "failed"; readonly message: string };
+  | { readonly kind: "failed"; readonly message: string }
+  /** The element failed again on its new ticket. */
+  | { readonly kind: "stopped" };
 
-type TicketEvent =
+type StreamEvent =
   | { readonly kind: "answered"; readonly answer: StreamTicket }
   | { readonly kind: "renewed"; readonly expiresAt: string }
-  | { readonly kind: "not_answered"; readonly message: string };
+  /** The renewal found no ticket, or failed: ask a new one. */
+  | { readonly kind: "ticket_lost" }
+  | { readonly kind: "not_answered"; readonly message: string }
+  /** The `<video>` could not load or go on with the stream. */
+  | { readonly kind: "element_failed" };
 
-function answeredState(answer: StreamTicket): TicketState {
+function answeredState(answer: StreamTicket, recovery: Recovery): StreamState {
   switch (answer.kind) {
     case "granted": {
       const { ticket, url, expiresAt } = answer;
-      return { kind: "ready", ticket, url, expiresAt };
+      return { kind: "ready", ticket, url, expiresAt, recovery };
     }
     case "unavailable":
       return { kind: "unavailable", failure: answer.failure };
   }
 }
 
-function stepTicket(state: TicketState, event: TicketEvent): TicketState {
+/** Each event moves one state only; any other state stays as it is. */
+function stepStream(state: StreamState, event: StreamEvent): StreamState {
   switch (event.kind) {
     case "answered":
-      return answeredState(event.answer);
-    // A renewal is sent only for a ready ticket, so it changes nothing else.
+      return state.kind === "asking" ? answeredState(event.answer, state.recovery) : state;
     case "renewed":
       return state.kind === "ready" ? { ...state, expiresAt: event.expiresAt } : state;
+    case "ticket_lost":
+      return state.kind === "ready" ? { kind: "asking", recovery: state.recovery } : state;
     case "not_answered":
-      return { kind: "failed", message: event.message };
+      return state.kind === "asking" ? { kind: "failed", message: event.message } : state;
+    case "element_failed":
+      if (state.kind !== "ready") return state;
+      switch (state.recovery) {
+        case "unused":
+          return { kind: "asking", recovery: "used" };
+        case "used":
+          return { kind: "stopped" };
+      }
   }
 }
 
 type TicketOps = Pick<LibraryApi, "streamTicket" | "renewStreamTicket">;
 
-const asking: TicketState = { kind: "asking" };
+const firstAsk: StreamState = { kind: "asking", recovery: "unused" };
 
 /** Renewing two minutes early leaves room for a slow reply before the ten minutes end. */
 const RENEW_BEFORE_EXPIRY_MS = 2 * 60 * 1000;
@@ -65,7 +83,7 @@ async function askedTicket(
   ops: TicketOps,
   target: StreamTarget,
   signal: AbortSignal,
-): Promise<TicketEvent> {
+): Promise<StreamEvent> {
   try {
     return { kind: "answered", answer: await ops.streamTicket(target, signal) };
   } catch (error) {
@@ -78,16 +96,19 @@ async function renewedTicket(
   target: StreamTarget,
   ticket: string,
   signal: AbortSignal,
-): Promise<TicketEvent> {
-  // A failed renewal is not reported: a new ticket replaces it, and a failed ask is reported.
-  const renewal = await ops
-    .renewStreamTicket({ ...target, ticket }, signal)
-    .catch((): StreamTicketRenewal => ({ kind: "gone" }));
-  switch (renewal.kind) {
-    case "renewed":
-      return { kind: "renewed", expiresAt: renewal.expiresAt };
-    case "gone":
-      return askedTicket(ops, target, signal);
+): Promise<StreamEvent> {
+  try {
+    const renewal = await ops.renewStreamTicket({ ...target, ticket }, signal);
+    switch (renewal.kind) {
+      case "renewed":
+        return { kind: "renewed", expiresAt: renewal.expiresAt };
+      case "gone":
+        return { kind: "ticket_lost" };
+    }
+  } catch {
+    // A refused or unanswered renewal is no 404: the log keeps it, then a new ask replaces it.
+    if (!signal.aborted) reportFailure("stream_renewal_failed");
+    return { kind: "ticket_lost" };
   }
 }
 
@@ -97,12 +118,35 @@ function renewDelayMs(expiresAt: string): number {
   return Math.max(MIN_RENEW_GAP_MS, untilExpiryMs - RENEW_BEFORE_EXPIRY_MS);
 }
 
-/** The ticket for one file. Key the caller by the target: a new file starts at `asking`. */
-export function useStreamTicket(target: StreamTarget): TicketState {
+/** Logs a state the owner sees as the Drive notice, so a live run can tell the causes apart. */
+function reportEntered(state: StreamState) {
+  switch (state.kind) {
+    case "unavailable":
+    case "failed":
+      reportFailure("stream_unavailable");
+      return;
+    case "stopped":
+      reportFailure("stream_stopped");
+      return;
+    case "asking":
+    case "ready":
+      return;
+  }
+}
+
+/**
+ * The stream of one file, and the call that tells it the element failed. Key the caller by the
+ * target: a new file starts at a first ask.
+ */
+export function useStream(target: StreamTarget): readonly [StreamState, () => void] {
   const ops = useStreamTicketApi();
-  const [state, dispatch] = useReducer(stepTicket, asking);
+  const [state, dispatch] = useReducer(stepStream, firstAsk);
   const { meetingId, relativePath } = target;
   useEffect(() => {
+    reportEntered(state);
+  }, [state]);
+  useEffect(() => {
+    if (state.kind !== "asking") return;
     const aborted = new AbortController();
     void askedTicket(ops, { meetingId, relativePath }, aborted.signal).then((event) => {
       if (!aborted.signal.aborted) dispatch(event);
@@ -110,7 +154,7 @@ export function useStreamTicket(target: StreamTarget): TicketState {
     return () => {
       aborted.abort();
     };
-  }, [ops, meetingId, relativePath]);
+  }, [ops, meetingId, relativePath, state]);
   useEffect(() => {
     if (state.kind !== "ready") return;
     const aborted = new AbortController();
@@ -125,5 +169,10 @@ export function useStreamTicket(target: StreamTarget): TicketState {
       aborted.abort();
     };
   }, [ops, meetingId, relativePath, state]);
-  return state;
+  return [
+    state,
+    () => {
+      dispatch({ kind: "element_failed" });
+    },
+  ];
 }

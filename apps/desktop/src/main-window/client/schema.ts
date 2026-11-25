@@ -191,8 +191,12 @@ export interface StreamTarget {
   readonly relativePath: string;
 }
 
-/** Why Drive cannot stream a file to this app. */
-export type DriveStreamFailure = Schemas["DriveStreamFailure"];
+/**
+ * Why a file cannot stream to this app: the server's reason from Drive, or `remote_server` when
+ * the server is not on this Mac. The window's CSP lets `<video src>` reach loopback http only, so
+ * a remote server's stream would be blocked; the app then asks no ticket.
+ */
+export type StreamFailure = Schemas["DriveStreamFailure"] | "remote_server";
 
 /** The server's leave to stream one Drive file for ten minutes, or why it gives none. */
 export type StreamTicket =
@@ -204,7 +208,7 @@ export type StreamTicket =
       /** Absolute: the server base URL with the stream path, ready for `<video src>`. */
       readonly url: string;
     }
-  | { readonly kind: "unavailable"; readonly failure: DriveStreamFailure };
+  | { readonly kind: "unavailable"; readonly failure: StreamFailure };
 
 /** A renewal keeps the ticket, and so the URL. `gone`: it expired first, so ask a new one. */
 export type StreamTicketRenewal =

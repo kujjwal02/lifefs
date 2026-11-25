@@ -29,6 +29,11 @@ import {
   type TranscriptLine,
 } from "./schema";
 
+/** A short synthetic clip, so a design review sees the streaming player play without Drive. */
+const STREAM_SAMPLE_URL = new URL("./mock-stream-sample.mp4", import.meta.url).href;
+/** A mock ticket lasts as the server's does. */
+const TICKET_LIFETIME_MS = 10 * 60 * 1000;
+
 const PAGE_MEETINGS = 4;
 const PAGE_LINES = 50;
 
@@ -155,9 +160,17 @@ function mediaHandlers(
       }
       return mockImportedRecording(state);
     },
-    // The mock world has no Drive to stream from.
-    streamTicket: () => ({ kind: "unavailable", failure: "not_found" }),
-    renewStreamTicket: () => ({ kind: "gone" }),
+    // An imported meeting streams the sample clip; a purged archive shows the Drive fallback.
+    streamTicket: ({ meetingId }) => {
+      const { media } = found((meeting) => meeting.id === meetingId);
+      if (media !== "imported_on_drive") return { kind: "unavailable", failure: "not_found" };
+      const expiresAt = new Date(Date.now() + TICKET_LIFETIME_MS).toISOString();
+      return { kind: "granted", ticket: "mock-ticket", expiresAt, url: STREAM_SAMPLE_URL };
+    },
+    renewStreamTicket: () => ({
+      kind: "renewed",
+      expiresAt: new Date(Date.now() + TICKET_LIFETIME_MS).toISOString(),
+    }),
   };
 }
 

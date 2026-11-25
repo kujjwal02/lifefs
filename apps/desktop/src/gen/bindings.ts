@@ -380,7 +380,19 @@ export type WebviewFailure =
 /**  A screen threw while rendering and the crash boundary took its place. */
 "screen_crashed" | 
 /**  `take_pending_main_view` failed, so the window opened on its default view. */
-"pending_view_unread";
+"pending_view_unread" | 
+/**
+ *  A recording that only Drive keeps did not start streaming: the server gave no ticket, or
+ *  the server is not on this Mac. The player shows the Drive notice.
+ */
+"stream_unavailable" | 
+/**
+ *  A streamed recording failed again on a new ticket, so the player stopped and shows the
+ *  Drive notice.
+ */
+"stream_stopped" | 
+/**  The server refused or did not answer a stream ticket's renewal; the player asks a new one. */
+"stream_renewal_failed";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

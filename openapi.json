@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "lifefs",
-    "description": "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>`. A route lists the token scopes it accepts; `admin` opens every route, `agent_control` includes `agent_read`, and `main_window` opens the routes the desktop's main window calls.",
+    "description": "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>` but the Drive stream route, which takes a stream ticket in its `ticket` query. A route lists the token scopes it accepts; `admin` opens every bearer route, `agent_control` includes `agent_read`, and `main_window` opens the routes the desktop's main window calls.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -1427,7 +1427,7 @@
         "operationId": "drive_stream_access",
         "responses": {
           "200": {
-            "description": "The stream access since the server started",
+            "description": "The stream access the Drive sign-in recorded",
             "content": {
               "application/json": {
                 "schema": {
@@ -1448,6 +1448,26 @@
           },
           "403": {
             "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The settings or the stored grant could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -3147,8 +3167,11 @@
               }
             }
           },
+          "405": {
+            "description": "HEAD: the route answers GET only"
+          },
           "416": {
-            "description": "The range starts past the end of the file, or is not one byte range"
+            "description": "The range starts past the end of the file; Drive's Content-Range names its size"
           },
           "503": {
             "description": "Google Drive or its token endpoint cannot be reached",
@@ -3336,7 +3359,7 @@
             }
           },
           "404": {
-            "description": "The ticket is unknown, expired, or opens another file: ask a new one",
+            "description": "The ticket is unknown, expired, or opens another file, or the meeting no longer holds the file: ask a new one",
             "content": {
               "application/json": {
                 "schema": {
@@ -3347,6 +3370,16 @@
           },
           "422": {
             "description": "The path or body is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -6761,8 +6794,8 @@
       },
       "DriveStreamAccess": {
         "type": "string",
-        "description": "Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the last\n`drive.readonly` token request since the server started.",
-        "enum": ["unchecked", "granted", "needs_sign_in"]
+        "description": "Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the scopes\nthe Drive sign-in recorded.",
+        "enum": ["granted", "needs_sign_in"]
       },
       "DriveStreamAccessReply": {
         "type": "object",
@@ -6776,7 +6809,7 @@
       "DriveStreamFailure": {
         "type": "string",
         "description": "Why Drive gives the server no bytes of a file.",
-        "enum": ["needs_sign_in", "not_found", "refused"]
+        "enum": ["needs_sign_in", "not_found", "refused", "empty"]
       },
       "DriveTokenReply": {
         "oneOf": [
@@ -8528,11 +8561,11 @@
               },
               "stream_path": {
                 "type": "string",
-                "description": "The stream route's path with the ticket, to append to the server's base URL."
+                "description": "The stream route's path, to append to the server's base URL. It holds no ticket."
               },
               "ticket": {
                 "type": "string",
-                "description": "Opens this one file until `expires_at`. Never logged."
+                "description": "Opens this one file until `expires_at`. Never logged. The player puts it in the\nstream URL's `ticket` query parameter."
               }
             }
           },

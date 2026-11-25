@@ -100,10 +100,12 @@ export function DriveRow() {
   );
 }
 
-/** Only a missing grant needs the owner; the other answers add nothing to the Drive row. */
+/**
+ * Only a missing grant needs the owner; a granted one adds nothing to the Drive row. The server
+ * answers from the scopes the last Drive sign-in recorded, so this holds across its restarts.
+ */
 function streamView(access: DriveStreamAccess): DriveView | null {
   switch (access) {
-    case "unchecked":
     case "granted":
       return null;
     case "needs_sign_in":

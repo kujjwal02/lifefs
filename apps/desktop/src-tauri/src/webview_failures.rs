@@ -16,6 +16,14 @@ pub enum WebviewFailure {
     ScreenCrashed,
     /// `take_pending_main_view` failed, so the window opened on its default view.
     PendingViewUnread,
+    /// A recording that only Drive keeps did not start streaming: the server gave no ticket, or
+    /// the server is not on this Mac. The player shows the Drive notice.
+    StreamUnavailable,
+    /// A streamed recording failed again on a new ticket, so the player stopped and shows the
+    /// Drive notice.
+    StreamStopped,
+    /// The server refused or did not answer a stream ticket's renewal; the player asks a new one.
+    StreamRenewalFailed,
 }
 
 /// Logs `failure` with its `error.kind`.
@@ -35,6 +43,18 @@ pub fn report_webview_failure(failure: WebviewFailure) {
         WebviewFailure::PendingViewUnread => (
             "webview.pending_view_unread",
             "the main window could not read the view it was asked to open",
+        ),
+        WebviewFailure::StreamUnavailable => (
+            "webview.stream_unavailable",
+            "a recording on Drive did not start streaming",
+        ),
+        WebviewFailure::StreamStopped => (
+            "webview.stream_stopped",
+            "a streamed recording failed twice and stopped",
+        ),
+        WebviewFailure::StreamRenewalFailed => (
+            "webview.stream_renewal_failed",
+            "a stream ticket was not renewed; a new one is asked",
         ),
     };
     crate::log::warn(kind, what);

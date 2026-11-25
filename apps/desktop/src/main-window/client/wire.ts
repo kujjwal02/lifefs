@@ -248,7 +248,7 @@ export function streamTicketOf(view: Schemas["StreamTicketReply"], baseUrl: stri
         kind: "granted",
         ticket: view.ticket,
         expiresAt: view.expires_at,
-        url: `${baseUrl.replace(/\/+$/, "")}${view.stream_path}`,
+        url: `${baseUrl.replace(/\/+$/, "")}${view.stream_path}?ticket=${encodeURIComponent(view.ticket)}`,
       };
     case "unavailable":
       return { kind: "unavailable", failure: view.failure };
