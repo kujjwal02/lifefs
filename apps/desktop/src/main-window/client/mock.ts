@@ -11,6 +11,7 @@ import { ServerFailure } from "../../server/api";
 import type { LibraryApi, LibraryClient, LibraryOperations, SendTurn } from "./api";
 import {
   mockCallMedia,
+  mockImportedRecording,
   mockMeetingIds,
   type MockMeeting,
   mockMeetings,
@@ -19,7 +20,7 @@ import {
   mockTranscript,
 } from "./mock-world";
 import { peopleHandlers } from "./mock-people";
-import type { MeetingSpeaker, Person, TranscriptLine } from "./schema";
+import { importedStateOf, type MeetingSpeaker, type Person, type TranscriptLine } from "./schema";
 
 const PAGE_MEETINGS = 4;
 const PAGE_LINES = 50;
@@ -40,17 +41,23 @@ type MeetingOperation =
   | "meetingForCall"
   | "transcript"
   | "deleteMeeting"
-  | "restoreMeeting"
-  | "callMedia";
+  | "restoreMeeting";
+
+type MediaOperation = "callMedia" | "importedRecording";
 
 type NoteOperation = "note" | "editNote" | "exportNote";
 
-function noteHandlers(library: MockLibrary): Pick<MockHandlers<LibraryOperations>, NoteOperation> {
-  const found = (matches: (meeting: MockMeeting) => boolean): MockMeeting => {
+/** Finds the one meeting that matches, as a server read does: no match is `not_found`. */
+function meetingFinder(library: MockLibrary) {
+  return (matches: (meeting: MockMeeting) => boolean): MockMeeting => {
     const meeting = library.meetings.find(matches);
     if (meeting === undefined) throw new MockError("not_found", "No such meeting.");
     return meeting;
   };
+}
+
+function noteHandlers(library: MockLibrary): Pick<MockHandlers<LibraryOperations>, NoteOperation> {
+  const found = meetingFinder(library);
   return {
     note: ({ meetingId }) => {
       const { note } = found((meeting) => meeting.id === meetingId);
@@ -78,11 +85,7 @@ function meetingHandlers(
   library: MockLibrary,
 ): Pick<MockHandlers<LibraryOperations>, MeetingOperation> {
   const { transcript } = library;
-  const found = (matches: (meeting: MockMeeting) => boolean): MockMeeting => {
-    const meeting = library.meetings.find(matches);
-    if (meeting === undefined) throw new MockError("not_found", "No such meeting.");
-    return meeting;
-  };
+  const found = meetingFinder(library);
   return {
     meetings: ({ page, query }) => {
       const matching = library.meetings.filter((meeting) =>
@@ -121,10 +124,39 @@ function meetingHandlers(
       );
       return null;
     },
+  };
+}
+
+function mediaHandlers(
+  library: MockLibrary,
+): Pick<MockHandlers<LibraryOperations>, MediaOperation> {
+  const found = meetingFinder(library);
+  return {
     callMedia: ({ callId }) => {
       const { media } = found((meeting) => meeting.call_id === callId);
-      if (media === "none") throw new MockError("not_found", "This call has no media record.");
-      return mockCallMedia(media);
+      switch (media) {
+        case "none":
+        case "imported_on_mac":
+        case "imported_on_drive":
+          throw new MockError("not_found", "This call has no media record.");
+        case "stems":
+        case "finalizing":
+        case "finalized":
+        case "archived":
+        case "purge_due":
+        case "purge_kept":
+        case "purged":
+        case "finalize_failed":
+          return mockCallMedia(media);
+      }
+    },
+    importedRecording: ({ meetingId }) => {
+      const { media } = found((meeting) => meeting.id === meetingId);
+      const state = importedStateOf(media);
+      if (state === null) {
+        throw new MockError("not_found", "The meeting has no imported recording.");
+      }
+      return mockImportedRecording(state);
     },
   };
 }
@@ -143,6 +175,7 @@ function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
   };
   return {
     ...meetingHandlers(library),
+    ...mediaHandlers(library),
     ...noteHandlers(library),
     ...peopleHandlers(library),
     createChat: () => ({ id: crypto.randomUUID() }),
@@ -222,6 +255,7 @@ function mockLibraryApi(scenario: Scenario): LibraryApi {
     editNote: call("editNote"),
     exportNote: call("exportNote"),
     callMedia: call("callMedia"),
+    importedRecording: call("importedRecording"),
     people: call("people"),
     createPerson: call("createPerson"),
     forgetVoice: call("forgetVoice"),

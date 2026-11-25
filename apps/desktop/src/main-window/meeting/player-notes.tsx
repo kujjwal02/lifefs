@@ -1,4 +1,5 @@
-// The lines under a playing file: which stem plays, and whether its files leave this Mac.
+// The lines under a playing file: which stem plays, and whether its files leave this Mac. Also
+// the notices where no file plays: a restore from Drive, or a link to an imported Drive copy.
 import { Button, Notice } from "@lifefs/ui";
 import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
@@ -6,7 +7,7 @@ import { commands as appCommands } from "../../gen/bindings";
 import { keptReasonText } from "../../media-kept";
 import { failureMessage } from "../../server/api";
 import { type PlayedClock, sideWords } from "./played-file";
-import type { PlayableLocalFiles, RestoreTarget } from "./player-media";
+import type { DriveLink, PlayableLocalFiles, RestoreTarget } from "./player-media";
 
 /** Says which stem plays and offers the whole call, whose clock the transcript follows. */
 export function StemNote({
@@ -115,6 +116,52 @@ export function RestoreNotice({
       {restore.isError ? (
         <p role="alert" className="text-caption text-danger">
           The restore stopped. {failureMessage(restore.error)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Says meeting-capture's purge took an imported recording off this Mac, with a button per Drive
+ * copy. The app opens the copy in the browser: the main window shows only the app's own pages.
+ */
+export function DriveNotice({
+  reason,
+  copies,
+}: {
+  readonly reason: string;
+  readonly copies: readonly DriveLink[];
+}) {
+  const open = useMutation({
+    mutationFn: (copy: DriveLink) => appCommands.openDriveCopy(copy.url),
+  });
+  // Outside the app no command can open the browser.
+  const buttons = isTauri()
+    ? copies.map((copy) => (
+        <Button
+          key={copy.url}
+          size="sm"
+          variant="tinted"
+          isPending={open.isPending && open.variables.url === copy.url}
+          onClick={() => {
+            open.mutate(copy);
+          }}
+        >
+          {copy.label}
+        </Button>
+      ))
+    : [];
+  const [onlyButton] = buttons;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Notice action={buttons.length === 1 ? onlyButton : undefined}>{reason}</Notice>
+      {buttons.length > 1 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
+      {open.isError ? (
+        <p role="alert" className="text-caption text-danger">
+          {/* With several buttons, the line names the copy that did not open. */}
+          {buttons.length > 1 ? `${open.variables.label}: ` : null}
+          {failureMessage(open.error)}
         </p>
       ) : null}
     </div>

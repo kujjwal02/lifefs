@@ -6,8 +6,11 @@ import { ServerFailure } from "../../server/api";
 import type {
   CallMedia,
   ChatEvent,
+  DriveCopy,
   LocalFiles,
   ExportedNote,
+  ImportedRecording,
+  MediaFile,
   MediaManifest,
   MediaState,
   MeetingDetail,
@@ -41,7 +44,24 @@ function recordStateOf(state: Schemas["CallMediaView"]["state"]): CallMedia["sta
 }
 
 function mediaStateOf(view: Schemas["MediaStateView"]): MediaState {
-  return view === "untracked" ? "none" : recordStateOf(view);
+  switch (view) {
+    case "untracked":
+      return "none";
+    case "imported_on_mac":
+    case "imported_on_drive":
+      return view;
+    case "stems":
+    case "finalizing":
+    case "finalized":
+    case "archived":
+    case "purge_due":
+    case "purge_kept":
+    case "purged":
+    case "finalize_failed":
+    case "erase_due":
+    case "erased":
+      return recordStateOf(view);
+  }
 }
 
 function localFilesOf(view: Schemas["LocalFilesView"]): LocalFiles {
@@ -193,6 +213,30 @@ export function callMediaOf(view: Schemas["CallMediaView"]): CallMedia {
     manifest: parsed.data,
     media_at: view.media_at,
   };
+}
+
+function importedFileOf(view: Schemas["ImportedFileView"]): MediaFile {
+  return { role: view.role, relative_path: view.relative_path, segment: view.segment ?? null };
+}
+
+export function importedRecordingOf(view: Schemas["ImportedRecordingView"]): ImportedRecording {
+  const onMac: MediaFile[] = [];
+  const driveCopies: DriveCopy[] = [];
+  for (const file of view.files) {
+    switch (file.place.kind) {
+      case "mac":
+        onMac.push(importedFileOf(file));
+        break;
+      case "drive":
+        driveCopies.push({ file: importedFileOf(file), drive_url: file.place.drive_url });
+        break;
+      case "mac_and_drive":
+        onMac.push(importedFileOf(file));
+        driveCopies.push({ file: importedFileOf(file), drive_url: file.place.drive_url });
+        break;
+    }
+  }
+  return { on_mac: { files: onMac }, drive_copies: driveCopies };
 }
 
 const citation = z.object({ meeting_id: z.string(), seq: z.int().nonnegative() });

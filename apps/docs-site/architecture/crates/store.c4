@@ -32,6 +32,11 @@ model {
         description 'What lifefs import mc writes besides observations and jobs: a ledger of record keys and digests with conflicts, the legacy meeting row, the frozen extraction and calendar match, the STT reply cache, and call archives with the media index.'
         summary 'meeting-capture history'
       }
+      imported-media = module 'Imported recordings' {
+        technology 'SQL'
+        description 'Reads the media index of an imported meeting from call_archives and media_files, by its stream key, which is mc\'s call folder name. A meeting gets media state imported_on_mac when the index places a playable file on the Mac, and imported_on_drive when only Drive has the files. A meeting whose index lists no playable file stays untracked. Playable roles are call_video, mic_stem and remote_stem; a stem marked in_video_mix is not playable. The index is frozen at import, so an imported recording has no lifecycle.'
+        summary 'Media state and files of imported meetings'
+      }
       access = module 'Tokens, settings and secrets' {
         technology 'SQL'
         description 'API tokens by SHA-256 with a set of scopes and a revoke time, issued with their device in one transaction, listed with their status and revoked once, and devices. The one settings row with a revision, so a stale write changes nothing. Secrets as ciphertext with a 24-byte nonce; lifefs-settings seals them.'
@@ -55,6 +60,7 @@ model {
   lifefs.store.search -> lifefs.store.jobs 'indexes meeting titles from' { #runtime }
   lifefs.store.calls -> lifefs.store.observations 'stores the line with the call step' { #runtime }
   lifefs.store.calls -> lifefs.store.jobs 'meeting, inputs and Transcribe at call end' { #runtime }
+  lifefs.store.imported-media -> lifefs.store.imports 'reads call_archives and media_files by stream key' { #runtime }
   lifefs.store.calls -> lifefs.core.call-session 'reads and writes each session, moved by its methods' { #runtime }
 }
 

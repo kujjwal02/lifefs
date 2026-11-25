@@ -324,6 +324,10 @@ fn library_routes() -> OpenApiRouter<AppState> {
             routes!(meetings::meeting_transcript),
         ))
         .merge(guarded(
+            ApiRoute::ImportedRecording,
+            routes!(crate::routes::imported_recording::imported_recording),
+        ))
+        .merge(guarded(
             ApiRoute::DeleteMeeting,
             routes!(meeting_writes::delete_meeting),
         ))

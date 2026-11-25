@@ -146,6 +146,7 @@ fn write_detail(detail: &MeetingDetail, mut out: impl Write) -> std::io::Result<
     let media = match detail.media {
         MeetingMedia::Untracked => "untracked",
         MeetingMedia::Tracked(state) => state.as_str(),
+        MeetingMedia::Imported(imported) => imported.as_str(),
     };
     writeln!(out, "media      {media}")
 }

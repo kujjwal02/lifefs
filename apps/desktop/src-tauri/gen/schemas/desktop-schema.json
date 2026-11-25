@@ -519,6 +519,12 @@
           "markdownDescription": "Enables the local_models command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_drive_copy command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-drive-copy",
+          "markdownDescription": "Enables the open_drive_copy command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-settings",
@@ -667,6 +673,12 @@
           "type": "string",
           "const": "deny-local-models",
           "markdownDescription": "Denies the local_models command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_drive_copy command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-drive-copy",
+          "markdownDescription": "Denies the open_drive_copy command without any pre-configured scope."
         },
         {
           "description": "Denies the open_settings command without any pre-configured scope.",

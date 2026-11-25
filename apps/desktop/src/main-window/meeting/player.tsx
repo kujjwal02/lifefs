@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { reportFailure } from "../app-log";
 import type { Playback } from "./playback";
 import type { Playable, PlayerMedia } from "./player-media";
-import { RemovalNote, RestoreNotice, StemNote } from "./player-notes";
+import { DriveNotice, RemovalNote, RestoreNotice, StemNote } from "./player-notes";
 
 /** Whether the element could open its file. A missing file shows a reason, not a dead control. */
 type ElementState = "openable" | "unplayable";
@@ -113,6 +113,26 @@ function RemovedNotice({
   return <RestoreNotice reason={media.reason} target={media.restore} focusPlayer={focusPlayer} />;
 }
 
+function LinkFileMissing({
+  reason,
+  onPlayWholeCall,
+}: {
+  readonly reason: string;
+  readonly onPlayWholeCall: () => void;
+}) {
+  return (
+    <Notice
+      action={
+        <Button size="sm" variant="tinted" onClick={onPlayWholeCall}>
+          Play the whole call
+        </Button>
+      }
+    >
+      {reason}
+    </Notice>
+  );
+}
+
 function PlayerBody({
   media,
   playback,
@@ -141,23 +161,16 @@ function PlayerBody({
       return <Notice>{media.reason}</Notice>;
     case "removed":
       return <RemovedNotice media={media} focusPlayer={focusPlayer} />;
+    case "on_drive":
+      return <DriveNotice reason={media.reason} copies={media.copies} />;
     case "link_file_missing":
       return (
-        <Notice
-          action={
-            <Button
-              size="sm"
-              variant="tinted"
-              onClick={() => {
-                onPlayWholeCall(media.folderName);
-              }}
-            >
-              Play the whole call
-            </Button>
-          }
-        >
-          {media.reason}
-        </Notice>
+        <LinkFileMissing
+          reason={media.reason}
+          onPlayWholeCall={() => {
+            onPlayWholeCall(media.folderName);
+          }}
+        />
       );
     case "playable":
       // A new file is a new element, so its state starts at "openable" again.

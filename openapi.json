@@ -2939,6 +2939,92 @@
         ]
       }
     },
+    "/meetings/{meeting_id}/imported-recording": {
+      "get": {
+        "tags": ["meetings"],
+        "summary": "The playable files of a meeting imported from meeting-capture.",
+        "operationId": "imported_recording",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The imported meeting's recording",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedRecordingView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting, or it is not imported, or its import listed no playable file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "meeting_id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/meetings/{meeting_id}/note": {
       "get": {
         "tags": ["meetings"],
@@ -6216,6 +6302,88 @@
           }
         }
       },
+      "ImportedFileView": {
+        "type": "object",
+        "required": ["role", "relative_path", "place"],
+        "properties": {
+          "place": {
+            "$ref": "#/components/schemas/ImportedPlaceView"
+          },
+          "relative_path": {
+            "type": "string",
+            "description": "Under the call folder, `/`-separated."
+          },
+          "role": {
+            "$ref": "#/components/schemas/ImportedRoleView"
+          },
+          "segment": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "A stem file's segment, counted from 1. Absent for the call video.",
+            "minimum": 0
+          }
+        }
+      },
+      "ImportedPlaceView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "In the app's calls folder, after the clone of mc's call folders.",
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["mac"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["drive_url", "kind"],
+            "properties": {
+              "drive_url": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["drive"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["drive_url", "kind"],
+            "properties": {
+              "drive_url": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["mac_and_drive"]
+              }
+            }
+          }
+        ],
+        "description": "Where one imported file is. `drive_url` opens the Drive copy in a browser."
+      },
+      "ImportedRecordingView": {
+        "type": "object",
+        "description": "An imported meeting's recording. The files are under the meeting's `call_folder`.",
+        "required": ["files"],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportedFileView"
+            }
+          }
+        }
+      },
+      "ImportedRoleView": {
+        "type": "string",
+        "description": "What one imported file holds. The names are core's `MediaRole` names.",
+        "enum": ["call_video", "local_stem", "remote_stem"]
+      },
       "JobRetryView": {
         "type": "object",
         "required": ["job", "was"],
@@ -6523,9 +6691,11 @@
       },
       "MediaStateView": {
         "type": "string",
-        "description": "Where the call's media files are. `untracked`: the meeting has no media row.",
+        "description": "Where the call's media files are. `untracked`: the meeting has no media row.\n`imported_on_mac` and `imported_on_drive`: a meeting imported from meeting-capture, whose\nfiles `GET /meetings/{meeting_id}/imported-recording` lists.",
         "enum": [
           "untracked",
+          "imported_on_mac",
+          "imported_on_drive",
           "stems",
           "finalizing",
           "finalized",
@@ -6550,7 +6720,7 @@
           },
           "call_folder": {
             "type": ["string", "null"],
-            "description": "The name of the call's folder on the Mac. Absent until the finalize job reports it."
+            "description": "The name of the call's folder on the Mac. Absent until the finalize job reports it, and\nfor an imported meeting with no recording."
           },
           "call_id": {
             "type": ["string", "null"],

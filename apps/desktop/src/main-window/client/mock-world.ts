@@ -2,7 +2,10 @@
 // example.
 import type {
   CallMedia,
+  ImportedMediaState,
+  ImportedRecording,
   LocalFiles,
+  MediaFile,
   MeetingDetail,
   Note,
   MeetingSpeaker,
@@ -18,6 +21,8 @@ export const mockMeetingIds = {
   designReview: "0e2a4c6e-8f1b-4d3f-9b5d-3a5c7e9f1c44",
   hiringDebrief: "7b9d1f3a-5c7e-4a9b-8d1f-4b6d8f0a2d55",
   standup: "e4f6a8c0-2d4f-4b6a-9c8e-5c7e9a1b3e66",
+  planning: "a1c3e5f7-9b0d-4f2a-8c4e-6d8f0b2c4f77",
+  roadmap: "d2f4a6c8-0e1a-4b3c-9d5e-7f9a1c3e5a88",
 } as const;
 
 function minutesAgo(minutes: number): string {
@@ -25,6 +30,25 @@ function minutesAgo(minutes: number): string {
 }
 
 const DAY_MINUTES = 24 * 60;
+
+/** A captured meeting has a call; one with no recording, or one imported from mc, has none. */
+function callIdOf(id: string, media: MeetingDetail["media"]): string | null {
+  switch (media) {
+    case "none":
+    case "imported_on_mac":
+    case "imported_on_drive":
+      return null;
+    case "stems":
+    case "finalizing":
+    case "finalized":
+    case "archived":
+    case "purge_due":
+    case "purge_kept":
+    case "purged":
+    case "finalize_failed":
+      return `call-${id}`;
+  }
+}
 
 function meeting(
   id: string,
@@ -41,7 +65,7 @@ function meeting(
     ended_at: minutesAgo(startedMinutesAgo - lengthMinutes),
     attendees,
     media,
-    call_id: media === "none" ? null : `call-${id}`,
+    call_id: callIdOf(id, media),
     call_folder: media === "none" ? null : `2026-11-19-1030-${id.slice(0, 8)}`,
     note: {
       revision: 3,
@@ -70,6 +94,8 @@ export function mockMeetings(): MockMeeting[] {
       "purged",
     ),
     meeting(ids.standup, "Standup", 9 * DAY_MINUTES, 9, [], "none"),
+    meeting(ids.roadmap, "Roadmap review", 20 * DAY_MINUTES, 40, [meera], "imported_on_mac"),
+    meeting(ids.planning, "Quarter planning", 30 * DAY_MINUTES, 48, [arjun], "imported_on_drive"),
   ];
 }
 
@@ -174,4 +200,21 @@ export function mockCallMedia(state: CallMedia["state"]): CallMedia {
       ],
     },
   };
+}
+
+const mockVideo: MediaFile = { role: "call_video", relative_path: "call.mp4", segment: null };
+
+/** A recording imported from mc: its video on this Mac, or only on Drive after mc's purge. */
+export function mockImportedRecording(state: ImportedMediaState): ImportedRecording {
+  switch (state) {
+    case "imported_on_mac":
+      return { on_mac: { files: [mockVideo] }, drive_copies: [] };
+    case "imported_on_drive":
+      return {
+        on_mac: { files: [] },
+        drive_copies: [
+          { file: mockVideo, drive_url: "https://drive.google.com/file/d/mock-video/view" },
+        ],
+      };
+  }
 }

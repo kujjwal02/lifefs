@@ -47,6 +47,7 @@ const libraryKeys = {
   note: (meetingId: string) => ["meetings", "note", meetingId] as const,
   speakers: (meetingId: string) => ["meetings", "speakers", meetingId] as const,
   callMedia: (callId: string) => ["calls", "media", callId] as const,
+  importedRecording: (meetingId: string) => ["meetings", "imported-recording", meetingId] as const,
   people: ["people"] as const,
 };
 
@@ -143,6 +144,20 @@ export function useCallMedia(callId: string | null) {
     queryKey: libraryKeys.callMedia(callId ?? ""),
     queryFn: ({ signal }) => absentWhenNotFound(api.callMedia({ callId: callId ?? "" }, signal)),
     enabled: callId !== null,
+  });
+}
+
+/**
+ * The recording of a meeting imported from meeting-capture. Pass `null` for any other meeting:
+ * the query then stays idle.
+ */
+export function useImportedRecording(meetingId: string | null) {
+  const { api } = useLibraryClient();
+  return useQuery({
+    queryKey: libraryKeys.importedRecording(meetingId ?? ""),
+    queryFn: ({ signal }) =>
+      absentWhenNotFound(api.importedRecording({ meetingId: meetingId ?? "" }, signal)),
+    enabled: meetingId !== null,
   });
 }
 

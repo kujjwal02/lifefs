@@ -12,6 +12,7 @@
     "allow-take-pending-main-view",
     "allow-report-webview-failure",
     "allow-set-main-window-draft",
-    "allow-restore-call-media"
+    "allow-restore-call-media",
+    "allow-open-drive-copy"
   ]
 }

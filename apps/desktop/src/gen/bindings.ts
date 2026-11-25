@@ -115,6 +115,14 @@ export const commands = {
 	 */
 	restoreCallMedia: (callFolder: string, mediaAt: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_call_media", { callFolder, mediaAt }, options),
 	/**
+	 *  Opens `drive_url`, which the server's imported recording listed, in the default browser.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A message for the owner when the link is no Drive file link or the browser does not open.
+	 */
+	openDriveCopy: (driveUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_drive_copy", { driveUrl }, options),
+	/**
 	 *  The route of the next call in `language`. The models folder is read on a blocking thread,
 	 *  off the main thread.
 	 * 

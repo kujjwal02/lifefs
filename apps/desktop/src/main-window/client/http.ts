@@ -5,6 +5,7 @@ import { lifefsClient, replyOf } from "../../server/transport";
 import type { LibraryApi, LibraryClient, SendTurn } from "./api";
 import {
   callMediaOf,
+  importedRecordingOf,
   chatEventOf,
   exportedNoteOf,
   meetingDetailOf,
@@ -21,7 +22,7 @@ const PAGE_LINES = 500;
 
 function meetingRoutes(): Pick<
   LibraryApi,
-  "meetings" | "meeting" | "meetingForCall" | "transcript" | "callMedia"
+  "meetings" | "meeting" | "meetingForCall" | "transcript" | "callMedia" | "importedRecording"
 > {
   const meeting = meetingPath;
   return {
@@ -64,6 +65,14 @@ function meetingRoutes(): Pick<
       return callMediaOf(
         await replyOf(client.GET("/calls/{call_id}/media", { params, signal: signal ?? null })),
       );
+    },
+    importedRecording: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const sent = client.GET("/meetings/{meeting_id}/imported-recording", {
+        params: meeting(meetingId),
+        signal: signal ?? null,
+      });
+      return importedRecordingOf(await replyOf(sent));
     },
   };
 }

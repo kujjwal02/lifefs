@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use lifefs_core::{CallFolderName, MeetingId};
 use lifefs_projector::changes_only_section_text;
 use lifefs_store::{
-    MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery, MeetingRestoreOutcome,
-    NewProjectionFile, NoteCorrection, NoteCorrectionOutcome, NoteHit, ProjectionFile, SearchQuery,
-    StaleCorrection, TranscriptPage, UserTitleOutcome,
+    ImportedRecording, MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery,
+    MeetingRestoreOutcome, NewProjectionFile, NoteCorrection, NoteCorrectionOutcome, NoteHit,
+    ProjectionFile, SearchQuery, StaleCorrection, TranscriptPage, UserTitleOutcome,
 };
 
 use crate::library_port::{CurrentNote, LibraryError, MeetingLibrary};
@@ -46,6 +46,13 @@ impl MeetingLibrary for PostgresStore {
         folder: &CallFolderName,
     ) -> Result<Option<MeetingId>, LibraryError> {
         Ok(self.0.meeting_of_call_folder(folder).await?)
+    }
+
+    async fn imported_recording(
+        &self,
+        meeting: MeetingId,
+    ) -> Result<Option<ImportedRecording>, LibraryError> {
+        Ok(self.0.imported_recording(meeting).await?)
     }
 
     async fn transcript_page(

@@ -257,8 +257,15 @@ removes the folder's purge record and queues a `media_restored` line. While it r
 the notice says the download can take minutes; a refusal names its cause, and the button reads
 Try again. When the files are back, the player reads the record again and plays them.
 
+A meeting imported from meeting-capture has no media record. The player reads
+`GET /meetings/{meeting_id}/imported-recording` and plays a file on the Mac from the app's calls
+folder. A recording only on Drive shows Open in Drive, or one button per stem when the call had no
+video. The `open_drive_copy` command opens the link in the default browser, and opens only
+`https://drive.google.com` links. [Call media](/call-media) describes imported recordings.
+
 Each media state shows as itself. A meeting row's badge reads Archived, Leaving this Mac
-(`purge_due`), Kept on this Mac (`purge_kept`) or Media purged. Only a purged meeting's media is
+(`purge_due`), Kept on this Mac (`purge_kept`) or Media purged. An imported meeting's badge reads
+Recording (`imported_on_mac`) or On Drive (`imported_on_drive`). Only a purged meeting's media is
 erased (decision 93), and the library hides a deleted meeting, so the app reads `erase_due` or
 `erased` in a meeting or call media reply as a broken reply.
 

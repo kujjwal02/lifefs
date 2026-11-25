@@ -612,6 +612,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meetings/{meeting_id}/imported-recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The playable files of a meeting imported from meeting-capture. */
+        get: operations["imported_recording"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/meetings/{meeting_id}/note": {
         parameters: {
             query?: never;
@@ -1516,6 +1533,39 @@ export interface components {
             /** @description The server's crate version. */
             version: string;
         };
+        ImportedFileView: {
+            place: components["schemas"]["ImportedPlaceView"];
+            /** @description Under the call folder, `/`-separated. */
+            relative_path: string;
+            role: components["schemas"]["ImportedRoleView"];
+            /**
+             * Format: int32
+             * @description A stem file's segment, counted from 1. Absent for the call video.
+             */
+            segment?: number | null;
+        };
+        /** @description Where one imported file is. `drive_url` opens the Drive copy in a browser. */
+        ImportedPlaceView: {
+            /** @enum {string} */
+            kind: "mac";
+        } | {
+            drive_url: string;
+            /** @enum {string} */
+            kind: "drive";
+        } | {
+            drive_url: string;
+            /** @enum {string} */
+            kind: "mac_and_drive";
+        };
+        /** @description An imported meeting's recording. The files are under the meeting's `call_folder`. */
+        ImportedRecordingView: {
+            files: components["schemas"]["ImportedFileView"][];
+        };
+        /**
+         * @description What one imported file holds. The names are core's `MediaRole` names.
+         * @enum {string}
+         */
+        ImportedRoleView: "call_video" | "local_stem" | "remote_stem";
         JobRetryView: {
             job: components["schemas"]["JobView"];
             /** @enum {string} */
@@ -1625,12 +1675,17 @@ export interface components {
         };
         /**
          * @description Where the call's media files are. `untracked`: the meeting has no media row.
+         *     `imported_on_mac` and `imported_on_drive`: a meeting imported from meeting-capture, whose
+         *     files `GET /meetings/{meeting_id}/imported-recording` lists.
          * @enum {string}
          */
-        MediaStateView: "untracked" | "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
+        MediaStateView: "untracked" | "imported_on_mac" | "imported_on_drive" | "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
         MeetingDetailView: {
             attendees: string[];
-            /** @description The name of the call's folder on the Mac. Absent until the finalize job reports it. */
+            /**
+             * @description The name of the call's folder on the Mac. Absent until the finalize job reports it, and
+             *     for an imported meeting with no recording.
+             */
             call_folder?: string | null;
             /**
              * Format: uuid
@@ -4387,6 +4442,74 @@ export interface operations {
             };
             /** @description No such meeting, or it has no note */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    imported_recording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The imported meeting's recording */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedRecordingView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting, or it is not imported, or its import listed no playable file */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description meeting_id is not a UUID */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,5 +1,6 @@
 // Flows that cross the desktop app and the server: the meeting purge and media erase, the
-// restore from Drive, the user Stop, the calendar reminders and the Ask turn. The elements live in
+// restore from Drive, the imported recording, the user Stop, the calendar reminders and the Ask
+// turn. The elements live in
 // desktop.c4, server.c4 and the crate files; this file adds the edges these flows need, and their views.
 
 model {
@@ -34,6 +35,21 @@ views {
     lifefs.desktop.media-purge -> lifefs.outbox 'queue media_restored'
     lifefs.desktop.outbox-drain -> lifefs.server.audio-intake 'PUT /observations: the media_restored line'
     lifefs.server.audio-intake -> lifefs.server.media 'the record moves back to Archived'
+  }
+
+  dynamic view imported-recording {
+    title 'Play an imported recording'
+    description 'The player of a meeting imported from meeting-capture. The import\'s media index is frozen, so the recording has no lifecycle. lifefs never reads mc\'s data folder.'
+    owner -> lifefs.desktop.main-window 'opens an imported meeting'
+    lifefs.desktop.main-window -> lifefs.server.routes 'GET /meetings/{meeting_id}/imported-recording'
+    lifefs.server.routes -> lifefs.server.media 'imported_recording'
+    lifefs.server.media -> lifefs.server.library-port 'imported_recording by meeting id'
+    lifefs.server.library-port -> lifefs.store.imported-media 'the playable files'
+    lifefs.store.imported-media -> lifefs.store.imports 'call_archives and media_files by the stream key'
+    lifefs.desktop.main-window -> lifefs.desktop.media-protocol 'a file on the Mac: lifefs-media by call folder and path'
+    lifefs.desktop.media-protocol -> lifefs.call-folders 'read the file the clone script placed'
+    lifefs.desktop.main-window -> lifefs.desktop.drive-copy 'a file only on Drive: open_drive_copy'
+    lifefs.desktop.drive-copy -> lifefs.browser 'open the drive.google.com link'
   }
 
   dynamic view user-stop {

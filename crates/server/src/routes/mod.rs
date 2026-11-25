@@ -8,6 +8,7 @@ pub mod debug_bundle;
 pub mod drive_token;
 pub mod export;
 pub mod health;
+pub mod imported_recording;
 pub mod jobs;
 pub mod journey;
 pub mod meeting_views;

@@ -22,7 +22,8 @@ pub(super) struct MeetingDetail {
     #[serde(flatten)]
     pub summary: MeetingSummary,
     pub attendees: Vec<String>,
-    /// The `CallMedia` state name, when the call has media.
+    /// The `CallMedia` state name, when the call has media. `imported_on_mac` or
+    /// `imported_on_drive` for a meeting imported from meeting-capture with a recording.
     pub media_state: Option<String>,
 }
 
@@ -64,6 +65,7 @@ pub(super) fn detail(detail: lifefs_store::MeetingDetail) -> MeetingDetail {
     let media_state = match detail.media {
         MeetingMedia::Untracked => None,
         MeetingMedia::Tracked(state) => Some(state.to_string()),
+        MeetingMedia::Imported(imported) => Some(imported.as_str().to_owned()),
     };
     MeetingDetail {
         summary: summary(detail.summary),

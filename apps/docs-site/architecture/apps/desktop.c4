@@ -22,7 +22,7 @@ model {
       }
       main-window = module 'Main window' {
         technology 'React, TanStack Query'
-        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the main window token (decision 68). Closing it asks first while it holds an unsaved draft, then the shell stops its running Ask turns (decision 86). It reports page failures to Rust by closed kind for the log; a crash in one screen shows a fallback there and reports screen_crashed. The player says why the purge kept a call\'s files and opens Settings on Sources.'
+        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the main window token (decision 68). Closing it asks first while it holds an unsaved draft, then the shell stops its running Ask turns (decision 86). It reports page failures to Rust by closed kind for the log; a crash in one screen shows a fallback there and reports screen_crashed. The player says why the purge kept a call\'s files and opens Settings on Sources. For a meeting imported from meeting-capture it plays the files from the app\'s calls folder, or offers Open in Drive when only Drive has them.'
         summary 'Library, meeting, call and Ask'
       }
       media-protocol = module 'Media protocol' {
@@ -34,6 +34,11 @@ model {
         technology 'Rust'
         description 'Opens lifefs://call/<folder>/<target> and meetingcapture://call/... links from a note in the main window, on the call.'
         summary 'Note links to call media'
+      }
+      drive-copy = module 'Drive copy' {
+        technology 'Rust, Tauri opener'
+        description 'The open_drive_copy command opens the Drive copy of an imported recording in the default browser. It opens only https links on drive.google.com and refuses any other link.'
+        summary 'Opens an imported recording on Drive'
       }
       reminders = module 'Calendar reminders' {
         technology 'Rust, tokio'
@@ -99,8 +104,14 @@ model {
 
     call-folders = tool 'Call folders' {
       technology 'Files on the Mac'
-      description 'One folder per call: the stems, the video, the manifest, the archive receipt, the job records and, after the purge, media-purge.json.'
+      description 'One folder per call: the stems, the video, the manifest, the archive receipt, the job records and, after the purge, media-purge.json. scripts/clone-mc-calls.sh APFS-clones meeting-capture\'s call folders here under the same names, so imported recordings play from here.'
       summary 'Call media on this Mac'
+    }
+
+    browser = tool 'Default browser' {
+      technology 'macOS default browser'
+      description 'Opens the Drive copy of an imported recording. The main window shows only the app\'s own pages.'
+      summary 'Drive copies of imported recordings'
     }
   }
 
@@ -170,6 +181,10 @@ model {
   lifefs.desktop.shell -> lifefs.server 'polls live calls and notes for alerts and the update guard' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.main-window 'open_main' { #runtime }
   lifefs.desktop.main-window -> lifefs.desktop.media-protocol 'plays call media' { #runtime }
+  lifefs.desktop.media-protocol -> lifefs.call-folders 'serves files by call folder name and path' { #runtime }
+  lifefs.desktop.main-window -> lifefs.server 'GET /meetings/{meeting_id}/imported-recording' { #runtime }
+  lifefs.desktop.main-window -> lifefs.desktop.drive-copy 'open_drive_copy' { #runtime }
+  lifefs.desktop.drive-copy -> lifefs.browser 'opens a drive.google.com link' { #runtime }
   lifefs.desktop.media-links -> lifefs.desktop.main-window 'opens a call view' { #runtime }
   lifefs.desktop.settings-window -> lifefs.permissions 'reads and requests permissions' { #runtime }
   lifefs.desktop.tray -> lifefs.permissions 'reads Screen Recording once a minute' { #runtime }

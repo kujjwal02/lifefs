@@ -28,6 +28,10 @@ function MediaBadge({ media }: { readonly media: MediaState }): ReactNode {
       return <Badge tone="neutral">Media purged</Badge>;
     case "finalize_failed":
       return <Badge tone="danger">Finalize failed</Badge>;
+    case "imported_on_mac":
+      return <Badge tone="success">Recording</Badge>;
+    case "imported_on_drive":
+      return <Badge tone="info">On Drive</Badge>;
   }
 }
 
