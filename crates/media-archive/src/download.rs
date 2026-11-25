@@ -9,7 +9,7 @@ use crate::drive::{DriveClient, network_error};
 use crate::drive_files::file_url;
 use crate::error::ArchiveError;
 
-impl DriveClient {
+impl<Root> DriveClient<Root> {
     /// Streams Drive file `id` into `staged_path`, a file the caller created. The caller hashes
     /// the file on disk and gives it its final name. No total timeout: a 2 GB video takes as long
     /// as the link needs, and the client's read timeout ends a stalled stream.

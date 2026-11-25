@@ -13,9 +13,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lifefs_core::AuthProblem;
-use lifefs_media_archive::{AccessTokenSource, DriveClient, DriveError, TokenRenewal};
-use lifefs_settings::{SecretKind, Settings, SettingsService};
+use lifefs_media_archive::{AccessTokenSource, DriveError, DriveReader, TokenRenewal};
+use lifefs_settings::{SecretKind, SecretValue, Settings, SettingsService};
 use lifefs_source_google_calendar::scopes::{DRIVE_FILE, DRIVE_READONLY};
+use lifefs_source_google_calendar::{NarrowedAccessToken, OAuthClient};
+use lifefs_source_sdk::SourceError;
 use lifefs_store::Store;
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -26,6 +28,22 @@ use crate::media::MediaStore;
 use crate::routes::drive_token::{
     DriveGrant, TokenRefusal, auth_lost, drive_grant, google_client, record, recorded_token,
 };
+
+/// A token narrowed to `scope`, with no write to the Drive connection: a refusal of a scope the
+/// archive does not use says nothing about the archive's grant.
+async fn unrecorded_token(
+    client: &OAuthClient,
+    refresh_token: &SecretValue,
+    scope: &str,
+) -> Result<NarrowedAccessToken, TokenRefusal> {
+    client
+        .narrowed_access_token(refresh_token.expose(), scope)
+        .await
+        .map_err(|error| match error {
+            SourceError::NeedsAuth { problem } => TokenRefusal::NeedsAuth(problem),
+            SourceError::Fault { .. } | SourceError::CursorExpired => TokenRefusal::Unreachable,
+        })
+}
 
 /// The token scope that reads one streamed file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -116,7 +134,16 @@ impl GrantTokens {
             .await
             .map_err(ReadRefusal::failed("drive_stream.oauth_client"))?;
         let scope = self.scope.url();
-        match recorded_token(media, account, &client, &stored.refresh_token, scope).await {
+        // Only the archive scope's answer is the Drive connection's state, as in `note_refusal`.
+        let token = match self.scope {
+            DriveReadScope::ArchiveFiles => {
+                recorded_token(media, account, &client, &stored.refresh_token, scope).await
+            }
+            DriveReadScope::AnyFile => {
+                unrecorded_token(&client, &stored.refresh_token, scope).await
+            }
+        };
+        match token {
             Ok(token) => Ok(token.access_token.secret().clone()),
             Err(TokenRefusal::NeedsAuth(_problem)) => {
                 log_grant_refused();
@@ -168,7 +195,7 @@ fn log_renewal_failed(cause: &'static str) {
 pub struct DriveReaders {
     secrets: Arc<SettingsService<Store>>,
     media: Arc<dyn MediaStore>,
-    clients: Mutex<HashMap<DriveReadScope, Arc<DriveClient>>>,
+    clients: Mutex<HashMap<DriveReadScope, Arc<DriveReader>>>,
 }
 
 impl DriveReaders {
@@ -225,7 +252,7 @@ impl DriveReaders {
 
     /// The Drive client of `scope`, made with a new token the first time. Two first requests at
     /// once may each ask a token; the later client is kept, and both work.
-    pub async fn reader(&self, scope: DriveReadScope) -> Result<Arc<DriveClient>, ReadRefusal> {
+    pub async fn reader(&self, scope: DriveReadScope) -> Result<Arc<DriveReader>, ReadRefusal> {
         if let Some(client) = self.cached(scope) {
             return Ok(client);
         }
@@ -235,7 +262,7 @@ impl DriveReaders {
             scope,
         });
         let access_token = tokens.token().await?;
-        let client = DriveClient::for_reading(access_token, tokens).map_err(|_error| {
+        let client = DriveReader::for_reading(access_token, tokens).map_err(|_error| {
             ReadRefusal::Failed {
                 cause: "drive_stream.client_setup",
                 reply: ApiError::new(ErrorCode::Internal, "The Drive client could not be set up."),
@@ -249,7 +276,7 @@ impl DriveReaders {
         Ok(client)
     }
 
-    fn cached(&self, scope: DriveReadScope) -> Option<Arc<DriveClient>> {
+    fn cached(&self, scope: DriveReadScope) -> Option<Arc<DriveReader>> {
         self.clients
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

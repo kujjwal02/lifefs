@@ -27,7 +27,9 @@ mod upload;
 mod verify;
 
 pub use archive::archive_call;
-pub use drive::{AccessTokenSource, DriveClient, TokenRenewal};
+pub use drive::{
+    AccessTokenSource, ArchiveFolder, DriveClient, DriveReader, ReadOnly, TokenRenewal,
+};
 pub use erase::{ArchivedCopy, EraseTarget, Erased, ErasedMedia, erase_call_media};
 pub use error::{ArchiveError, ArchiveLogFields, DriveError};
 pub use lock::ArchiveLock;

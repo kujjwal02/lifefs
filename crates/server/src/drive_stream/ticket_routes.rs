@@ -12,7 +12,7 @@ use axum::http::header::CACHE_CONTROL;
 use axum::response::{IntoResponse as _, Response};
 use jiff::Timestamp;
 use lifefs_core::{DriveFileId, MediaPath, MeetingId};
-use lifefs_media_archive::{DriveClient, DriveError, RequestedRange};
+use lifefs_media_archive::{DriveError, DriveReader, RequestedRange};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -187,7 +187,7 @@ pub fn refusal_reply(refusal: ReadRefusal) -> ApiError {
 
 /// The Drive id of the copy, once Drive has shown it gives the server its bytes. An imported
 /// file costs a one-byte read; an archived one a folder walk that checks size and SHA-256.
-async fn readable_file(reader: &DriveClient, copy: DriveCopy) -> Result<DriveFileId, DriveError> {
+async fn readable_file(reader: &DriveReader, copy: DriveCopy) -> Result<DriveFileId, DriveError> {
     match copy {
         DriveCopy::Imported(file_id) => {
             let first_byte = RequestedRange::From {
