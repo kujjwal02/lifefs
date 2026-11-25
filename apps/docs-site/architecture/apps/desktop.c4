@@ -3,7 +3,7 @@ model {
     desktop = module 'desktop' {
       #crate #package
       technology 'Tauri 2, React, TanStack Query'
-      description 'The menu bar app. A native menu bar menu shows the live call, the last five notes and source health, and pauses new calls; Settings holds the per-Mac switches and the notes folder. The Rust side owns the tray, windows, notifications, the updater, the login item, the native messaging manifest, the Slack huddle reader, the capture driver, the job host keeper and the outbox drainer. The webviews read the server over HTTP and hold no state of their own.'
+      description 'The menu bar app. A native menu bar menu shows the live call, the last five notes and source health, and pauses new calls; Settings holds the per-Mac switches and the notes folder. The Rust side owns the tray, windows, notifications, the updater, the login item, the native messaging manifest, the Slack huddle reader, the capture driver, the job host keeper, the server keeper and the outbox drainer. The webviews read the server over HTTP and hold no state of their own.'
       summary 'Menu bar app and Settings'
       metadata {
         cargo 'lifefs-desktop'
@@ -12,7 +12,7 @@ model {
 
       tray = module 'Menu bar menu' {
         technology 'Rust, Tauri menu (NSMenu)'
-        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, with Stop recording under a live call, Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes one source; Pause all sources; Settings, Inspector, an update when ready, and Quit. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
+        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, with Stop recording under a live call, Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes one source; Pause all sources; Settings, Inspector, an update when ready, and Quit. While the app\'s own server starts, restarts or failed to start, a failed read names that state, such as Starting the lifefs server…, instead of Server unreachable. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
         summary 'Native menu from one state'
       }
       settings-window = module 'Settings window' {
@@ -85,6 +85,11 @@ model {
         description 'Spawns lifefs-jobs with the desktop settings file, starts it again when it exits, and at quit closes its stdin and kills it after 6 s if it has not exited. A host left by a crashed app sees its stdin close and exits; the new host waits for the queue lock. A notification names a server job that failed, and its click opens the inspector on the job. Every 10 s it reads the call job queue; a job that starts to wait for the owner, or ends with its speakers skipped because the speaker models did not read, sends one notification per alert, and its click opens Settings on Local models.'
         summary 'Keeps lifefs-jobs running'
       }
+      server-keeper = module 'Server keeper' {
+        technology 'Rust, tokio'
+        description 'Runs the app\'s own lifefs-server when LIFEFS_SERVER_URL is unset (decision 105). The server folder is <Application Support>/<identifier>/server/, owner-only, with the config, the secrets key, both token files and the Postgres folders. Each launch writes server.toml whole, with [database] kind = "embedded", missing_secrets_key = "create" and token_dir set to that folder. It spawns lifefs-server serve --stop-when-stdin-closes on 127.0.0.1:7420, or 7421 for a debug build, reads both token files again once /health answers, and asks /health every 10 s while it runs. ServerHost is one enum with a pure step: Due, Starting, Ready, Unresponsive, Restarting, Failed, Stopping, Stopped. A server with no answer 5 minutes after its spawn, or 3 missed checks in a row, is killed. An exit waits 1 s, doubling to 60 s, before the next spawn; a server that ran 60 s starts the wait from 1 s again. A port another program holds after 10 s, a missing server binary, missing pgvector files, a config it cannot write or 7 failed starts in a row end in Failed until the next launch. At quit it stops last: it closes the server stdin, waits up to 20 s, then kills it.'
+        summary 'Starts and stops lifefs-server'
+      }
       media-purge = module 'Media purge' {
         technology 'Rust, tokio'
         description 'Every 6 h, or at once when Settings\' Try again wakes it, sends media_retention_days in POST /media/purge-due. For each record that old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file, and a marked record it keeps gets a media_purge_kept line with the reason. The same reply\'s erase list names what goes for good: a purged meeting\'s call folder and Drive folder, erased together by the Mac that held the folder, then a media_erased line; and a redacted speaker\'s voice vectors in the call folder\'s diarized lines. The meeting page\'s Restore from Drive brings a purged call\'s files back by the archive receipt, then queues a media_restored line.'
@@ -110,8 +115,11 @@ model {
   lifefs.desktop.capture-driver -> lifefs.desktop.huddle-reader 'reads the live huddle from, relays a Stop from another client to' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.desktop-jobs 'enqueues the call folder at the end, gives the supervisor the queue to keep a Stop or resume the folder did not take' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'spawns lifefs-jobs' { #runtime }
+  lifefs.desktop.server-keeper -> lifefs.server 'spawns lifefs-server, polls GET /health, closes its stdin at quit' { #runtime }
+  lifefs.desktop.server-keeper -> lifefs.desktop.tray 'shows the own server state' { #runtime }
   lifefs.desktop -> lifefs.settings 'reads appearance, notes settings and the call language'
   lifefs.desktop -> lifefs.device-token 'reads the device and main window token files'
+  lifefs.desktop -> lifefs.server-config 'writes its own server\'s server.toml'
   lifefs.desktop -> lifefs.media-archive 'takes the folder lock, writes the purge record before the media purge'
   lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due with the retention' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop.media-purge 'Try again wakes a pass now' { #runtime }

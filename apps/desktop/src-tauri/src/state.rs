@@ -10,11 +10,12 @@ use tauri::{AppHandle, Theme};
 use tauri_specta::Event as _;
 
 use crate::app_dirs::AppDirs;
-use crate::server::ServerClient;
+use crate::server::{ServerAddress, ServerClient};
 
 pub struct DesktopState {
     dirs: AppDirs,
     settings: Mutex<DesktopSettings>,
+    address: ServerAddress,
     server: RwLock<ServerClient>,
     /// When a window last made the app read the token files again; see `may_reread_tokens`.
     last_token_reread: Mutex<Option<Instant>>,
@@ -32,10 +33,16 @@ pub struct AppearanceChanged {
 
 impl DesktopState {
     #[must_use]
-    pub fn new(dirs: AppDirs, settings: DesktopSettings, server: ServerClient) -> Self {
+    pub fn new(
+        dirs: AppDirs,
+        settings: DesktopSettings,
+        address: ServerAddress,
+        server: ServerClient,
+    ) -> Self {
         Self {
             dirs,
             settings: Mutex::new(settings),
+            address,
             server: RwLock::new(server),
             last_token_reread: Mutex::new(None),
         }
@@ -101,13 +108,17 @@ impl DesktopState {
         is_due
     }
 
-    /// Reads the token again, after the user added it to the token file.
+    pub const fn address(&self) -> &ServerAddress {
+        &self.address
+    }
+
+    /// Reads the tokens again, after the user or the app's own server wrote the token files.
     ///
     /// # Errors
     ///
-    /// When `LIFEFS_SERVER_URL` is not a URL.
+    /// When the HTTP client cannot start.
     pub fn reconnect(&self) -> anyhow::Result<ServerClient> {
-        let server = ServerClient::from_environment()?;
+        let server = ServerClient::new(&self.address)?;
         *self.server.write().unwrap_or_else(PoisonError::into_inner) = server.clone();
         Ok(server)
     }

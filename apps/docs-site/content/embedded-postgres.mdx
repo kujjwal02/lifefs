@@ -1,0 +1,179 @@
+# Own server and database
+
+The desktop app runs its own `lifefs-server` as a child process (decision 105). The server
+starts its own Postgres 17 with pgvector before it connects, and stops it after it stops
+serving. The user installs no Docker and no Homebrew Postgres. When the app quits, the server
+and Postgres stop, and syncing stops with them.
+
+<ArchitectureView viewId="embedded-postgres" />
+
+## Which server the app talks to
+
+The app chooses once at launch:
+
+| `LIFEFS_SERVER_URL` | Server |
+|---|---|
+| Unset | The app's own server on `127.0.0.1:7420`, or `127.0.0.1:7421` for a debug build |
+| Set | The server it names. The app does not start or stop that server, and reads its tokens from `~/.config/lifefs` or `LIFEFS_TOKEN_DIR` |
+
+A debug build has its own port. The dev bundle, built with `tauri.dev.conf.json`, has its own
+data folder. Together they run beside the installed app.
+
+## The server folder
+
+The app's own server keeps everything in one owner-only (0700) folder:
+`~/Library/Application Support/app.lifefs.desktop/server/` (`app.lifefs.dev.desktop` for the dev
+bundle, or `server/` under `LIFEFS_DATA_DIR`).
+
+| File | Contents |
+|---|---|
+| `server.toml` | The server config. The app writes it whole on each launch |
+| `secrets.key` | The secrets key. The server creates it on the first start (`missing_secrets_key = "create"`) |
+| `device.token`, `main-window.token` | The app's two tokens. The server issues them |
+| `postgres/postgres.password` | The Postgres superuser password, mode 0600 |
+| `postgres/server.claim` | The lock one server holds while it uses the database |
+| `postgres/install/` | The Postgres release, extracted from the server binary |
+| `postgres/data/` | The database cluster |
+
+Lines the server writes before its log files open go to `logs/server-stderr.log` in the app's
+data folder. The app empties that file at each launch.
+
+## Start
+
+1. The server keeper finds `lifefs-server` and the pgvector files in the bundle, then writes
+   `server.toml`.
+2. It waits up to 10 s for port 7420 (or 7421) to be free, then spawns
+   `lifefs-server serve --config <server.toml> --stop-when-stdin-closes` with a piped stdin.
+3. The server creates a missing secrets key and starts Postgres (see below). It creates the key
+   only while the data folder holds no database. A missing key beside an existing database stops
+   the start, because that database may hold secrets sealed with the lost key.
+4. The server connects, runs its migrations and updates the `vector` extension to the shipped
+   pgvector. Each token file that is missing, or holds a token the store does not know, is
+   replaced with a new token. A token file that others can read is replaced too. Before a file
+   gets a new token, its token and every earlier `lifefs app` token of that scope are revoked,
+   so a copy of a lost or exposed file stops working. Both tokens carry the label `lifefs app`.
+5. The server listens. Once `GET /health` answers, the app reads both token files again and
+   reconnects the menu, the drainer and the windows.
+
+While the server starts, the keeper asks `/health` with no token, so it reads no token file. Once
+it is ready, the keeper asks with the app's token. Any reply but a 5xx counts as an answer: a
+refused or missing token is named in the menu and never kills the server, and a 503 from a dead
+Postgres counts as a missed check.
+
+The keeper's state is `ServerHost`, one enum with a pure `step`:
+
+| State | Meaning |
+|---|---|
+| `Due` | Spawns now |
+| `Starting` | Spawned; `/health` has not answered. A first start sets up the database here |
+| `Ready` | `/health` answered. The keeper asks again every 10 s |
+| `Unresponsive` | No answer for 5 minutes after the spawn, or 3 missed checks in a row. The keeper kills the server |
+| `Restarting` | Exited, killed or failed to spawn. Waits 1 s, doubling to 60 s, then spawns again |
+| `Failed` | A start that cannot work until the user acts. Nothing spawns again until the next launch |
+| `Stopping` | The app quits |
+| `Stopped` | The server has exited |
+
+A server that was ready for 60 s or more before it exited or stopped answering counts as
+healthy, and its next wait is 1 s again. After 7 failed starts in a row, about two minutes of
+waits, the keeper stops trying.
+
+The menu's first row names why a start `Failed`:
+
+| Cause | Menu text |
+|---|---|
+| Another program holds the port after 10 s | `Another program uses port <port>. Quit it, then reopen lifefs` |
+| No `lifefs-server` or no pgvector files in the bundle | `A part of lifefs is missing: reinstall lifefs` |
+| The server folder or `server.toml` cannot be written | `lifefs could not write its settings folder. Check disk space, then reopen lifefs` |
+| 7 failed starts in a row | `The lifefs server keeps stopping: see logs/server-stderr.log, then reopen lifefs` |
+
+While the server starts, a failed read shows `Starting the lifefs server…`. After an exit it
+shows `The lifefs server stopped: starting it again`. At quit it shows `Quitting lifefs…`. While
+the server runs, a missing or exposed token file shows `quit and reopen lifefs`, since the next
+start issues a new token.
+
+## The embedded Postgres
+
+The `lifefs-embedded-postgres` crate uses `postgresql_embedded` 0.22 with its `bundled` feature.
+The build puts the Postgres 17.12.0 archive into the `lifefs-server` binary.
+`POSTGRESQL_VERSION` in `.cargo/config.toml` pins the release. A first run downloads nothing.
+
+`start` steps `PostgresLifecycle`, one enum with a pure `step`:
+
+| State | Work |
+|---|---|
+| `ClaimingFolder` | Locks `server.claim`, waiting up to 60 s for a server that is still stopping |
+| `SettingUp` | Extracts the release on the first run, and runs initdb on an empty data folder |
+| `CheckingLock` | Reads `postmaster.pid` in the data folder |
+| `ClearingStaleLock` | Removes a lock that names no process id, or a live process that is not Postgres |
+| `StoppingLeftover` | Stops a Postgres that a crashed server left running |
+| `AddingPgvector` | Copies `vector.dylib` into `<install>/lib`, and `vector.control` and the `vector--*.sql` scripts into `<install>/share/extension` |
+| `Starting` | Starts Postgres |
+| `CreatingDatabase` | Creates the `lifefs` database when it is missing |
+| `Running` | Up |
+| `Stopping` | A fast shutdown |
+| `Stopped` | Down |
+
+The claim keeps two servers off one data folder. A server left by an app that crashed holds it
+until it has stopped its Postgres, so the next server waits for it.
+
+A lock whose process is gone needs no step: Postgres clears it itself. A live process counts as
+the leftover only when it is a Postgres and it started when the lock says, within 5 s. A process
+id given out again, even to another cluster's Postgres, is left alone and its lock cleared. A lock
+that names a live process whose program cannot be read stops the start, and the error names the
+lock file and the process id.
+
+Postgres listens on `127.0.0.1` only, on a port free at start, with no unix socket. Clients sign
+in with SCRAM. The superuser password is 32 random bytes in hex, written once to
+`postgres/postgres.password` with mode 0600. The file is never replaced, because initdb stored
+that password. A start that fails after Postgres is up stops Postgres again.
+
+Postgres logs neither a failed statement's text nor a constraint's detail, because both can hold
+stored content.
+
+pgvector is copied on every start, so a new app version brings its own build. The migrations
+create the extension, and each start updates it to the shipped version. Once Postgres runs, the
+server removes the folders of earlier Postgres releases under `postgres/install/`.
+
+The server's backups use the embedded Postgres tools unless `backups.pg_bin_dir` names others.
+
+## Stop
+
+At quit the app stops the server last, after the captures and the job host. It closes the
+server's stdin. The server finishes its open requests, stops Postgres and exits. After 20 s the
+app kills the server.
+
+The pipe also closes when the app crashes, so the server and its Postgres stop on their own.
+
+## Bundle
+
+`src-tauri/stage-helpers.sh` builds `lifefs-server` with the two helpers. Tauri's `externalBin`
+puts it in `Contents/MacOS/`. The script then runs `src-tauri/stage-pgvector.sh`, which builds
+pgvector v0.8.7 against the same Postgres archive. On each build the script checks the pgvector
+source and the Postgres archive, cached or downloaded, against their SHA-256. Tauri signs
+`vector.dylib` as a framework in `Contents/Frameworks/` and copies the SQL files to
+`Contents/Resources/pgvector/`. The licences of Postgres and pgvector, and the notices of the
+libraries the Postgres release links, go to `Contents/Resources/notices/`.
+
+The Postgres binaries need macOS 15.0, so the app needs it too.
+
+## Known limits
+
+- When the app quits, the server stops, so no cloud source syncs until the app opens again.
+- A killed server leaves Postgres running until the next start stops it.
+- Postgres binds its port a moment after the free-port check. If another program takes the port
+  first, that start fails and the next start picks another port.
+- A deleted `postgres/postgres.password` with the data folder kept gets a new password that does
+  not match, and the start fails. Restore the file from a backup of the server folder.
+- A `postgres/postgres.password` with a mode other than 0600 stops the start.
+- An initdb cut short, such as by a power loss on the first start, leaves a data folder that
+  does not start. The data folder holds no data yet, so removing `postgres/data/` fixes it.
+- The data folder opens only with Postgres 17. A new major version needs a data migration first.
+- `stage-pgvector.sh` builds for the Mac it runs on only.
+- The Postgres binaries are extracted at run time from the server binary, so they carry the
+  release's own signature, not the app's.
+- The CLI and the MCP server cannot reach the app's own server: it issues no token for them,
+  and its database has a new port on each start.
+- With a port that another program holds, the server stays down until the next launch.
+- Postgres writes its own log to `postgres/data/start.log`, which nothing rotates.
+- Each start moves the `vector` extension to the shipped pgvector. An older app with an older
+  pgvector then fails every start, so going back a version needs the newer app again.

@@ -54,8 +54,10 @@ Rust server with Postgres, Tauri desktop app with tray, Chrome extension, iOS la
 
 ## Machines
 
-- Mac: desktop app, capture, extension, and the live server with its Postgres
-  (`postgresql@17` from Homebrew, database `lifefs_live` on 127.0.0.1:5432).
+- Mac: desktop app, capture, extension. The installed app runs its own server and Postgres in
+  `~/Library/Application Support/app.lifefs.desktop/server/`. The owner's live server keeps its
+  Homebrew Postgres (`postgresql@17`, database `lifefs_live` on 127.0.0.1:5432); the app reaches
+  it only when `LIFEFS_SERVER_URL` names it.
 - `ssh afk-agents` (Ubuntu, x86_64, 8 cores, 22 GB, docker): test Postgres, the server on Linux,
   integration runs, long builds. It cannot build macOS capture crates.
   `just sync-remote` copies the source to `~/lifefs-sync` on the VM. `~/lifefs` there is the old

@@ -17,9 +17,9 @@ once, before the menu starts tracking.
 
 | Row | Shows or does |
 |---|---|
-| Status (disabled) | `● Recording: <title>`, `Call detected: …` or `Paused: …` for the first live call, with `(+N)` when more are live. A second row below it reads `Since <HH:MM> IST`. `No call right now` when idle. When a read fails it names the cause: `Server unreachable`, `No device token: …`, `Device token file is readable by others: …`, `The server refused this Mac's device token`, a server error, or a reply the app does not understand |
+| Status (disabled) | `● Recording: <title>`, `Call detected: …` or `Paused: …` for the first live call, with `(+N)` when more are live. A second row below it reads `Since <HH:MM> IST`. `No call right now` when idle. When a read fails it names the cause: `Server unreachable`, the state of the app's own server (`Starting the lifefs server…` and the rest, see [Own server and database](/embedded-postgres)), `No device token: …`, `Device token file is readable by others: …`, `The server refused this Mac's device token`, a server error, or a reply the app does not understand |
 | Stop recording | Shows while a call is live; with several live calls, one `Stop recording: <title>` row each. Sends `POST /calls/{id}/stop` first. It then hands each session the server returns, and each the last poll listed, the press time as the Stop's instant: the capture cuts the audio there (see call audio), then gets a stop request in the outbox for each Meet tab, or a stop to the huddle reader from that instant. The server also stops the call a split moved a session into, and records the Stop on a call that already ended. When the server ends the call, its row goes at once and stays gone, even when a poll that started before the stop lands after it. When the server does not end the call, nothing stops and the row stays. A Stop from another client (`POST /calls/{id}/stop` or the MCP stop tool) reaches the session at the capture's next live read: the same stop request for a Meet tab, or the same stop to the huddle reader |
-| Reconnect to server | Shows when a server read fails or the drainer is paused. Reads `LIFEFS_SERVER_URL` and both token files again, wakes the drainer and reads the server at once |
+| Reconnect to server | Shows when a server read fails or the drainer is paused. Reads both token files again, wakes the drainer and reads the server at once. The server address stays the one chosen at launch |
 | Screen Recording is off: calls record audio only | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Permissions. The app reads the answer once a minute |
 | Upload rows (disabled) | Show only when they apply: `Uploads paused: <cause> · N lines waiting`, `Uploads retrying · N lines waiting`, `Huddle capture is off: fix or remove <path>` (the next poll loads a fixed file), `Huddle not recorded: Slack huddles was paused when it started`, or `Uploads off: the outbox could not be read` |
 | Retry N rejected uploads | Shows when the server refused rows for good. Queues every rejected row again and wakes the drainer |
@@ -150,11 +150,13 @@ sidebar lists calls with their IST start time and state, and scrolls that list i
 
 ## Bundle
 
-The `.app` carries the two helpers, `lifefs-capture` and `lifefs-jobs`, in `Contents/MacOS/`
+The `.app` carries `lifefs-capture`, `lifefs-jobs` and `lifefs-server` in `Contents/MacOS/`
 through Tauri's `externalBin`, and the bundler signs them with the app. A bundling build merges
 `tauri.dev.conf.json` or `tauri.bundle.conf.json`, whose `beforeBuildCommand` runs
-`src-tauri/stage-helpers.sh` to build both and copy them to `src-tauri/binaries/`. A plain cargo
-build bundles nothing and finds the helpers through `LIFEFS_BIN_DIR` or the target folder.
+`src-tauri/stage-helpers.sh` to build the three and copy them to `src-tauri/binaries/`. The script
+then runs `stage-pgvector.sh`. The bundle carries `vector.dylib` as a framework in
+`Contents/Frameworks/` and the pgvector SQL files in `Contents/Resources/pgvector/`. A plain cargo
+build bundles nothing and finds the binaries through `LIFEFS_BIN_DIR` or the target folder.
 
 ## Updates
 
@@ -193,11 +195,14 @@ all sources (the last switch failed on this Mac)" or "Resume all sources (the la
 on this Mac)" when the outbox did not store a switch; the settings switch shows the same as its
 error. The Settings and menu source rows show `paused` for a source paused on this Mac.
 
-The server address comes from `LIFEFS_SERVER_URL`. It must be `https`, or `http` to `127.0.0.1`,
-`::1` or `localhost`, because the device token goes in every request.
-Both token files live in `~/.config/lifefs`, or in the absolute folder `LIFEFS_TOKEN_DIR` names.
-`just dev` sets it to its own folder, so a dev run never reads the live server's tokens. A relative
-folder is refused: the app reads no token and logs `token_file.dir_relative`.
+The app chooses its server once at launch. With `LIFEFS_SERVER_URL` unset, it runs its own
+server, and both token files live in that server's folder (see
+[Own server and database](/embedded-postgres)). `LIFEFS_SERVER_URL` names a server the app does
+not run. It must be `https`, or `http` to `127.0.0.1`, `::1` or `localhost`, because the device
+token goes in every request. For that server, both token files live in `~/.config/lifefs`, or in
+the absolute folder `LIFEFS_TOKEN_DIR` names. `just dev` sets it to its own folder, so a dev run
+never reads the live server's tokens. A relative folder is refused: the app reads no token and
+logs `token_file.dir_relative`.
 
 ## Slack huddles
 
@@ -306,8 +311,9 @@ added to `COMMANDS` in `src-tauri/build.rs` and granted to the windows that call
 ## Data folder
 
 The app and host mode share one folder: `~/Library/Application Support/app.lifefs.desktop`
-(`app.lifefs.dev.desktop` for a debug build, or `LIFEFS_DATA_DIR`). It holds `settings.json` and
-`outbox.sqlite`. The host and the huddle reader write rows and the drainer sends them. Logs go to
+(`app.lifefs.dev.desktop` for a debug build, or `LIFEFS_DATA_DIR`). It holds `settings.json`,
+`outbox.sqlite` and `server/`, the app's own server and its Postgres. The host and the huddle
+reader write rows and the drainer sends them. Logs go to
 `logs/`: `desktop-<date>.jsonl` for the app and `native-host-<date>.jsonl` for host mode.
 
 ## Launch modes
@@ -323,16 +329,22 @@ The app and host mode share one folder: `~/Library/Application Support/app.lifef
 
 ## First run
 
-1. Start the server and write a device token to `~/.config/lifefs/device.token` with mode 600
-   (`chmod 600`). The app refuses a file that group or others can read, or that another user owns.
-   It opens the file once and checks the open handle.
+1. Open lifefs. The menu bar icon appears; the app has no Dock icon.
+2. The app starts its own server. The first row says `Starting the lifefs server…` while the
+   server sets up its database and issues both tokens.
+3. Choose Settings… in the menu and pick the notes folder.
+
+With `LIFEFS_SERVER_URL` set, the app reaches a server it does not run, and the owner writes both
+tokens first:
+
+1. Write a device token to `~/.config/lifefs/device.token` with mode 600 (`chmod 600`). The app
+   refuses a file that group or others can read, or that another user owns. It opens the file
+   once and checks the open handle.
 2. Write the main window token the same way:
    `lifefs tokens issue --scope main_window --name mac-window --write-to ~/.config/lifefs/main-window.token`.
    Without it the main window cannot reach the server.
-3. Open lifefs. The menu bar icon appears; the app has no Dock icon.
-4. Click the icon. Without a token the first row says No device token. Write the token, then
-   choose Reconnect to server.
-5. Choose Settings… in the menu and pick the notes folder.
+3. Open lifefs. Without a token the first row says No device token. Write the token, then choose
+   Reconnect to server.
 
 A settings file that does not parse is kept as `settings.json.unreadable` next to it, and the app
 starts on defaults.
@@ -342,11 +354,15 @@ starts on defaults.
 1. Quit lifefs from the menu bar menu.
 2. Turn off Open at login first, or delete the lifefs plist in `~/Library/LaunchAgents`.
 3. Delete `~/Library/Application Support/<browser>/NativeMessagingHosts/app.lifefs.host.json`.
-4. Revoke both tokens with `lifefs tokens revoke`, then delete `~/.config/lifefs/device.token` and
-   `~/.config/lifefs/main-window.token`.
-5. Move `lifefs.app` to the Bin.
+4. For a server named in `LIFEFS_SERVER_URL`, revoke both tokens with `lifefs tokens revoke`, then
+   delete `~/.config/lifefs/device.token` and `~/.config/lifefs/main-window.token`.
+5. Check that no Postgres of the app still runs: `pgrep -fl 'Application Support/app.lifefs'`.
+   A server the app had to kill at quit leaves its Postgres running. Stop it with
+   `kill <pid>`, or restart the Mac.
+6. Move `lifefs.app` to the Bin.
 
-The data dir and the notes folder stay. Delete them by hand to remove every note.
+The data dir, with the app's own server and its database, and the notes folder stay. Delete them
+by hand to remove every note.
 
 ## Known limits
 
@@ -356,7 +372,8 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
 - Settings reads the Drive connection and the kept recordings with the device token. The server
   grants those routes to the main window and admin scopes only, so the rows show a refusal until
   it grants the device scope too.
-- First run needs a second CLI step for the main window token. No pairing in the app writes it.
+- With `LIFEFS_SERVER_URL` set, first run needs a CLI step for each token. No pairing in the app
+  writes them.
 - A page reload or a crashed main window does not stop its Ask turn; only a close does. The close
   stops running turns in the 200 newest chats only, as `GET /chats` lists no more.
 - An update restart cannot be held, so it does not ask about an unsaved draft.

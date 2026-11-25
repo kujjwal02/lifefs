@@ -2,6 +2,7 @@
 //! steps, the lease sweeper, the idle call sweeper and the pipeline sweep under one shutdown
 //! signal.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,16 +14,20 @@ use lifefs_store::Store;
 use telemetry::{LogSink, Service, TelemetryConfig};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use crate::app::{AppState, router};
 use crate::call_sweeper::CallSweeper;
-use crate::config::{LogsConfig, ServerConfig};
+use crate::database::ServerDatabase;
 use crate::lease_sweeper::{LEASE_SWEEP_INTERVAL, LeaseSweeper};
 use crate::meeting_steps::MeetingStep;
 use crate::pipeline_sweep::PipelineSweep;
 use crate::postgres_store::PostgresStore;
+pub use crate::shutdown::StopWhen;
+use crate::shutdown::shutdown_signal;
 use crate::store_port::{ServerStore, StoreError};
 use crate::worker::{StepHandlers, Worker};
+use lifefs_server_config::{LogsConfig, SecretsKeyOrigin, ServerConfig};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
@@ -42,13 +47,79 @@ pub enum ServeError {
     ChatRecovery(StoreError),
     #[error("the crate version is not a pipeline version: {0}")]
     PipelineVersion(#[from] lifefs_core::InvalidPipelineVersion),
+    #[error("the embedded database did not start: {0}")]
+    EmbeddedDatabase(#[from] lifefs_embedded_postgres::PostgresError),
+    #[error("the desktop app's tokens could not be issued: {0}")]
+    AppTokens(#[from] crate::app_tokens::AppTokenError),
 }
 
-/// Starts telemetry, then the store. Telemetry first, so every later failure is logged.
+/// Starts telemetry, the database, the store and the app's tokens, then serves until a stop.
+/// Telemetry first, so every later failure is logged. An embedded database stops after the
+/// server stops, on a failed start too.
 ///
 /// # Errors
-/// [`ServeError`] when telemetry, the database or its migrations fail.
-pub async fn open_store(config: &ServerConfig) -> Result<Store, ServeError> {
+/// [`ServeError`] naming the step that failed.
+pub async fn run(
+    config: ServerConfig,
+    secret_key: SecretKey,
+    key_origin: SecretsKeyOrigin,
+    stop_when: StopWhen,
+) -> Result<(), ServeError> {
+    start_telemetry(&config)?;
+    match key_origin {
+        SecretsKeyOrigin::Loaded => {}
+        SecretsKeyOrigin::Created => tracing::info!("created the secrets key for a new database"),
+    }
+    // Listening from the start: a stop during the database start or the migrations is kept,
+    // and the start ends at the next step instead of serving.
+    let stop = CancellationToken::new();
+    tokio::spawn({
+        let stop = stop.clone();
+        async move {
+            shutdown_signal(stop_when).await;
+            stop.cancel();
+        }
+    });
+    let database = ServerDatabase::start(&config.database).await?;
+    let served = open_and_serve(config, &database, secret_key, &stop).await;
+    database.stop().await;
+    served
+}
+
+async fn open_and_serve(
+    config: ServerConfig,
+    database: &ServerDatabase,
+    secret_key: SecretKey,
+    stop: &CancellationToken,
+) -> Result<(), ServeError> {
+    if stop.is_cancelled() {
+        return Ok(());
+    }
+    let store = open_store(&config, database).await?;
+    if let Some(token_dir) = &config.token_dir {
+        crate::app_tokens::issue_missing(&store, token_dir).await?;
+    }
+    if stop.is_cancelled() {
+        return Ok(());
+    }
+    let tools = PgTools {
+        pg_bin_dir: config
+            .backups
+            .pg_bin_dir
+            .clone()
+            .or_else(|| database.pg_bin_dir()),
+        database_url: database.url().to_owned(),
+    };
+    serve(config, store, secret_key, &tools, stop.clone()).await
+}
+
+/// Where backups find the database and the Postgres tools.
+struct PgTools {
+    pg_bin_dir: Option<PathBuf>,
+    database_url: String,
+}
+
+fn start_telemetry(config: &ServerConfig) -> Result<(), ServeError> {
     let log_sink = match &config.logs {
         LogsConfig::Stderr => LogSink::Stderr,
         LogsConfig::DailyFiles { dir } => LogSink::DailyFiles { dir: dir.clone() },
@@ -63,11 +134,21 @@ pub async fn open_store(config: &ServerConfig) -> Result<Store, ServeError> {
         log_sink,
         panic_dump_dir,
     })?;
-    let store = Store::connect(config.database_url.as_str())
+    Ok(())
+}
+
+/// Connects and migrates.
+async fn open_store(config: &ServerConfig, database: &ServerDatabase) -> Result<Store, ServeError> {
+    let store = Store::connect(database.url())
         .await?
         .with_call_limits(config.calls.limits());
     for unreadable in store.migrate().await? {
         log_unpinned_call(&unreadable);
+    }
+    match database {
+        ServerDatabase::External { .. } => {}
+        // The app ships pgvector; the owner of an external Postgres updates its extensions.
+        ServerDatabase::Embedded(_) => store.update_vector_extension().await?,
     }
     Ok(store)
 }
@@ -91,22 +172,28 @@ fn log_unpinned_call(unreadable: &lifefs_store::call_audio::UnreadablePinLine) {
     }
 }
 
-/// Runs the deploy check, then serves until SIGINT or SIGTERM with the
-/// job worker, the lease sweeper, the idle call sweeper and the pipeline sweep beside it.
-///
-/// # Errors
-/// [`ServeError`] when the deploy check fails, the address cannot be bound, or the server fails.
-pub async fn serve(
+/// Runs the deploy check, then serves until a stop with the job worker, the lease sweeper, the
+/// idle call sweeper and the pipeline sweep beside it.
+async fn serve(
     config: ServerConfig,
     store: Store,
     secret_key: SecretKey,
+    tools: &PgTools,
+    shutdown: CancellationToken,
 ) -> Result<(), ServeError> {
     let settings = Arc::new(SettingsService::new(store.clone(), secret_key));
     let meetings = store.clone();
     let store = Arc::new(PostgresStore(store));
     let pipeline_version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
     deploy(store.as_ref(), &pipeline_version).await?;
-    let app = app_state(&config, &store, &meetings, &settings, &pipeline_version)?;
+    let app = app_state(
+        &config,
+        tools,
+        &store,
+        &meetings,
+        &settings,
+        &pipeline_version,
+    )?;
     // Before the router serves, so no chat request meets a turn a server stop left open.
     app.ask
         .recover_interrupted()
@@ -137,7 +224,7 @@ pub async fn serve(
         renew_interval: LEASE_RENEW_INTERVAL,
     };
     let worker_task = tokio::spawn(worker.run(stopping));
-    let served = serve_http(config.listen_addr, app).await;
+    let served = serve_http(config.listen_addr, app, shutdown).await;
     let _was_stopping = stop.send(true);
     let mut is_clean_stop = worker_task.await.is_ok();
     for task in sweeper_tasks {
@@ -150,6 +237,7 @@ pub async fn serve(
 /// The handlers' shared state. One Postgres store serves every port.
 fn app_state(
     config: &ServerConfig,
+    tools: &PgTools,
     store: &Arc<PostgresStore>,
     meetings: &Store,
     settings: &Arc<SettingsService<Store>>,
@@ -164,9 +252,9 @@ fn app_state(
         backups: Arc::new(crate::routes::backups::ServerBackups {
             service: lifefs_backup::BackupService::start(
                 meetings.clone(),
-                config.database_url.as_str(),
+                &tools.database_url,
                 &config.backup_dir(),
-                config.backups.pg_bin_dir.as_deref(),
+                tools.pg_bin_dir.as_deref(),
             )?,
         }),
         settings: settings.clone(),
@@ -251,13 +339,17 @@ fn log_deployed(requeued_count: u64) {
     );
 }
 
-async fn serve_http(listen_addr: std::net::SocketAddr, app: AppState) -> Result<(), ServeError> {
+async fn serve_http(
+    listen_addr: std::net::SocketAddr,
+    app: AppState,
+    shutdown: CancellationToken,
+) -> Result<(), ServeError> {
     let listener = tokio::net::TcpListener::bind(listen_addr)
         .await
         .map_err(ServeError::Listen)?;
     log_listening();
     axum::serve(listener, router(app))
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(shutdown.cancelled_owned())
         .await
         .map_err(ServeError::Serve)
 }
@@ -285,21 +377,4 @@ fn log_worker_panic() {
         error.kind = "background_task_panicked",
         "server stopped; the job worker or a sweeper panicked"
     );
-}
-
-async fn shutdown_signal() {
-    let interrupt = tokio::signal::ctrl_c();
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
-            }
-            // Without a SIGTERM handler, SIGINT still stops the server.
-            Err(_unavailable) => std::future::pending::<()>().await,
-        }
-    };
-    tokio::select! {
-        _interrupted = interrupt => {}
-        () = terminate => {}
-    }
 }

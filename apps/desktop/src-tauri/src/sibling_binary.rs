@@ -1,5 +1,5 @@
-//! Finds the binaries the app spawns: the capture helper and the desktop job host. They sit
-//! next to the app's executable, in the bundle and in a cargo target folder alike.
+//! Finds the binaries the app spawns: the capture helper, the desktop job host and the app's own
+//! server. They sit next to the app's executable, in the bundle and in a cargo target folder alike.
 
 use std::path::PathBuf;
 
@@ -10,6 +10,7 @@ pub const BINARY_DIR_VARIABLE: &str = "LIFEFS_BIN_DIR";
 pub enum SiblingBinary {
     CaptureHelper,
     JobHost,
+    Server,
 }
 
 impl SiblingBinary {
@@ -18,6 +19,7 @@ impl SiblingBinary {
         match self {
             Self::CaptureHelper => "lifefs-capture",
             Self::JobHost => "lifefs-jobs",
+            Self::Server => "lifefs-server",
         }
     }
 }

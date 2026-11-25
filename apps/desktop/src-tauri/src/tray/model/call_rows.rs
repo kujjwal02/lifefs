@@ -1,7 +1,10 @@
 //! The call rows at the top: the status line, Stop for each live call, and Reconnect when the
 //! server does not answer or the drainer waits for the user.
 
-use super::{Feed, MenuEntry, STATUS_TITLE_CHARS, TrayAction, TrayState, action, shorten, text};
+use super::{
+    Feed, MenuEntry, OwnServerShown, STATUS_TITLE_CHARS, TrayAction, TrayState, action, shorten,
+    text,
+};
 use crate::call_stop::StopTarget;
 use crate::uploads::{UploadsNow, UploadsStatus};
 use std::collections::BTreeSet;
@@ -64,10 +67,10 @@ impl CallNow {
 }
 
 /// The disabled first rows: the live call and its start time in IST, or why there is none.
-pub(super) fn status_entries(call: &Feed<CallNow>) -> Vec<MenuEntry> {
+pub(super) fn status_entries(call: &Feed<CallNow>, own_server: OwnServerShown) -> Vec<MenuEntry> {
     let rows = match call {
         Feed::Loading => vec![text::CHECKING_FOR_CALL.to_owned()],
-        Feed::Failed(failure) => vec![text::read_failure(*failure).to_owned()],
+        Feed::Failed(failure) => vec![text::failure_text(*failure, own_server)],
         Feed::Read(CallNow::Idle) => vec![text::NO_CALL.to_owned()],
         Feed::Read(CallNow::Live { first, others }) => {
             let since = first

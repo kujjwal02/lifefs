@@ -17,7 +17,6 @@ use crate::access::ApiRoute;
 use crate::agent_health::AgentHealthCache;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::call_port::CallStore;
-use crate::config::LogsConfig;
 use crate::guard::guard;
 use crate::job_port::JobControl;
 use crate::reminder_port::ReminderStore;
@@ -29,6 +28,7 @@ use crate::routes::{
 use crate::routes::{export, meeting_writes, meetings, notes};
 use crate::routes::{people, speakers};
 use crate::store_port::ServerStore;
+use lifefs_server_config::LogsConfig;
 
 /// What every handler shares.
 #[derive(Clone)]

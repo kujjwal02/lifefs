@@ -1,4 +1,4 @@
-//! The device token, read from an owner-only file (decision 52). The job host and its Deepgram
+//! The device token, kept in an owner-only file (decision 52). The job host and its Deepgram
 //! client read the file through this type. The token prints as `<set>`, so no log
 //! or debug output can show it.
 //!
@@ -8,7 +8,7 @@
 use std::fmt;
 use std::fs::File;
 use std::io::Read as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone)]
 pub struct DeviceToken(String);
@@ -58,10 +58,66 @@ pub struct DeviceTokenFile {
     path: PathBuf,
 }
 
+/// The device token's file name in a token folder. The desktop app reads it there, and a server
+/// that issues the app's tokens writes it there.
+pub const DEVICE_TOKEN_FILE_NAME: &str = "device.token";
+/// The main window token's file name in the same folder (decision 68).
+pub const MAIN_WINDOW_TOKEN_FILE_NAME: &str = "main-window.token";
+
 impl DeviceTokenFile {
     #[must_use]
     pub const fn at(path: PathBuf) -> Self {
         Self { path }
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Writes `token` to a new file only its owner can read or write, and syncs it. Its folder
+    /// is made owner-only when missing. A failed write removes the partial file.
+    ///
+    /// # Errors
+    ///
+    /// When the file exists already, or cannot be created or written.
+    #[cfg(unix)]
+    pub fn create_new(&self, token: &str) -> std::io::Result<()> {
+        use std::io::Write as _;
+        use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+        if let Some(folder) = self
+            .path
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+        {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(folder)?;
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&self.path)?;
+        let written = writeln!(file, "{token}").and_then(|()| file.sync_all());
+        drop(file);
+        written.inspect_err(|_| {
+            // A partial token file is no use to anyone. The write error is the one reported.
+            std::fs::remove_file(&self.path).ok();
+        })
+    }
+
+    /// Removes the file. A missing file counts as removed.
+    ///
+    /// # Errors
+    ///
+    /// When the file is there and cannot be removed.
+    pub fn remove(&self) -> std::io::Result<()> {
+        match std::fs::remove_file(&self.path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            Ok(()) | Err(_) => Ok(()),
+        }
     }
 
     /// Reads the file now. A file that group or others can read, or that another user owns, is

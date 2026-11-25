@@ -3,8 +3,9 @@
 
 use lifefs_core::SourceKind;
 
-use super::{CallPhase, NoteProgress, PauseLabel, ReadFailure};
+use super::{CallPhase, NoteProgress, OwnServerShown, PauseLabel, ReadFailure};
 use crate::outbox_drain::PauseCause;
+use crate::server_host::StartRefusal;
 
 pub(super) const CHECKING_FOR_CALL: &str = "Checking for a call…";
 pub(super) const NO_CALL: &str = "No call right now";
@@ -107,6 +108,55 @@ pub(super) const fn read_failure(failure: ReadFailure) -> &'static str {
         ReadFailure::TokenFileExposed => "Device token file is readable by others: chmod 600 it",
         ReadFailure::TokenRefused => "The server refused this Mac's device token",
         ReadFailure::OutboxUnreadable => "Uploads off: the outbox could not be read",
+    }
+}
+
+/// Why a server read failed, or, while the app's own server is not up, why it is not.
+pub(super) fn failure_text(failure: ReadFailure, own_server: OwnServerShown) -> String {
+    let own_server_text = match own_server {
+        OwnServerShown::NotRun => None,
+        // The app's own server writes the token files; a new start replaces a missing or
+        // exposed one.
+        OwnServerShown::Running => match failure {
+            ReadFailure::NoToken => Some("No device token: quit and reopen lifefs".to_owned()),
+            ReadFailure::TokenFileExposed => {
+                Some("Others can read the token file: quit and reopen lifefs".to_owned())
+            }
+            ReadFailure::ServerUnreachable
+            | ReadFailure::ServerFailed
+            | ReadFailure::ServerReplyUnknown
+            | ReadFailure::TokenRefused
+            | ReadFailure::OutboxUnreadable => None,
+        },
+        OwnServerShown::Starting => Some("Starting the lifefs server…".to_owned()),
+        OwnServerShown::Restarting => {
+            Some("The lifefs server stopped: starting it again".to_owned())
+        }
+        OwnServerShown::Stopping => Some("Quitting lifefs…".to_owned()),
+        OwnServerShown::Failed(refusal) => Some(start_refusal(refusal)),
+    };
+    match own_server_text {
+        Some(text) if failure.is_server_side() => text,
+        Some(_) | None => read_failure(failure).to_owned(),
+    }
+}
+
+fn start_refusal(refusal: StartRefusal) -> String {
+    match refusal {
+        StartRefusal::PortTaken { port } => {
+            format!("Another program uses port {port}. Quit it, then reopen lifefs")
+        }
+        StartRefusal::ServerMissing | StartRefusal::PgvectorMissing => {
+            "A part of lifefs is missing: reinstall lifefs".to_owned()
+        }
+        StartRefusal::ConfigUnwritable => {
+            "lifefs could not write its settings folder. Check disk space, then reopen lifefs"
+                .to_owned()
+        }
+        StartRefusal::KeepsExiting => {
+            "The lifefs server keeps stopping: see logs/server-stderr.log, then reopen lifefs"
+                .to_owned()
+        }
     }
 }
 

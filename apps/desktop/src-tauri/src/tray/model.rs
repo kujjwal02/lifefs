@@ -3,6 +3,7 @@
 
 mod call_rows;
 mod feed;
+mod own_server;
 mod pause_label;
 mod text;
 mod upload_rows;
@@ -20,6 +21,7 @@ use crate::uploads::UploadsStatus;
 
 pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
+pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;
 use crate::call_stop::StopTarget;
 use crate::server::NoteProgress;
@@ -61,6 +63,8 @@ pub struct TrayState {
     /// nowhere else.
     pub screen_recording: PermissionState,
     pub update: UpdateOffer,
+    /// The app's own server, so a failed read says it is starting rather than unreachable.
+    pub own_server: OwnServerShown,
 }
 
 impl Default for TrayState {
@@ -75,6 +79,7 @@ impl Default for TrayState {
             pause: PauseLabel::PauseAll,
             screen_recording: PermissionState::Unknown,
             update: UpdateOffer::NoneReady,
+            own_server: OwnServerShown::NotRun,
         }
     }
 }
@@ -186,7 +191,7 @@ fn action(text: &str, action: TrayAction, accelerator: Option<&'static str>) -> 
 /// The whole menu for `state`.
 #[must_use]
 pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
-    let mut entries = call_rows::status_entries(&state.call);
+    let mut entries = call_rows::status_entries(&state.call, state.own_server);
     entries.extend(call_rows::call_entries(state));
     entries.extend(screen_recording_entry(state.screen_recording));
     entries.push(MenuEntry::Separator);
@@ -199,12 +204,12 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
         action(text::OPEN_LIFEFS, TrayAction::OpenMain, Some("Cmd+O")),
         MenuEntry::Submenu {
             text: text::RECENT_NOTES.to_owned(),
-            entries: note_entries(&state.notes),
+            entries: note_entries(&state.notes, state.own_server),
         },
         MenuEntry::Separator,
         MenuEntry::Submenu {
             text: text::SOURCES.to_owned(),
-            entries: source_entries(&state.sources, &state.paused_here),
+            entries: source_entries(&state.sources, &state.paused_here, state.own_server),
         },
         action(
             text::pause_label(state.pause),
@@ -236,10 +241,10 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     entries
 }
 
-fn note_entries(notes: &Feed<Vec<NoteRow>>) -> Vec<MenuEntry> {
+fn note_entries(notes: &Feed<Vec<NoteRow>>, own_server: OwnServerShown) -> Vec<MenuEntry> {
     let mut entries = match notes {
         Feed::Loading => vec![MenuEntry::Status(text::LOADING.to_owned())],
-        Feed::Failed(failure) => vec![MenuEntry::Status(text::read_failure(*failure).to_owned())],
+        Feed::Failed(failure) => vec![MenuEntry::Status(text::failure_text(*failure, own_server))],
         Feed::Read(rows) if rows.is_empty() => vec![MenuEntry::Status(text::NO_NOTES.to_owned())],
         Feed::Read(rows) => rows
             .iter()
@@ -272,6 +277,7 @@ enum SourceRowHealth {
 fn source_entries(
     sources: &Feed<Vec<(SourceKind, ConnectionName)>>,
     paused_here: &BTreeSet<SourceKind>,
+    own_server: OwnServerShown,
 ) -> Vec<MenuEntry> {
     // The Mac owns the pause of Meet and huddles; the server never holds it.
     let row = |source: SourceKind, server: Option<ConnectionName>| {
@@ -299,11 +305,11 @@ fn source_entries(
                 .map(|(source, connection)| row(*source, Some(*connection)))
                 .collect();
         }
-        Feed::Loading => text::LOADING,
-        Feed::Failed(failure) => text::read_failure(*failure),
+        Feed::Loading => text::LOADING.to_owned(),
+        Feed::Failed(failure) => text::failure_text(*failure, own_server),
     };
     // Without the server, the sources this Mac can pause still show and still switch.
-    std::iter::once(MenuEntry::Status(notice.to_owned()))
+    std::iter::once(MenuEntry::Status(notice))
         .chain(DeviceSource::ALL.map(|source| row(source.kind(), None)))
         .collect()
 }

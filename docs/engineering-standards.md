@@ -8,7 +8,7 @@ oracle lint, the two generators, file checks, and the web group (format, package
 the root typecheck, ESLint, the architecture check and knip together). Each group keeps its steps in
 order. The script prints the output of every group and exits 1 when any group failed. Run one
 group alone, for example `just check-rust`, to see its output without the others. On the VM,
-`scripts/vm.sh` sets the cargo target dir through a VM-only `.cargo/config.toml` and never through
+`scripts/vm.sh` sets the cargo target dir through a VM-only `.cargo/local.toml` and never through
 `CARGO_TARGET_DIR`: sccache hashes every `CARGO_*` variable, so a per-worktree value keeps
 dependencies from hitting the shared cache.
 
@@ -17,7 +17,9 @@ fingerprints by its path inside the workspace, so two checkouts that share a tar
 same files. Cargo then judges them fresh by the source mtimes of whichever checkout builds next,
 and a build links another tree's `lifefs_core` or skips another tree's build script.
 `just worktree <name> <branch> [base]` adds a worktree at `../lifefs-wt/<name>` whose
-`.cargo/config.toml` sets the target dir `../lifefs-wt-target/<name>` and the sccache wrapper.
+`.cargo/local.toml` sets the target dir `../lifefs-wt-target/<name>` and the sccache wrapper.
+The tracked `.cargo/config.toml` includes that untracked file and pins the Postgres release the
+server embeds.
 sccache shares compiled dependencies, but each target dir holds its own copy: plan 4 to 9 GB per
 worktree. `just worktree-remove <name>` deletes both, and `just worktree-targets` lists target
 dirs whose worktree is gone.

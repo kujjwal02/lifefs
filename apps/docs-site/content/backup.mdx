@@ -109,7 +109,8 @@ pg_bin_dir = "/opt/homebrew/opt/postgresql@17/bin"
 ```
 
 With no `dir`, dumps go to `backups` beside the secrets key file. With no `pg_bin_dir`, the
-server finds the tools on `PATH`, which a server started by launchd may not have. The CLI takes
+server takes the embedded Postgres tools, or with an external database finds the tools on `PATH`,
+which a server started by launchd may not have. The CLI takes
 `--dir` and `--pg-bin-dir` instead.
 
 ## Known limits

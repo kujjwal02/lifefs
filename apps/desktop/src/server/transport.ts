@@ -26,12 +26,12 @@ async function connection(): Promise<Connection> {
     case "no_token":
       throw new ServerFailure(
         "no_token",
-        "This Mac has no device token file yet. Write one to ~/.config/lifefs/device.token, then choose Reconnect to server in the lifefs menu.",
+        `This Mac has no device token at ${known.path}. Quit and reopen lifefs, and its server issues one. With a separate server, write the token there, then choose Reconnect to server in the lifefs menu.`,
       );
     case "token_file_exposed":
       throw new ServerFailure(
         "token_file_exposed",
-        `The device token file is readable by other users or owned by another user. Make it yours with mode 600: chmod 600 ${known.path}, then choose Reconnect to server in the lifefs menu.`,
+        `The device token file is readable by other users or owned by another user. Quit and reopen lifefs, and its server replaces it. With a separate server, make it yours with mode 600: chmod 600 ${known.path}, then choose Reconnect to server in the lifefs menu.`,
       );
     case "ready":
       return { baseUrl: known.base_url, token: known.token };

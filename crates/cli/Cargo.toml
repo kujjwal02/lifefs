@@ -26,6 +26,7 @@ lifefs-projector = { path = "../projector" }
 lifefs-settings = { path = "../settings" }
 lifefs-source-google-calendar = { path = "../sources/google-calendar" }
 lifefs-source-sdk = { path = "../source-sdk" }
+lifefs-device-token = { path = "../device-token" }
 lifefs-store = { path = "../store" }
 lifefs-store-import-mc = { path = "../store-import-mc" }
 open = "5.3"

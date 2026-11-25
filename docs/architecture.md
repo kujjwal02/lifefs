@@ -7,15 +7,18 @@ several clients. The server owns the data. Clients capture, upload and display i
 
 | Process | Stack | Job |
 |---|---|---|
-| `lifefs-server` | Rust, axum, sqlx, Postgres 17 with pgvector | API, observation store, cloud sources, pipelines, agent runs, markdown projection |
+| `lifefs-server` | Rust, axum, sqlx, Postgres 17 with pgvector | API, observation store, cloud sources, pipelines, agent runs, markdown projection. On the Mac, the desktop app runs it as a child process with its own Postgres |
 | `lifefs-desktop` | Tauri 2, React 19, TypeScript, Motion | Main window and menu bar menu, device sources, capture supervision, upload outbox |
 | `lifefs-capture` | Rust helper binary (Swift where an Apple API needs it) | Owns audio and video devices. A crash never takes down the desktop app |
 | `lifefs` CLI | Rust, clap | Reprocess, ingest, inspect jobs and replay logs without the UI |
 | Chrome extension | MV3, TypeScript, React popup | Meet captions, chat and roster, tab video; talks to the desktop app by native messaging |
 | iOS app (later) | SwiftUI, client generated from OpenAPI | Voice notes, share sheet capture, read and search |
 
-The server runs on the Mac as a LaunchAgent in the first phases. The same binary deploys to a VPS
-later. Auth is on from day one, including on localhost.
+On the Mac, the desktop app starts `lifefs-server` at launch and stops it at quit (decision 105).
+The server starts its own Postgres 17 with pgvector, built into the server binary, and stops it
+when it stops. `LIFEFS_SERVER_URL` names a server the app does not run, such as the live server
+or a tunnel. The same binary deploys to a VPS later, with an external Postgres. Auth is on from
+day one, including on localhost.
 
 ## Data model
 
@@ -41,6 +44,7 @@ store, and an observation links it by id.
 crates/
   core/            domain types, ids, closed enums, step functions. No IO.
   store/           Postgres access with sqlx, migrations, the jobs table
+  embedded-postgres/ the desktop app's own Postgres 17 with pgvector, started by the server
   source-sdk/      the Source trait, Observation builder, cursor and backoff types
   sources/
     gmail/         Gmail API, history id cursor
@@ -60,6 +64,7 @@ crates/
   projector/       markdown writer for ~/knowledge
   backup/          Postgres dump to a file, verified by a restore into a scratch database
   server/          axum routes, auth, OpenAPI, scheduler
+  server-config/   the server config file, read by the server and written by the desktop app
   capture/         lifefs-capture helper
   cli/
   accessibility/   macOS accessibility adapter: every unsafe AX call, trust, reads, presses
@@ -126,6 +131,8 @@ column with its transitions in `job_transitions`. Lifecycles known now:
 | Outbox entry | `Pending`, `Sending`, `Sent`, `Rejected` |
 | Source connection | `NeedsAuth`, `Healthy`, `Degraded`, `Paused` |
 | Source pause (Meet, Slack huddles, on the Mac) | `Recording`, `Paused`, each with its kept earlier spans |
+| Own server (the desktop app's `lifefs-server`) | `Due`, `Starting`, `Ready`, `Unresponsive`, `Restarting`, `Failed`, `Stopping`, `Stopped` |
+| Embedded Postgres | `ClaimingFolder`, `SettingUp`, `CheckingLock`, `ClearingStaleLock`, `StoppingLeftover`, `AddingPgvector`, `Starting`, `CreatingDatabase`, `Running`, `Stopping`, `Stopped` |
 | Action (phase A1) | `Proposed`, `Approved`, `Running`, `Succeeded`, `Failed`, `Cancelled` |
 
 meeting-capture derived job state from six columns and spread the call folder lifecycle over about

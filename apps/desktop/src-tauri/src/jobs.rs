@@ -79,11 +79,11 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
         );
         return None;
     };
-    let Some(device_token_file) = crate::server::device_token_path() else {
-        crate::log::error("jobs.no_token_path", "no home folder, so no job host");
+    let state = app.state::<DesktopState>();
+    let Some(device_token_file) = state.server().token_path().map(PathBuf::from) else {
+        crate::log::error("jobs.no_token_path", "no token folder, so no job host");
         return None;
     };
-    let state = app.state::<DesktopState>();
     let dirs = state.dirs();
     Some(HostArguments {
         binary,

@@ -22,8 +22,8 @@ use super::source_kind_schema;
 use super::sources::ConnectionStatus;
 use crate::api_error::ApiError;
 use crate::app::AppState;
-use crate::config::LogsConfig;
 use crate::job_port::{BundledCall, BundledJob, DebugSnapshot, job_failure};
+use lifefs_server_config::LogsConfig;
 
 /// The ended calls a bundle lists besides the open ones.
 const RECENT_CALL_COUNT: u32 = 20;

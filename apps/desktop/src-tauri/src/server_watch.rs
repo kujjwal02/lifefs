@@ -132,7 +132,7 @@ pub async fn refresh(app: &AppHandle) {
     refresh_menu(app, &server, notes).await;
 }
 
-/// Reads the token file and the server address again after the user fixed them, wakes the
+/// Reads the token files again after the user or the app's server wrote them, wakes the
 /// drainer, and redraws the menu from the new server.
 pub async fn reconnect(app: &AppHandle) {
     if reconnect_now(app).is_some() {
@@ -140,8 +140,8 @@ pub async fn reconnect(app: &AppHandle) {
     }
 }
 
-/// Builds the server client again from the token files and `LIFEFS_SERVER_URL`, and wakes the
-/// drainer, which may be paused on a token the user has since fixed. The caller redraws the menu.
+/// Builds the server client again from the token files, and wakes the drainer, which may be
+/// paused on a token the user has since fixed. The caller redraws the menu.
 /// `None` when the client could not be built; the failure is logged.
 pub fn reconnect_now(app: &AppHandle) -> Option<ServerClient> {
     match app.state::<DesktopState>().reconnect() {
@@ -152,7 +152,7 @@ pub fn reconnect_now(app: &AppHandle) -> Option<ServerClient> {
         Err(error) => {
             crate::log::warn(
                 "server.reconnect_failed",
-                &format!("could not build the server client from LIFEFS_SERVER_URL: {error}"),
+                &format!("could not build the server client: {error}"),
             );
             None
         }

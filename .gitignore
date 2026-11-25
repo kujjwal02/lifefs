@@ -15,3 +15,6 @@ apps/docs-site/build/
 
 # The Slack ids of the live pass: `just live-slack`.
 config/live-slack.local.json
+
+# A checkout's own cargo settings: its target dir and the sccache wrapper.
+/.cargo/local.toml
