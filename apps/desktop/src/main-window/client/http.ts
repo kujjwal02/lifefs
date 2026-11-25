@@ -4,9 +4,9 @@ import { EventSourceParserStream } from "eventsource-parser/stream";
 import { lifefsClient, replyOf } from "../../server/transport";
 import type { LibraryApi, LibraryClient, SendTurn } from "./api";
 import { streamRoutes } from "./http-stream";
+import { importedRecordingOf } from "./imported-wire";
 import {
   callMediaOf,
-  importedRecordingOf,
   chatEventOf,
   exportedNoteOf,
   meetingDetailOf,

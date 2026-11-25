@@ -207,10 +207,13 @@ async fn insert_media_files(
     sqlx::query!(
         "INSERT INTO media_files (call_folder, relative_path, role, placement, local_size_bytes,
                                   drive_account, drive_file_id, drive_name, drive_size_bytes,
-                                  drive_md5, drive_web_view_link)
-         SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::bigint[],
-                              $6::text[], $7::text[], $8::text[], $9::bigint[], $10::text[],
-                              $11::text[])",
+                                  drive_md5, drive_web_view_link, drive_file_id_form)
+         SELECT f.*, CASE WHEN f.file_id IS NOT NULL THEN 'drive_id' END
+         FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::bigint[],
+                     $6::text[], $7::text[], $8::text[], $9::bigint[], $10::text[],
+                     $11::text[])
+           AS f(call_folder, relative_path, role, placement, local_size_bytes, account,
+                file_id, drive_name, drive_size_bytes, md5, link)",
         &columns.folders as &[&str],
         &columns.paths as &[&str],
         &columns.roles as &[&str],

@@ -1,12 +1,15 @@
 //! `GET /meetings/{meeting_id}/imported-recording`: the playable files of a meeting imported from
 //! meeting-capture, for the player. The import's media index is frozen, so the reply has no
 //! history. A file on the Mac plays from the app's calls folder under its call folder name; a
-//! file only on Drive has a link that opens the Drive copy.
+//! file only on Drive has a link that opens the Drive copy, unless mc recorded an id that is no
+//! Drive id: then the copy can be neither streamed nor opened.
 
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
-use lifefs_store::{ImportedFile, ImportedFileKind, ImportedPlace, ImportedRecording};
+use lifefs_store::{
+    ImportedDriveCopy, ImportedFile, ImportedFileKind, ImportedPlace, ImportedRecording,
+};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -23,7 +26,8 @@ pub enum ImportedRoleView {
     RemoteStem,
 }
 
-/// Where one imported file is. `drive_url` opens the Drive copy in a browser.
+/// Where one imported file is. `drive_url` opens the Drive copy in a browser. The `_unreadable`
+/// kinds name a Drive copy whose id mc recorded wrongly: Open in Drive is unavailable for it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ImportedPlaceView {
@@ -35,6 +39,8 @@ pub enum ImportedPlaceView {
     MacAndDrive {
         drive_url: String,
     },
+    DriveUnreadable,
+    MacAndDriveUnreadable,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -74,12 +80,20 @@ fn file_view(file: ImportedFile) -> ImportedFileView {
         segment,
         place: match file.place {
             ImportedPlace::Mac => ImportedPlaceView::Mac,
-            ImportedPlace::Drive(link) => ImportedPlaceView::Drive {
+            ImportedPlace::Drive(ImportedDriveCopy::Linked(link)) => ImportedPlaceView::Drive {
                 drive_url: link.open_url,
             },
-            ImportedPlace::MacAndDrive(link) => ImportedPlaceView::MacAndDrive {
-                drive_url: link.open_url,
-            },
+            ImportedPlace::MacAndDrive(ImportedDriveCopy::Linked(link)) => {
+                ImportedPlaceView::MacAndDrive {
+                    drive_url: link.open_url,
+                }
+            }
+            ImportedPlace::Drive(ImportedDriveCopy::IdUnreadable) => {
+                ImportedPlaceView::DriveUnreadable
+            }
+            ImportedPlace::MacAndDrive(ImportedDriveCopy::IdUnreadable) => {
+                ImportedPlaceView::MacAndDriveUnreadable
+            }
         },
     }
 }

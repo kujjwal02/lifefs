@@ -3,7 +3,7 @@
 //! one the meeting's recording lists, so a ticket opens nothing else in the owner's Drive.
 
 use lifefs_core::{DriveFileId, MediaFile};
-use lifefs_store::{ImportedPlace, MeetingMedia};
+use lifefs_store::{ImportedDriveCopy, ImportedPlace, MeetingMedia};
 
 use super::DriveReadScope;
 use super::tickets::TicketBinding;
@@ -68,10 +68,13 @@ async fn imported_copy(app: &AppState, binding: &TicketBinding) -> Result<DriveC
         .into_iter()
         .filter(|file| file.relative_path == binding.file)
         .find_map(|file| match file.place {
-            ImportedPlace::Drive(link) | ImportedPlace::MacAndDrive(link) => {
+            ImportedPlace::Drive(ImportedDriveCopy::Linked(link))
+            | ImportedPlace::MacAndDrive(ImportedDriveCopy::Linked(link)) => {
                 Some(DriveCopy::Imported(link.file_id))
             }
-            ImportedPlace::Mac => None,
+            ImportedPlace::Drive(ImportedDriveCopy::IdUnreadable)
+            | ImportedPlace::MacAndDrive(ImportedDriveCopy::IdUnreadable)
+            | ImportedPlace::Mac => None,
         })
         .ok_or_else(no_drive_copy)
 }

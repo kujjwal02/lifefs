@@ -6,11 +6,8 @@ import { ServerFailure } from "../../server/api";
 import type {
   CallMedia,
   ChatEvent,
-  DriveCopy,
   LocalFiles,
   ExportedNote,
-  ImportedRecording,
-  MediaFile,
   MediaManifest,
   MediaState,
   MeetingDetail,
@@ -214,30 +211,6 @@ export function callMediaOf(view: Schemas["CallMediaView"]): CallMedia {
     manifest: parsed.data,
     media_at: view.media_at,
   };
-}
-
-function importedFileOf(view: Schemas["ImportedFileView"]): MediaFile {
-  return { role: view.role, relative_path: view.relative_path, segment: view.segment ?? null };
-}
-
-export function importedRecordingOf(view: Schemas["ImportedRecordingView"]): ImportedRecording {
-  const onMac: MediaFile[] = [];
-  const driveCopies: DriveCopy[] = [];
-  for (const file of view.files) {
-    switch (file.place.kind) {
-      case "mac":
-        onMac.push(importedFileOf(file));
-        break;
-      case "drive":
-        driveCopies.push({ file: importedFileOf(file), drive_url: file.place.drive_url });
-        break;
-      case "mac_and_drive":
-        onMac.push(importedFileOf(file));
-        driveCopies.push({ file: importedFileOf(file), drive_url: file.place.drive_url });
-        break;
-    }
-  }
-  return { on_mac: { files: onMac }, drive_copies: driveCopies };
 }
 
 /** `baseUrl` is the server's; the reply names only the server-relative stream path. */
