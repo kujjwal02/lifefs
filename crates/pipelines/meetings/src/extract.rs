@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile};
-use lifefs_core::{InputRevision, MeetingId};
+use lifefs_core::{InputRevision, MeetingId, TranscriptSha256};
 use lifefs_extraction::{
     CallContext, ExtractionOutcome, PROMPT_VERSION, StoredExtractionError, TranscriptRead,
 };
@@ -78,7 +78,7 @@ pub(crate) async fn run(
         lifefs_extraction::extract(&runner, &kept.transcript, context, deadline).await;
     let read = TranscriptRead {
         input_revision: revision,
-        transcript_sha256: &kept.sha256,
+        transcript_sha256: kept.sha256,
     };
     lifefs_extraction::save(store, meeting, read, &extraction_run)
         .await
@@ -132,7 +132,7 @@ async fn invitees(
 pub(crate) async fn is_reusable(
     store: &Store,
     meeting: MeetingId,
-    transcript_sha256: &[u8],
+    transcript_sha256: &TranscriptSha256,
 ) -> Result<bool, StepFault> {
     let Some(stored) = complete_extraction(store, meeting, transcript_sha256).await? else {
         return Ok(false);
@@ -145,9 +145,26 @@ pub(crate) async fn is_reusable(
 pub(crate) async fn complete_extraction(
     store: &Store,
     meeting: MeetingId,
-    transcript_sha256: &[u8],
+    transcript_sha256: &TranscriptSha256,
 ) -> Result<Option<lifefs_extraction::StoredExtraction>, StepFault> {
     lifefs_extraction::latest_complete(store, meeting, transcript_sha256)
+        .await
+        .map_err(|error| extraction_fault("reading the extraction", &error))
+}
+
+/// The notes a render puts in the note: the newest complete extraction of an equal transcript,
+/// else one recorded before runs kept their transcript's hash on a revision whose transcript is
+/// equal now. The second keeps the note's summary while the sweep's re-extraction is queued;
+/// reuse never takes it, so that run makes new notes.
+pub(crate) async fn note_extraction(
+    store: &Store,
+    meeting: MeetingId,
+    transcript_sha256: &TranscriptSha256,
+) -> Result<Option<lifefs_extraction::StoredExtraction>, StepFault> {
+    if let Some(stored) = complete_extraction(store, meeting, transcript_sha256).await? {
+        return Ok(Some(stored));
+    }
+    lifefs_extraction::unhashed_complete(store, meeting, transcript_sha256)
         .await
         .map_err(|error| extraction_fault("reading the extraction", &error))
 }

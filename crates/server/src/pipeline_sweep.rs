@@ -1,5 +1,6 @@
 //! At start and every 5 min (`SWEEP_INTERVAL`, mc `sweep.rs`): queue the next step of every
-//! meeting chain a crash broke, run the due steps of deleted meetings' purges, try failed meeting
+//! meeting chain a crash broke, queue the re-extractions the transcript-hash migration recorded,
+//! run the due steps of deleted meetings' purges, try failed meeting
 //! titles again, then pull Google Calendar for every signed-in account that is due. Retries of
 //! waiting jobs need no sweep: `lease_next` takes them when they fall due.
 
@@ -55,6 +56,15 @@ impl PipelineSweep {
             match self.pipeline.repair_chains(MAX_REPAIRS_PER_SWEEP).await {
                 Ok(0) => {}
                 Ok(count) => log_repaired(count),
+                Err(_error) => log_failed("store_failed"),
+            }
+            match self
+                .store
+                .queue_due_extraction_reruns(MAX_REPAIRS_PER_SWEEP)
+                .await
+            {
+                Ok(0) => {}
+                Ok(count) => log_reruns_queued(count),
                 Err(_error) => log_failed("store_failed"),
             }
             meeting_purge::purge_due(&self.store, self.media.as_ref()).await;
@@ -198,6 +208,13 @@ fn log_repaired(count: u64) {
     tracing::info!(
         job.count = count,
         "pipeline sweep queued the next step of broken chains"
+    );
+}
+
+fn log_reruns_queued(count: u64) {
+    tracing::info!(
+        job.count = count,
+        "pipeline sweep queued extractions whose notes kept no transcript hash"
     );
 }
 

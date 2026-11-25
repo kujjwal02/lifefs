@@ -82,6 +82,13 @@ A row recorded before runs kept the sha256 got it from its revision's transcript
 run was recorded after that transcript was last written. Every other old row has none, and never
 counts as made from the current transcript or reused.
 
+The same migration lists each meeting whose newest complete row has no sha256 in
+`extraction_reruns_due`. The pipeline sweep, at start and every 5 min, turns each listed meeting
+into its extract job on the current revision, through the job chain, and removes it from the
+list. A held meeting stays listed until its hold ends. Until the new run lands, the render keeps
+the old row's notes when its revision's transcript equals the current one, so the vault note
+keeps its summary.
+
 The server reads a stored run whose notes or failure code no longer parse as an internal error.
 It logs the row as `extraction.id`, so one corrupt row is findable.
 
@@ -97,3 +104,11 @@ errors never reach a log.
 `lifefs check-quotes <meeting>` prints one line per quote of the newest run: the verdict, the
 cited line, the line that holds it, the item path and the quote. Then it prints the count per
 verdict. It exits 1 when a quote failed. `--json` prints `{"checked":N,"failed":N}` only.
+
+## Known limits
+
+- A meeting listed in `extraction_reruns_due` costs one model call, and its finished run opens a
+  new input revision, as every new summary does, so the whole chain runs once more. With no model
+  set, the run makes no row, the note keeps the old notes and the pane shows them as `outdated`.
+- A listed meeting whose extract job failed on the current revision is not queued again. It waits
+  for the owner's retry, and until then the note keeps the old notes.

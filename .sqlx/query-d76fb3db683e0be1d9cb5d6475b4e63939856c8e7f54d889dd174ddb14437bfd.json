@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT transcript.verdict FROM meetings\n             JOIN meeting_transcripts AS transcript\n               ON transcript.meeting_id = meetings.id\n              AND transcript.input_revision = meetings.input_revision\n             WHERE meetings.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "verdict",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "meeting_transcripts",
+            "name": "verdict"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d76fb3db683e0be1d9cb5d6475b4e63939856c8e7f54d889dd174ddb14437bfd"
+}

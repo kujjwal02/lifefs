@@ -2,7 +2,7 @@
 //! the calendar match. Each is rebuilt from observations by running its step again, except a
 //! transcript `lifefs import mc` read from an mc note (decision 99).
 
-use lifefs_core::{InputRevision, MeetingId, ObservationId, PipelineVersion};
+use lifefs_core::{InputRevision, MeetingId, ObservationId, PipelineVersion, TranscriptSha256};
 
 use super::InputObservation;
 use crate::{Error, Result, Store};
@@ -43,7 +43,7 @@ pub struct NewTranscript {
     /// this is above 0.
     pub unreadable_bodies: u32,
     pub duration_ms: i64,
-    pub transcript_sha256: [u8; 32],
+    pub transcript_sha256: TranscriptSha256,
     /// A `lifefs_core::Transcript` as JSON.
     pub transcript: serde_json::Value,
 }
@@ -51,7 +51,7 @@ pub struct NewTranscript {
 #[derive(Debug, Clone)]
 pub struct StoredTranscript {
     pub verdict: TranscriptVerdict,
-    pub transcript_sha256: Vec<u8>,
+    pub transcript_sha256: TranscriptSha256,
     pub transcript: serde_json::Value,
 }
 
@@ -172,7 +172,7 @@ impl Store {
             i32::try_from(new.segment_count).unwrap_or(i32::MAX),
             i32::try_from(new.unreadable_bodies).unwrap_or(i32::MAX),
             new.duration_ms,
-            new.transcript_sha256.as_slice(),
+            new.transcript_sha256.as_bytes().as_slice(),
             new.transcript,
         )
         .execute(&self.pool)
@@ -200,7 +200,7 @@ impl Store {
         row.map(|row| {
             Ok(StoredTranscript {
                 verdict: TranscriptVerdict::parse(&row.verdict)?,
-                transcript_sha256: row.transcript_sha256,
+                transcript_sha256: stored_sha256(&row.transcript_sha256)?,
                 transcript: row.transcript,
             })
         })
@@ -215,15 +215,39 @@ impl Store {
         &self,
         meeting: MeetingId,
         revision: InputRevision,
-    ) -> Result<Option<Vec<u8>>> {
-        Ok(sqlx::query_scalar!(
+    ) -> Result<Option<TranscriptSha256>> {
+        sqlx::query_scalar!(
             "SELECT transcript_sha256 FROM meeting_transcripts
              WHERE meeting_id = $1 AND input_revision = $2",
             meeting.as_uuid(),
             revision.as_i64(),
         )
         .fetch_optional(&self.pool)
-        .await?)
+        .await?
+        .map(|stored| stored_sha256(&stored))
+        .transpose()
+    }
+
+    /// The verdict on the transcript of the meeting's current input revision, if its step ran.
+    ///
+    /// # Errors
+    /// [`Error::Database`] or [`Error::Corrupt`].
+    pub async fn current_transcript_verdict(
+        &self,
+        meeting: MeetingId,
+    ) -> Result<Option<TranscriptVerdict>> {
+        sqlx::query_scalar!(
+            "SELECT transcript.verdict FROM meetings
+             JOIN meeting_transcripts AS transcript
+               ON transcript.meeting_id = meetings.id
+              AND transcript.input_revision = meetings.input_revision
+             WHERE meetings.id = $1",
+            meeting.as_uuid(),
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|verdict| TranscriptVerdict::parse(&verdict))
+        .transpose()
     }
 
     /// Records the calendar match of one input revision. A rerun replaces it.
@@ -355,4 +379,11 @@ async fn apply_probe(
     };
     transaction.commit().await?;
     Ok(is_revised)
+}
+
+/// A transcript hash as the store keeps it. The column's CHECK holds it to 32 bytes.
+pub(crate) fn stored_sha256(stored: &[u8]) -> Result<TranscriptSha256> {
+    TranscriptSha256::from_stored(stored).map_err(|_| Error::Corrupt {
+        field: "transcript_sha256",
+    })
 }

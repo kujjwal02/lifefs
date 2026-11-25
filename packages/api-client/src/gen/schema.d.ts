@@ -1715,7 +1715,10 @@ export interface components {
              */
             segment?: number | null;
         };
-        /** @description Where one imported file is. `drive_url` opens the Drive copy in a browser. */
+        /**
+         * @description Where one imported file is. `drive_url` opens the Drive copy in a browser. The `_unreadable`
+         *     kinds name a Drive copy whose id mc recorded wrongly: Open in Drive is unavailable for it.
+         */
         ImportedPlaceView: {
             /** @enum {string} */
             kind: "mac";
@@ -1727,6 +1730,12 @@ export interface components {
             drive_url: string;
             /** @enum {string} */
             kind: "mac_and_drive";
+        } | {
+            /** @enum {string} */
+            kind: "drive_unreadable";
+        } | {
+            /** @enum {string} */
+            kind: "mac_and_drive_unreadable";
         };
         /** @description An imported meeting's recording. The files are under the meeting's `call_folder`. */
         ImportedRecordingView: {
@@ -1923,6 +1932,11 @@ export interface components {
             /** @description 1 to 4000 characters. */
             question: string;
         };
+        /**
+         * @description Why no extraction run will come.
+         * @enum {string}
+         */
+        NoExtractionReason: "call_too_short" | "extraction_off";
         NoteEditRequest: {
             /**
              * Format: int32
@@ -1988,6 +2002,10 @@ export interface components {
         NotesState: {
             /** @enum {string} */
             kind: "pending";
+        } | {
+            /** @enum {string} */
+            kind: "will_not_extract";
+            reason: components["schemas"]["NoExtractionReason"];
         } | {
             /** @enum {string} */
             kind: "ready";
@@ -4921,7 +4939,7 @@ export interface operations {
                     "application/octet-stream": unknown;
                 };
             };
-            /** @description No ticket, or one that is unknown, expired or for another file */
+            /** @description No ticket, or one that is unknown, expired, for another file or for a deleted meeting */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4962,7 +4980,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Google Drive or its token endpoint cannot be reached */
+            /** @description Google Drive, its token endpoint or the database cannot be reached */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5316,6 +5334,15 @@ export interface operations {
             };
             /** @description A parameter is invalid */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The settings could not be read */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,0 +1,148 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, meeting_id, input_revision, prompt_version, runner, model, repair_turns,\n                    status, extraction, failure_code, recorded_at\n             FROM extractions WHERE meeting_id = $1 AND status = 'complete'\n             ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "meeting_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "meeting_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "input_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "input_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "prompt_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "prompt_version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "runner",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "runner"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "model",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "model"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "repair_turns",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "repair_turns"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "extraction",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "extraction"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "failure_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "failure_code"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "recorded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "extractions",
+            "name": "recorded_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "b1845ddca0591f0ea43a7e9f2a5c5da1ba1397f70d68db3211b30e098284c6cc"
+}
