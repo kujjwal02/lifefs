@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT revision, markdown, written_at FROM owner_notes\n         WHERE meeting_id = $1\n           AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)\n         ORDER BY revision DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "owner_notes",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "markdown",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "owner_notes",
+            "name": "markdown"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "written_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "owner_notes",
+            "name": "written_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3090d292ba1944c2e65339893f30ae45315b51b455b35f52b1dea27a7e8e38c9"
+}

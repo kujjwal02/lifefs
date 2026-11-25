@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM meetings m WHERE m.id = $1)\n             AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)\n             AS \"is_live!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_live!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e50176f1897be086bc807cd8c0357f4e0db55f9005c77b9df9b164f552f0b3b7"
+}
