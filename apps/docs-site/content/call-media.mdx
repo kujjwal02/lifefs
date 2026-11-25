@@ -358,6 +358,50 @@ record, so the erase order names that copy too.
 
 The erase runs before the purge of the same pass.
 
+## Imported recordings
+
+A meeting imported from meeting-capture (mc) has no media record. Its recording comes from the
+import's media index instead: the tables `call_archives` and `media_files`. The store reads them by
+the meeting's stream key, which is mc's call folder name.
+
+<ArchitectureView viewId="imported-recording" />
+
+The player plays three of mc's roles: `call_video`, `mic_stem` and `remote_stem`. The stem roles
+map to core's `local_stem` and `remote_stem`. A stem marked `in_video_mix` is not playable.
+
+An imported meeting gets one of two media states:
+
+| State | When |
+|---|---|
+| `imported_on_mac` | The index places a playable file on the Mac. |
+| `imported_on_drive` | mc's purge deleted the files from the Mac. Drive has them. |
+
+A meeting whose index lists no playable file stays `untracked`, and the player says it has no
+recording. A meeting row's badge reads Recording for `imported_on_mac` and On Drive for
+`imported_on_drive`.
+
+`GET /meetings/{meeting_id}/imported-recording` lists the playable files of an imported meeting.
+Only the main window scope opens it. Each file has its role, its path under the call folder, a
+stem's segment, and its place: `mac`, `drive` or `mac_and_drive`. A place with Drive carries a
+Drive link. `GET /meetings/by-call-folder/{folder}` also finds an imported meeting by mc's folder
+name.
+
+A file on the Mac plays through the `lifefs-media` protocol from the app's own calls folder, by
+the call folder name and the file's path. lifefs never reads mc's data folder.
+`scripts/clone-mc-calls.sh` APFS-clones mc's `calls/` folders into the app's calls folder once:
+
+- It is a dry run by default. It lists the folders it would clone and their total size.
+- `--apply` clones them.
+- It skips a folder whose name already exists, so a second run clones only new folders.
+- It clones each folder under a `.partial-clone` name, then renames it.
+
+A recording only on Drive shows Open in Drive. When the call had no video, the page shows one
+button per stem. The desktop command `open_drive_copy` opens the link in the default browser. It
+opens only `https://drive.google.com` links. lifefs does not download or restore an imported
+recording from Drive.
+
+The index is frozen at import. Nothing moves an imported recording, so it has no lifecycle.
+
 ## Known limits
 
 - A capture whose first sample came more than 2 minutes after its start command, such as after
@@ -433,3 +477,14 @@ The erase runs before the purge of the same pass.
   owner, and logs an error with the call id.
 - A video segment with no first frame time is not cut. It holds no part finalize can place, so
   none of it reaches `call.mp4` or the archive.
+- An `imported_on_mac` recording shows "This Mac cannot open the recording file" until
+  `scripts/clone-mc-calls.sh --apply` has run.
+- The purge of a deleted imported meeting does not erase its cloned call folder. The erase of
+  decision 93 acts only on `call_media` records. Decision 106 is open on it.
+- An `imported_on_mac` file that is also on Drive, and missing from the app's calls folder, shows
+  "This Mac cannot open the recording file" with no Drive link. The import listed no such file.
+- An `imported_on_mac` recording with stems and no video does not play as a whole call: mc made no
+  mixed audio. The player says so. A link to one stem still plays that stem. The import listed
+  no meeting with such a recording.
+- An imported meeting mc recorded no media for has no recording. The oldest call folder mc kept is
+  from 2026-11-01.

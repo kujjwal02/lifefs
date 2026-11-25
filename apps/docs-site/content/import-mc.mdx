@@ -159,4 +159,5 @@ secret values never reach it, the terminal or the logs.
 - The calendar match observation takes the job row's creation time, because mc kept no match
   time.
 - The media index stores paths relative to each call folder. The data folder they live under is
-  not part of the record.
+  not part of the record. The player reads the index and plays a file from the app's own calls
+  folder, after `scripts/clone-mc-calls.sh` clones mc's call folders there.

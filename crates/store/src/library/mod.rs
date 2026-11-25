@@ -16,12 +16,16 @@ mod due;
 mod erase;
 mod erase_derived;
 mod erasure;
+mod imported_media;
 mod late;
 mod stray_stems;
 
 pub use delete::{MeetingDeletion, MeetingRestoreOutcome};
 pub use due::{DueMeetingPurge, MeetingPurgeStep, StepWait};
 pub use erase::{ContentErasure, MediaGone, MeetingPurge};
+pub use imported_media::{
+    ImportedFile, ImportedFileKind, ImportedMedia, ImportedPlace, ImportedRecording,
+};
 pub(crate) use late::{cover_moved_call_audio, cover_new_input};
 pub use stray_stems::StrayStemsErase;
 
@@ -61,9 +65,12 @@ pub struct MeetingListQuery {
 /// The media files of the call behind a meeting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MeetingMedia {
-    /// No media row: an imported meeting, or a call whose finalize has not reported.
+    /// No media row: a call whose finalize has not reported, or an imported meeting whose media
+    /// index lists no playable file.
     Untracked,
     Tracked(CallMedia),
+    /// An imported meeting's recording, from the import's media index.
+    Imported(ImportedMedia),
 }
 
 #[derive(Debug, Clone)]
@@ -83,8 +90,8 @@ pub struct MeetingSummary {
     /// Names the call app showed, then calendar invitees it did not show.
     pub attendee_names: Vec<String>,
     pub media: MeetingMedia,
-    /// The name of the call's folder on the Mac. `None` for an imported meeting, and for a call
-    /// whose finalize line did not carry it.
+    /// The name of the call's folder on the Mac. `None` for a call whose finalize line did not
+    /// carry it, and for an imported meeting with no recording.
     pub call_folder: Option<String>,
 }
 
@@ -144,6 +151,7 @@ impl Store {
         .await?;
         let mut meetings = rows.into_iter().map(summary).collect::<Result<Vec<_>>>()?;
         add_media(&mut transaction, &mut meetings).await?;
+        imported_media::add_imported_media(&mut transaction, &mut meetings).await?;
         let total_count = sqlx::query_scalar!(
             r#"SELECT count(*) AS "total_count!" FROM meetings m
              WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
@@ -174,6 +182,7 @@ impl Store {
         };
         let mut summaries = vec![summary(row)?];
         add_media(&mut connection, &mut summaries).await?;
+        imported_media::add_imported_media(&mut connection, &mut summaries).await?;
         let Some(summary) = summaries.pop() else {
             return Ok(None);
         };
@@ -192,7 +201,7 @@ impl Store {
     }
 
     /// The meeting of the call whose folder on the Mac has this name: the newest one when a
-    /// folder name repeats. `None` when no finalized call carries the name.
+    /// folder name repeats. `None` when no finalized call or imported meeting carries the name.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
@@ -200,12 +209,19 @@ impl Store {
         &self,
         folder: &lifefs_core::CallFolderName,
     ) -> Result<Option<MeetingId>> {
+        // An imported meeting's stream key is mc's call folder name, which no lifefs folder repeats.
         let meeting = sqlx::query_scalar!(
-            "SELECT m.id FROM call_media cm
-             JOIN meetings m ON m.stream_key = cm.call_id::text
-             WHERE cm.call_folder = $1
-               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
-             ORDER BY cm.media_at DESC LIMIT 1",
+            r#"SELECT found.id AS "id!" FROM (
+                 SELECT m.id, cm.media_at AS at FROM call_media cm
+                 JOIN meetings m ON m.stream_key = cm.call_id::text
+                 WHERE cm.call_folder = $1
+                 UNION ALL
+                 SELECT m.id, m.started_at AS at FROM meetings m
+                 JOIN legacy_mc_meetings l ON l.meeting_id = m.id
+                 WHERE m.stream_key = $1
+               ) found
+               WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = found.id)
+               ORDER BY found.at DESC LIMIT 1"#,
             folder.as_str(),
         )
         .fetch_optional(&self.pool)

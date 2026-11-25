@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.relative_path, f.role, f.placement, f.drive_file_id, f.drive_web_view_link\n               FROM meetings m\n               JOIN legacy_mc_meetings l ON l.meeting_id = m.id\n               JOIN media_files f ON f.call_folder = m.stream_key\n               WHERE m.id = $1 AND f.role = ANY($2) AND f.placement = ANY($3)\n                 AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)\n               ORDER BY f.relative_path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "relative_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_files",
+            "name": "relative_path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_files",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "placement",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_files",
+            "name": "placement"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "drive_file_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_files",
+            "name": "drive_file_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "drive_web_view_link",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_files",
+            "name": "drive_web_view_link"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "e9625cabf2820a24c52ab1f69837d3adff5cff9dac53f02f1f9560ba16d6b233"
+}

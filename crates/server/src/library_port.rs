@@ -6,9 +6,9 @@ use std::collections::HashSet;
 
 use lifefs_core::{CallFolderName, MeetingId};
 use lifefs_store::{
-    MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery, MeetingRestoreOutcome,
-    NewProjectionFile, NoteCorrection, NoteCorrectionOutcome, NoteHit, NoteRevision,
-    ProjectionFile, SearchQuery, StaleCorrection, TranscriptPage, UserTitleOutcome,
+    ImportedRecording, MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery,
+    MeetingRestoreOutcome, NewProjectionFile, NoteCorrection, NoteCorrectionOutcome, NoteHit,
+    NoteRevision, ProjectionFile, SearchQuery, StaleCorrection, TranscriptPage, UserTitleOutcome,
 };
 
 /// Why a library call failed. The caller maps it and logs [`LibraryError::kind`]; no store
@@ -60,6 +60,13 @@ pub trait MeetingLibrary: Send + Sync + 'static {
         &self,
         folder: &CallFolderName,
     ) -> Result<Option<MeetingId>, LibraryError>;
+
+    /// An imported meeting's recording from the import's media index. `None` for an unknown,
+    /// deleted or captured meeting, and for one whose index lists no playable file.
+    async fn imported_recording(
+        &self,
+        meeting: MeetingId,
+    ) -> Result<Option<ImportedRecording>, LibraryError>;
 
     /// Lines from `seq` `offset`, in seq order. `None` for an unknown or deleted meeting.
     async fn transcript_page(

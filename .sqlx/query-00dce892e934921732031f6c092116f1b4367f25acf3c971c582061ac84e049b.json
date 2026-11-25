@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT found.id AS \"id!\" FROM (\n                 SELECT m.id, cm.media_at AS at FROM call_media cm\n                 JOIN meetings m ON m.stream_key = cm.call_id::text\n                 WHERE cm.call_folder = $1\n                 UNION ALL\n                 SELECT m.id, m.started_at AS at FROM meetings m\n                 JOIN legacy_mc_meetings l ON l.meeting_id = m.id\n                 WHERE m.stream_key = $1\n               ) found\n               WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = found.id)\n               ORDER BY found.at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "00dce892e934921732031f6c092116f1b4367f25acf3c971c582061ac84e049b"
+}

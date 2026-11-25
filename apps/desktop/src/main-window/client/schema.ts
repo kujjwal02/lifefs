@@ -7,6 +7,8 @@ type Schemas = components["schemas"];
 /**
  * The server's `CallMedia` state, and `none` for a meeting with no recording. A listed meeting is
  * never erased: only a purged meeting's media is (decisions 65 and 93), and the library hides it.
+ * `imported_on_mac` and `imported_on_drive` name a meeting imported from meeting-capture, whose
+ * files the imported recording lists.
  */
 export type MediaState =
   | "none"
@@ -114,8 +116,30 @@ export type LocalFiles = Exclude<
   { local_files: "erase_due" | "erased" }
 >;
 
+/** A meeting imported from meeting-capture with a recording: on this Mac, or only on Drive. */
+export type ImportedMediaState = Extract<MediaState, "imported_on_mac" | "imported_on_drive">;
+
+/** The meeting's imported state, or `null` for a captured meeting or one with no recording. */
+export function importedStateOf(media: MediaState): ImportedMediaState | null {
+  switch (media) {
+    case "imported_on_mac":
+    case "imported_on_drive":
+      return media;
+    case "none":
+    case "stems":
+    case "finalizing":
+    case "finalized":
+    case "archived":
+    case "purge_due":
+    case "purge_kept":
+    case "purged":
+    case "finalize_failed":
+      return null;
+  }
+}
+
 export interface CallMedia {
-  readonly state: Exclude<MediaState, "none">;
+  readonly state: Exclude<MediaState, "none" | ImportedMediaState>;
   readonly local_files: LocalFiles;
   readonly manifest: MediaManifest;
   /** The capture end, UTC RFC 3339: with the call folder, it names the record a restore reports. */
@@ -130,3 +154,16 @@ export interface Chat {
 export type ChatEvent = Schemas["AskEvent"];
 
 export type Citation = Schemas["Citation"];
+
+/** One file of an imported recording that only Drive keeps, with the link that opens it. */
+export interface DriveCopy {
+  readonly file: MediaFile;
+  readonly drive_url: string;
+}
+
+/** An imported meeting's recording: the files on this Mac, and the files Drive keeps. */
+export interface ImportedRecording {
+  /** The files on this Mac, in the app's calls folder under the meeting's call folder. */
+  readonly on_mac: MediaManifest;
+  readonly drive_copies: readonly DriveCopy[];
+}

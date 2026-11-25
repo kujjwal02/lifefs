@@ -5,6 +5,7 @@ import type {
   Chat,
   ChatEvent,
   ExportedNote,
+  ImportedRecording,
   MeetingDetail,
   MeetingPage,
   MeetingSpeaker,
@@ -58,6 +59,11 @@ export interface LibraryOperations {
     readonly output: ExportedNote;
   };
   readonly callMedia: { readonly params: { readonly callId: string }; readonly output: CallMedia };
+  /** The recording of a meeting imported from meeting-capture. */
+  readonly importedRecording: {
+    readonly params: { readonly meetingId: string };
+    readonly output: ImportedRecording;
+  };
   readonly people: { readonly params: null; readonly output: Person[] };
   readonly createPerson: { readonly params: { readonly name: string }; readonly output: Person };
   readonly forgetVoice: { readonly params: { readonly personId: string }; readonly output: null };

@@ -5,12 +5,13 @@ import { asyncState } from "../../server/queries";
 import {
   useCallMedia,
   useExportNote,
+  useImportedRecording,
   useMeeting,
   useMeetingForCall,
   useWholeTranscript,
   type WholeTranscript,
 } from "../client/queries";
-import type { MeetingDetail } from "../client/schema";
+import { importedStateOf, type MeetingDetail } from "../client/schema";
 import { type AppCommand, useCommands } from "../commands";
 import { atPosition, type MeetingAt, useNavigation } from "../view";
 import { MeetingHeader } from "./meeting-header";
@@ -185,8 +186,11 @@ function MeetingPage({
   readonly played: PlayedMedia;
 }) {
   const transcript = useWholeTranscript(meeting.id);
-  const media = useCallMedia(meeting.call_id);
-  const player = playerMediaOf(meeting, media, played);
+  const callMedia = useCallMedia(meeting.call_id);
+  const imported = useImportedRecording(
+    importedStateOf(meeting.media) === null ? null : meeting.id,
+  );
+  const player = playerMediaOf(meeting, { callMedia, imported }, played);
   const { playerPlayback, transcriptPlayback, seekLine, playWholeCall } = useClocks(player);
   useOpening(playerPlayback, at, transcript, player);
   const [tab, setTab] = useState<MeetingTab>("transcript");

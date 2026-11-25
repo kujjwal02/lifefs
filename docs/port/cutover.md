@@ -138,7 +138,7 @@ against live mc data.
 | `extraction_json` | JSON, 6 lists with line citations | Derived extraction record, provider `claude-code/sonnet`, version `mc-0.14.0` | No for 130 rows (non-deterministic, rewrites text). Yes for the 11 `needs-extraction` rows, after the switch |
 | Transcript | The note's `## Transcript` section, `**[m:ss] Speaker:** text ^s<n>` per line, rendered by mc from log plus `stt/` | Read from the note at the row's `note_path` when its front matter `meeting_id` is the row id. Stored as the meeting's `meeting_transcripts` row with provenance `mc_note`, verdict `kept`, version `mc-0.14.0` (decision 99). The report counts notes with no transcript section, a deleted note, or another `meeting_id` | No: the note is the only copy, and re-STT bills again |
 | `stt/*.json` | Deepgram replies keyed by request options and sample SHA-256 | Import as an STT reply cache with the same key | Re-STT no: 54 calls have media only on Drive, and it bills again |
-| Call folders | WAV, MP4, HLS, `audio.json`, `video.json`, `finalize.json`, `drive.json` | Media index: folder name to local path or Drive file ids. `Call` state: `Finalized` or `Archived` from `drive.json` | Files stay in place until stage 6 |
+| Call folders | WAV, MP4, HLS, `audio.json`, `video.json`, `finalize.json`, `drive.json` | Media index: folder name to local path or Drive file ids. `Call` state: `Finalized` or `Archived` from `drive.json`. The store reads the index for the player of an imported meeting | Files stay in place until stage 6. `scripts/clone-mc-calls.sh` clones them into the dev app's calls folder |
 | Note path | `note_path` | Read once for the note's transcript; no record kept (decision 102) | n/a |
 | Deleted notes (4) | path missing | No transcript; nothing recorded | n/a |
 | Settings | TOML with secrets | `my_name`, Google client, accounts, refresh tokens, Deepgram key, Drive account, token, root folder, Slack and Meet flags into lifefs config and secret store. Never log values | n/a |
@@ -228,7 +228,9 @@ Soak 3 weeks with mc stopped but installed. Then re-extract the 11 `needs-extrac
 through section splice. In this order:
 
 1. Copy `MC/calls/` into the lifefs media store with SHA-256 per file. Point the media index at it.
-   Check 10 deep links of each target kind.
+   Check 10 deep links of each target kind. The media index has a reader: the player of an
+   imported meeting. For the dev app, `scripts/clone-mc-calls.sh --apply` does the copy as APFS
+   clones into the app's calls folder.
 2. Archive the rest of `MC` (settings 0600 inside) and keep it 90 days.
 3. Remove mc-meet from every browser. This deletes its `chrome.storage.local` queue, so check that
    it is empty first.

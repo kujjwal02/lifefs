@@ -2,7 +2,9 @@
 
 use jiff::Timestamp;
 use lifefs_core::{CallId, CallMedia, MeetingId, SourceKind};
-use lifefs_store::{MeetingMedia, MeetingSummary, MeetingTitleSource, TranscriptLine};
+use lifefs_store::{
+    ImportedMedia, MeetingMedia, MeetingSummary, MeetingTitleSource, TranscriptLine,
+};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -19,10 +21,14 @@ pub enum TitleSourceView {
 }
 
 /// Where the call's media files are. `untracked`: the meeting has no media row.
+/// `imported_on_mac` and `imported_on_drive`: a meeting imported from meeting-capture, whose
+/// files `GET /meetings/{meeting_id}/imported-recording` lists.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaStateView {
     Untracked,
+    ImportedOnMac,
+    ImportedOnDrive,
     Stems,
     Finalizing,
     Finalized,
@@ -75,7 +81,8 @@ pub struct MeetingDetailView {
     /// The call a captured meeting came from. Absent for an imported meeting.
     #[schema(value_type = Option<String>, format = Uuid)]
     pub call_id: Option<CallId>,
-    /// The name of the call's folder on the Mac. Absent until the finalize job reports it.
+    /// The name of the call's folder on the Mac. Absent until the finalize job reports it, and
+    /// for an imported meeting with no recording.
     pub call_folder: Option<String>,
 }
 
@@ -128,6 +135,8 @@ pub(super) fn summary_view(summary: MeetingSummary) -> MeetingSummaryView {
 const fn media_view(media: MeetingMedia) -> MediaStateView {
     match media {
         MeetingMedia::Untracked => MediaStateView::Untracked,
+        MeetingMedia::Imported(ImportedMedia::OnMac) => MediaStateView::ImportedOnMac,
+        MeetingMedia::Imported(ImportedMedia::OnDrive) => MediaStateView::ImportedOnDrive,
         MeetingMedia::Tracked(CallMedia::Stems) => MediaStateView::Stems,
         MeetingMedia::Tracked(CallMedia::Finalizing) => MediaStateView::Finalizing,
         MeetingMedia::Tracked(CallMedia::Finalized) => MediaStateView::Finalized,

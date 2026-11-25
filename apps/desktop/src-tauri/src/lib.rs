@@ -15,6 +15,7 @@ mod capture;
 mod click_press;
 mod commands;
 mod device_pauses;
+mod drive_copy;
 pub mod host_mode;
 mod huddle;
 mod job_host;
@@ -133,6 +134,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             call_jobs::requeue_call_job,
             purge_retry::retry_media_purge,
             media_purge::restore::restore_call_media,
+            drive_copy::open_drive_copy,
             call_route::call_language_route,
             webview_failures::report_webview_failure,
             windows::main_draft::set_main_window_draft,

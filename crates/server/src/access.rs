@@ -56,6 +56,7 @@ pub enum ApiRoute {
     MergeSpeakers,
     ForgetVoice,
     CallMedia,
+    ImportedRecording,
     MediaPurgeDue,
     MediaPurgeKept,
     CreateBackup,
@@ -121,6 +122,7 @@ impl ApiRoute {
             | Self::DueReminders
             | Self::AgentsHealth
             | Self::CallMedia
+            | Self::ImportedRecording
             | Self::MediaPurgeKept
             | Self::DriveConnection
             | Self::ListMeetings
@@ -207,6 +209,7 @@ impl ApiRoute {
             Self::MergeSpeakers => "/meetings/{id}/speakers/merge",
             Self::ForgetVoice => "/people/{id}/voice",
             Self::CallMedia => "/calls/{call_id}/media",
+            Self::ImportedRecording => "/meetings/{meeting_id}/imported-recording",
             Self::MediaPurgeDue => "/media/purge-due",
             Self::MediaPurgeKept => "/media/purge-kept",
             Self::CreateBackup | Self::ListBackups => "/backups",
@@ -255,6 +258,7 @@ impl ApiRoute {
             // writes a server file, and the rest change people, speaker names and stored voices.
             // The main window and admin only.
             Self::CallMedia
+            | Self::ImportedRecording
             | Self::CreateChat
             | Self::ListChats
             | Self::ChatHistory

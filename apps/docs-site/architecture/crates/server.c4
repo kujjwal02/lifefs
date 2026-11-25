@@ -123,9 +123,10 @@ model {
   lifefs.server.people -> lifefs.speakers 'assign, merge, people, voiceprints' { #runtime }
   lifefs.server.mcp-tools -> lifefs.server.library-port 'reads meetings, transcripts and notes, edits notes' { #runtime }
   lifefs.server.mcp-tools -> lifefs.server.store-port 'title and transcript search' { #runtime }
-  lifefs.server.routes -> lifefs.server.library-port 'meeting list, detail, transcript, delete, title, note, export' { #runtime }
+  lifefs.server.routes -> lifefs.server.library-port 'meeting list, detail, transcript, imported recording, delete, title, note, export' { #runtime }
   lifefs.server.ask -> lifefs.server.library-port 'checks citations in one query' { #runtime }
   lifefs.server.library-port -> lifefs.store 'library, note revisions, titles, note search' { #runtime }
+  lifefs.server.library-port -> lifefs.store.imported-media 'imported media state and files' { #runtime }
   lifefs.server.routes -> lifefs.server.ask 'chat routes' { #runtime }
   lifefs.server.ask -> lifefs.server.mcp-tools 'read tools inside a turn' { #runtime }
   lifefs.server.ask -> lifefs.agents 'one model call per move, claude-code runner' { #runtime }

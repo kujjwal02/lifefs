@@ -5,9 +5,17 @@ import { isTauri } from "@tauri-apps/api/core";
 import { istDate } from "../../format";
 import type { PlayedMedia } from "../../gen/bindings";
 import { failureMessage } from "../../server/api";
-import type { CallMedia, LocalFiles, MediaFile, MeetingDetail } from "../client/schema";
+import type {
+  CallMedia,
+  DriveCopy,
+  ImportedMediaState,
+  ImportedRecording,
+  LocalFiles,
+  MediaFile,
+  MeetingDetail,
+} from "../client/schema";
 import { mediaUrl } from "../media";
-import { type PlayedClock, playedFile } from "./played-file";
+import { type PlayedClock, playedFile, sideWords } from "./played-file";
 
 /** Files still on this Mac: maybe marked for removal, maybe kept by the last removal check. */
 export type PlayableLocalFiles = Exclude<LocalFiles, { local_files: "deleted" }>;
@@ -20,6 +28,8 @@ export type PlayerMedia =
   | { readonly kind: "absent"; readonly reason: string }
   /** The purge took the files off this Mac. `restore` is null when no Drive copy can return. */
   | { readonly kind: "removed"; readonly reason: string; readonly restore: RestoreTarget | null }
+  /** meeting-capture's purge took an imported recording off this Mac; Drive keeps the files. */
+  | { readonly kind: "on_drive"; readonly reason: string; readonly copies: readonly DriveLink[] }
   /** A link named a file the recording lacks; the whole call can still play. */
   | { readonly kind: "link_file_missing"; readonly reason: string; readonly folderName: string }
   | {
@@ -41,7 +51,20 @@ export interface RestoreTarget {
   readonly onRestored: () => void;
 }
 
+/** A button that opens one Drive copy in the browser. */
+export interface DriveLink {
+  readonly label: string;
+  readonly url: string;
+}
+
 const outsideApp = "This page runs outside the lifefs app, so it cannot open call files.";
+
+const stemsOnly =
+  "Meeting Capture kept only each side's audio for this call, with no video. The player plays a call's video.";
+
+function isCallVideo(file: MediaFile): boolean {
+  return file.role === "call_video";
+}
 
 const notListed = "The recording's files are not listed for this Mac yet.";
 
@@ -110,15 +133,85 @@ function fromFilesOnMac(
   };
 }
 
-/** The one player state of a meeting, its media query and the file the page was asked to play. */
-export function playerMediaOf(
+/** An imported recording: on this Mac it plays from the app's calls folder, else Drive opens it. */
+function fromImported(
   meeting: MeetingDetail,
-  media: UseQueryResult<CallMedia | null>,
+  state: ImportedMediaState,
+  recording: ImportedRecording | null,
   played: PlayedMedia,
 ): PlayerMedia {
-  switch (meeting.media) {
+  // The list said the meeting has a recording, so a 404 here means a delete raced it.
+  if (recording === null) return { kind: "absent", reason: "This meeting has no recording." };
+  switch (state) {
+    case "imported_on_mac":
+      // mc made no mixed audio, so with no video the call has no one file that plays it whole.
+      if (played.file === "folder" && !recording.on_mac.files.some(isCallVideo)) {
+        return { kind: "absent", reason: stemsOnly };
+      }
+      return fromFilesOnMac(meeting, recording.on_mac, { local_files: "on_disk" }, played);
+    case "imported_on_drive":
+      return {
+        kind: "on_drive",
+        reason:
+          "Meeting Capture removed this recording from this Mac after it uploaded it to Google Drive.",
+        copies: driveLinks(recording.drive_copies),
+      };
+  }
+}
+
+/** The video when Drive has it; otherwise each stem, which mc kept apart for calls with no video. */
+function driveLinks(copies: readonly DriveCopy[]): DriveLink[] {
+  const video = copies.find((copy) => copy.file.role === "call_video");
+  if (video !== undefined) return [{ label: "Open in Drive", url: video.drive_url }];
+  return copies.map((copy) => ({ label: stemLabel(copy.file), url: copy.drive_url }));
+}
+
+function stemLabel(file: MediaFile): string {
+  const side = sideWords(file.role === "local_stem" ? "local" : "remote");
+  // Only the video has no segment, and a video copy gets its own label above.
+  return file.segment === null
+    ? `Open ${side} in Drive`
+    : `Open segment ${String(file.segment)} of ${side} in Drive`;
+}
+
+/** The query results the player reads: a captured call's media record, or an imported recording. */
+export interface RecordingQueries {
+  readonly callMedia: UseQueryResult<CallMedia | null>;
+  readonly imported: UseQueryResult<ImportedRecording | null>;
+}
+
+/** The player state while a query loads or after it fails, and `shown` of its reply once it holds one. */
+function whenLoaded<T>(query: UseQueryResult<T>, shown: (reply: T) => PlayerMedia): PlayerMedia {
+  switch (query.status) {
+    case "pending":
+      return { kind: "loading" };
+    case "error":
+      return {
+        kind: "failed",
+        message: failureMessage(query.error),
+        retry: () => void query.refetch(),
+      };
+    case "success":
+      return shown(query.data);
+  }
+}
+
+/** The one player state of a meeting, its media queries and the file the page was asked to play. */
+export function playerMediaOf(
+  meeting: MeetingDetail,
+  queries: RecordingQueries,
+  played: PlayedMedia,
+): PlayerMedia {
+  const { callMedia } = queries;
+  const state = meeting.media;
+  switch (state) {
     case "none":
       return { kind: "absent", reason: "This meeting has no recording." };
+    case "imported_on_mac":
+    case "imported_on_drive":
+      return whenLoaded(queries.imported, (recording) =>
+        fromImported(meeting, state, recording, played),
+      );
     case "stems":
     case "finalizing":
       return {
@@ -135,17 +228,8 @@ export function playerMediaOf(
     case "purge_due":
     case "purge_kept":
     case "purged":
-      switch (media.status) {
-        case "pending":
-          return { kind: "loading" };
-        case "error":
-          return {
-            kind: "failed",
-            message: failureMessage(media.error),
-            retry: () => void media.refetch(),
-          };
-        case "success":
-          return fromCallMedia(meeting, media.data, played, () => void media.refetch());
-      }
+      return whenLoaded(callMedia, (media) =>
+        fromCallMedia(meeting, media, played, () => void callMedia.refetch()),
+      );
   }
 }

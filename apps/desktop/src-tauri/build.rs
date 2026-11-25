@@ -37,6 +37,7 @@ const COMMANDS: &[&str] = &[
     "requeue_call_job",
     "retry_media_purge",
     "restore_call_media",
+    "open_drive_copy",
     "report_webview_failure",
     "set_main_window_draft",
 ];
