@@ -183,7 +183,9 @@ function useSegmentFocus(scroller: RefObject<HTMLDivElement | null>, focus: Segm
         for (const { el, top } of compute(segment, { block: "center", container: "nearest" })) {
           el.scrollTo({ top, behavior: isReduced ? "auto" : "smooth" });
         }
-        // One keyframe: the flash ends on the segment's own background, current or not.
+        // Background, not opacity on an overlay: a segment is an inline span that wraps across
+        // lines, and only its own background follows each line box. One keyframe, so the flash
+        // ends on the segment's own background, current or not.
         segment.animate([{ backgroundColor: FLASH_TINT, offset: 0 }], {
           duration: durationMs.reveal,
           easing: isReduced ? "steps(1, end)" : `cubic-bezier(${ease.out.join(", ")})`,
