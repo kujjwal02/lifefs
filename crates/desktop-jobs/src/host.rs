@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_device_token::DeviceTokenFile;
+use lifefs_device_token::DeviceTokenSource;
 use lifefs_outbox::Outbox;
 
 use crate::call_job::{JobContext, run_call_job};
@@ -39,8 +39,9 @@ pub struct HostOptions {
     pub models: PathBuf,
     /// The lifefs server's base URL.
     pub server: String,
-    /// The file that holds the device token. Read before each request.
-    pub device_token_file: PathBuf,
+    /// The device token: its file, read before each request, or the token the app gave on
+    /// stdin.
+    pub device_token: DeviceTokenSource,
     /// The desktop settings file the call language is read from. `None` takes English.
     pub desktop_settings: Option<PathBuf>,
     /// Gives each run's call its `call.id`.
@@ -77,9 +78,8 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
     let _host_lock = HostLock::take(&options.queue)?;
     let queue = Arc::new(DesktopJobQueue::open(&options.queue)?);
     let outbox = Outbox::open(&options.outbox)?;
-    let device_token = DeviceTokenFile::at(options.device_token_file.clone());
-    let deepgram = deepgram_proxy(&options.server, device_token.clone())?;
-    let drive_grants = DriveGrantClient::new(&options.server, device_token)?;
+    let deepgram = deepgram_proxy(&options.server, options.device_token.clone())?;
+    let drive_grants = DriveGrantClient::new(&options.server, options.device_token.clone())?;
     let mut speaker_models = SpeakerModels::new(options.models.clone());
     let mut local_model = LocalModel::NotInstalled;
     let slot: SharedSlot = Arc::new(Mutex::new(JobSlot::Idle));

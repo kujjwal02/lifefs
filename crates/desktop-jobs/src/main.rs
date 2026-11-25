@@ -2,12 +2,13 @@
 //! the queue's jobs one at a time, oldest first. `lifefs-jobs history` prints one job's state
 //! changes, for a person who reads why a job is where it is.
 
-use std::io::Write as _;
+use std::io::{BufRead as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use lifefs_desktop_jobs::{AppLink, DesktopJobId, HostOptions, read_job_history, run_host};
+use lifefs_device_token::{DeviceToken, DeviceTokenFile, DeviceTokenSource};
 
 #[derive(Parser)]
 #[command(
@@ -55,8 +56,16 @@ struct HostArguments {
     #[arg(long)]
     server: String,
     /// A file that holds the device token. It is read before each request.
-    #[arg(long)]
-    device_token_file: PathBuf,
+    #[arg(long, required_unless_present = "device_token_on_stdin")]
+    device_token_file: Option<PathBuf>,
+    /// Read the device token from the first line of stdin instead of a file. The app passes a
+    /// token it keeps in the Keychain this way, so it never lands in a file or an argument.
+    #[arg(
+        long,
+        conflicts_with = "device_token_file",
+        requires = "stop_when_stdin_closes"
+    )]
+    device_token_on_stdin: bool,
     /// The desktop app's settings file, which names the call language. Without it, calls are
     /// transcribed as English.
     #[arg(long)]
@@ -121,7 +130,10 @@ fn run(arguments: HostArguments) -> ExitCode {
     let Some(call_log_key) = load_call_log_key(&arguments.data_dir) else {
         return ExitCode::FAILURE;
     };
-    let options = host_options(arguments, call_log_key);
+    let Some(device_token) = device_token_of(arguments.device_token_file.clone()) else {
+        return ExitCode::FAILURE;
+    };
+    let options = host_options(arguments, call_log_key, device_token);
     match run_host(&options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -145,13 +157,44 @@ fn load_call_log_key(data_dir: &std::path::Path) -> Option<telemetry::CallLogKey
     }
 }
 
-fn host_options(arguments: HostArguments, call_log_key: telemetry::CallLogKey) -> HostOptions {
+/// The token file, or the first line of stdin when no file is named. Read before the host's
+/// quit watcher takes stdin. `None` once the failure is logged.
+fn device_token_of(file: Option<PathBuf>) -> Option<DeviceTokenSource> {
+    if let Some(file) = file {
+        return Some(DeviceTokenSource::File(DeviceTokenFile::at(file)));
+    }
+    let mut line = String::new();
+    let read = std::io::stdin().lock().read_line(&mut line);
+    match read.map(|_| DeviceToken::parse(&line)) {
+        Ok(Ok(token)) => Some(DeviceTokenSource::Given(token)),
+        Ok(Err(problem)) => {
+            tracing::error!(
+                error.kind = "jobs.stdin_token_unusable",
+                "the device token on stdin is not usable: {problem}"
+            );
+            None
+        }
+        Err(_) => {
+            tracing::error!(
+                error.kind = "jobs.stdin_token_unreadable",
+                "the device token on stdin could not be read"
+            );
+            None
+        }
+    }
+}
+
+fn host_options(
+    arguments: HostArguments,
+    call_log_key: telemetry::CallLogKey,
+    device_token: DeviceTokenSource,
+) -> HostOptions {
     HostOptions {
         queue: arguments.queue,
         outbox: arguments.outbox,
         models: arguments.models,
         server: arguments.server,
-        device_token_file: arguments.device_token_file,
+        device_token,
         desktop_settings: arguments.desktop_settings,
         call_log_key,
         app_link: if arguments.stop_when_stdin_closes {

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use lifefs_core::CallKey;
 use lifefs_core::{DriveFileId, MediaManifest, PurgeKept};
-use lifefs_device_token::DeviceTokenFile;
+use lifefs_device_token::DeviceTokenSource;
 use lifefs_media_archive::{
     ArchiveError, ArchiveReceipt, DriveClient, DriveError, rebuild_receipt, verify_call,
 };
@@ -91,7 +91,7 @@ impl ArchiveCheck {
     /// # Errors
     ///
     /// Returns `ServerUrl` when `server` is not a URL.
-    pub fn new(server: &str, device_token: DeviceTokenFile) -> Result<Self, DesktopJobError> {
+    pub fn new(server: &str, device_token: DeviceTokenSource) -> Result<Self, DesktopJobError> {
         Ok(Self {
             grants: DriveGrantClient::new(server, device_token)?,
             drive: OnceCell::new(),
