@@ -2081,7 +2081,8 @@ export interface components {
         OwnerNotesView: {
             /**
              * Format: int32
-             * @description How many times the owner or an agent edited the meeting's generated note.
+             * @description How many corrections the owner made to the meeting's vault note (`user_edit`). Agent
+             *     edits are not counted, and a correction a later render replays still counts once.
              */
             earlier_note_edit_count: number;
             /** Format: uuid */
@@ -5337,6 +5338,15 @@ export interface operations {
             };
             /** @description No such meeting */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A parameter is invalid */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::frontmatter::{APP_KEYS, APP_TAGS};
 use crate::text::sha256_hex;
 
-const BEGIN: &str = "%% mc:begin ";
-const END: &str = "%% mc:end ";
+pub(crate) const BEGIN: &str = "%% mc:begin ";
+pub(crate) const END: &str = "%% mc:end ";
 const MARKER_CLOSE: &str = " %%";
 
 /// SHA-256 of each marked section's contents in a note, by section name.

@@ -138,7 +138,8 @@ pub trait MeetingLibrary: Send + Sync + 'static {
         save: &OwnerNotesSave,
     ) -> Result<OwnerNotesSaveOutcome, LibraryError>;
 
-    /// How many times the owner or an agent edited the meeting's generated note.
+    /// How many corrections the owner made to the meeting's vault note. Agent edits and render
+    /// replays are not counted.
     async fn earlier_note_edit_count(&self, meeting: MeetingId) -> Result<u32, LibraryError>;
 
     /// Full-text hits in the newest revision of each note.

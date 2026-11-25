@@ -1,5 +1,6 @@
 //! A render that runs again on its revision when a fact it reads beside its input changes: the
-//! meeting's title, set by the owner or by a retried title call after the note was written.
+//! meeting's title, set by the owner or by a retried title call after the note was written, or
+//! the owner's own notes.
 
 use lifefs_core::{ClosedSet as _, JobEvent, JobKind, JobState, MeetingId};
 use sqlx::PgConnection;

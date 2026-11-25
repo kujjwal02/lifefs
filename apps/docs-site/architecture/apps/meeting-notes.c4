@@ -5,7 +5,7 @@
 views {
   dynamic view meeting-notes {
     title 'Meeting notes'
-    description 'How the Note tab gets its typed notes and Your notes. The notes come from the stored extraction runs, never from the vault note. A chip opens the Transcript tab on its line only when the run read the current transcript.'
+    description 'How the Note tab gets its typed notes and Your notes. The notes come from the stored extraction runs, never from the vault note. A chip opens the Transcript tab on its line only when the run read the current transcript. A save of Your notes queues the note render, which writes them into the vault note.'
     lifefs.desktop.main-window.note-pane -> lifefs.server.notes-read-model 'GET /meetings/{meeting_id}/notes'
     lifefs.server.notes-read-model -> lifefs.extraction.standing 'standing_notes'
     lifefs.extraction.standing -> lifefs.store.extractions 'newest complete run of the current transcript sha, else the newest run'
@@ -15,5 +15,8 @@ views {
     lifefs.server.owner-notes-routes -> lifefs.store.owner-notes 'newest revision, earlier note edit count'
     lifefs.desktop.main-window.note-pane -> lifefs.server.owner-notes-routes 'POST with the expected revision and the markdown'
     lifefs.server.owner-notes-routes -> lifefs.store.owner-notes 'insert the next revision, or 409 when it moved on'
+    lifefs.store.owner-notes -> lifefs.store.meeting-pipeline 'queues render_note again in the same transaction'
+    lifefs.meetings.steps -> lifefs.store.owner-notes 'render_note reads the newest revision'
+    lifefs.meetings.steps -> lifefs.projector.note-renderer 'the your-notes section'
   }
 }
