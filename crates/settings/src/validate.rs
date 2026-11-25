@@ -122,11 +122,24 @@ impl LlmSettings {
                 if provider == LlmProvider::Anthropic && self.effort.is_some() {
                     return Err(unused("llm.effort", provider));
                 }
+                if provider == LlmProvider::Anthropic && self.claude_config_dir.is_some() {
+                    return Err(unused("llm.claude_config_dir", provider));
+                }
+                if self
+                    .claude_config_dir
+                    .as_ref()
+                    .is_some_and(|folder| !folder.is_absolute())
+                {
+                    return Err(invalid("llm.claude_config_dir", "must be an absolute path"));
+                }
                 Ok(())
             }
             Some(provider @ LlmProvider::OpenaiCompatible) => {
                 if self.effort.is_some() {
                     return Err(unused("llm.effort", provider));
+                }
+                if self.claude_config_dir.is_some() {
+                    return Err(unused("llm.claude_config_dir", provider));
                 }
                 let Some(url) = &self.base_url else {
                     return Err(invalid("llm.base_url", "required for openai-compatible"));

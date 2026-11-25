@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use lifefs_agents::{ClaudeCode, ClaudeModel};
+use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile};
 use lifefs_core::{InputRevision, MeetingId};
 use lifefs_extraction::{CallContext, ExtractionOutcome, PROMPT_VERSION, StoredExtractionError};
 use lifefs_settings::{LlmProvider, Settings};
@@ -163,7 +163,8 @@ pub(crate) fn claude_code(settings: &Settings) -> Result<ClaudeCode, StepFault> 
             .parse()
             .map_err(|error| StepFault::needs_user(format!("llm.model: {error}")))?,
     };
-    Ok(ClaudeCode::new(model))
+    let profile = ClaudeProfile::from_config_dir(settings.llm.claude_config_dir.as_deref());
+    Ok(ClaudeCode::new(model, profile))
 }
 
 fn log_extraction(extraction_use: ExtractionUse) {

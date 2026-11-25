@@ -81,6 +81,8 @@ fn settings_document(record: &SettingsRecord) -> Result<Settings> {
             model: record.llm.model.clone(),
             base_url: record.llm.base_url.clone(),
             effort: record.llm.effort.map(effort),
+            // mc has no Claude Code profile setting.
+            claude_config_dir: None,
             glossary: record.llm.glossary.clone(),
         },
         transcription: TranscriptionSettings {

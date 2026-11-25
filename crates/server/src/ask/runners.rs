@@ -1,28 +1,27 @@
-//! The runner each Ask turn uses: the one `llm.provider` and `llm.model` name at turn start, so
-//! a settings change applies to the next question without a restart.
+//! The runner each Ask turn uses: the one `llm.provider`, `llm.model` and
+//! `llm.claude_config_dir` name at turn start, so a settings change applies to the next question
+//! without a restart.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use lifefs_agents::{ClaudeCode, ClaudeModel};
+use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile};
 use lifefs_settings::{LlmProvider, Settings};
 
 use super::event::AskFailure;
 
-/// One runner per Claude model, made once in `serve.rs`. Each keeps its captured login shell
-/// environment between turns.
+/// One runner per Claude model of the current profile, made on first use. Each keeps its captured
+/// login shell environment between turns, so a runner is reused rather than made per turn. A
+/// profile change drops the old profile's runners, so the map holds at most one per model.
 pub struct AskRunners {
-    opus: Arc<ClaudeCode>,
-    sonnet: Arc<ClaudeCode>,
-    haiku: Arc<ClaudeCode>,
+    by_choice: Mutex<HashMap<(ClaudeModel, ClaudeProfile), Arc<ClaudeCode>>>,
 }
 
 impl AskRunners {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            opus: Arc::new(ClaudeCode::new(ClaudeModel::Opus)),
-            sonnet: Arc::new(ClaudeCode::new(ClaudeModel::Sonnet)),
-            haiku: Arc::new(ClaudeCode::new(ClaudeModel::Haiku)),
+            by_choice: Mutex::new(HashMap::new()),
         }
     }
 
@@ -42,11 +41,16 @@ impl AskRunners {
             None => ClaudeModel::default(),
             Some(name) => name.parse().map_err(|_unknown| AskFailure::NoRunner)?,
         };
-        Ok(Arc::clone(match model {
-            ClaudeModel::Opus => &self.opus,
-            ClaudeModel::Sonnet => &self.sonnet,
-            ClaudeModel::Haiku => &self.haiku,
-        }))
+        let profile = ClaudeProfile::from_config_dir(settings.llm.claude_config_dir.as_deref());
+        let mut by_choice = self
+            .by_choice
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        by_choice.retain(|(_, kept_profile), _| *kept_profile == profile);
+        let runner = by_choice
+            .entry((model, profile.clone()))
+            .or_insert_with(|| Arc::new(ClaudeCode::new(model, profile)));
+        Ok(Arc::clone(runner))
     }
 }
 

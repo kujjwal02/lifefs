@@ -3,7 +3,7 @@
 
 mod session;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Instant as StdInstant;
 
@@ -33,7 +33,7 @@ const ROUTING_ENV_VARS: [&str; 9] = [
 ];
 
 /// The Claude Code model aliases. Each follows the newest model of its family.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum ClaudeModel {
     Opus,
     #[default]
@@ -78,18 +78,41 @@ impl FromStr for ClaudeModel {
     }
 }
 
+/// The Claude Code profile a run signs in with. A profile is a config folder with its own login
+/// and plan.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub enum ClaudeProfile {
+    /// Claude Code's own default profile, or the one the login shell exports.
+    #[default]
+    Default,
+    /// The profile in this folder, passed as `CLAUDE_CONFIG_DIR`.
+    ConfigDir(PathBuf),
+}
+
+impl ClaudeProfile {
+    /// The profile a settings folder names. No folder means the default profile.
+    #[must_use]
+    pub fn from_config_dir(config_dir: Option<&Path>) -> Self {
+        config_dir.map_or(Self::Default, |folder| {
+            Self::ConfigDir(folder.to_path_buf())
+        })
+    }
+}
+
 /// Runs calls through the `claude` CLI with the login shell's environment.
 #[derive(Debug)]
 pub struct ClaudeCode {
     model: ClaudeModel,
+    profile: ClaudeProfile,
     environment: EnvironmentCell,
 }
 
 impl ClaudeCode {
     #[must_use]
-    pub fn new(model: ClaudeModel) -> Self {
+    pub fn new(model: ClaudeModel, profile: ClaudeProfile) -> Self {
         Self {
             model,
+            profile,
             environment: EnvironmentCell::new(),
         }
     }
@@ -106,6 +129,12 @@ impl ClaudeCode {
         environment.apply(&mut command);
         for name in ROUTING_ENV_VARS {
             command.env_remove(name);
+        }
+        match &self.profile {
+            ClaudeProfile::Default => {}
+            ClaudeProfile::ConfigDir(folder) => {
+                command.env("CLAUDE_CONFIG_DIR", folder);
+            }
         }
         command
             .args(["-p", "--model", self.model.as_str()])

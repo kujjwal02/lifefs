@@ -18,6 +18,15 @@ runner wraps the Claude Code CLI, so calls bill the user's Claude plan.
 4. It reads the reply into `T`. A reply that does not fit gets one repair turn in the same
    conversation, with the field path that failed. A second miss is `Failure::InvalidReply`.
 
+## The Claude Code profile
+
+`ClaudeCode::new` takes a model and a `ClaudeProfile`. A profile is a Claude Code config folder
+with its own sign-in and plan. `ClaudeProfile::Default` sets nothing, so Claude Code uses its
+default profile, or the `CLAUDE_CONFIG_DIR` the login shell exports.
+`ClaudeProfile::ConfigDir(folder)` sets `CLAUDE_CONFIG_DIR` to that folder for every process.
+The setting `llm.claude_config_dir` picks the profile for extraction, Ask and the agent health
+check. Each reads it again at its next call, so a change needs no restart.
+
 ## The login environment
 
 A process started by launchd has almost no environment, so `claude` is not on its `PATH`. The
@@ -60,6 +69,8 @@ check time, the duration, and `Ready` or `Failing(failure)`. The CLI shows it as
 
 ## Known limits
 
+- lifefs does not check that the profile folder exists. Claude Code finds no sign-in in a missing
+  or empty folder, so the call fails with `SignIn` and the health check shows `signed_out`.
 - A shell startup file that waits for input runs into the 30 s capture limit. The call fails with
   `Environment`, and the user fixes the file, then refreshes.
 - Shell exports changed after the first call apply only after a refresh or a restart.

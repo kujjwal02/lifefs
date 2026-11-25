@@ -7,12 +7,13 @@ use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use jiff::Timestamp;
-use lifefs_agents::{ClaudeModel, Failure, HealthOutcome};
+use lifefs_agents::{ClaudeModel, ClaudeProfile, Failure, HealthOutcome};
 use lifefs_meetings::notes_folder;
 use lifefs_settings::{NoteFileName, Settings, SettingsCommand, SettingsError};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::agent_health::HealthTarget;
 use crate::api_error::{ApiError, ErrorCode, body_refused};
 use crate::app::AppState;
 
@@ -192,5 +193,9 @@ pub async fn agents_health(State(app): State<AppState>) -> Result<Json<AgentHeal
             ApiError::new(ErrorCode::InvalidParams, format!("llm.model: {error}"))
         })?,
     };
-    Ok(Json(app.agent_health.current(model)))
+    let target = HealthTarget {
+        model,
+        profile: ClaudeProfile::from_config_dir(settings.llm.claude_config_dir.as_deref()),
+    };
+    Ok(Json(app.agent_health.current(&target)))
 }
