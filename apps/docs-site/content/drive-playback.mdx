@@ -102,12 +102,17 @@ Before it asks a ticket, the player checks `base_url`. A server that is not loop
 
 The player's stream is one state machine (`stepStream` in `stream-ticket.ts`): asking, ready,
 unavailable, failed or stopped. A server restart, a Mac asleep past the ticket's 10 minutes, an
-evicted ticket or a Drive read cut mid-body all show as an element error. On the first error the
-player asks a new ticket and remounts the video at the current position, playing on if it was
-playing. A second error on the new ticket stops it with "Drive stopped sending the recording".
+evicted ticket or a Drive read cut mid-body all show as an element error. On an error the player
+asks a new ticket and remounts the video at the current position, playing on if it was playing.
+When the new video loads its first frame (`loadeddata`), the ticket has proved itself and the
+next error gets a new ticket too, so two sleeps in one playback both recover. An error before the
+new video loads stops it with "Drive stopped sending the recording".
 
 The page's `Playback` transport lives in the streamed player, not in the video element, so a
-remounted element reads the playback's run and resumes.
+remounted element reads the playback's run and resumes. A seek or a resume while no video is
+mounted, as while a ticket is asked, plays once the next video has loaded. The run turns idle
+when the player shows a notice in place of the video: unavailable, failed or stopped. While a
+ticket is asked the run stays as it was, so the next video resumes a playing call.
 
 The main window reports, by closed kind, `stream_unavailable` when a file shows its fallback,
 `stream_stopped` after the second error, and `stream_renewal_failed` when a renewal fails for a

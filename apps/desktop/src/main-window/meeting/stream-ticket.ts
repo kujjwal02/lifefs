@@ -1,15 +1,21 @@
 // The lifecycle of one streamed file: the ticket behind its URL, renewed before it expires so the
 // URL and the element stay put, and one new ticket when the element fails on a live one. A server
 // restart, a Mac asleep past the ticket's ten minutes, an evicted ticket and a Drive read cut
-// mid-body all show only as an element error, and a new ticket clears each of them.
+// mid-body all show only as an element error, and a new ticket clears each of them. Once the new
+// element loads media the stream works again, so a later failure, such as a second sleep, gets
+// its own new ticket.
 import { useEffect, useReducer } from "react";
 import { failureMessage } from "../../server/api";
 import { reportFailure } from "../app-log";
 import type { LibraryApi } from "../client/api";
 import { useStreamTicketApi } from "../client/queries";
 import type { StreamFailure, StreamTarget, StreamTicket } from "../client/schema";
+import type { ElementOutcome } from "./recording-video";
 
-/** Whether the file's element already failed once and got its one new ticket. */
+/**
+ * Whether the element failed and got a new ticket that has not loaded media yet. A failure in
+ * that window means the new ticket did not help, so the stream stops instead of asking again.
+ */
 type Recovery = "unused" | "used";
 
 export type StreamState =
@@ -35,7 +41,9 @@ type StreamEvent =
   | { readonly kind: "ticket_lost" }
   | { readonly kind: "not_answered"; readonly message: string }
   /** The `<video>` could not load or go on with the stream. */
-  | { readonly kind: "element_failed" };
+  | { readonly kind: "element_failed" }
+  /** The `<video>` loaded media from the ticket's URL, so the ticket works. */
+  | { readonly kind: "media_loaded" };
 
 function answeredState(answer: StreamTicket, recovery: Recovery): StreamState {
   switch (answer.kind) {
@@ -60,13 +68,21 @@ function stepStream(state: StreamState, event: StreamEvent): StreamState {
     case "not_answered":
       return state.kind === "asking" ? { kind: "failed", message: event.message } : state;
     case "element_failed":
-      if (state.kind !== "ready") return state;
-      switch (state.recovery) {
-        case "unused":
-          return { kind: "asking", recovery: "used" };
-        case "used":
-          return { kind: "stopped" };
-      }
+      return state.kind === "ready" ? afterElementFailed(state.recovery) : state;
+    // An unchanged state is the same object, so React skips the render.
+    case "media_loaded":
+      return state.kind === "ready" && state.recovery === "used"
+        ? { ...state, recovery: "unused" }
+        : state;
+  }
+}
+
+function afterElementFailed(recovery: Recovery): StreamState {
+  switch (recovery) {
+    case "unused":
+      return { kind: "asking", recovery: "used" };
+    case "used":
+      return { kind: "stopped" };
   }
 }
 
@@ -135,10 +151,12 @@ function reportEntered(state: StreamState) {
 }
 
 /**
- * The stream of one file, and the call that tells it the element failed. Key the caller by the
- * target: a new file starts at a first ask.
+ * The stream of one file, and the call that tells it how the element fared. Key the caller by
+ * the target: a new file starts at a first ask.
  */
-export function useStream(target: StreamTarget): readonly [StreamState, () => void] {
+export function useStream(
+  target: StreamTarget,
+): readonly [StreamState, (outcome: ElementOutcome) => void] {
   const ops = useStreamTicketApi();
   const [state, dispatch] = useReducer(stepStream, firstAsk);
   const { meetingId, relativePath } = target;
@@ -171,8 +189,15 @@ export function useStream(target: StreamTarget): readonly [StreamState, () => vo
   }, [ops, meetingId, relativePath, state]);
   return [
     state,
-    () => {
-      dispatch({ kind: "element_failed" });
+    (outcome) => {
+      switch (outcome) {
+        case "loaded":
+          dispatch({ kind: "media_loaded" });
+          return;
+        case "failed":
+          dispatch({ kind: "element_failed" });
+          return;
+      }
     },
   ];
 }
