@@ -167,3 +167,29 @@ export interface ImportedRecording {
   readonly on_mac: MediaManifest;
   readonly drive_copies: readonly DriveCopy[];
 }
+
+/** One file of a meeting's recording, by its path in the recording's manifest. */
+export interface StreamTarget {
+  readonly meetingId: string;
+  readonly relativePath: string;
+}
+
+/** Why Drive cannot stream a file to this app. */
+export type DriveStreamFailure = Schemas["DriveStreamFailure"];
+
+/** The server's leave to stream one Drive file for ten minutes, or why it gives none. */
+export type StreamTicket =
+  | {
+      readonly kind: "granted";
+      readonly ticket: string;
+      /** UTC RFC 3339. */
+      readonly expiresAt: string;
+      /** Absolute: the server base URL with the stream path, ready for `<video src>`. */
+      readonly url: string;
+    }
+  | { readonly kind: "unavailable"; readonly failure: DriveStreamFailure };
+
+/** A renewal keeps the ticket, and so the URL. `gone`: it expired first, so ask a new one. */
+export type StreamTicketRenewal =
+  | { readonly kind: "renewed"; readonly expiresAt: string }
+  | { readonly kind: "gone" };

@@ -19,6 +19,7 @@ import type {
   MeetingSummary,
   Note,
   Person,
+  StreamTicket,
   TranscriptPage,
 } from "./schema";
 
@@ -237,6 +238,21 @@ export function importedRecordingOf(view: Schemas["ImportedRecordingView"]): Imp
     }
   }
   return { on_mac: { files: onMac }, drive_copies: driveCopies };
+}
+
+/** `baseUrl` is the server's; the reply names only the server-relative stream path. */
+export function streamTicketOf(view: Schemas["StreamTicketReply"], baseUrl: string): StreamTicket {
+  switch (view.kind) {
+    case "granted":
+      return {
+        kind: "granted",
+        ticket: view.ticket,
+        expiresAt: view.expires_at,
+        url: `${baseUrl.replace(/\/+$/, "")}${view.stream_path}`,
+      };
+    case "unavailable":
+      return { kind: "unavailable", failure: view.failure };
+  }
 }
 
 const citation = z.object({ meeting_id: z.string(), seq: z.int().nonnegative() });

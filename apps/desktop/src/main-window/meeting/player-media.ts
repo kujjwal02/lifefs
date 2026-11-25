@@ -13,8 +13,10 @@ import type {
   LocalFiles,
   MediaFile,
   MeetingDetail,
+  StreamTarget,
 } from "../client/schema";
 import { mediaUrl } from "../media";
+import { streamedArchive, streamedImport } from "./drive-stream";
 import { type PlayedClock, playedFile, sideWords } from "./played-file";
 
 /** Files still on this Mac: maybe marked for removal, maybe kept by the last removal check. */
@@ -40,9 +42,23 @@ export type PlayerMedia =
       readonly file: MediaFile;
       readonly clock: PlayedClock;
       readonly localFiles: PlayableLocalFiles;
+    }
+  /**
+   * Only Drive keeps the file, and the server streams it under a short-lived ticket. When Drive
+   * will not stream it, the player shows `fallback`, the state this file had before streaming.
+   */
+  | {
+      readonly kind: "streamed";
+      readonly source: "drive";
+      readonly target: StreamTarget;
+      readonly file: MediaFile;
+      readonly clock: PlayedClock;
+      readonly fallback: DriveFallback;
     };
 
 export type Playable = Extract<PlayerMedia, { kind: "playable" }>;
+export type Streamed = Extract<PlayerMedia, { kind: "streamed" }>;
+export type DriveFallback = Extract<PlayerMedia, { kind: "removed" } | { kind: "on_drive" }>;
 
 /** What the restore from Drive needs, and the read that shows its files once they are back. */
 export interface RestoreTarget {
@@ -87,7 +103,7 @@ function fromCallMedia(
         };
       }
       const callFolder = meeting.call_folder;
-      return {
+      const removed: DriveFallback = {
         kind: "removed",
         reason: `The recording was removed from this Mac on ${deletedOn}. The Drive archive keeps a copy.`,
         // Outside the app no command can write the call folder.
@@ -96,6 +112,8 @@ function fromCallMedia(
             ? { callFolder, mediaAt: media.media_at, onRestored: reread }
             : null,
       };
+      // Outside the app no request reaches the server that streams Drive.
+      return isTauri() ? streamedArchive(meeting, media.manifest, played, removed) : removed;
     }
     case "on_disk":
     case "delete_due":
@@ -149,13 +167,15 @@ function fromImported(
         return { kind: "absent", reason: stemsOnly };
       }
       return fromFilesOnMac(meeting, recording.on_mac, { local_files: "on_disk" }, played);
-    case "imported_on_drive":
-      return {
+    case "imported_on_drive": {
+      const onDrive: DriveFallback = {
         kind: "on_drive",
         reason:
           "Meeting Capture removed this recording from this Mac after it uploaded it to Google Drive.",
         copies: driveLinks(recording.drive_copies),
       };
+      return isTauri() ? streamedImport(meeting, recording.drive_copies, played, onDrive) : onDrive;
+    }
   }
 }
 

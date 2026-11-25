@@ -1,9 +1,12 @@
 // The library, people and ask routes through the generated client, with the tray's token and
 // fetch. Every call passes the caller's abort signal on.
 import { EventSourceParserStream } from "eventsource-parser/stream";
+import { commands } from "../../gen/bindings";
 import { lifefsClient, replyOf } from "../../server/transport";
 import type { LibraryApi, LibraryClient, SendTurn } from "./api";
+import type { StreamTarget } from "./schema";
 import {
+  streamTicketOf,
   callMediaOf,
   importedRecordingOf,
   chatEventOf,
@@ -134,6 +137,38 @@ function noteRoutes(): Pick<LibraryApi, "note" | "editNote" | "exportNote"> {
   };
 }
 
+// openapi-fetch encodes each path parameter, so the relative path goes in raw.
+const mediaFilePath = ({ meetingId, relativePath }: StreamTarget) => ({
+  path: { meeting_id: meetingId, file: relativePath },
+});
+
+/** The `<video>` element fetches the stream itself, so the ticket in its URL stands for the token. */
+function streamRoutes(): Pick<LibraryApi, "streamTicket" | "renewStreamTicket"> {
+  return {
+    streamTicket: async (target, signal) => {
+      const client = await lifefsClient();
+      const sent = client.POST("/meetings/{meeting_id}/media/{file}/ticket", {
+        params: mediaFilePath(target),
+        signal: signal ?? null,
+      });
+      const reply = await replyOf(sent);
+      const { base_url: baseUrl } = await commands.serverConnection();
+      return streamTicketOf(reply, baseUrl);
+    },
+    renewStreamTicket: async ({ ticket, ...target }, signal) => {
+      const client = await lifefsClient();
+      const sent = client.POST("/meetings/{meeting_id}/media/{file}/ticket/renewal", {
+        params: mediaFilePath(target),
+        body: { ticket },
+        signal: signal ?? null,
+      });
+      // 404: the ticket expired or the server restarted, so the caller asks a new one.
+      if ((await sent).response.status === 404) return { kind: "gone" };
+      return { kind: "renewed", expiresAt: (await replyOf(sent)).expires_at };
+    },
+  };
+}
+
 function chatRoutes(): Pick<LibraryApi, "createChat" | "cancelTurn"> {
   return {
     createChat: async (_params, signal) => {
@@ -155,13 +190,17 @@ function chatRoutes(): Pick<LibraryApi, "createChat" | "cancelTurn"> {
   };
 }
 
-function peopleRoutes(): Omit<
-  LibraryApi,
+/** Every route the other groups leave, so a new operation fails the typecheck until it is sent. */
+type PeopleOperation = Exclude<
+  keyof LibraryApi,
   | keyof ReturnType<typeof meetingRoutes>
   | keyof ReturnType<typeof deletionRoutes>
   | keyof ReturnType<typeof noteRoutes>
   | keyof ReturnType<typeof chatRoutes>
-> {
+  | keyof ReturnType<typeof streamRoutes>
+>;
+
+function peopleRoutes(): Pick<LibraryApi, PeopleOperation> {
   return {
     people: async (_params, signal) => {
       const client = await lifefsClient();
@@ -248,6 +287,7 @@ export function httpLibraryClient(): LibraryClient {
       ...noteRoutes(),
       ...peopleRoutes(),
       ...chatRoutes(),
+      ...streamRoutes(),
     },
     sendTurn,
   };
