@@ -17,7 +17,7 @@ model {
       }
       worker = module 'service worker' {
         technology 'MV3 service worker'
-        description 'Runs the session lifecycle, holds the event queue and the native port.'
+        description 'Runs the session lifecycle, holds the event queue and the native port. Checks in with a hello every 15 min, at install and at browser start, so the app knows it is there, and closes an idle port after the welcome.'
       }
       popup = module 'popup' {
         technology 'React'

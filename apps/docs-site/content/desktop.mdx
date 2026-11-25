@@ -86,6 +86,32 @@ calls `retry_media_purge`, which wakes the purge loop for a pass now; a wake dur
 one more pass. A browser page shows the retention text with no control, as the number is a
 setting of each Mac.
 
+### Setup facts and server choice
+
+`setup_facts` returns what the Setup checklist needs from this Mac: the microphone, system audio
+and accessibility answers from the permission reader, the speech model's install state and the
+extension status. It never prompts, and no "setup done" mark is stored. At each launch, when the
+microphone or system audio is denied or not asked yet, or the speech model is not installed, the
+app opens Settings on Setup. An `unknown` answer counts as done, because macOS gives no system
+audio answer until a capture meets one.
+
+`extension_status` reads the native host's last hello: `never_seen`, `connected` with the
+version and browser, `stale` after 35 min, or `version_mismatch` when the hello spoke another
+protocol. `extension_install_route` returns `unpacked` with the built `apps/extension/dist`
+folder, `not_built` with the source folder, or `no_source`. The app bundle does not ship the
+extension, so a bundle on another Mac answers `no_source`. `reveal_extension_folder` shows the
+built folder in Finder.
+
+`server_choice` returns the stored choice, the server this launch uses and when the choice takes
+effect. `set_server_choice` takes `local`, or `remote` with a URL and both tokens. The URL must be
+https, or http to this Mac. The tokens go to the Keychain, service `app.lifefs.desktop.server`,
+accounts `device` and `main-window`; `settings.json` holds the URL only. Choosing `local` removes
+them. No reply carries a token. The app reads the choice at launch only, so a save answers
+`restart_needed`. `LIFEFS_SERVER_URL` wins at every launch from a shell that sets it, and the
+reply then says `environment_overrides`.
+
+<ArchitectureView viewId="desktop-setup" />
+
 Appearance applies to every window at once. System removes `data-theme`, so the tokens follow
 macOS as it changes. The native messaging host reads the same `settings.json`, so the extension
 matches.
@@ -342,8 +368,10 @@ reader write rows and the drainer sends them. Logs go to
    server sets up its database and issues both tokens.
 3. Choose Settings… in the menu and pick the notes folder.
 
-With `LIFEFS_SERVER_URL` set, the app reaches a server it does not run, and the owner writes both
-tokens first:
+To reach a server the app does not run, issue both tokens on that server with
+`lifefs tokens issue`. Then pick the remote server in Settings with its URL and both tokens, and
+start the app again. Or set `LIFEFS_SERVER_URL`, which wins over the Settings choice, and write
+both token files first:
 
 1. Write a device token to `~/.config/lifefs/device.token` with mode 600 (`chmod 600`). The app
    refuses a file that group or others can read, or that another user owns. It opens the file
@@ -363,7 +391,9 @@ starts on defaults.
 2. Turn off Open at login first, or delete the lifefs plist in `~/Library/LaunchAgents`.
 3. Delete `~/Library/Application Support/<browser>/NativeMessagingHosts/app.lifefs.host.json`.
 4. For a server named in `LIFEFS_SERVER_URL`, revoke both tokens with `lifefs tokens revoke`, then
-   delete `~/.config/lifefs/device.token` and `~/.config/lifefs/main-window.token`.
+   delete `~/.config/lifefs/device.token` and `~/.config/lifefs/main-window.token`. For a remote
+   server chosen in Settings, revoke both tokens, then choose the app's own server, which removes
+   them from the Keychain.
 5. Check that no Postgres of the app still runs: `pgrep -fl 'Application Support/app.lifefs'`.
    A server the app had to kill at quit leaves its Postgres running. Stop it with
    `kill <pid>`, or restart the Mac.
@@ -380,8 +410,9 @@ by hand to remove every note.
 - Settings reads the Drive connection and the kept recordings with the device token. The server
   grants those routes to the main window and admin scopes only, so the rows show a refusal until
   it grants the device scope too.
-- With `LIFEFS_SERVER_URL` set, first run needs a CLI step for each token. No pairing in the app
-  writes them.
+- A remote server needs a CLI step for each token. No pairing in the app issues them.
+- A new server choice takes effect at the next launch. Settings has no restart button.
+- A debug build is signed ad hoc, so macOS asks again for Keychain access after each rebuild.
 - A page reload or a crashed main window does not stop its Ask turn; only a close does. The close
   stops running turns in the 200 newest chats only, as `GET /chats` lists no more.
 - An update restart cannot be held, so it does not ask about an unsaved draft.

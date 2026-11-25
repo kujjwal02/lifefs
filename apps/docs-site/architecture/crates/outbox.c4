@@ -27,6 +27,11 @@ model {
         description 'One row per Meet session whose tab video waits for a click (decision 91), with the browser pid and the presses made, as ClickPresses: none, or a count with the last press time. The host writes and removes rows; the desktop presser counts its presses on them. Rows over a day old go.'
         summary 'Shortcut presses the host asks for'
       }
+      extension-hellos = module 'Extension hellos' {
+        technology 'rusqlite'
+        description 'One row: the extension version, the browser name, the protocol of the last hello and when the host last heard from the extension. The host writes it; the desktop reads it for Settings.'
+        summary 'Last hello from the extension'
+      }
       reader-states = module 'Reader states' {
         technology 'rusqlite'
         description 'The cursor a device source resumes from after an app restart, one JSON object per source, stored as given. The huddle reader keeps its cursor here, so a declined huddle stays declined while the server is down.'

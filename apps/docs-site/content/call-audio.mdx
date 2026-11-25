@@ -249,7 +249,9 @@ to Deepgram.
 Deepgram gets the window's speech only. The job cuts every silence longer than 1 s, sends the
 rest as Ogg Opus, and moves the reply's times back to the window. The request goes to
 `POST /stt/deepgram` on the lifefs server with the device token. The job reads the token file
-before each request, so a device paired again sends its new token. The server holds the
+before each request, so a device paired again sends its new token. For a remote server chosen in
+Settings, the token is in the Keychain, and the app hands it to the job host as the first line of
+its stdin (`--device-token-on-stdin`); that host keeps it for its life. The server holds the
 Deepgram key and forwards the request. It limits each device token to 30 requests a minute and
 512 MiB of audio a day. Over a limit it answers 429 with `Retry-After`. A reply from Deepgram
 carries the header `lifefs-upstream: deepgram`, so the job tells Deepgram's status from the

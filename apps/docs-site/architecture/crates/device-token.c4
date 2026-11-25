@@ -3,7 +3,7 @@ model {
     device-token = module 'device-token' {
       #crate
       technology 'Rust'
-      description 'The device token file of this Mac, ~/.config/lifefs/device.token. DeviceTokenFile::read returns the token, or a DeviceTokenProblem: missing, exposed, unreadable or malformed. A file that group or others can read, or that another user owns, is refused. DeviceToken prints as <set> in Debug.'
+      description 'The device token file of this Mac, ~/.config/lifefs/device.token. DeviceTokenFile::read returns the token, or a DeviceTokenProblem: missing, exposed, unreadable or malformed. A file that group or others can read, or that another user owns, is refused. DeviceToken prints as <set> in Debug. DeviceTokenSource is the file, read before each use, or a token given at start: the job host takes a Keychain token on stdin that way.'
       summary 'Reads the device token file'
       metadata { cargo 'lifefs-device-token' }
     }
