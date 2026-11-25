@@ -1,5 +1,5 @@
-import { AsyncView, Segmented } from "@lifefs/ui";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type AsyncState, AsyncView, cn } from "@lifefs/ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PlayedMedia } from "../../gen/bindings";
 import { asyncState } from "../../server/queries";
 import {
@@ -15,52 +15,11 @@ import { importedStateOf, type MeetingDetail } from "../client/schema";
 import { type AppCommand, useCommands } from "../commands";
 import { atPosition, type MeetingAt, useNavigation } from "../view";
 import { MeetingHeader } from "./meeting-header";
-import { NotePane } from "./note-pane";
+import { type MeetingTab, MeetingTabs, meetingTabs } from "./meeting-tabs";
+import { edgeScrollClass, pageInsetClass } from "./page-inset";
 import { createPlayback, type Playback } from "./playback";
 import { Player } from "./player";
 import { type PlayerMedia, playerMediaOf } from "./player-media";
-import { SpeakersPanel } from "./speakers-panel";
-import { Transcript } from "./transcript";
-
-type MeetingTab = "transcript" | "note" | "speakers";
-
-const tabs = [
-  { value: "transcript", label: "Transcript" },
-  { value: "note", label: "Note" },
-  { value: "speakers", label: "Speakers" },
-] as const satisfies readonly { value: MeetingTab; label: string }[];
-
-/**
- * Every tab stays mounted and the hidden ones are `hidden`, so a note draft or a scroll position
- * survives a tab switch. Each tab owns its scroll.
- */
-function TabBodies({
-  tab,
-  meetingId,
-  transcript,
-  playback,
-  seekLine,
-}: {
-  readonly tab: MeetingTab;
-  readonly meetingId: string;
-  readonly transcript: WholeTranscript;
-  readonly playback: Playback;
-  readonly seekLine: (positionMs: number) => void;
-}): ReactNode {
-  return (
-    <>
-      <div hidden={tab !== "transcript"} className="h-full">
-        <Transcript transcript={transcript} playback={playback} seekLine={seekLine} />
-      </div>
-      <div hidden={tab !== "note"} className="h-full overflow-y-auto">
-        <NotePane meetingId={meetingId} />
-      </div>
-      <div hidden={tab !== "speakers"} className="h-full overflow-y-auto">
-        <SpeakersPanel meetingId={meetingId} />
-      </div>
-    </>
-  );
-}
 
 function useMeetingCommands(showTab: (tab: MeetingTab) => void, exportNote: () => void) {
   const commands = useMemo(
@@ -73,7 +32,7 @@ function useMeetingCommands(showTab: (tab: MeetingTab) => void, exportNote: () =
         commandKey: "e",
         run: exportNote,
       },
-      ...tabs.map(
+      ...meetingTabs.map(
         (tab): AppCommand => ({
           id: `meeting.show_${tab.value}`,
           title: `Show ${tab.label.toLowerCase()}`,
@@ -201,29 +160,52 @@ function MeetingPage({
   }, [startExport, meeting.id]);
   useMeetingCommands(setTab, exportNote);
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 px-6 pt-5">
+    // A window too short for the tabs' minimum scrolls the whole page.
+    <div className={cn("flex h-full flex-col gap-3 overflow-y-auto", edgeScrollClass)}>
       <MeetingHeader meeting={meeting} exported={exported} onExport={exportNote} />
       <Player media={player} playback={playerPlayback} onPlayWholeCall={playWholeCall} />
-      <Segmented label="Meeting part" value={tab} options={tabs} onValueChange={setTab} />
-      <div className="min-h-0 flex-1">
-        <TabBodies
-          tab={tab}
-          meetingId={meeting.id}
-          transcript={transcript}
-          playback={transcriptPlayback}
-          seekLine={seekLine}
-        />
-      </div>
+      <MeetingTabs
+        tab={tab}
+        onTab={setTab}
+        meetingId={meeting.id}
+        transcript={transcript}
+        playback={transcriptPlayback}
+        seekLine={seekLine}
+      />
     </div>
   );
 }
 
-const emptyMeeting = {
-  title: "Meeting not found",
-  // The page pads itself, so the empty state matches its inset.
-  className: "px-6",
-  children: "It may have been deleted. Pick another from Meetings.",
-};
+/** Insets every state of the meeting, loading and failure included, from the window's edge. */
+function MeetingView({
+  meeting,
+  loadingLabel,
+  at,
+  played,
+}: {
+  /** A meeting the server did not find is null, and shows as empty. */
+  readonly meeting: AsyncState<MeetingDetail | null>;
+  readonly loadingLabel: string;
+  readonly at: MeetingAt;
+  readonly played: PlayedMedia;
+}) {
+  return (
+    <div className={cn("h-full pt-5", pageInsetClass)}>
+      <AsyncView
+        state={meeting}
+        loadingLabel={loadingLabel}
+        empty={{
+          title: "Meeting not found",
+          children: "It may have been deleted. Pick another from Meetings.",
+        }}
+      >
+        {(opened) =>
+          opened === null ? null : <MeetingPage meeting={opened} at={at} played={played} />
+        }
+      </AsyncView>
+    </div>
+  );
+}
 
 /** A meeting: the player, and the transcript, note and speakers under it. */
 export function MeetingScreen({
@@ -235,16 +217,12 @@ export function MeetingScreen({
 }) {
   const meeting = useMeeting(meetingId);
   return (
-    <AsyncView
-      state={asyncState(meeting, (opened) => opened === null)}
+    <MeetingView
+      meeting={asyncState(meeting, (opened) => opened === null)}
       loadingLabel="Opening the meeting"
-      fillsHeight
-      empty={emptyMeeting}
-    >
-      {(opened) =>
-        opened === null ? null : <MeetingPage meeting={opened} at={at} played={wholeCall} />
-      }
-    </AsyncView>
+      at={at}
+      played={wholeCall}
+    />
   );
 }
 
@@ -260,15 +238,11 @@ export function CallScreen({
 }) {
   const meeting = useMeetingForCall(folderName);
   return (
-    <AsyncView
-      state={asyncState(meeting, (opened) => opened === null)}
+    <MeetingView
+      meeting={asyncState(meeting, (opened) => opened === null)}
       loadingLabel="Finding the call's meeting"
-      fillsHeight
-      empty={emptyMeeting}
-    >
-      {(opened) =>
-        opened === null ? null : <MeetingPage meeting={opened} at={at} played={media} />
-      }
-    </AsyncView>
+      at={at}
+      played={media}
+    />
   );
 }

@@ -2,6 +2,7 @@ import { IconCheck } from "@tabler/icons-react";
 import { Checkbox as CheckboxPrimitive, Switch as SwitchPrimitive, ToggleGroup } from "radix-ui";
 import { type ReactNode, useId } from "react";
 import { cn } from "./cn";
+import { segmentClass, segmentTrackClass } from "./surfaces";
 
 interface ToggleProps {
   readonly label: ReactNode;
@@ -131,17 +132,10 @@ export function Segmented<T extends string>({
         const chosen = options.find((option) => option.value === next);
         if (chosen !== undefined) onValueChange(chosen.value);
       }}
-      className={cn(
-        "inline-flex h-8 items-center gap-0.5 self-start rounded-md bg-tint-strong p-0.5",
-        className,
-      )}
+      className={cn(segmentTrackClass, className)}
     >
       {options.map((option) => (
-        <ToggleGroup.Item
-          key={option.value}
-          value={option.value}
-          className="inline-flex h-full min-w-14 items-center justify-center gap-1.5 rounded-sm px-2.5 text-caption font-medium text-muted transition-colors duration-(--duration-press) hover:text-ink data-[state=on]:bg-surface data-[state=on]:text-ink data-[state=on]:shadow-control [&_svg]:size-3.5"
-        >
+        <ToggleGroup.Item key={option.value} value={option.value} className={segmentClass}>
           {option.label}
         </ToggleGroup.Item>
       ))}

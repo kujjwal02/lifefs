@@ -42,6 +42,7 @@ Wrap the app root in `UiProvider` and call `applyShell` once before the first re
 | `Input`, `Textarea` | Text controls styled for use inside `Field`. |
 | `Select`, `SelectProps`, `SelectOption` | Dropdown choice over a closed string union. |
 | `Segmented`, `SegmentedProps`, `Choice` | Two to five exclusive choices over a closed string union. |
+| `Tabs` | Panes over a closed string union: a segmented tab list and one linked, scrolling panel per option. Every panel stays mounted and keeps its scroll position. |
 | `Switch` | On/off setting row with label and hint. |
 | `Checkbox` | Checkbox row with label and hint. |
 | `Badge`, `BadgeProps`, `BadgeTone` | State label with a glyph and a word per tone, so colour is never the only cue. |
@@ -60,8 +61,8 @@ Wrap the app root in `UiProvider` and call `applyShell` once before the first re
 | `ListboxOption`, `ListboxOptionProps` | Option row of a listbox driven by `aria-activedescendant`. |
 | `AsyncView`, `AsyncViewProps`, `AsyncState`, `FilledAsyncState` | Renders loading, empty, error or ready from one discriminated union. A filled state, which is never empty, takes no `empty` prop. |
 | `Empty`, `EmptyProps` | Empty state that says what appears here and how to get it. |
-| `presets`, `MotionPreset` | Enter and exit props for Motion: `fade`, `rise`, `sheet`, `pop`. |
-| `transitions`, `layoutTransition` | Motion transitions per duration token; `layoutTransition` is for `layoutId`. |
+| `presets`, `MotionPreset` | Entrance props for Motion: `fade`. |
+| `transitions` | Motion transitions per duration token. |
 | `ease`, `durationMs`, `MotionDuration` | The motion tokens as numbers for Motion. |
 
 ### `@lifefs/ui/mock`
