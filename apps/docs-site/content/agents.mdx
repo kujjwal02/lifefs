@@ -20,14 +20,14 @@ runner wraps the Claude Code CLI, so calls bill the user's Claude plan.
 
 ## The Claude Code profile
 
-`ClaudeCode::new` takes a model and a `ClaudeProfile`. A profile is a Claude Code config folder
-with its own sign-in and plan. `ClaudeProfile::Default` sets nothing, so Claude Code uses its
-default profile, or the `CLAUDE_CONFIG_DIR` the login shell exports.
-`ClaudeProfile::ConfigDir(folder)` sets `CLAUDE_CONFIG_DIR` to that folder for every process.
-The owner picks the runner and the model alias in the desktop Settings, which sends
-`PATCH /settings` with `{ "field": "llm", "value": { "provider": "claude-code", "model": "sonnet" } }`.
-The setting `llm.claude_config_dir` picks the profile for extraction, Ask and the agent health
-check. Each reads it again at its next call, so a change needs no restart.
+`ClaudeCode::new` takes a model and a `ClaudeProfile`. A profile is a Claude Code config folder with
+its own sign-in and plan. `ClaudeProfile::Default` sets nothing, so Claude Code uses its default
+profile, or the `CLAUDE_CONFIG_DIR` the login shell exports. `ClaudeProfile::ConfigDir(folder)` sets
+`CLAUDE_CONFIG_DIR` to that folder for every process. The owner picks the runner and the model alias
+in the desktop Settings, which sends `PATCH /settings` with
+`{ "field": "llm", "value": { "provider": "claude-code", "model": "sonnet" } }`. The setting
+`llm.claude_config_dir` picks the profile for extraction, Ask and the agent health check. Each reads
+it again at its next call, so a change needs no restart.
 
 ## The login environment
 
