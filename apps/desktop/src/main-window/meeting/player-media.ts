@@ -168,6 +168,9 @@ function fromImported(
       }
       return fromFilesOnMac(meeting, recording.on_mac, { local_files: "on_disk" }, played);
     case "imported_on_drive": {
+      if (recording.drive_copies.length === 0 && recording.unreadable_drive_copies.length > 0) {
+        return { kind: "absent", reason: unreadableOnDrive };
+      }
       const onDrive: DriveFallback = {
         kind: "on_drive",
         reason:
@@ -178,6 +181,10 @@ function fromImported(
     }
   }
 }
+
+// Meeting Capture recorded these files' Drive ids wrongly, so no link or stream can reach them.
+const unreadableOnDrive =
+  "Google Drive has this recording, but Meeting Capture saved its Drive address wrongly, so it cannot be opened from here.";
 
 /** The video when Drive has it; otherwise each stem, which mc kept apart for calls with no video. */
 function driveLinks(copies: readonly DriveCopy[]): DriveLink[] {
