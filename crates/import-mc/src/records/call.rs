@@ -1,4 +1,5 @@
 use jiff::Timestamp;
+use lifefs_core::DriveFileId;
 use serde::Serialize;
 
 use crate::digest::Sha256Digest;
@@ -118,7 +119,7 @@ pub enum MediaPlacement {
 #[derive(Serialize)]
 pub struct DriveCopy {
     pub account: String,
-    pub file_id: String,
+    pub file_id: DriveFileId,
     pub drive_name: String,
     pub size_bytes: u64,
     pub md5: String,
