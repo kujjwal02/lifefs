@@ -14,9 +14,10 @@ use axum::response::{IntoResponse as _, Response};
 use governor::{DefaultDirectRateLimiter, Quota};
 use jiff::Timestamp;
 use lifefs_core::{AuthProblem, PullFault, SourceConnection, SourceConnectionEvent};
-use lifefs_settings::{SecretSlot, SecretValue, Settings};
+use lifefs_settings::{SecretSlot, SecretValue, Settings, SettingsService};
 use lifefs_source_google_calendar::OAuthClient;
 use lifefs_source_sdk::SourceError;
+use lifefs_store::Store;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -27,7 +28,7 @@ use crate::call_port::call_failure;
 
 /// The token sees only the files the app created. The server narrows each token to this scope,
 /// so the archive step needs no other sign-in.
-const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
+pub(crate) const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 
 /// Token requests per minute, all callers together. An archive run asks once per call, and a
 /// token lasts an hour, so this is far above real use. It stops a leaked device token from
@@ -118,7 +119,7 @@ pub async fn drive_token(State(app): State<AppState>) -> Result<Response, ApiErr
     if !settings.media.archive_enabled {
         return Ok(not_stored(DriveTokenReply::ArchiveOff));
     }
-    let grant = drive_grant(&app, &settings).await?;
+    let grant = drive_grant(&app.settings, &settings).await?;
     let account = grant.account.as_deref();
     let Some(refresh_token) = grant.refresh_token else {
         record(&app, account, auth_lost(AuthProblem::NotSignedIn)).await;
@@ -126,7 +127,7 @@ pub async fn drive_token(State(app): State<AppState>) -> Result<Response, ApiErr
             reason: DriveConsentProblem::NotSignedIn,
         }));
     };
-    let client = google_client(&app, settings.google.client_id).await?;
+    let client = google_client(&app.settings, settings.google.client_id).await?;
     let narrowed = client
         .narrowed_access_token(refresh_token.expose(), DRIVE_FILE_SCOPE)
         .await;
@@ -251,20 +252,23 @@ pub async fn drive_connection(
 }
 
 /// The Google account whose grant the archive uses, and its refresh token if one is stored.
-struct DriveGrant {
+pub(crate) struct DriveGrant {
     /// `None` when no Google account is set.
-    account: Option<String>,
-    refresh_token: Option<SecretValue>,
+    pub account: Option<String>,
+    pub refresh_token: Option<SecretValue>,
 }
 
 /// The refresh token of the Drive account: `drive.account`, else the first calendar account.
 /// For `drive.account`, its Drive grant, else its calendar grant: that grant gives a Drive token
 /// only when the owner signed in with `drive.file`. Another account's grant is never used, so
 /// the archive uploads only to the account the owner picked.
-async fn drive_grant(app: &AppState, settings: &Settings) -> Result<DriveGrant, ApiError> {
+pub(crate) async fn drive_grant(
+    secrets: &SettingsService<Store>,
+    settings: &Settings,
+) -> Result<DriveGrant, ApiError> {
     let slots = drive_slots(settings);
     for (account, slot) in &slots {
-        let stored = app.settings.secret(slot).await.map_err(|_error| {
+        let stored = secrets.secret(slot).await.map_err(|_error| {
             ApiError::new(
                 ErrorCode::Internal,
                 format!("The {} secret could not be read.", slot.kind()),
@@ -310,7 +314,10 @@ fn drive_slots(settings: &Settings) -> Vec<(String, SecretSlot)> {
     }
 }
 
-async fn google_client(app: &AppState, client_id: Option<String>) -> Result<OAuthClient, ApiError> {
+pub(crate) async fn google_client(
+    secrets: &SettingsService<Store>,
+    client_id: Option<String>,
+) -> Result<OAuthClient, ApiError> {
     let not_set = || {
         ApiError::new(
             ErrorCode::Conflict,
@@ -318,8 +325,7 @@ async fn google_client(app: &AppState, client_id: Option<String>) -> Result<OAut
         )
     };
     let client_id = client_id.ok_or_else(not_set)?;
-    let client_secret = app
-        .settings
+    let client_secret = secrets
         .secret(&SecretSlot::GoogleClientSecret)
         .await
         .map_err(|_error| {

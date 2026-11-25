@@ -1,6 +1,7 @@
 //! The middleware on every route: it opens the request span, joins an inbound `traceparent`,
-//! and authorizes the bearer token against [`ApiRoute::permits`]. Handlers read the [`Caller`]
-//! it leaves in the request extensions.
+//! and authorizes the bearer token against [`ApiRoute::permits`], or the Drive stream's ticket
+//! against the file its path names. Handlers read the [`Caller`] or the admitted stream it leaves
+//! in the request extensions.
 
 use std::collections::BTreeSet;
 
@@ -13,10 +14,11 @@ use lifefs_core::{DeviceId, TokenId, TokenScope};
 use telemetry::trace::TraceId;
 use tracing::Instrument as _;
 
-use crate::access::ApiRoute;
+use crate::access::{ApiRoute, Credential};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::bearer::presented_hash;
+use crate::drive_stream::stream_route::admit;
 use crate::store_port::StoreError;
 
 /// Who called: the token that opened the route, read once per request.
@@ -50,12 +52,21 @@ pub async fn guard(
         .and_then(TraceId::from_traceparent);
     let span = telemetry::spans::http_request_span(route.method(), route.template(), inbound);
     async move {
-        let response = match authorize(&app, route, request.headers()).await {
-            Ok(caller) => {
-                request.extensions_mut().insert(caller);
-                next.run(request).await
-            }
-            Err(error) => error.into_response(),
+        let response = match route.credential() {
+            Credential::Bearer => match authorize(&app, route, request.headers()).await {
+                Ok(caller) => {
+                    request.extensions_mut().insert(caller);
+                    next.run(request).await
+                }
+                Err(error) => error.into_response(),
+            },
+            Credential::StreamTicket => match admit(&app, request).await {
+                Ok((admitted, mut request)) => {
+                    request.extensions_mut().insert(admitted);
+                    next.run(request).await
+                }
+                Err(error) => error.into_response(),
+            },
         };
         tracing::Span::current().record("http.response.status_code", response.status().as_u16());
         response

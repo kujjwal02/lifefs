@@ -303,6 +303,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/google/drive/stream-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the Google grant lets the app stream meeting-capture's Drive uploads. */
+        get: operations["drive_stream_access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/google/drive/token": {
         parameters: {
             query?: never;
@@ -623,6 +640,57 @@ export interface paths {
         get: operations["imported_recording"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/media/{file}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The bytes of one meeting file's Drive copy, the whole file or the asked range. */
+        get: operations["stream_drive_media"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/media/{file}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A ticket that opens one meeting file's Drive copy for the stream route. */
+        post: operations["issue_stream_ticket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/media/{file}/ticket/renewal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keeps a live ticket open for another ten minutes, so the stream URL stays the same. */
+        post: operations["renew_stream_ticket"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1433,6 +1501,20 @@ export interface components {
          * @enum {string}
          */
         DriveConsentProblem: "not_signed_in" | "missing_scope" | "revoked" | "client_refused";
+        /**
+         * @description Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the last
+         *     `drive.readonly` token request since the server started.
+         * @enum {string}
+         */
+        DriveStreamAccess: "unchecked" | "granted" | "needs_sign_in";
+        DriveStreamAccessReply: {
+            access: components["schemas"]["DriveStreamAccess"];
+        };
+        /**
+         * @description Why Drive gives the server no bytes of a file.
+         * @enum {string}
+         */
+        DriveStreamFailure: "needs_sign_in" | "not_found" | "refused";
         /** @description What the desktop's archive step may do now. No `Debug`: one variant holds a token. */
         DriveTokenReply: {
             /** @description Opens `drive.file` only. Never stored; sent to Google's Drive API as a bearer token. */
@@ -2051,6 +2133,29 @@ export interface components {
          * @enum {string}
          */
         StaleReasonView: "old_text_missing" | "old_text_repeated" | "breaks_note_shape";
+        /** @description The ticket to keep open. */
+        StreamTicketRenewal: {
+            ticket: string;
+        };
+        StreamTicketRenewed: {
+            /** Format: date-time */
+            expires_at: string;
+        };
+        /** @description A stream ticket, or why the file cannot stream. No `Debug`: one variant holds a ticket. */
+        StreamTicketReply: {
+            /** Format: date-time */
+            expires_at: string;
+            /** @enum {string} */
+            kind: "granted";
+            /** @description The stream route's path with the ticket, to append to the server's base URL. */
+            stream_path: string;
+            /** @description Opens this one file until `expires_at`. Never logged. */
+            ticket: string;
+        } | {
+            failure: components["schemas"]["DriveStreamFailure"];
+            /** @enum {string} */
+            kind: "unavailable";
+        };
         /**
          * @description Who gave the meeting its title.
          * @enum {string}
@@ -3264,6 +3369,44 @@ export interface operations {
             };
             /** @description The database or the settings cannot be read */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    drive_stream_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stream access since the server started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriveStreamAccessReply"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4519,6 +4662,230 @@ export interface operations {
             };
             /** @description The database cannot be reached */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    stream_drive_media: {
+        parameters: {
+            query: {
+                /** @description The ticket from `POST /meetings/{meeting_id}/media/{file}/ticket`. */
+                ticket: string;
+            };
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+                /** @description The file's `relative_path`, with `/` sent as `%2F`. */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description The asked range, with Drive's Content-Range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description No ticket, or one that is unknown, expired or for another file */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The Google grant needs a new Drive sign-in, or Drive refused the file */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Drive no longer holds the file */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The range starts past the end of the file, or is not one byte range */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Google Drive or its token endpoint cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    issue_stream_ticket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+                /** @description The file's `relative_path`, with `/` sent as `%2F`. */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A ticket, or why Drive gives no bytes of the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamTicketReply"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting, or its recording has no Drive copy of the file */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The Google OAuth client id or secret is not set */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description meeting_id is not a UUID, or file is no relative path */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database, Google's token endpoint or Drive cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    renew_stream_ticket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+                /** @description The file's `relative_path`, with `/` sent as `%2F`. */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StreamTicketRenewal"];
+            };
+        };
+        responses: {
+            /** @description The ticket's new end */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamTicketRenewed"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The ticket is unknown, expired, or opens another file: ask a new one */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The path or body is not valid */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
