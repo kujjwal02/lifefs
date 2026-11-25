@@ -3,7 +3,7 @@
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::selector::{Root, Selector, TextMatch};
+use crate::selector::{AppTarget, Root, Selector, TextField, TextMatch, TextRule};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -19,10 +19,11 @@ pub struct Cli {
 pub enum Command {
     /// Whether this process, or the terminal that started it, has the Accessibility permission.
     Trust,
-    /// Whether an app with this bundle id runs: its pid and version.
+    /// Whether the app runs: its pid and version.
     App {
-        #[arg(long)]
-        bundle_id: String,
+        /// `bundle:<bundle id>` or `executable:<absolute path of its binary>`.
+        #[arg(long, value_parser = AppTarget::parse)]
+        app: AppTarget,
     },
     /// Every control under the root, one JSON object each, in walk order.
     List {
@@ -37,8 +38,6 @@ pub enum Command {
         find: Find,
         #[arg(long, value_enum, default_value_t = Action::Press)]
         action: Action,
-        #[arg(long, default_value_t = 2_000)]
-        timeout_ms: u64,
     },
     /// The control's role, texts, value and whether it is enabled and selected.
     State {
@@ -55,8 +54,6 @@ pub enum Command {
         find: Find,
         #[arg(long)]
         gone: bool,
-        #[arg(long)]
-        timeout_ms: u64,
     },
 }
 
@@ -69,15 +66,24 @@ pub enum Action {
     Cancel,
     /// `AXShowMenu`: opens a control's menu.
     ShowMenu,
-    /// A real left mouse click at the control's middle, for a control that ignores `AXPress`
-    /// and opens on mouse events, such as the lifefs status item.
-    Click,
+}
+
+impl Action {
+    #[must_use]
+    pub const fn ax_name(self) -> &'static str {
+        match self {
+            Self::Press => "AXPress",
+            Self::Cancel => "AXCancel",
+            Self::ShowMenu => "AXShowMenu",
+        }
+    }
 }
 
 /// The app and where in it the walk starts.
 #[derive(Debug, Args)]
 pub struct Scope {
-    #[command(flatten)]
+    /// `bundle:<bundle id>` or `executable:<absolute path of its binary>`.
+    #[arg(long, value_parser = AppTarget::parse)]
     pub app: AppTarget,
     /// `main-window`, `focused-window`, `any-window`, `menu-extras`, or `title:<prefix>`.
     #[arg(long, value_parser = Root::parse, default_value = "main-window")]
@@ -85,34 +91,10 @@ pub struct Scope {
     /// The most elements one walk reads before it gives up.
     #[arg(long, default_value_t = 8_000)]
     pub max_nodes: usize,
-}
-
-/// The app to read: by bundle id, or by pid for a bare binary such as the dev desktop app,
-/// which macOS lists with no bundle id.
-#[derive(Debug, Args)]
-#[group(required = true, multiple = false)]
-pub struct AppTarget {
-    #[arg(long)]
-    bundle_id: Option<String>,
-    #[arg(long)]
-    pid: Option<i32>,
-}
-
-pub enum App<'scope> {
-    BundleId(&'scope str),
-    Pid(i32),
-}
-
-impl AppTarget {
-    /// Clap's group holds exactly one of the two, so the last arm never runs.
-    #[must_use]
-    pub fn app(&self) -> App<'_> {
-        match (&self.bundle_id, self.pid) {
-            (Some(bundle_id), _) => App::BundleId(bundle_id),
-            (None, Some(pid)) => App::Pid(pid),
-            (None, None) => unreachable!("clap requires --bundle-id or --pid"),
-        }
-    }
+    /// When the command stops reading the app and answers. A read in progress may run up to the
+    /// 0.5 s messaging timeout past it.
+    #[arg(long, default_value_t = 2_000)]
+    pub timeout_ms: u64,
 }
 
 /// What the control matches. At least one option is needed; all given must hold.
@@ -140,18 +122,19 @@ impl Find {
     /// No option was given.
     pub fn selector(&self) -> Result<Selector, String> {
         let text = [
+            (&self.dom_id, TextField::DomId, TextRule::Exact),
+            (&self.dom_id_prefix, TextField::DomId, TextRule::Prefix),
+            (&self.description, TextField::Description, TextRule::Exact),
             (
-                &self.dom_id,
-                TextMatch::dom_id_exact as fn(String) -> TextMatch,
+                &self.description_prefix,
+                TextField::Description,
+                TextRule::Prefix,
             ),
-            (&self.dom_id_prefix, TextMatch::dom_id_prefix),
-            (&self.description, TextMatch::description_exact),
-            (&self.description_prefix, TextMatch::description_prefix),
-            (&self.title, TextMatch::title_exact),
-            (&self.title_prefix, TextMatch::title_prefix),
+            (&self.title, TextField::Title, TextRule::Exact),
+            (&self.title_prefix, TextField::Title, TextRule::Prefix),
         ]
         .into_iter()
-        .find_map(|(given, make)| given.clone().map(make));
+        .find_map(|(given, field, rule)| given.clone().map(|text| TextMatch { field, rule, text }));
         if self.role.is_none() && text.is_none() {
             return Err(
                 "give --role, or one of --dom-id, --dom-id-prefix, --description, \

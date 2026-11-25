@@ -9,4 +9,5 @@ mod mac;
 #[cfg(target_os = "macos")]
 pub use mac::{
     AttributeValue, AxFailure, Element, RunningApp, ask_for_trust, is_trusted, running_app,
+    running_app_at,
 };

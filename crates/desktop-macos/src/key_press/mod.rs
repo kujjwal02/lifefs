@@ -26,14 +26,6 @@ pub enum PressError {
     KeyNotOnLayout,
 }
 
-/// Reads the grant only. Never the variant with the prompt option: the presser must not raise a
-/// permission prompt; the Permissions pane asks.
-#[must_use]
-pub fn is_accessibility_trusted() -> bool {
-    // SAFETY: no arguments; it reads this process's grant.
-    unsafe { objc2_application_services::AXIsProcessTrusted() }
-}
-
 /// The bundle id of the app with this pid, or `None` when no app with a bundle has it.
 #[must_use]
 pub fn bundle_id_of(pid: u32) -> Option<String> {

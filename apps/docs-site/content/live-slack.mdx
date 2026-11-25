@@ -19,9 +19,11 @@ the configured channel: detected, three caption rows, mic stems, then the tray's
 which must end the call as `user_stopped` and keep later speech out of the outbox. The pass then
 leaves the huddle.
 
-Every wait polls for the row, log line or file the step expects. Its deadline comes from the
-lifefs constant that bounds it, listed in `tools/e2e/src/slack-live/timers.ts`. At the end, on a
-failure and on Ctrl-C, the pass leaves the huddle and gives back the mic input and Meeting
+Every wait polls for the row, log line or file the step expects.
+`tools/e2e/src/slack-live/timers.ts` holds every deadline in two groups. One group mirrors the
+lifefs constant that bounds the wait and names it. The other holds values measured outside lifefs,
+such as Slack's caption delay, and chosen values, each with its evidence or cause. At the end, on
+a failure and on Ctrl-C, the pass leaves the huddle and gives back the mic input and Meeting
 Capture.
 
 ## lifefs-ax
@@ -31,6 +33,9 @@ or waits for it to show or go. The window is the main, focused or any window, th
 or a window by title prefix. The control is found by role, and by DOM id, description or title,
 exact or by prefix. It reads five attributes of each element in one batched call: a Finder window of
 316 elements took 172 ms. Each call prints one JSON line with the nodes read and the time taken.
+Every command stops reading at `--timeout-ms` (2 s by default), checked before each read, so it
+ends at most one 0.5 s messaging timeout late. A read the app does not answer stops the walk and
+exits 2, never 1: a busy app is not reported as a missing control or as a control that went away.
 
 `crates/accessibility` holds every unsafe accessibility call. The huddle reader and `lifefs-ax`
 both use it, and no product crate depends on `lifefs-ax`.
@@ -43,8 +48,9 @@ caption text.
 
 ## Known limits
 
-- Slack's own delay from speech to caption has no lifefs bound. The pass allows 10 s and reports
-  the delay it measured.
+- Slack's own delay from speech to caption has no lifefs bound. The pass allows 6.5 s
+  (`CAPTION_SEEN_MS`: the measured delay with margin, plus one reader poll) and reports the delay
+  it measured.
 - The remote stem stays silent, since the huddle has one member.
 - The huddle is shorter than the 120 s minimum, so the pass checks intake and Stop, not the note.
 - A Slack build that renames its huddle buttons fails the start or leave step with the button it

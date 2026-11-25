@@ -8,7 +8,7 @@ use jiff::Timestamp;
 
 use crate::line::HuddleEndCause;
 
-use super::ax::{self, Element, SlackProcess};
+use super::ax::{self, Element, SlackNow, SlackProcess};
 use super::huddle::{Huddle, WindowFoundNotice};
 use super::tree;
 use super::waiting::WaitingHuddle;
@@ -127,19 +127,17 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     }
 
     fn discover(&mut self, settings: &WatchSettings) {
-        let Some(slack) = ax::find_slack() else {
-            // Slack quit, crashed or is updating: the huddle waits for Slack and its window.
-            self.lose_huddle();
-            return;
-        };
-        let app = Element::application(slack.pid);
-        app.enable_manual_accessibility();
-        let windows = match app.windows() {
-            Ok(windows) => windows,
-            Err(failure) => {
-                tracing::debug!(ax.error = failure.0, "Slack window list read failed");
+        let (slack, windows) = match ax::slack_now() {
+            SlackNow::NotRunning => {
+                // The huddle waits for Slack and its window.
+                self.lose_huddle();
                 return;
             }
+            SlackNow::Unread(failure) => {
+                tracing::debug!(ax.error = failure.code(), "Slack window list read failed");
+                return;
+            }
+            SlackNow::Windows { slack, windows } => (slack, windows),
         };
         let is_seen = windows
             .iter()

@@ -5,11 +5,8 @@ use crate::{
 };
 use block2::RcBlock;
 use objc2::{rc::autoreleasepool, runtime::Bool};
-use objc2_application_services::{
-    AXIsProcessTrusted, AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt,
-};
 use objc2_av_foundation::{AVCaptureDevice, AVMediaTypeAudio};
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CFType};
+use objc2_core_foundation::{CFString, CFType};
 use objc2_core_graphics::{
     CGPreflightScreenCaptureAccess, CGRequestListenEventAccess, CGRequestScreenCaptureAccess,
 };
@@ -163,7 +160,9 @@ pub(super) fn status(permission: Permission) -> Result<PermissionState, Error> {
                 // AXIsProcessTrusted only when the record cannot be read: for an app macOS never
                 // asked, that check records a refusal, and macOS derives Input Monitoring from
                 // it, so lifefs would be missing from that list.
-                Permission::Accessibility => recorded_or(records()[2], || AXIsProcessTrusted()),
+                Permission::Accessibility => {
+                    recorded_or(records()[2], lifefs_accessibility::is_trusted)
+                }
                 // With no Input Monitoring record of its own, macOS answers from Accessibility's,
                 // and so does this read.
                 Permission::InputMonitoring => match records()[3] {
@@ -197,16 +196,8 @@ pub(super) fn request(permission: Permission) -> Result<PermissionState, Error> 
             Permission::InputMonitoring => {
                 CGRequestListenEventAccess();
             }
-            Permission::Accessibility => {
-                // SAFETY: explicit user action only; the options dictionary outlives the call.
-                unsafe {
-                    let options = CFDictionary::<CFType, CFType>::from_slices(
-                        &[kAXTrustedCheckOptionPrompt.as_ref()],
-                        &[CFBoolean::new(true).as_ref()],
-                    );
-                    AXIsProcessTrustedWithOptions(Some(options.as_opaque()));
-                }
-            }
+            // An explicit user action only: it shows the system prompt.
+            Permission::Accessibility => lifefs_accessibility::ask_for_trust(),
             Permission::Notifications => request_notifications()?,
             Permission::SystemAudio => return Ok(PermissionState::Unknown),
         }

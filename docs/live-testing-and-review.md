@@ -133,8 +133,10 @@ The pass borrows three things and gives each back on every exit path, Ctrl-C inc
 | stems | 0 s to 5 s | the call folder and mic stem bytes, `capture_started` |
 | tray Stop | 15 s to 30 s | `recording_stopped`, the stopped reader state, `user_stopped`, no row after |
 
-- Every wait polls every 250 ms for the row, log line or file it expects. Its deadline comes from
-  a lifefs constant, named in `tools/e2e/src/slack-live/timers.ts`.
+- Every wait polls every 250 ms for the row, log line or file it expects.
+  `tools/e2e/src/slack-live/timers.ts` holds every deadline. A deadline either mirrors a named
+  lifefs constant, or is measured outside lifefs or chosen, with its evidence or cause. A caption
+  gets 6.5 s after speech (`CAPTION_SEEN_MS`).
 - The report is `.scratch/live-slack/<UTC time>/report.md`: the start and duration of each step,
   its outcome and its evidence. Stored times are UTC; IST stands beside them.
 - One-time setup: copy `config/live-slack.example.json` to `config/live-slack.local.json` and fill

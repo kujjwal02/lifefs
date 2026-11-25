@@ -127,7 +127,8 @@ model {
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'reads the queue for jobs that wait for the owner' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop-jobs 'lists call jobs, requeues one' { #runtime }
   lifefs.desktop -> lifefs.core 'source kinds'
-  lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys, key presses'
+  lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys, key presses, the status item press'
+  lifefs.desktop -> lifefs.accessibility 'reads the Accessibility grant before a key press'
   lifefs.desktop.click-presser -> lifefs.outbox.click-requests 'reads requests, counts presses' { #runtime }
   lifefs.desktop.click-presser -> lifefs.desktop-macos 'posts the key event to the browser pid' { #runtime }
   lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin'

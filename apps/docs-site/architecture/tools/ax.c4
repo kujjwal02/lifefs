@@ -7,19 +7,28 @@ model {
       summary 'Accessibility tool for live passes'
       metadata { cargo 'lifefs-ax' }
     }
+
+    slack-live = tool 'Slack live pass' {
+      technology 'Bun'
+      description 'tools/e2e/src/slack-live.ts, run by just live-slack against the just dev stack. Checks the grants and apps first, then starts a huddle, speaks into it through BlackHole, waits for the caption rows, mic stems and outbox lines, presses the tray Stop recording, and leaves the huddle. Writes a timed report of ids, counts and states, with no caption text.'
+      summary 'Drives one Slack huddle and checks what lifefs made of it'
+    }
   }
 
   lifefs.ax -> lifefs.accessibility 'reads and presses through'
-  lifefs.ax -> lifefs.huddle-captions 'presses the Slack huddle controls the reader watches' { #runtime }
+  lifefs.ax -> lifefs.desktop 'opens the tray and presses Stop recording' { #runtime }
+  lifefs.slack-live -> lifefs.ax 'runs it for each press, read and wait' { #runtime }
+  lifefs.slack-live -> lifefs.outbox 'reads the huddle lines and call rows the desktop wrote' { #runtime }
+  lifefs.slack-live -> lifefs.server 'reads the calls in the dev server database' { #runtime }
   lifefs.check -> lifefs.ax 'clippy, cargo deny' { #runtime }
-  owner -> lifefs.ax 'runs just live-slack, which drives Slack through it' { #runtime }
+  owner -> lifefs.slack-live 'runs just live-slack' { #runtime }
 }
 
 views {
   view live-slack of lifefs.ax {
     title 'Slack huddle live pass'
     description 'The live pass drives Slack and the tray through lifefs-ax, and the huddle reader turns the huddle into lines for the server.'
-    include owner, lifefs.ax, lifefs.accessibility, lifefs.huddle-captions, lifefs.slack-huddle, lifefs.outbox, lifefs.server
+    include owner, lifefs.slack-live, lifefs.ax, lifefs.desktop, lifefs.accessibility, lifefs.huddle-captions, lifefs.slack-huddle, lifefs.outbox, lifefs.server
     autoLayout LeftRight
   }
 }

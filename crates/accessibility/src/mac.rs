@@ -1,5 +1,8 @@
 //! The macOS calls. The only module with unsafe code.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "the accessibility and Core Foundation calls have no safe binding"
+)]
 
 mod app;
 
@@ -7,16 +10,13 @@ use std::ptr::NonNull;
 
 use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions,
-    AXUIElement, AXValue, AXValueType,
+    AXUIElement,
 };
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGSize,
-};
-use objc2_core_graphics::{
-    CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, CGWarpMouseCursorPosition,
+    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
 };
 
-pub use app::{RunningApp, running_app};
+pub use app::{RunningApp, running_app, running_app_at};
 
 /// One node of another app's accessibility tree. Two elements are equal when they are the same
 /// node.
@@ -32,33 +32,50 @@ impl PartialEq for Element {
 // A busy Slack would otherwise block each read for the 6 s default, and a walk reads thousands.
 const MESSAGING_TIMEOUT_S: f32 = 0.5;
 
-/// The node is gone, or the app stopped answering. Both mean "look again".
+/// Why an accessibility call failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AxFailure(pub i32);
+pub enum AxFailure {
+    /// The element is gone: its window closed or the app quit. Look again from the app.
+    Gone,
+    /// The app did not answer within the messaging timeout. The rest of a walk would wait as
+    /// long for each read.
+    Busy,
+    /// The attribute has no value, or a value of another type than the call reads.
+    NoValue,
+    /// Any other `AXError`, by its code.
+    Refused(i32),
+}
 
 impl From<AXError> for AxFailure {
     fn from(error: AXError) -> Self {
-        Self(error.0)
+        if error == AXError::InvalidUIElement {
+            Self::Gone
+        } else if error == AXError::CannotComplete {
+            Self::Busy
+        } else if error == AXError::NoValue {
+            Self::NoValue
+        } else {
+            Self::Refused(error.0)
+        }
     }
 }
 
 impl AxFailure {
+    /// The `AXError` code, for logs.
     #[must_use]
-    pub fn is_gone(self) -> bool {
-        self.0 == AXError::InvalidUIElement.0
-    }
-
-    /// The app did not answer in time. The rest of a walk would wait as long for each read.
-    #[must_use]
-    pub fn is_busy(self) -> bool {
-        self.0 == AXError::CannotComplete.0
+    pub const fn code(self) -> i32 {
+        match self {
+            Self::Gone => AXError::InvalidUIElement.0,
+            Self::Busy => AXError::CannotComplete.0,
+            Self::NoValue => AXError::NoValue.0,
+            Self::Refused(code) => code,
+        }
     }
 }
 
-/// One attribute of a batched read. An attribute the element lacks is `Missing`.
+/// One attribute of a batched read.
 #[derive(Clone)]
 pub enum AttributeValue {
-    Missing,
     Text(String),
     Flag(bool),
     Number(f64),
@@ -68,7 +85,7 @@ pub enum AttributeValue {
         elements: Vec<Element>,
         texts: Vec<String>,
     },
-    /// A value of another type, such as a point or a range.
+    /// A value of another type, such as a point or a range, or an attribute the element lacks.
     Other,
 }
 
@@ -119,13 +136,21 @@ fn items_of(array: &CFArray) -> Vec<CFRetained<CFType>> {
 }
 
 impl Element {
-    #[must_use]
-    pub fn application(pid: i32) -> Self {
+    /// The app with `pid`, with the short messaging timeout set for every element read
+    /// through it.
+    ///
+    /// # Errors
+    /// The app refused the timeout, so each read could wait the 6 s default.
+    pub fn application(pid: i32) -> Result<Self, AxFailure> {
         // SAFETY: any pid is accepted; an unknown one gives an element whose reads fail.
         let app = unsafe { AXUIElement::new_application(pid) };
         // SAFETY: the timeout is positive. Elements read through `app` inherit it.
-        let _ = unsafe { app.set_messaging_timeout(MESSAGING_TIMEOUT_S) };
-        Self(app)
+        let status = unsafe { app.set_messaging_timeout(MESSAGING_TIMEOUT_S) };
+        if status == AXError::Success {
+            Ok(Self(app))
+        } else {
+            Err(status.into())
+        }
     }
 
     fn attribute(&self, name: &str) -> Result<CFRetained<CFType>, AxFailure> {
@@ -139,7 +164,7 @@ impl Element {
         if status != AXError::Success {
             return Err(status.into());
         }
-        let value = NonNull::new(value.cast_mut()).ok_or(AxFailure(AXError::NoValue.0))?;
+        let value = NonNull::new(value.cast_mut()).ok_or(AxFailure::NoValue)?;
         // SAFETY: the copy rule hands us ownership of the reference.
         Ok(unsafe { CFRetained::from_raw(value) })
     }
@@ -166,7 +191,7 @@ impl Element {
         if status != AXError::Success {
             return Err(status.into());
         }
-        let values = NonNull::new(values.cast_mut()).ok_or(AxFailure(AXError::NoValue.0))?;
+        let values = NonNull::new(values.cast_mut()).ok_or(AxFailure::NoValue)?;
         // SAFETY: the copy rule hands us ownership of the reference.
         let values: CFRetained<CFArray> = unsafe { CFRetained::from_raw(values) };
         Ok(items_of(&values)
@@ -186,8 +211,7 @@ impl Element {
         (status == AXError::Success.0 && window_id != 0).then_some(window_id)
     }
 
-    #[must_use]
-    pub fn string(&self, name: &str) -> Option<String> {
+    fn string(&self, name: &str) -> Option<String> {
         let value = self.attribute(name).ok()?;
         value
             .downcast::<CFString>()
@@ -195,11 +219,19 @@ impl Element {
             .map(|text| text.to_string())
     }
 
-    /// An attribute that holds one element, such as `AXMainWindow` or `AXExtrasMenuBar`.
-    #[must_use]
-    pub fn element(&self, name: &str) -> Option<Element> {
-        let value = self.attribute(name).ok()?;
-        value.downcast::<AXUIElement>().ok().map(Element)
+    /// An attribute that holds one element, such as `AXMainWindow` or `AXExtrasMenuBar`, or
+    /// `None` when the element has no such attribute value.
+    ///
+    /// # Errors
+    /// The element is gone or the app did not answer.
+    pub fn element(&self, name: &str) -> Result<Option<Element>, AxFailure> {
+        match self.attribute(name) {
+            Ok(value) => Ok(value.downcast::<AXUIElement>().ok().map(Element)),
+            Err(AxFailure::NoValue) => Ok(None),
+            Err(failure @ (AxFailure::Gone | AxFailure::Busy | AxFailure::Refused(_))) => {
+                Err(failure)
+            }
+        }
     }
 
     #[must_use]
@@ -234,8 +266,7 @@ impl Element {
         match self.attribute("AXDOMClassList").map(AttributeValue::of) {
             Ok(AttributeValue::List { texts, .. }) => texts,
             Ok(
-                AttributeValue::Missing
-                | AttributeValue::Text(_)
+                AttributeValue::Text(_)
                 | AttributeValue::Flag(_)
                 | AttributeValue::Number(_)
                 | AttributeValue::Element(_)
@@ -265,62 +296,34 @@ impl Element {
     fn elements(&self, name: &str) -> Result<Vec<Element>, AxFailure> {
         match AttributeValue::of(self.attribute(name)?) {
             AttributeValue::List { elements, .. } => Ok(elements),
-            AttributeValue::Missing
-            | AttributeValue::Text(_)
+            AttributeValue::Text(_)
             | AttributeValue::Flag(_)
             | AttributeValue::Number(_)
             | AttributeValue::Element(_)
-            | AttributeValue::Other => Err(AxFailure(AXError::IllegalArgument.0)),
+            | AttributeValue::Other => Err(AxFailure::NoValue),
         }
     }
 
     /// Asks an Electron app to build its accessibility tree. Electron builds it only for a client
     /// that sets this, and the first read after it can still be empty.
-    pub fn enable_manual_accessibility(&self) {
+    ///
+    /// # Errors
+    /// The app refused the attribute: an app that is not Electron does, and needs no request.
+    pub fn enable_manual_accessibility(&self) -> Result<(), AxFailure> {
         let name = CFString::from_str("AXManualAccessibility");
         // SAFETY: both arguments are valid CF objects.
-        let _ = unsafe { self.0.set_attribute_value(&name, CFBoolean::new(true)) };
+        let status = unsafe { self.0.set_attribute_value(&name, CFBoolean::new(true)) };
+        if status == AXError::Success {
+            Ok(())
+        } else {
+            Err(status.into())
+        }
     }
 
     /// # Errors
     /// The element is gone, has no press action, or the app did not answer.
     pub fn press(&self) -> Result<(), AxFailure> {
         self.perform("AXPress")
-    }
-
-    /// Clicks the middle of the element with a real left mouse click, then puts the pointer back.
-    /// For controls that open on mouse events and ignore `AXPress`, such as a status item
-    /// whose app opens its menu on mouse-up.
-    ///
-    /// # Errors
-    /// The element is gone, has no frame, or the app did not answer.
-    pub fn click(&self) -> Result<(), AxFailure> {
-        let origin: CGPoint = self.ax_value("AXPosition", AXValueType::CGPoint)?;
-        let size: CGSize = self.ax_value("AXSize", AXValueType::CGSize)?;
-        let target = CGPoint::new(origin.x + size.width / 2.0, origin.y + size.height / 2.0);
-        let pointer_was = CGEvent::location(CGEvent::new(None).as_deref());
-        for kind in [CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
-            let event = CGEvent::new_mouse_event(None, kind, target, CGMouseButton::Left);
-            CGEvent::post(CGEventTapLocation::HIDEventTap, event.as_deref());
-        }
-        // Moving the pointer back is cosmetic, so a refusal is not an error.
-        let _ = CGWarpMouseCursorPosition(pointer_was);
-        Ok(())
-    }
-
-    fn ax_value<T: Default>(&self, name: &str, kind: AXValueType) -> Result<T, AxFailure> {
-        let value = self
-            .attribute(name)?
-            .downcast::<AXValue>()
-            .map_err(|_| AxFailure(AXError::NoValue.0))?;
-        let mut decoded = T::default();
-        // SAFETY: `kind` names the C type of `T` (CGPoint or CGSize), so the copy fits.
-        let is_decoded = unsafe { value.value(kind, NonNull::from(&mut decoded).cast()) };
-        if is_decoded {
-            Ok(decoded)
-        } else {
-            Err(AxFailure(AXError::NoValue.0))
-        }
     }
 
     /// Performs an accessibility action, such as `AXPress`, `AXCancel` or `AXShowMenu`.

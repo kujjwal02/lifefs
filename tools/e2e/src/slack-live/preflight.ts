@@ -6,6 +6,7 @@ import { BLACKHOLE, DEV, MIN_FREE_DISK_GB, SLACK_BUNDLE_ID, SWITCH_AUDIO_SOURCE 
 import { freeDiskGb, hasAudioDevice } from "./mac";
 import { stackStatus } from "./stack";
 import { run } from "./shell";
+import { PRIVACY_RECORDS_MS } from "./timers";
 
 interface Check {
   readonly name: string;
@@ -19,7 +20,7 @@ const ALLOWED = "0";
 const INSTALLED_LIFEFS_BUNDLE_ID = "app.lifefs.desktop";
 
 async function privacyProblem(desktopBinary: string): Promise<string | undefined> {
-  const ran = await run([desktopBinary, "--privacy-records"]);
+  const ran = await run([desktopBinary, "--privacy-records"], { timeoutMs: PRIVACY_RECORDS_MS });
   if (ran.exitCode !== 0)
     return `${desktopBinary} --privacy-records exited ${String(ran.exitCode)}`;
   const codes = ran.stdout.trim().split(" ");
@@ -66,10 +67,12 @@ export function preflightChecks(repoRoot: string, desktopBinary: string): readon
     { name: "privacy grants", problem: () => privacyProblem(desktopBinary) },
     {
       name: "SwitchAudioSource",
-      problem: async () =>
-        (await Bun.file(SWITCH_AUDIO_SOURCE).exists())
-          ? undefined
-          : `no ${SWITCH_AUDIO_SOURCE}: install it with \`brew install switchaudio-osx\``,
+      problem: () =>
+        Promise.resolve(
+          Bun.which(SWITCH_AUDIO_SOURCE) === null
+            ? `no ${SWITCH_AUDIO_SOURCE} on PATH: install it with \`brew install switchaudio-osx\``
+            : undefined,
+        ),
     },
     {
       name: "BlackHole",

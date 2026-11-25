@@ -6,13 +6,12 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { step } from "./log";
 import { loadLocalConfig, type LocalConfig } from "./slack-live/config";
+import { withDevStores } from "./slack-live/dev-stores";
 import { Ledger, StepFailure } from "./slack-live/ledger";
 import { quitMc, routeSpeechToMic } from "./slack-live/mac";
 import { HUDDLE_STEPS, runHuddle } from "./slack-live/main-huddle";
-import { closeOutbox } from "./slack-live/outbox";
 import { preflight, preflightChecks } from "./slack-live/preflight";
 import { Restorer } from "./slack-live/restore";
-import { closeDatabase } from "./slack-live/server";
 
 const PLAN = ["preflight", "borrow the Mac", ...HUDDLE_STEPS] as const;
 
@@ -42,7 +41,7 @@ async function runPass(ledger: Ledger, restorer: Restorer, setup: PassSetup): Pr
     evidence.push(hadMc ? "quit Meeting Capture" : "Meeting Capture was not running");
     evidence.push(`system input was "${await routeSpeechToMic(restorer)}", now BlackHole`);
   });
-  await runHuddle(ledger, config, restorer);
+  await withDevStores((stores) => runHuddle(ledger, config, restorer, stores));
 }
 
 async function main(): Promise<number> {
@@ -65,8 +64,6 @@ async function main(): Promise<number> {
     if (!(error instanceof StepFailure)) throw error;
   } finally {
     restoreFailures = await restorer.restore();
-    closeOutbox();
-    await closeDatabase();
     ledger.skipRest(PLAN);
     const reportPath = join(runDir, "report.md");
     await Bun.write(reportPath, ledger.markdown(restoreFailures));

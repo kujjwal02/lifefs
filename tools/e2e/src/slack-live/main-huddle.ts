@@ -2,18 +2,19 @@
 
 import * as ax from "./ax";
 import type { LocalConfig } from "./config";
+import type { DevStores } from "./dev-stores";
 import { leaveHuddle, startHuddle } from "./huddle";
 import type { Ledger } from "./ledger";
 import type { Restorer } from "./restore";
 import { speak } from "./mac";
 import { callFolder, micStemBytes } from "./media";
-import { hasCaptureStarted, linesOf, readerState } from "./outbox";
-import { callOf } from "./server";
 import {
   CAPTION_SEEN_MS,
+  CAPTIONS_ON_MS,
   MIN_CAPTION_SEGMENTS,
   TRAY_ITEM_SHOWN_MS,
   SPAWN_LIMIT_MS,
+  TRAY_PRESS_MS,
   UPLOAD_MS,
 } from "./timers";
 import { holdsFor, waitFor } from "./wait";
@@ -25,64 +26,59 @@ const SENTENCES = [
   "The third caption line closes the opening.",
 ] as const;
 
-/** One press of the tray item; the outer wait gives the item time to show. */
-const TRAY_PRESS_MS = 1_000;
-/** The reader opens the Captions tab on its next poll after the huddle; Slack then shows the
- * language header. */
-const CAPTIONS_ON_MS = 10_000;
-
 export const HUDDLE_STEPS = ["huddle detected", "captions", "stems", "tray Stop"] as const;
 
 export async function runHuddle(
   ledger: Ledger,
   config: LocalConfig,
   restorer: Restorer,
+  stores: DevStores,
 ): Promise<void> {
   let huddleId: string | undefined;
   await ledger.run("huddle detected", async (evidence) => {
-    huddleId = (await startHuddle(config, restorer, evidence)).huddleId;
+    huddleId = (await startHuddle(config, stores, restorer, evidence)).huddleId;
   });
   if (huddleId === undefined) throw new Error("the detected step gave no huddle");
   const id = huddleId;
-  await ledger.run("captions", (evidence) => captions(id, evidence));
-  await ledger.run("stems", (evidence) => stems(id, evidence));
-  await ledger.run("tray Stop", (evidence) => trayStop(id, evidence));
+  await ledger.run("captions", (evidence) => captions(stores, id, evidence));
+  await ledger.run("stems", (evidence) => stems(stores, id, evidence));
+  await ledger.run("tray Stop", (evidence) => trayStop(stores, id, evidence));
 }
 
 /** Speaks one sentence and waits for the caption row it makes; gives the delay. */
-async function speakAndSee(huddleId: string, sentence: string): Promise<number> {
-  const before = linesOf(huddleId, "row").length;
+async function speakAndSee(stores: DevStores, huddleId: string, sentence: string): Promise<number> {
+  const before = stores.outbox.linesOf(huddleId, "row").length;
   const spokenAt = Date.now();
   await speak(sentence);
   await waitFor("a new caption row", CAPTION_SEEN_MS, () =>
-    Promise.resolve(linesOf(huddleId, "row").length > before ? true : undefined),
+    Promise.resolve(stores.outbox.linesOf(huddleId, "row").length > before ? true : undefined),
   );
   return Date.now() - spokenAt;
 }
 
-async function captions(huddleId: string, evidence: string[]): Promise<void> {
+async function captions(stores: DevStores, huddleId: string, evidence: string[]): Promise<void> {
   // Slack drops speech until its captions are on; the reader writes the panel's language line then.
   const waitStartedAt = Date.now();
   const language = await waitFor("the captions language line", CAPTIONS_ON_MS, () =>
-    Promise.resolve(linesOf(huddleId, "language")[0]),
+    Promise.resolve(stores.outbox.linesOf(huddleId, "language")[0]),
   );
   evidence.push(
     `captions on (outbox row ${String(language.id)}) ${String(Date.now() - waitStartedAt)} ms into the step`,
   );
   for (const [index, sentence] of SENTENCES.slice(0, MIN_CAPTION_SEGMENTS).entries()) {
-    const delayMs = await speakAndSee(huddleId, sentence);
+    const delayMs = await speakAndSee(stores, huddleId, sentence);
     evidence.push(`caption row ${String(index + 1)} seen ${String(delayMs)} ms after speech began`);
   }
 }
 
-async function stems(huddleId: string, evidence: string[]): Promise<void> {
+async function stems(stores: DevStores, huddleId: string, evidence: string[]): Promise<void> {
   const folder = await waitFor("the call folder", SPAWN_LIMIT_MS, () => callFolder(huddleId));
   const bytes = await waitFor("mic stem bytes", SPAWN_LIMIT_MS, async () => {
     const total = await micStemBytes(folder);
     return total > 0 ? total : undefined;
   });
   await waitFor("the capture_started line", UPLOAD_MS, () =>
-    Promise.resolve(hasCaptureStarted(huddleId) ? true : undefined),
+    Promise.resolve(stores.outbox.hasCaptureStarted(huddleId) ? true : undefined),
   );
   evidence.push(
     `call folder ${folder.split("/").at(-1) ?? ""}, mic stems ${String(bytes)} bytes, capture_started in the outbox`,
@@ -90,7 +86,7 @@ async function stems(huddleId: string, evidence: string[]): Promise<void> {
 }
 
 /** Presses the tray's Stop, checks the stop held everywhere, then leaves the huddle. */
-async function trayStop(huddleId: string, evidence: string[]): Promise<void> {
+async function trayStop(stores: DevStores, huddleId: string, evidence: string[]): Promise<void> {
   // The item shows only after the desktop's next live-calls read.
   let lastMiss = "";
   const pressed = await waitFor("the tray's Stop recording item", TRAY_ITEM_SHOWN_MS, async () => {
@@ -105,25 +101,25 @@ async function trayStop(huddleId: string, evidence: string[]): Promise<void> {
   });
   evidence.push(`pressed the tray's Stop recording in ${String(pressed.elapsedMs)} ms`);
   const stopped = await waitFor("the recording_stopped line", UPLOAD_MS, () =>
-    Promise.resolve(linesOf(huddleId, "recording_stopped")[0]),
+    Promise.resolve(stores.outbox.linesOf(huddleId, "recording_stopped")[0]),
   );
   evidence.push(`outbox row ${String(stopped.id)}: recording_stopped`);
-  const state = readerState();
+  const state = stores.outbox.readerState();
   evidence.push(`reader state huddle=${state?.huddle ?? "(none)"}`);
   if (state?.huddle !== "stopped") throw new Error("the reader state is not stopped");
   const call = await waitFor("the server to end the call", UPLOAD_MS, async () => {
-    const facts = await callOf(huddleId);
+    const facts = await stores.server.callOf(huddleId);
     return facts?.state === "ended" ? facts : undefined;
   });
   evidence.push(`server call ${call.id} ended, reason ${call.reason ?? "(none)"}`);
   if (call.reason !== "user_stopped")
     throw new Error(`the end reason is ${call.reason ?? "(none)"}`);
-  const rowsAtStop = linesOf(huddleId, "row").length;
+  const rowsAtStop = stores.outbox.linesOf(huddleId, "row").length;
   const spoken = speak("A line after the stop must not reach lifefs.");
   await Promise.all([
     spoken,
     holdsFor("a caption row after the Stop", CAPTION_SEEN_MS, () =>
-      Promise.resolve(linesOf(huddleId, "row").length > rowsAtStop),
+      Promise.resolve(stores.outbox.linesOf(huddleId, "row").length > rowsAtStop),
     ),
   ]);
   evidence.push(`no caption row in the ${String(CAPTION_SEEN_MS)} ms after the Stop`);

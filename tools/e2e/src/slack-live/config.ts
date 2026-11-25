@@ -49,6 +49,7 @@ export const SLACK_BUNDLE_ID = "com.tinyspeck.slackmacgap";
 export const MC_APP_NAME = "Meeting Capture";
 export const MC_PROCESS = "meeting-capture";
 export const BLACKHOLE = "BlackHole 2ch";
-export const SWITCH_AUDIO_SOURCE = "/opt/homebrew/bin/SwitchAudioSource";
+/** Found on PATH: Homebrew installs it in /opt/homebrew/bin on Apple silicon, /usr/local/bin on Intel. */
+export const SWITCH_AUDIO_SOURCE = "SwitchAudioSource";
 /** A debug build, the call media and the model files need room. */
 export const MIN_FREE_DISK_GB = 10;

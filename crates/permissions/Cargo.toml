@@ -20,8 +20,8 @@ libc.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
+lifefs-accessibility = { path = "../accessibility" }
 objc2.workspace = true
-objc2-application-services = { workspace = true, features = ["AXUIElement", "HIServices"] }
 objc2-av-foundation = { workspace = true, features = [
   "AVCaptureDevice",
   "AVMediaFormat",

@@ -8,17 +8,15 @@ use jiff::Timestamp;
 use lifefs_core::{
     CallAudioLine, CallKey, ClosedSet as _, SourceKind, Stem, SttProvider, TimedWord,
 };
+use lifefs_huddle_captions::line::{HuddleEndCause, HuddleLine, SCHEMA};
 use lifefs_meetings::MIN_CAPTION_SEGMENTS;
 use reqwest::Method;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::super::call_audio::receipt_text;
 use super::CHANNEL;
 use crate::live::Live;
 
-/// The huddle line format the server reads (`lifefs_source_slack_huddle::SCHEMA`), which the
-/// kit does not depend on.
-const LINE_SCHEMA: u32 = 1;
 /// Twice the caption floor, so a huddle is judged by its length alone.
 const ROW_COUNT: usize = MIN_CAPTION_SEGMENTS * 2;
 /// Six rows 15 s apart end at 90 s, inside the shorter huddle and the first 120 s of the longer.
@@ -64,27 +62,23 @@ impl Huddle {
 
     /// `started`, a self tile, the caption rows, a heartbeat each minute and `ended` with cause
     /// `window_closed`, in time order.
-    pub(super) fn lines(&self) -> Vec<Value> {
-        let line = |offset: Duration, event: &str, fields: Value| {
-            let mut body = json!({"event": event, "seen_at": self.at_offset(offset).to_string()});
-            if let (Some(body), Value::Object(fields)) = (body.as_object_mut(), fields) {
-                body.extend(fields);
-            }
-            (offset, body)
-        };
-        let mut timed = vec![
-            line(
-                Duration::ZERO,
-                "started",
-                json!({"schema": LINE_SCHEMA, "slack_version": "4.41.105",
-                       "layout_profile": "live-kit", "window_title": "Huddle",
-                       "channel": CHANNEL, "workspace": "Live Kit"}),
-            ),
-            line(
-                TILE_AFTER,
-                "tile",
-                json!({"slack_user_id": "U0LIVE1", "name": SELF_NAME, "is_self": true}),
-            ),
+    pub(super) fn lines(&self) -> Vec<HuddleLine> {
+        let mut lines = vec![
+            HuddleLine::Started {
+                schema: SCHEMA,
+                seen_at: self.at_offset(Duration::ZERO),
+                slack_version: "4.41.105".to_owned(),
+                layout_profile: "live-kit".to_owned(),
+                window_title: "Huddle".to_owned(),
+                channel: CHANNEL.to_owned(),
+                workspace: "Live Kit".to_owned(),
+            },
+            HuddleLine::Tile {
+                seen_at: self.at_offset(TILE_AFTER),
+                slack_user_id: "U0LIVE1".to_owned(),
+                name: SELF_NAME.to_owned(),
+                is_self: true,
+            },
         ];
         let row_offsets = successors(Some(ROW_STRIDE), |at| Some(*at + ROW_STRIDE));
         let row_lines = row_offsets
@@ -92,24 +86,26 @@ impl Huddle {
             .zip(SPEAKERS.iter().cycle())
             .take(ROW_COUNT)
             .enumerate();
-        for (number, ((offset, text), speaker)) in row_lines {
-            timed.push(line(
-                offset,
-                "row",
-                json!({"row": format!("row-{number}"), "speaker": speaker,
-                       "text": text, "backlog": false}),
-            ));
-        }
+        lines.extend(
+            row_lines.map(|(number, ((offset, text), speaker))| HuddleLine::Row {
+                seen_at: self.at_offset(offset),
+                row: format!("row-{number}"),
+                speaker: (*speaker).to_owned(),
+                text: (*text).to_owned(),
+                backlog: false,
+            }),
+        );
         let heartbeats = successors(Some(HEARTBEAT_STRIDE), |at| Some(*at + HEARTBEAT_STRIDE))
             .take_while(|at| *at < self.length);
-        timed.extend(heartbeats.map(|offset| line(offset, "heartbeat", json!({}))));
-        timed.push(line(
-            self.length,
-            "ended",
-            json!({"cause": "window_closed"}),
-        ));
-        timed.sort_by_key(|(offset, _)| *offset);
-        timed.into_iter().map(|(_, body)| body).collect()
+        lines.extend(heartbeats.map(|offset| HuddleLine::Heartbeat {
+            seen_at: self.at_offset(offset),
+        }));
+        lines.push(HuddleLine::Ended {
+            seen_at: self.at_offset(self.length),
+            cause: HuddleEndCause::WindowClosed,
+        });
+        lines.sort_by_key(HuddleLine::seen_at);
+        lines
     }
 
     /// `capture_started`, one transcript window per stem, `capture_ended` and
@@ -151,13 +147,13 @@ impl Huddle {
         &self,
         live: &Live,
         seq: usize,
-        huddle_line: &Value,
+        huddle_line: &HuddleLine,
     ) -> anyhow::Result<String> {
-        let seen_at = huddle_line
-            .get("seen_at")
-            .cloned()
-            .unwrap_or_else(|| Value::String(self.started_at.to_string()));
-        let body = json!({"stream_key": self.id, "observed_at": seen_at, "payload": huddle_line});
+        let body = json!({
+            "stream_key": self.id,
+            "observed_at": huddle_line.seen_at().to_string(),
+            "payload": huddle_line,
+        });
         let path = format!(
             "/observations/{}/{}:{seq}",
             SourceKind::SlackHuddle.as_str(),

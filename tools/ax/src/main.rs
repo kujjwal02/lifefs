@@ -9,6 +9,8 @@
 
 mod command;
 #[cfg(target_os = "macos")]
+mod look;
+#[cfg(target_os = "macos")]
 mod run;
 mod selector;
 #[cfg(target_os = "macos")]

@@ -12,7 +12,9 @@ mod stored_facts;
 use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
+use lifefs_core::{CallEndReason, CallState, JobState};
 use lifefs_meetings::MIN_HUDDLE_LENGTH;
+use lifefs_store::{NoteProgress, NoteState, TranscriptVerdict};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -23,8 +25,8 @@ use crate::wait;
 
 use self::huddle_lines::Huddle;
 use self::stored_facts::{
-    CHAIN_KINDS, MeetingFacts, calls_of, is_chain_settled, is_settled, meeting_of, note_path,
-    revision_jobs,
+    CHAIN_KINDS, JobFacts, MeetingFacts, calls_of, is_chain_settled, is_settled, meeting_of,
+    note_path, revision_jobs,
 };
 use super::call_audio::put_line;
 
@@ -149,7 +151,7 @@ async fn check_call(live: &Live, label: &str, huddle: &Huddle) -> anyhow::Result
         call_end_limit(),
         || async {
             let calls = calls_of(live, &huddle.id).await?;
-            let has_ended = calls.iter().all(|call| call.state == "ended");
+            let has_ended = calls.iter().all(|call| call.state() == CallState::Ended);
             Ok((!calls.is_empty() && has_ended).then_some(calls))
         },
     )
@@ -163,7 +165,9 @@ async fn check_call(live: &Live, label: &str, huddle: &Huddle) -> anyhow::Result
     );
     live.check(
         &format!("slack-huddle: {label}: the call ended with reason window_closed"),
-        ended.iter().all(|call| call.end_reason == "window_closed"),
+        ended
+            .iter()
+            .all(|call| call.end_reason() == Some(CallEndReason::WindowClosed)),
     );
     Ok(())
 }
@@ -181,7 +185,7 @@ async fn settled_meeting(
     label: &str,
     huddle: &Huddle,
     needs_chain: bool,
-) -> anyhow::Result<(MeetingFacts, Vec<String>)> {
+) -> anyhow::Result<(MeetingFacts, Vec<JobFacts>)> {
     wait::until(
         &format!("the jobs of {label} to settle"),
         CHAIN_LIMIT,
@@ -189,13 +193,13 @@ async fn settled_meeting(
             let Some(meeting) = meeting_of(live, &huddle.id).await? else {
                 return Ok(None);
             };
-            let jobs = revision_jobs(live, &meeting.meeting).await?;
+            let jobs = revision_jobs(live, meeting.meeting).await?;
             let has_settled = if needs_chain {
                 is_chain_settled(&jobs)
             } else {
                 is_settled(&jobs)
             };
-            Ok((meeting.verdict != "-" && has_settled).then_some((meeting, jobs)))
+            Ok((meeting.verdict.is_some() && has_settled).then_some((meeting, jobs)))
         },
     )
     .await
@@ -205,16 +209,12 @@ async fn settled_meeting(
 async fn check_kept(live: &Live, huddle: &Huddle) -> anyhow::Result<()> {
     let (meeting, jobs) = settled_meeting(live, "huddle 1", huddle, true).await?;
     say(format!("slack-huddle: huddle 1: {meeting}"));
-    say(format!("slack-huddle: huddle 1: jobs {}", jobs.join(" | ")));
+    say(format!("slack-huddle: huddle 1: jobs {}", job_list(&jobs)));
     live.check(
         "slack-huddle: huddle 1: the transcript verdict is kept",
-        meeting.verdict == "kept",
+        meeting.verdict == Some(TranscriptVerdict::Kept),
     );
-    let meeting_id = meeting
-        .meeting
-        .parse()
-        .map_err(|_| anyhow::anyhow!("the database gave a meeting id that does not parse"))?;
-    let owned_count = live.store().call_audio_input(meeting_id).await?.len();
+    let owned_count = live.store().call_audio_input(meeting.meeting).await?.len();
     let sent_count = huddle.audio_lines()?.len();
     say(format!(
         "slack-huddle: huddle 1: the call owns {owned_count} of {sent_count} audio lines"
@@ -227,11 +227,11 @@ async fn check_kept(live: &Live, huddle: &Huddle) -> anyhow::Result<()> {
         "slack-huddle: huddle 1: transcribe, match_calendar, extract and render_note succeeded",
         CHAIN_KINDS.iter().all(|kind| {
             jobs.iter()
-                .filter(|job| job.split(' ').next() == Some(*kind))
-                .all(|job| job.ends_with(" succeeded"))
+                .filter(|job| job.kind == *kind)
+                .all(|job| job.state == JobState::Succeeded)
         }),
     );
-    let note = note_path(live, &meeting.meeting).await?;
+    let note = note_path(live, meeting.meeting).await?;
     let is_in_notes_dir = note
         .as_deref()
         .is_some_and(|path| path.starts_with(live.notes_dir()) && path.is_file());
@@ -251,16 +251,16 @@ async fn check_kept(live: &Live, huddle: &Huddle) -> anyhow::Result<()> {
 async fn check_short(live: &Live, huddle: &Huddle) -> anyhow::Result<()> {
     let (meeting, jobs) = settled_meeting(live, "huddle 2", huddle, false).await?;
     say(format!("slack-huddle: huddle 2: {meeting}"));
-    say(format!("slack-huddle: huddle 2: jobs {}", jobs.join(" | ")));
+    say(format!("slack-huddle: huddle 2: jobs {}", job_list(&jobs)));
     live.check(
         "slack-huddle: huddle 2: the transcript verdict is too_short",
-        meeting.verdict == "too_short",
+        meeting.verdict == Some(TranscriptVerdict::TooShort),
     );
     live.check(
         "slack-huddle: huddle 2: the note state is too_short",
-        meeting.note_state == "too_short",
+        meeting.note == NoteProgress::Note(NoteState::TooShort),
     );
-    let has_note = note_path(live, &meeting.meeting).await?.is_some();
+    let has_note = note_path(live, meeting.meeting).await?.is_some();
     let note_file_count = std::fs::read_dir(live.notes_dir())?.count();
     say(format!(
         "slack-huddle: huddle 2: note written: {has_note}, files in the run's folder: \
@@ -271,4 +271,11 @@ async fn check_short(live: &Live, huddle: &Huddle) -> anyhow::Result<()> {
         !has_note && note_file_count == 1,
     );
     Ok(())
+}
+
+fn job_list(jobs: &[JobFacts]) -> String {
+    jobs.iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(" | ")
 }

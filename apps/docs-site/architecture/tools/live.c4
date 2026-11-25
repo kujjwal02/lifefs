@@ -18,6 +18,7 @@ model {
   lifefs.live -> lifefs.source-sdk 'pull race'
   lifefs.live -> lifefs.native-host 'meet-chrome runs the host Chrome starts'
   lifefs.live -> lifefs.outbox 'meet-chrome drains the host outbox to the server'
+  lifefs.live -> lifefs.huddle-captions 'slack-huddle builds its huddle lines in the reader line type'
   lifefs.check -> lifefs.live 'clippy, cargo deny' { #runtime }
   owner -> lifefs.live 'runs a batch of live steps' { #runtime }
 }

@@ -3,8 +3,9 @@
 
 use std::collections::VecDeque;
 use std::ops::ControlFlow;
+use std::time::Instant;
 
-use lifefs_accessibility::{AttributeValue, Element};
+use lifefs_accessibility::{AttributeValue, AxFailure, Element};
 
 use crate::selector::{Selector, TextField};
 
@@ -17,6 +18,7 @@ const WALK_ATTRIBUTES: [&str; 5] = [
 ];
 
 /// One element the walk read.
+#[derive(Clone)]
 pub struct Seen {
     pub element: Element,
     pub role: Option<String>,
@@ -53,28 +55,49 @@ impl Seen {
     }
 }
 
+/// Why a walk stopped.
+pub enum WalkStop<T> {
+    /// `visit` broke with this.
+    Found(T),
+    /// Every element was read, or `max_nodes` of them.
+    Done,
+    /// The app did not answer a read. Every later read would wait as long, so the walk stops.
+    AppBusy,
+    /// The deadline passed before the walk read every element.
+    OutOfTime,
+}
+
 /// How a walk ended.
 pub struct WalkEnd<T> {
-    pub found: Option<T>,
+    pub stop: WalkStop<T>,
     pub nodes_read: usize,
 }
 
-/// Visits every element under `roots`, breadth first, until `visit` breaks or `max_nodes`
-/// elements were read. An element that stopped answering is skipped with its subtree.
+/// Visits every element under `roots`, breadth first, until `visit` breaks, `max_nodes`
+/// elements were read, the app stops answering or `deadline` passes. The deadline is checked
+/// before each read, so a walk ends at most one messaging timeout after it. An element that went
+/// away is skipped with its subtree.
 pub fn walk<T>(
     roots: Vec<Element>,
     max_nodes: usize,
+    deadline: Instant,
     mut visit: impl FnMut(&Seen) -> ControlFlow<T>,
 ) -> WalkEnd<T> {
     let mut queue: VecDeque<(Element, usize)> = roots.into_iter().map(|root| (root, 0)).collect();
     let mut nodes_read = 0;
+    let end = |stop, nodes_read| WalkEnd { stop, nodes_read };
     while let Some((element, depth)) = queue.pop_front() {
         if nodes_read >= max_nodes {
             break;
         }
+        if Instant::now() >= deadline {
+            return end(WalkStop::OutOfTime, nodes_read);
+        }
         nodes_read += 1;
-        let Ok(values) = element.read(&WALK_ATTRIBUTES) else {
-            continue;
+        let values = match element.read(&WALK_ATTRIBUTES) {
+            Ok(values) => values,
+            Err(AxFailure::Busy) => return end(WalkStop::AppBusy, nodes_read),
+            Err(AxFailure::Gone | AxFailure::NoValue | AxFailure::Refused(_)) => continue,
         };
         let mut values = values.into_iter();
         let mut next_text = || text_of(values.next());
@@ -87,26 +110,19 @@ pub fn walk<T>(
             depth,
         };
         if let ControlFlow::Break(found) = visit(&seen) {
-            return WalkEnd {
-                found: Some(found),
-                nodes_read,
-            };
+            return end(WalkStop::Found(found), nodes_read);
         }
         if let Some(AttributeValue::List { elements, .. }) = values.next() {
             queue.extend(elements.into_iter().map(|child| (child, depth + 1)));
         }
     }
-    WalkEnd {
-        found: None,
-        nodes_read,
-    }
+    end(WalkStop::Done, nodes_read)
 }
 
 fn text_of(value: Option<AttributeValue>) -> Option<String> {
     match value? {
         AttributeValue::Text(text) => Some(text),
-        AttributeValue::Missing
-        | AttributeValue::Flag(_)
+        AttributeValue::Flag(_)
         | AttributeValue::Number(_)
         | AttributeValue::Element(_)
         | AttributeValue::List { .. }

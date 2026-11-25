@@ -59,6 +59,7 @@ url = { workspace = true }
 rustix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+lifefs-accessibility = { path = "../../../crates/accessibility" }
 lifefs-desktop-macos = { path = "../../../crates/desktop-macos" }
 
 [build-dependencies]

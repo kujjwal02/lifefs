@@ -8,28 +8,22 @@ publish.workspace = true
 license.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { workspace = true, features = ["libc", "NSRunningApplication"] }
+objc2-app-kit = { workspace = true, features = ["libc", "NSRunningApplication", "NSWorkspace"] }
 objc2-application-services = { workspace = true, features = [
   "HIServices",
   "AXError",
   "AXUIElement",
-  "AXValue",
   "libc",
-] }
-objc2-core-graphics = { workspace = true, features = [
-  "CGEvent",
-  "CGEventTypes",
-  "CGRemoteOperation",
-  "CGError",
 ] }
 objc2-core-foundation = { workspace = true, features = [
   "CFArray",
   "CFDictionary",
   "CFNumber",
   "CFString",
-  "CFCGTypes",
 ] }
 objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator", "NSString", "NSURL"] }
+plist = { workspace = true }
+serde = { workspace = true }
 
 # The workspace forbids unsafe code, and `forbid` cannot be lowered per module. This adapter
 # crate calls the macOS accessibility API, so it denies unsafe code and allows it in `mac` alone.

@@ -197,7 +197,8 @@ impl Presser<'_> {
     }
 
     fn press(&self, request: &ClickRequest) -> Result<(), Skip> {
-        if !key_press::is_accessibility_trusted() {
+        // The grant only, never the prompt: the Permissions pane asks.
+        if !lifefs_accessibility::is_trusted() {
             return Err(Skip::AccessibilityMissing);
         }
         let config_dir = key_press::bundle_id_of(request.browser_pid)

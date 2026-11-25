@@ -3,7 +3,7 @@ model {
     accessibility = module 'accessibility' {
       #crate
       technology 'Rust, objc2, macOS accessibility API'
-      description 'The OS adapter crate that holds every unsafe accessibility call: trust checks, element reads, one batched read of several attributes, actions such as AXPress, and the running app by bundle id. Other crates reach the accessibility API only through it.'
+      description 'The OS adapter crate that holds every unsafe accessibility call: trust checks, element reads, one batched read of several attributes, actions such as AXPress, and the running app by bundle id or executable path. Other crates reach the accessibility API only through it.'
       summary 'macOS accessibility adapter'
       metadata { cargo 'lifefs-accessibility' }
     }

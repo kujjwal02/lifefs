@@ -83,6 +83,8 @@ ogg = "0.9"
 # Pure Rust Opus: no C toolchain or system libopus.
 opus-rs = "0.1.42"
 pgvector = { version = "0.4", features = ["sqlx"] }
+# Reads an app bundle's Info.plist, XML or binary (`lifefs-accessibility`).
+plist = "1.10"
 # rustls on every platform, so the Linux server needs no OpenSSL.
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
 rmcp = { version = "3.11", default-features = false }

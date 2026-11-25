@@ -11,7 +11,7 @@ use lifefs_core::TokenScope;
 use lifefs_store::{MintedToken, NewToken, Store};
 use reqwest::Method;
 use serde_json::Value;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgPoolOptions, PgRow};
 use sqlx::{PgPool, Row as _};
 use tokio::process::Command;
 use tokio::sync::Mutex;
@@ -256,6 +256,27 @@ impl Live {
             lines.push(columns.join(" "));
         }
         Ok(lines)
+    }
+
+    /// Runs a query on the run's database, straight to Postgres, and reads each row as `Row` by
+    /// column name. The query is checked at run time: the kit's queries are not in the offline
+    /// `.sqlx` cache, which only a live database regenerates.
+    ///
+    /// # Errors
+    /// The query failed, or a column does not decode into its `Row` field.
+    pub async fn rows_as<Row>(
+        &self,
+        query: &'static str,
+        binds: &[&str],
+    ) -> anyhow::Result<Vec<Row>>
+    where
+        Row: for<'row> sqlx::FromRow<'row, PgRow> + Send + Unpin,
+    {
+        let mut statement = sqlx::query_as::<_, Row>(query);
+        for bind in binds {
+            statement = statement.bind(*bind);
+        }
+        Ok(statement.fetch_all(&self.pool).await?)
     }
 
     /// Runs the built `lifefs` CLI on the run's database, for at most 120 s.
