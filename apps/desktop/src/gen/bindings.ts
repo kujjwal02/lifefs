@@ -167,6 +167,11 @@ export const commands = {
 	 */
 	setupFacts: (options?: InvokeOptions) => __TAURI_INVOKE<SetupFacts>("setup_facts", undefined, options),
 	/**
+	 *  The server's facts of the Setup checklist. A failed read is a fact too: the checklist shows
+	 *  it on the steps that need the server.
+	 */
+	setupServerFacts: (options?: InvokeOptions) => __TAURI_INVOKE<SetupServerFacts>("setup_server_facts", undefined, options),
+	/**
 	 *  The stored server choice, the server this launch uses, and when the choice takes effect.
 	 *  Never returns a token.
 	 */
@@ -183,6 +188,14 @@ export const commands = {
 	 *  empty or malformed token, and one for a Keychain or settings file that refused the write.
 	 */
 	setServerChoice: (choice: ServerChoiceInput, options?: InvokeOptions) => __TAURI_INVOKE<ServerChoiceView>("set_server_choice", { choice }, options),
+	/**
+	 *  Opens the logs folder in Finder. Telemetry creates it at launch, before any window opens.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when Finder does not open the folder.
+	 */
+	revealLogsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_logs_folder", undefined, options),
 };
 
 /** Events */
@@ -190,7 +203,7 @@ export const events = {
 	appearanceChanged: makeEvent<AppearanceChanged, AppearanceChanged>("appearance-changed"),
 	showInspectorJob: makeEvent<ShowInspectorJob, ShowInspectorJob>("show-inspector-job"),
 	showMainView: makeEvent<ShowMainView, ShowMainView>("show-main-view"),
-	showSettingsPane: makeEvent<ShowSettingsPane, ShowSettingsPane>("show-settings-pane"),
+	showSettingsPane: makeEvent<ShowSettingsPane_Serialize, ShowSettingsPane_Deserialize>("show-settings-pane"),
 };
 
 /* Types */
@@ -331,6 +344,9 @@ export type ChoiceTakesEffect =
 /**  `LIFEFS_SERVER_URL` is set, so launches from that shell keep using it. */
 "environment_overrides";
 
+/**  The AI the owner chose to write notes. */
+export type ChosenAi = "none" | "claude_code" | "anthropic" | "openai_compatible";
+
 /**  The stored choice. The tokens never leave the app. */
 export type ChosenServer = { kind: "local" } | { kind: "remote"; url: string; tokens: KeychainTokens };
 
@@ -403,6 +419,9 @@ export type ExtensionVersion = { kind: "named"; version: string } |
 /**  An extension too old to send its version. */
 { kind: "unnamed" };
 
+/**  What the server knows of Google. The server lists a source only once it holds a grant. */
+export type GoogleFact = { state: "not_connected" } | { state: "connected"; calendar: SourceConnection };
+
 /**  Whether the stored tokens of a remote choice are in the Keychain and usable. */
 export type KeychainTokens = "stored" | "missing";
 
@@ -426,6 +445,11 @@ export type ModelSet = "speech" | "speakers";
 
 export type ModelSetInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
 
+export type NotesAiFact = {
+	chosen: ChosenAi,
+	runner: RunnerHealth,
+};
+
 /**  A token the user pasted. `Debug` prints `<set>`. */
 export type PastedToken = string;
 
@@ -446,6 +470,9 @@ export type PlayedMedia =
 { file: "stem"; segment: number; side: StemSide } | 
 /**  The call as a whole: the player picks its file. */
 { file: "folder" };
+
+/**  The note runner's last check, as `GET /agents/health` reports it. */
+export type RunnerHealth = "ready" | "signed_out" | "missing" | "failing" | "checking";
 
 /**
  *  What the user saves. A remote server takes both of the app's tokens: the device token opens
@@ -489,6 +516,11 @@ export type ServerInUse =
 
 export type SettingsPane = "setup" | "accounts" | "recording" | "notes" | "storage" | "general" | "advanced";
 
+/**  A Settings row that something outside its pane links to. Each row lives in one pane. */
+export type SettingsRow = 
+/**  Call audio, with the microphone, system audio and screen recording rows under it. */
+"call-audio" | "meet" | "slack-huddle" | "speech-model" | "chrome-extension" | "google" | "notes-ai" | "server";
+
 export type SetupFacts = {
 	microphone: PermissionAnswer,
 	/**  `unknown` when macOS's record cannot be read and no capture has met a refusal yet. */
@@ -497,6 +529,9 @@ export type SetupFacts = {
 	speech_model: ModelSetInstall,
 	extension: ExtensionStatus,
 };
+
+/**  Why the server's facts could not be read, as a sentence the checklist shows. */
+export type SetupServerFacts = { state: "read"; notes_ai: NotesAiFact; google: GoogleFact } | { state: "unread"; message: string };
 
 /**  Asks an open inspector to select a job. */
 export type ShowInspectorJob = {
@@ -509,10 +544,23 @@ export type ShowMainView = {
 	target: MainTarget,
 };
 
-/**  Asks an open Settings window to show a pane. */
-export type ShowSettingsPane = {
+/**  Asks an open Settings window to show a pane, scrolled to `row` when it names one. */
+export type ShowSettingsPane = ShowSettingsPane_Serialize | ShowSettingsPane_Deserialize;
+
+/**  Asks an open Settings window to show a pane, scrolled to `row` when it names one. */
+export type ShowSettingsPane_Deserialize = {
 	pane: SettingsPane,
+	row?: SettingsRow | null,
 };
+
+/**  Asks an open Settings window to show a pane, scrolled to `row` when it names one. */
+export type ShowSettingsPane_Serialize = {
+	pane: SettingsPane,
+	row: SettingsRow | null,
+};
+
+/**  A source's connection, as `GET /sources/health` names it. */
+export type SourceConnection = "healthy" | "degraded" | "needs_auth" | "paused";
 
 /**  One audio side of a call, as the main window names it. */
 export type StemSide = "local" | "remote";

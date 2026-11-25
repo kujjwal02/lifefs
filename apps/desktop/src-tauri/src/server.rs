@@ -19,6 +19,7 @@ use crate::server_replies::{ApiError, CallView, ErrorCode, RecentCallView, Sourc
 pub mod keychain;
 mod notes_settings;
 mod recent_calls;
+mod setup_reads;
 mod token_file;
 use recent_calls::RECENT_CALL_WINDOW;
 use token_file::{ReadToken, TokenPlace};

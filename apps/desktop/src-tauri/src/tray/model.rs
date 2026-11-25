@@ -18,7 +18,7 @@ use crate::device_pauses::DeviceSource;
 use crate::main_view_ids::MeetingId;
 use crate::server_replies::ConnectionName;
 use crate::uploads::UploadsStatus;
-use crate::windows::SettingsPane;
+use crate::windows::{SettingsPane, SettingsPlace, SettingsRow};
 
 pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
@@ -122,8 +122,8 @@ pub enum TrayAction {
         source: SourceKind,
         to: SwitchTo,
     },
-    /// Settings on the pane that holds the row's fix.
-    OpenSettingsPane(SettingsPane),
+    /// Settings, scrolled to the row that holds the fix.
+    OpenSettingsAt(SettingsPlace),
     SwitchAll(SwitchTo),
     OpenSettings,
     OpenInspector,
@@ -150,7 +150,7 @@ impl TrayAction {
                 };
                 format!("source:{verb}:{source}")
             }
-            Self::OpenSettingsPane(pane) => format!("settings-{}", pane.name()),
+            Self::OpenSettingsAt(place) => format!("settings-{}", place.menu_name()),
             Self::SwitchAll(SwitchTo::Pause) => "pause-all".to_owned(),
             Self::SwitchAll(SwitchTo::Resume) => "resume-all".to_owned(),
             Self::OpenSettings => "settings".to_owned(),
@@ -305,7 +305,7 @@ fn source_entries(
         Feed::Read(listed) => {
             return listed
                 .iter()
-                .filter(|(source, _)| settings_pane_of(*source).is_some())
+                .filter(|(source, _)| settings_row_of(*source).is_some())
                 .map(|(source, connection)| row(*source, Some(*connection)))
                 .collect();
         }
@@ -326,9 +326,10 @@ fn source_entry(source: SourceKind, health: SourceRowHealth) -> MenuEntry {
     };
     let is_switchable = DeviceSource::of(source).is_some();
     let action = match (is_switchable, health) {
-        (false, _) => {
-            TrayAction::OpenSettingsPane(settings_pane_of(source).unwrap_or(SettingsPane::General))
-        }
+        (false, _) => TrayAction::OpenSettingsAt(settings_row_of(source).map_or(
+            SettingsPlace::Pane(SettingsPane::General),
+            SettingsPlace::Row,
+        )),
         (true, SourceRowHealth::Paused) => TrayAction::SwitchSource {
             source,
             to: SwitchTo::Resume,
@@ -348,14 +349,14 @@ fn source_entry(source: SourceKind, health: SourceRowHealth) -> MenuEntry {
     }
 }
 
-/// The Settings pane that holds a source's row. `None` for the meeting-capture import, which only
-/// the owner runs, from the CLI, so the menu does not list it.
-const fn settings_pane_of(source: SourceKind) -> Option<SettingsPane> {
+/// The Settings row of a source. `None` for the meeting-capture import, which only the owner
+/// runs, from the CLI, so the menu does not list it.
+const fn settings_row_of(source: SourceKind) -> Option<SettingsRow> {
     match source {
-        SourceKind::Meet | SourceKind::SlackHuddle | SourceKind::CallAudio => {
-            Some(SettingsPane::Recording)
-        }
-        SourceKind::GoogleCalendar => Some(SettingsPane::Accounts),
+        SourceKind::Meet => Some(SettingsRow::Meet),
+        SourceKind::SlackHuddle => Some(SettingsRow::SlackHuddle),
+        SourceKind::CallAudio => Some(SettingsRow::CallAudio),
+        SourceKind::GoogleCalendar => Some(SettingsRow::Google),
         SourceKind::McLegacy => None,
     }
 }
@@ -366,7 +367,8 @@ fn screen_recording_entry(answer: PermissionState) -> Option<MenuEntry> {
     match answer {
         PermissionState::Denied => Some(action(
             text::SCREEN_RECORDING_REFUSED,
-            TrayAction::OpenSettingsPane(SettingsPane::Recording),
+            // Screen recording sits under call audio.
+            TrayAction::OpenSettingsAt(SettingsPlace::Row(SettingsRow::CallAudio)),
             None,
         )),
         PermissionState::Granted | PermissionState::NotDetermined | PermissionState::Unknown => {
