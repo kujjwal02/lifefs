@@ -3,7 +3,7 @@
 
 use lifefs_core::TokenScope;
 
-use super::{LIBRARY_EDITOR, LIBRARY_READER};
+use super::LIBRARY_READER;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NotesRoute {
@@ -30,7 +30,8 @@ impl NotesRoute {
     pub(super) const fn accepts(self) -> &'static [TokenScope] {
         match self {
             Self::GetMeetingNotes | Self::GetOwnerNotes => LIBRARY_READER,
-            Self::SaveOwnerNotes => LIBRARY_EDITOR,
+            // The owner's own text: no agent writes it, and the table keeps no writer.
+            Self::SaveOwnerNotes => &[TokenScope::MainWindow],
         }
     }
 }
