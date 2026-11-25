@@ -25,7 +25,10 @@ pub enum DriveError {
     /// Drive empties the trash after 30 days, so a trashed file is no copy to rely on.
     #[error("a Drive file of the call is in the trash")]
     Trashed,
-    /// Drive sent an id or a SHA-256 that is no valid one; nothing is built from it.
+    /// Drive holds no byte at the start of the requested range: the range starts past the end.
+    #[error("the requested byte range starts past the end of the Google Drive file")]
+    RangeNotSatisfiable,
+    /// Drive sent an id, a SHA-256 or a header that is no valid one; nothing is built from it.
     #[error("Google Drive sent a {field} that is not valid")]
     MalformedReply { field: &'static str },
     #[error("Google Drive refused the request: {message}")]
@@ -35,7 +38,7 @@ pub enum DriveError {
 impl DriveError {
     /// The `error.kind` log value.
     #[must_use]
-    pub(crate) const fn kind(&self) -> &'static str {
+    pub const fn kind(&self) -> &'static str {
         match self {
             Self::Network { .. } => "drive.network",
             Self::SignInAgain => "drive.sign_in_again",
@@ -43,6 +46,7 @@ impl DriveError {
             Self::QuotaExceeded => "drive.quota_exceeded",
             Self::NotFound { .. } => "drive.not_found",
             Self::Trashed => "drive.trashed",
+            Self::RangeNotSatisfiable => "drive.range_not_satisfiable",
             Self::MalformedReply { .. } => "drive.malformed_reply",
             Self::Other { .. } => "drive.other",
         }
