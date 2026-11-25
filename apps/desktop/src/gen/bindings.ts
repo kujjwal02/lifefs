@@ -138,6 +138,49 @@ export const commands = {
 	 *  while the prompt is open waits for the user's answer.
 	 */
 	setMainWindowDraft: (draft: DraftState, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_main_window_draft", { draft }, options),
+	/**
+	 *  Whether the Chrome extension reaches the app, and its version and browser.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the outbox did not open or its row does not read.
+	 */
+	extensionStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ExtensionStatus>("extension_status", undefined, options),
+	extensionInstallRoute: (options?: InvokeOptions) => __TAURI_INVOKE<ExtensionInstallRoute>("extension_install_route", undefined, options),
+	/**
+	 *  Shows the built extension folder in Finder.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the folder is not built or Finder did not open.
+	 */
+	revealExtensionFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_extension_folder", undefined, options),
+	/**
+	 *  The local facts of the Setup checklist. Never prompts.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the model catalogue in this build is invalid or the outbox did not
+	 *  open.
+	 */
+	setupFacts: (options?: InvokeOptions) => __TAURI_INVOKE<SetupFacts>("setup_facts", undefined, options),
+	/**
+	 *  The stored server choice, the server this launch uses, and when the choice takes effect.
+	 *  Never returns a token.
+	 */
+	serverChoice: (options?: InvokeOptions) => __TAURI_INVOKE<ServerChoiceView>("server_choice", undefined, options),
+	/**
+	 *  Saves the server choice. A remote server's tokens go to the Keychain before the choice is
+	 *  saved; choosing the app's own server removes them. The app uses the choice from its next
+	 *  launch: the reply says `restart_needed`, or `environment_overrides` while
+	 *  `LIFEFS_SERVER_URL` is set.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` naming the field for a URL that is not https (or http to this Mac) or an
+	 *  empty or malformed token, and one for a Keychain or settings file that refused the write.
+	 */
+	setServerChoice: (choice: ServerChoiceInput, options?: InvokeOptions) => __TAURI_INVOKE<ServerChoiceView>("set_server_choice", { choice }, options),
 };
 
 /** Events */
@@ -274,6 +317,28 @@ export type CallStart =
 /**  The folder is named another way. */
 { state: "unknown" };
 
+/**  When the stored choice takes effect. */
+export type ChoiceTakesEffect = 
+/**  This launch uses it. */
+"in_effect" | 
+/**
+ *  Saved since launch. The server keeper, the job host and the webviews' HTTP grant start
+ *  once per launch, so the app uses it after Quit and a new start.
+ */
+"restart_needed" | 
+/**  `LIFEFS_SERVER_URL` is set, so launches from that shell keep using it. */
+"environment_overrides";
+
+/**  The stored choice. The tokens never leave the app. */
+export type ChosenServer = { kind: "local" } | { kind: "remote"; url: string; tokens: KeychainTokens };
+
+/**  The browser the extension runs in. */
+export type ChromeBrowser = "chrome" | "edge" | "brave" | 
+/**  Another Chromium browser, such as Arc or Vivaldi. */
+"chromium" | 
+/**  An extension older than this app names no browser. */
+"unnamed";
+
 /**  A failed command, with a message for the user. */
 export type CommandError = {
 	message: string,
@@ -300,6 +365,46 @@ export type DeviceSource = "meet" | "slack-huddle";
 export type DraftState = "clear" | "unsaved";
 
 /**
+ *  Where the user gets the extension. Only an unpacked load exists until the extension is in
+ *  the Chrome Web Store.
+ */
+export type ExtensionInstallRoute = 
+/**
+ *  The built extension, for "Load unpacked" in `chrome://extensions`.
+ *  `reveal_extension_folder` shows it in Finder.
+ */
+{ route: "unpacked"; folder: string } | 
+/**  The source is here but not built: `bun run build` in `source_folder` writes it. */
+{ route: "not_built"; source_folder: string } | 
+/**  This Mac has no copy of the source the app was built from. */
+{ route: "no_source" };
+
+/**  Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows IST. */
+export type ExtensionStatus = 
+/**
+ *  The host never stored a hello on this Mac: the extension is not installed, or Chrome
+ *  cannot start the host.
+ */
+{ state: "never_seen" } | 
+/**  A hello or an open port within the last 35 minutes. */
+{ state: "connected"; version: ExtensionVersion; browser: ChromeBrowser; last_seen_at: string } | 
+/**  Nothing from the extension for 35 minutes. */
+{ state: "stale"; last_seen_at: string } | 
+/**
+ *  The last hello spoke another native protocol, so the host refused it. Updating the
+ *  extension or the app fixes it.
+ */
+{ state: "version_mismatch"; extension_version: ExtensionVersion; app_version: string };
+
+/**  The extension's version, from its manifest. */
+export type ExtensionVersion = { kind: "named"; version: string } | 
+/**  An extension too old to send its version. */
+{ kind: "unnamed" };
+
+/**  Whether the stored tokens of a remote choice are in the Keychain and usable. */
+export type KeychainTokens = "stored" | "missing";
+
+/**
  *  One model set's row. The page titles it by its `ModelSet` in plain words, so no model name
  *  reaches the user.
  */
@@ -319,6 +424,9 @@ export type ModelSet = "speech" | "speakers";
 
 export type ModelSetInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
 
+/**  A token the user pasted. `Debug` prints `<set>`. */
+export type PastedToken = string;
+
 export type PermissionAnswer = "granted" | "denied" | "not_determined" | "unknown";
 
 export type PermissionKind = "microphone" | "system_audio" | "screen_recording" | "accessibility" | "input_monitoring" | "calendar" | "notifications";
@@ -337,6 +445,18 @@ export type PlayedMedia =
 /**  The call as a whole: the player picks its file. */
 { file: "folder" };
 
+/**
+ *  What the user saves. A remote server takes both of the app's tokens: the device token opens
+ *  the menu, Settings and background routes, the main window token the main window's.
+ */
+export type ServerChoiceInput = { kind: "local" } | { kind: "remote"; url: string; device_token: PastedToken; main_window_token: PastedToken };
+
+export type ServerChoiceView = {
+	choice: ChosenServer,
+	in_use: ServerInUse,
+	takes_effect: ChoiceTakesEffect,
+};
+
 /**  How the webview reaches the server. `Debug` prints the token as `<set>`. */
 export type ServerConnection = { status: "ready"; base_url: string; token: string } | 
 /**
@@ -350,7 +470,25 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
  */
 { status: "token_file_exposed"; base_url: string; path: string };
 
-export type SettingsPane = "general" | "sources" | "permissions" | "local-models";
+/**  The server this launch talks to. */
+export type ServerInUse = 
+/**  The app's own server on this Mac. */
+{ kind: "own"; url: string } | 
+/**  The remote server chosen in Settings. */
+{ kind: "remote"; url: string } | 
+/**  The server in `LIFEFS_SERVER_URL`, set in the shell that started the app. */
+{ kind: "environment"; url: string; variable: string };
+
+export type SettingsPane = "setup" | "general" | "sources" | "permissions" | "local-models";
+
+export type SetupFacts = {
+	microphone: PermissionAnswer,
+	/**  `unknown` when macOS's record cannot be read and no capture has met a refusal yet. */
+	system_audio: PermissionAnswer,
+	accessibility: PermissionAnswer,
+	speech_model: ModelSetInstall,
+	extension: ExtensionStatus,
+};
 
 /**  Asks an open inspector to select a job. */
 export type ShowInspectorJob = {

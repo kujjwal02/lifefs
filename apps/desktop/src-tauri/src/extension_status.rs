@@ -36,6 +36,25 @@ pub enum ChromeBrowser {
     Brave,
     /// Another Chromium browser, such as Arc or Vivaldi.
     Chromium,
+    /// An extension older than this app names no browser.
+    Unnamed,
+}
+
+/// The extension's version, from its manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ExtensionVersion {
+    Named {
+        version: String,
+    },
+    /// An extension too old to send its version.
+    Unnamed,
+}
+
+impl ExtensionVersion {
+    fn of(version: Option<String>) -> Self {
+        version.map_or(Self::Unnamed, |version| Self::Named { version })
+    }
 }
 
 /// Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows IST.
@@ -45,11 +64,10 @@ pub enum ExtensionStatus {
     /// The host never stored a hello on this Mac: the extension is not installed, or Chrome
     /// cannot start the host.
     NeverSeen,
-    /// A hello or an open port within the last 35 minutes. `version` and `browser` are `null`
-    /// from an extension too old to send them.
+    /// A hello or an open port within the last 35 minutes.
     Connected {
-        version: Option<String>,
-        browser: Option<ChromeBrowser>,
+        version: ExtensionVersion,
+        browser: ChromeBrowser,
         last_seen_at: String,
     },
     /// Nothing from the extension for 35 minutes.
@@ -57,7 +75,7 @@ pub enum ExtensionStatus {
     /// The last hello spoke another native protocol, so the host refused it. Updating the
     /// extension or the app fixes it.
     VersionMismatch {
-        extension_version: Option<String>,
+        extension_version: ExtensionVersion,
         app_version: String,
     },
 }
@@ -79,7 +97,7 @@ fn status_of(presence: Option<ExtensionPresence>, now: Timestamp) -> ExtensionSt
     };
     if presence.protocol != PROTOCOL_VERSION {
         return ExtensionStatus::VersionMismatch {
-            extension_version: presence.extension_version,
+            extension_version: ExtensionVersion::of(presence.extension_version),
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
         };
     }
@@ -88,8 +106,8 @@ fn status_of(presence: Option<ExtensionPresence>, now: Timestamp) -> ExtensionSt
         return ExtensionStatus::Stale { last_seen_at };
     }
     ExtensionStatus::Connected {
-        version: presence.extension_version,
-        browser: presence.browser.map(browser_of),
+        version: ExtensionVersion::of(presence.extension_version),
+        browser: presence.browser.map_or(ChromeBrowser::Unnamed, browser_of),
         last_seen_at,
     }
 }
