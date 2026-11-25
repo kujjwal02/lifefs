@@ -206,7 +206,8 @@ that skipped the step runs again once they are installed, with no restart. With 
 install them as `--model pyannote-segmentation-3-0 --model 3dspeaker-campplus-en`.
 
 The Local models pane lists the call jobs of this Mac. A job that waits for the owner shows what
-to do: pair the Mac, set the Deepgram key on the server, fix the settings file, or install the
+to do: pair the Mac, set the Deepgram key in Settings (`PUT /settings/api-keys/transcription_api_key`)
+or with `lifefs secrets set transcription_api_key`, fix the settings file, or install the
 multilingual model. A failed job shows its reason. Both have Try again, which calls
 `requeue_call_job`; the job skips the steps it already finished. For a job that waits on the
 settings file, Try again first writes the file from the app's settings. Queued and running jobs

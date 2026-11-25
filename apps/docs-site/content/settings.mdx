@@ -31,9 +31,10 @@ next settings and a list of effects, and the service runs them.
 | Command | What it does | Effects |
 |---|---|---|
 | `Save` | Replaces every setting | None. Refused when it changes `llm.provider`, `llm.base_url` or `google.client_id` |
-| `ChangeLlmEndpoint` | Sets the note model's provider and base URL | Deletes the model API key unless the endpoint is the same and takes a key. The old key would leak to a new host |
+| `ChangeLlmEndpoint` | Sets the note model's provider, base URL and model together, since a model name belongs to one provider. A move to `anthropic` or `openai-compatible` also clears `llm.effort` and `llm.claude_config_dir`, which only `claude-code` uses; a move to none or `claude-code` keeps them | Deletes the model API key unless the endpoint is the same and takes a key. The old key would leak to a new host |
 | `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret and every calendar and Drive refresh token. Google issued them to the old client |
 | `QueueMissingExtractions` | Nothing in settings | Asks the caller to queue extraction for every note without one. Refused while no provider is set |
+| `ClearApiKey` | Nothing in settings | Deletes the stored transcription or model API key |
 
 The settings write and the secret deletes it causes are one transaction. Two writers cannot
 overwrite each other: each write names the revision it read. A stale write fails with
@@ -49,6 +50,29 @@ Each secret is sealed with XChaCha20-Poly1305. Every seal draws a new random 24-
 kind and account are bound in as associated data, so a sealed value copied to another row does
 not open. The store keeps the nonce and the ciphertext and never sees the clear text.
 `SecretValue` prints as `<set>`, so a log line cannot show one.
+
+`ApiKey` names the two keys the owner types in: `Transcription` (Deepgram) and `Llm`.
+`SettingsService::set_api_key` checks the text and stores it. It drops surrounding whitespace and
+refuses a blank key, a key over 4096 bytes, or one with whitespace or a control character inside.
+The error names the key, never the text. `api_key_state` reports `Set`, `NotSet` or `Unreadable`
+(stored, but sealed under another key file) and never returns the value. The desktop Settings
+and `lifefs secrets set` both store keys through `set_api_key`.
+
+## Server routes
+
+The desktop Settings reads and writes the settings a new user needs with the device token. No
+agent and no main window token opens these routes.
+
+| Route | What it does |
+|---|---|
+| `GET /settings` | The note model (`provider`, `model`, `base_url`), `my_name`, `time_zone`, `media_archive_enabled`, `media_purge_enabled`, and `archive_account`: `chosen` or `not_chosen` |
+| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_archive_enabled" \| "media_purge_enabled", "value": ... }`. `llm` takes one shape per provider and runs `ChangeLlmEndpoint`; the others run `Save`. Turning on the Drive copy with no account that keeps recordings gets 409 |
+| `GET /settings/api-keys` | `set`, `not_set` or `unreadable` for `transcription_api_key` and `llm_api_key` |
+| `PUT /settings/api-keys/{api_key}` | Stores `{ "value" }` through `set_api_key`. The reply holds the states only |
+| `DELETE /settings/api-keys/{api_key}` | Runs `ClearApiKey` |
+
+The route answers with a fixed sentence when a body does not parse, so a key never comes back in
+an error. The telemetry registry has no field for a key.
 
 The key is 32 random bytes, base64 in a file of mode 0600. The server config holds its path. The
 server loads it once at start. A file with any other mode is refused, with the `chmod` command to
@@ -81,13 +105,11 @@ filled, and the merged settings must validate.
   working when Google expires them.
 - The import cannot tell a default the owner chose from one never touched, so it fills both from
   mc. It runs once, onto a fresh lifefs, where no default was chosen yet.
-- Only the Google and Drive sign-ins, `lifefs secrets set` for the Google client and the notes
-  folder route write settings today. No command edits `my_name`, `time_zone`, `llm.glossary`,
-  `llm.claude_config_dir`,
+- No route or command edits `llm.glossary`, `llm.effort`, `llm.claude_config_dir`,
   `transcription`, `drive.root_folder` or `slack.min_huddle_seconds`.
+- Nothing runs the `QueueMissingExtractions` follow-up yet. A call summarised before a provider is
+  chosen keeps its transcript-only note.
 - Nothing stops `notes.folder` from pointing into mc's vault. lifefs no longer knows where mc's
   vault is, so it cannot refuse it; keep the notes folder outside it (decision 99).
-- `ChangeLlmEndpoint` does not clear `llm.effort` or `llm.claude_config_dir`. Moving from
-  `claude-code` to another provider with either set fails validation until a save removes it.
 - Missing secrets show up when a feature uses them, not when settings are saved: a `deepgram`
   provider with no key saves fine and fails at the first transcription.
