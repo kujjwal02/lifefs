@@ -24,6 +24,7 @@ const SCENARIO_VARIABLE: &str = "LIFEFS_UI_SCENARIO";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsPane {
+    Setup,
     General,
     Sources,
     Permissions,
@@ -81,6 +82,7 @@ pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
 /// Opens Settings on a pane, or brings the open window forward on it.
 pub fn open_settings(app: &AppHandle, pane: SettingsPane) {
     let pane_query = match pane {
+        SettingsPane::Setup => "&pane=setup",
         SettingsPane::General => "&pane=general",
         SettingsPane::Sources => "&pane=sources",
         SettingsPane::Permissions => "&pane=permissions",

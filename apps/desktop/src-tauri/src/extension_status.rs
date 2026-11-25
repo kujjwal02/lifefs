@@ -1,0 +1,187 @@
+//! The Chrome extension as the app sees it: whether it reaches this Mac, from the last hello the
+//! native host stored, and where the user gets it. The extension loads unpacked from the source
+//! checkout the app was built from; the app bundle does not ship it.
+
+// Tauri hands commands their `AppHandle` by value.
+#![allow(clippy::needless_pass_by_value)]
+
+use std::path::{Path, PathBuf};
+
+use jiff::{SignedDuration, Timestamp};
+use lifefs_native_host::ExtensionPresence;
+use lifefs_native_host::message::{ExtensionBrowser, PROTOCOL_VERSION};
+use serde::Serialize;
+use tauri::{AppHandle, Manager as _};
+use tauri_plugin_opener::OpenerExt as _;
+
+use crate::commands::CommandError;
+use crate::uploads::SharedOutbox;
+
+/// The extension checks in every 15 minutes with no call, and an open port moves the time on
+/// every 5 minutes. 35 minutes is two missed check-ins and one late alarm: past it, Chrome is
+/// closed, the extension is off or removed, or its host does not start.
+const STALE_AFTER: SignedDuration = SignedDuration::from_mins(35);
+
+/// The extension's source folder in the checkout this app was built from.
+const SOURCE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extension");
+/// The build output Chrome loads, inside `SOURCE_FOLDER`.
+const BUILT_FOLDER: &str = "dist";
+
+/// The browser the extension runs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ChromeBrowser {
+    Chrome,
+    Edge,
+    Brave,
+    /// Another Chromium browser, such as Arc or Vivaldi.
+    Chromium,
+}
+
+/// Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows IST.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ExtensionStatus {
+    /// The host never stored a hello on this Mac: the extension is not installed, or Chrome
+    /// cannot start the host.
+    NeverSeen,
+    /// A hello or an open port within the last 35 minutes. `version` and `browser` are `null`
+    /// from an extension too old to send them.
+    Connected {
+        version: Option<String>,
+        browser: Option<ChromeBrowser>,
+        last_seen_at: String,
+    },
+    /// Nothing from the extension for 35 minutes.
+    Stale { last_seen_at: String },
+    /// The last hello spoke another native protocol, so the host refused it. Updating the
+    /// extension or the app fixes it.
+    VersionMismatch {
+        extension_version: Option<String>,
+        app_version: String,
+    },
+}
+
+const fn browser_of(browser: ExtensionBrowser) -> ChromeBrowser {
+    match browser {
+        ExtensionBrowser::Chrome => ChromeBrowser::Chrome,
+        ExtensionBrowser::Edge => ChromeBrowser::Edge,
+        ExtensionBrowser::Brave => ChromeBrowser::Brave,
+        ExtensionBrowser::Chromium => ChromeBrowser::Chromium,
+    }
+}
+
+/// The status of the last hello at `now`. A refused protocol wins over age: the extension's
+/// retries keep the time fresh while Chrome runs, and the refusal is the fact to fix.
+fn status_of(presence: Option<ExtensionPresence>, now: Timestamp) -> ExtensionStatus {
+    let Some(presence) = presence else {
+        return ExtensionStatus::NeverSeen;
+    };
+    if presence.protocol != PROTOCOL_VERSION {
+        return ExtensionStatus::VersionMismatch {
+            extension_version: presence.extension_version,
+            app_version: env!("CARGO_PKG_VERSION").to_owned(),
+        };
+    }
+    let last_seen_at = presence.last_seen_at.to_string();
+    if now.duration_since(presence.last_seen_at) > STALE_AFTER {
+        return ExtensionStatus::Stale { last_seen_at };
+    }
+    ExtensionStatus::Connected {
+        version: presence.extension_version,
+        browser: presence.browser.map(browser_of),
+        last_seen_at,
+    }
+}
+
+/// The local read of the extension's status, for `setup_facts` too.
+pub fn read_status(app: &AppHandle) -> Result<ExtensionStatus, CommandError> {
+    let shared = app.try_state::<SharedOutbox>().ok_or_else(|| {
+        CommandError::new("The outbox did not open, so the extension's status is unknown.")
+    })?;
+    let presence = lifefs_native_host::extension_presence(&shared.outbox).map_err(|error| {
+        crate::log::warn(
+            "extension.status_read_failed",
+            &format!("the extension's last hello could not be read: {error}"),
+        );
+        CommandError::new("The extension's status could not be read.")
+    })?;
+    Ok(status_of(presence, Timestamp::now()))
+}
+
+/// Whether the Chrome extension reaches the app, and its version and browser.
+///
+/// # Errors
+///
+/// A `CommandError` when the outbox did not open or its row does not read.
+#[tauri::command]
+#[specta::specta]
+pub fn extension_status(app: AppHandle) -> Result<ExtensionStatus, CommandError> {
+    read_status(&app)
+}
+
+/// Where the user gets the extension. Only an unpacked load exists until the extension is in
+/// the Chrome Web Store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "route", rename_all = "snake_case")]
+pub enum ExtensionInstallRoute {
+    /// The built extension, for "Load unpacked" in `chrome://extensions`.
+    /// `reveal_extension_folder` shows it in Finder.
+    Unpacked { folder: String },
+    /// The source is here but not built: `bun run build` in `source_folder` writes it.
+    NotBuilt { source_folder: String },
+    /// This Mac has no copy of the source the app was built from.
+    NoSource,
+}
+
+fn install_route() -> ExtensionInstallRoute {
+    let source = Path::new(SOURCE_FOLDER);
+    let built = source.join(BUILT_FOLDER);
+    if built.join("manifest.json").is_file() {
+        return ExtensionInstallRoute::Unpacked {
+            folder: shown(&built),
+        };
+    }
+    if source.join("manifest.json").is_file() {
+        return ExtensionInstallRoute::NotBuilt {
+            source_folder: shown(source),
+        };
+    }
+    ExtensionInstallRoute::NoSource
+}
+
+/// The path with `..` resolved, so Finder and the page show a plain folder.
+fn shown(folder: &Path) -> String {
+    folder
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from(folder))
+        .display()
+        .to_string()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn extension_install_route() -> ExtensionInstallRoute {
+    install_route()
+}
+
+/// Shows the built extension folder in Finder.
+///
+/// # Errors
+///
+/// A `CommandError` when the folder is not built or Finder did not open.
+#[tauri::command]
+#[specta::specta]
+pub fn reveal_extension_folder(app: AppHandle) -> Result<(), CommandError> {
+    let folder = match install_route() {
+        ExtensionInstallRoute::Unpacked { folder } => folder,
+        ExtensionInstallRoute::NotBuilt { .. } | ExtensionInstallRoute::NoSource => {
+            return Err(CommandError::new(
+                "The extension is not built on this Mac, so there is no folder to show.",
+            ));
+        }
+    };
+    app.opener()
+        .reveal_item_in_dir(&folder)
+        .map_err(|_| CommandError::new("Finder did not open the extension folder."))
+}

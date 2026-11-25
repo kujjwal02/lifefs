@@ -16,6 +16,7 @@ mod click_press;
 mod commands;
 mod device_pauses;
 mod drive_copy;
+mod extension_status;
 pub mod host_mode;
 mod huddle;
 mod job_host;
@@ -44,6 +45,7 @@ mod server_keeper;
 mod server_replies;
 mod server_source;
 mod server_watch;
+mod setup_facts;
 mod sibling_binary;
 mod state;
 mod tray;
@@ -138,6 +140,10 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             call_route::call_language_route,
             webview_failures::report_webview_failure,
             windows::main_draft::set_main_window_draft,
+            extension_status::extension_status,
+            extension_status::extension_install_route,
+            extension_status::reveal_extension_folder,
+            setup_facts::setup_facts,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -385,6 +391,7 @@ fn setup(
     start_drainer(&handle);
     jobs::start(&handle);
     permission_rows::start(&handle);
+    setup_facts::open_when_not_ready(&handle);
     updater::start(&handle);
     Ok(())
 }

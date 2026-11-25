@@ -184,6 +184,22 @@ pub async fn permission_rows(app: AppHandle) -> Result<Vec<PermissionRow>, Comma
     rows(&app, &permissions).await
 }
 
+/// The rows as the pane shows them, for a reader that must not fail: none when the reader did
+/// not start or macOS did not answer. `answer_in` reads a missing row as `Unknown`.
+pub async fn rows_or_none(app: &AppHandle) -> Vec<PermissionRow> {
+    let Ok(permissions) = held(app) else {
+        return Vec::new();
+    };
+    rows(app, &permissions).await.unwrap_or_default()
+}
+
+#[must_use]
+pub fn answer_in(rows: &[PermissionRow], permission: PermissionKind) -> PermissionAnswer {
+    rows.iter()
+        .find(|row| row.permission == permission)
+        .map_or(PermissionAnswer::Unknown, |row| row.answer)
+}
+
 /// The Request button: asks macOS, which may prompt, or opens System Settings on a second ask.
 /// Returns the rows after it.
 ///
