@@ -1,8 +1,10 @@
 //! `GET /meetings/{meeting_id}/media/{file}/stream?ticket=...`: one meeting file's bytes from
 //! Drive, for a `<video src>`. The ticket opens the route in place of a bearer token, which a
-//! media element cannot send; [`crate::guard`] admits it through [`admit`]. The browser's
-//! `Range` goes to Drive as it is, and Drive's 206 comes back with its `Content-Range`, so the
-//! player seeks as it does in a local file. The body streams block by block.
+//! media element cannot send; [`crate::guard`] admits it through [`admit`]. The browser's one
+//! `Range` (`bytes=a-b`, `bytes=a-` or the suffix `bytes=-n`) goes to Drive, and Drive's 206 comes
+//! back with its `Content-Range`, so the player seeks as it does in a local file. Any other
+//! `Range` is ignored, as HTTP allows, and the whole file streams with 200. The body streams
+//! block by block. `HEAD` gets 405: it would open a Drive read only to drop it.
 //!
 //! A log line here names an error kind, never the path or the query: the query holds the ticket.
 
@@ -11,19 +13,20 @@ use axum::RequestPartsExt as _;
 use axum::body::Body;
 use axum::extract::{Path, Query, Request};
 use axum::http::header::{
-    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE,
+    ACCEPT_RANGES, ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE,
+    X_CONTENT_TYPE_OPTIONS,
 };
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use jiff::Timestamp;
-use lifefs_media_archive::{ByteRange, DriveError, DriveMedia, MediaExtent};
+use lifefs_media_archive::{DriveError, DriveMedia, MediaExtent, RequestedRange};
 use serde::Deserialize;
 use utoipa::IntoParams;
 
-use super::readers::ReadRefusal;
-use super::ticket_routes::{DriveStreamFailure, MeetingFileKey, stream_failure};
+use super::DriveReadScope;
+use super::ticket_routes::{DriveStreamFailure, MeetingFileKey, refusal_reply, stream_failure};
 use super::tickets::DriveSource;
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, path_refused};
 use crate::app::AppState;
 
 #[derive(Deserialize, IntoParams)]
@@ -47,12 +50,10 @@ pub async fn admit(
     request: Request,
 ) -> Result<(AdmittedStream, Request), ApiError> {
     let (mut parts, body) = request.into_parts();
-    let key: Path<MeetingFileKey> = parts.extract().await.map_err(|_rejection| {
-        ApiError::new(
-            ErrorCode::InvalidParams,
-            "meeting_id must be a UUID and file a path segment.",
-        )
-    })?;
+    let key: Path<MeetingFileKey> = parts
+        .extract()
+        .await
+        .map_err(|rejection| path_refused(&rejection))?;
     let refused = || {
         ApiError::new(
             ErrorCode::Unauthenticated,
@@ -81,50 +82,47 @@ pub async fn admit(
         (status = 401, description = "No ticket, or one that is unknown, expired or for another file", body = ApiError),
         (status = 403, description = "The Google grant needs a new Drive sign-in, or Drive refused the file", body = ApiError),
         (status = 404, description = "Drive no longer holds the file", body = ApiError),
-        (status = 416, description = "The range starts past the end of the file, or is not one byte range"),
+        (status = 405, description = "HEAD: the route answers GET only"),
+        (status = 416, description = "The range starts past the end of the file; Drive's Content-Range names its size"),
         (status = 503, description = "Google Drive or its token endpoint cannot be reached", body = ApiError),
     )
 )]
 pub async fn stream_drive_media(
     Extension(AdmittedStream(source)): Extension<AdmittedStream>,
     axum::extract::State(app): axum::extract::State<AppState>,
+    method: Method,
     headers: HeaderMap,
 ) -> Response {
-    let range = match headers.get(RANGE).map(requested_range) {
-        None => None,
-        Some(Some(range)) => Some(range),
-        // A browser asks one range at a time; anything else gets the 416 a file server sends.
-        Some(None) => return StatusCode::RANGE_NOT_SATISFIABLE.into_response(),
-    };
+    // Axum routes HEAD to a GET handler. A player never sends one here.
+    if method == Method::HEAD {
+        return (StatusCode::METHOD_NOT_ALLOWED, [(ALLOW, "GET")]).into_response();
+    }
+    let range = headers
+        .get(RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(RequestedRange::of_header);
     let readers = &app.drive_stream.readers;
     let reader = match readers.reader(source.scope).await {
         Ok(reader) => reader,
-        Err(ReadRefusal::NeedsSignIn) => return failure_reply(DriveStreamFailure::NeedsSignIn),
-        Err(ReadRefusal::Failed(reply)) => return reply.into_response(),
+        Err(refusal) => return refusal_reply(refusal).into_response(),
     };
-    match reader.media(&source.file_id, range.as_ref()).await {
+    match reader.media(&source.file_id, range).await {
         Ok(media) => media_reply(media),
         Err(error) => {
-            readers.note_refusal(source.scope, &error);
+            readers.note_refusal(source.scope, &error).await;
             log_stream_refused(&error);
-            refusal_reply(&error)
+            drive_refusal_reply(&error, source.scope)
         }
     }
-}
-
-/// `None` for a header that is no single byte range.
-fn requested_range(value: &HeaderValue) -> Option<ByteRange> {
-    value
-        .to_str()
-        .ok()
-        .and_then(|text| ByteRange::parse(text).ok())
 }
 
 fn media_reply(media: DriveMedia) -> Response {
     let mut response = Response::builder()
         .header(ACCEPT_RANGES, "bytes")
         // Each ticket ends; a cached reply would outlive it.
-        .header(CACHE_CONTROL, "no-store");
+        .header(CACHE_CONTROL, "no-store")
+        // The type is Drive's, served on the server's origin; the webview must not guess another.
+        .header(X_CONTENT_TYPE_OPTIONS, "nosniff");
     response = match media.extent() {
         MediaExtent::Whole => response.status(StatusCode::OK),
         MediaExtent::Partial { content_range } => response
@@ -142,11 +140,15 @@ fn media_reply(media: DriveMedia) -> Response {
         .unwrap_or_else(|_error| StatusCode::BAD_GATEWAY.into_response())
 }
 
-fn refusal_reply(error: &DriveError) -> Response {
-    if matches!(error, DriveError::RangeNotSatisfiable) {
-        return StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+fn drive_refusal_reply(error: &DriveError, scope: DriveReadScope) -> Response {
+    if let DriveError::RangeNotSatisfiable { content_range } = error {
+        let mut reply = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+        if let Some(value) = content_range.as_deref().and_then(|text| text.parse().ok()) {
+            reply.headers_mut().insert(CONTENT_RANGE, value);
+        }
+        return reply;
     }
-    match stream_failure(error) {
+    match stream_failure(error, scope) {
         Ok(failure) => failure_reply(failure),
         Err(reply) => reply.into_response(),
     }
@@ -164,6 +166,7 @@ fn failure_reply(failure: DriveStreamFailure) -> Response {
         DriveStreamFailure::Refused => {
             ApiError::new(ErrorCode::Forbidden, "Drive refused access to this file.")
         }
+        DriveStreamFailure::Empty => ApiError::new(ErrorCode::NotFound, "The Drive file is empty."),
     };
     reply.into_response()
 }

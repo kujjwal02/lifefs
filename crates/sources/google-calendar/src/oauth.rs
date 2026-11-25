@@ -91,6 +91,23 @@ impl OAuthClient {
         Ok(token.access_token().clone())
     }
 
+    /// A fresh access token with every scope of the grant, and the scopes Google's reply lists.
+    /// Crate-only for the reason [`Self::access_token`] is.
+    ///
+    /// # Errors
+    /// As [`Self::access_token`].
+    pub(crate) async fn access_token_with_scopes(
+        &self,
+        refresh_token: &RefreshToken,
+    ) -> Result<(AccessToken, Vec<String>), SourceError> {
+        let token = self.refreshed(refresh_token, None).await?;
+        let granted_scopes = token
+            .scopes()
+            .map(|scopes| scopes.iter().map(|scope| scope.to_string()).collect())
+            .unwrap_or_default();
+        Ok((token.access_token().clone(), granted_scopes))
+    }
+
     /// A fresh access token that opens `scope` only, however wide the grant is. A grant
     /// without `scope` is [`SourceError::NeedsAuth`] with [`AuthProblem::MissingScope`].
     ///

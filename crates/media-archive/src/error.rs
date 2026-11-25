@@ -27,7 +27,11 @@ pub enum DriveError {
     Trashed,
     /// Drive holds no byte at the start of the requested range: the range starts past the end.
     #[error("the requested byte range starts past the end of the Google Drive file")]
-    RangeNotSatisfiable,
+    RangeNotSatisfiable {
+        /// Drive's `Content-Range` (`bytes */<size>`), for the 416 the stream route sends on.
+        /// Absent when Drive sent none.
+        content_range: Option<String>,
+    },
     /// Drive sent an id, a SHA-256 or a header that is no valid one; nothing is built from it.
     #[error("Google Drive sent a {field} that is not valid")]
     MalformedReply { field: &'static str },
@@ -46,7 +50,7 @@ impl DriveError {
             Self::QuotaExceeded => "drive.quota_exceeded",
             Self::NotFound { .. } => "drive.not_found",
             Self::Trashed => "drive.trashed",
-            Self::RangeNotSatisfiable => "drive.range_not_satisfiable",
+            Self::RangeNotSatisfiable { .. } => "drive.range_not_satisfiable",
             Self::MalformedReply { .. } => "drive.malformed_reply",
             Self::Other { .. } => "drive.other",
         }

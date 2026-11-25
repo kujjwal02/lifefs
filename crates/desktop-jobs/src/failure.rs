@@ -177,7 +177,7 @@ fn archive_outcome(error: &ArchiveError) -> RunOutcome {
             DriveError::QuotaExceeded
             | DriveError::NotFound { .. }
             | DriveError::Trashed
-            | DriveError::RangeNotSatisfiable
+            | DriveError::RangeNotSatisfiable { .. }
             | DriveError::MalformedReply { .. }
             | DriveError::Other { .. },
         ) => RunOutcome::ForGood(JobFailure::Refused),

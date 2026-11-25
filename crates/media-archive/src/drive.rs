@@ -24,6 +24,19 @@ pub(crate) const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
 const RETRY_TIMES: usize = 5;
 const RETRY_MIN_DELAY: Duration = Duration::from_secs(1);
 const RETRY_MAX_DELAY: Duration = Duration::from_secs(32);
+/// A player's read is tried once more after a short wait. The player asks again on its own, so
+/// a long wait would only hold a seek.
+const PLAYBACK_RETRY_TIMES: usize = 1;
+const PLAYBACK_RETRY_DELAY: Duration = Duration::from_millis(500);
+
+/// How long a request waits out a fault that clears by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Retries {
+    /// An archive, restore or erase job: about a minute in all.
+    Job,
+    /// A player's ranged read: one quick try more.
+    Playback,
+}
 
 /// One signed-in account's Drive, with one short-lived access token at a time. `Debug` hides
 /// the token.
@@ -31,7 +44,31 @@ pub struct DriveClient {
     pub(crate) http: reqwest::Client,
     access_token: RwLock<AccessToken>,
     token_source: Arc<dyn AccessTokenSource>,
-    pub(crate) root_folder: String,
+    pub(crate) root: ArchiveRoot,
+}
+
+/// The archive's top folder in My Drive, which only a client that writes the archive needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ArchiveRoot {
+    /// The setting `drive.root_folder`.
+    Folder(String),
+    /// A client that only reads files by id or under a known folder, as the stream route does.
+    ReadOnly,
+}
+
+impl ArchiveRoot {
+    /// The folder name.
+    ///
+    /// # Errors
+    /// [`DriveError::Other`] for a read-only client, which has no archive folder.
+    pub(crate) fn folder_name(&self) -> Result<&str, DriveError> {
+        match self {
+            Self::Folder(name) => Ok(name),
+            Self::ReadOnly => Err(DriveError::Other {
+                message: "a read-only Drive client has no archive folder".to_owned(),
+            }),
+        }
+    }
 }
 
 /// A new access token on its way, from [`AccessTokenSource::renew`].
@@ -87,6 +124,28 @@ impl DriveClient {
                 message: "drive.root_folder must not be blank".to_owned(),
             });
         }
+        Self::build(access_token, ArchiveRoot::Folder(root_folder), token_source)
+    }
+
+    /// A client that reads Drive files and never writes, so it needs no `drive.root_folder`.
+    ///
+    /// # Errors
+    /// As [`Self::with_access_token`], less the root folder check.
+    pub fn for_reading(
+        access_token: String,
+        token_source: Arc<dyn AccessTokenSource>,
+    ) -> Result<Self, DriveError> {
+        if access_token.trim().is_empty() {
+            return Err(DriveError::AccessTokenExpired);
+        }
+        Self::build(access_token, ArchiveRoot::ReadOnly, token_source)
+    }
+
+    fn build(
+        access_token: String,
+        root: ArchiveRoot,
+        token_source: Arc<dyn AccessTokenSource>,
+    ) -> Result<Self, DriveError> {
         let http = reqwest::Client::builder()
             // Drive answers each call directly. A redirect would carry the bearer token.
             .redirect(reqwest::redirect::Policy::none())
@@ -100,7 +159,7 @@ impl DriveClient {
             http,
             access_token: RwLock::new(AccessToken::new(access_token)),
             token_source,
-            root_folder,
+            root,
         })
     }
 
@@ -113,10 +172,20 @@ impl DriveClient {
         what: &'static str,
         request: impl Fn(&reqwest::Client) -> RequestBuilder,
     ) -> Result<Response, DriveError> {
-        match self.send(what, &request).await {
+        self.call_with(what, Retries::Job, request).await
+    }
+
+    /// [`Self::call`] with the retries of `retries`.
+    pub(crate) async fn call_with(
+        &self,
+        what: &'static str,
+        retries: Retries,
+        request: impl Fn(&reqwest::Client) -> RequestBuilder,
+    ) -> Result<Response, DriveError> {
+        match self.send(what, retries, &request).await {
             Err(DriveError::AccessTokenExpired) => {
                 self.renew_token().await?;
-                self.send(what, &request).await
+                self.send(what, retries, &request).await
             }
             sent => sent,
         }
@@ -125,6 +194,7 @@ impl DriveClient {
     async fn send(
         &self,
         what: &'static str,
+        retries: Retries,
         request: &impl Fn(&reqwest::Client) -> RequestBuilder,
     ) -> Result<Response, DriveError> {
         let send = || async {
@@ -140,7 +210,14 @@ impl DriveClient {
                 .map_err(network_error)?;
             accepted(response, what).await
         };
-        send.retry(retry_policy())
+        let policy = match retries {
+            Retries::Job => retry_policy(),
+            Retries::Playback => ExponentialBuilder::default()
+                .with_min_delay(PLAYBACK_RETRY_DELAY)
+                .with_max_delay(PLAYBACK_RETRY_DELAY)
+                .with_max_times(PLAYBACK_RETRY_TIMES),
+        };
+        send.retry(policy)
             .when(is_transient)
             .notify(log_retry)
             .await
@@ -165,7 +242,7 @@ impl std::fmt::Debug for DriveClient {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("DriveClient")
-            .field("root_folder", &self.root_folder)
+            .field("root", &self.root)
             .finish_non_exhaustive()
     }
 }
@@ -187,7 +264,7 @@ pub(crate) fn is_transient(error: &DriveError) -> bool {
         | DriveError::QuotaExceeded
         | DriveError::NotFound { .. }
         | DriveError::Trashed
-        | DriveError::RangeNotSatisfiable
+        | DriveError::RangeNotSatisfiable { .. }
         | DriveError::MalformedReply { .. }
         | DriveError::Other { .. } => false,
     }
@@ -216,6 +293,14 @@ pub(crate) async fn accepted(
 /// The [`DriveError`] for a reply that is not a success.
 pub(crate) async fn refusal(response: Response, what: &'static str) -> DriveError {
     let status = response.status();
+    if status == StatusCode::RANGE_NOT_SATISFIABLE {
+        let content_range = response
+            .headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        return DriveError::RangeNotSatisfiable { content_range };
+    }
     let reason = response
         .json::<ErrorBody>()
         .await
@@ -225,7 +310,6 @@ pub(crate) async fn refusal(response: Response, what: &'static str) -> DriveErro
         .unwrap_or_default();
     match (status, reason.as_str()) {
         (StatusCode::NOT_FOUND, _) => DriveError::NotFound { what },
-        (StatusCode::RANGE_NOT_SATISFIABLE, _) => DriveError::RangeNotSatisfiable,
         // `call` renews the token once and sends again.
         (StatusCode::UNAUTHORIZED, _) => DriveError::AccessTokenExpired,
         (StatusCode::FORBIDDEN, "insufficientPermissions" | "insufficientFilePermissions") => {

@@ -270,7 +270,10 @@ fn app_state(
         )),
         speaker_store: meetings.clone(),
         drive_tokens: Arc::default(),
-        drive_stream: Arc::new(crate::drive_stream::DriveStream::new(settings.clone())),
+        drive_stream: Arc::new(crate::drive_stream::DriveStream::new(
+            settings.clone(),
+            store.clone(),
+        )),
     })
 }
 

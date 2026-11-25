@@ -19,13 +19,8 @@ use tokio::sync::mpsc;
 use url::Url;
 
 use crate::oauth::OAuthClient;
+use crate::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
 
-const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
-/// Only the files lifefs made: the call media archive.
-const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
-/// Read access to all of Drive, so the app can play recordings another app uploaded, such as
-/// meeting-capture's. `drive.file` cannot see files lifefs did not make.
-const DRIVE_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
 const IDENTITY_SCOPES: [&str; 2] = ["openid", "email"];
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
@@ -34,6 +29,15 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
 pub struct SignedIn {
     pub account: String,
     pub refresh_token: String,
+    /// Every scope Google granted, as its reply listed them. The owner may untick some.
+    pub granted_scopes: Vec<String>,
+}
+
+/// The account a refresh token belongs to, and the scopes its grant holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantOwner {
+    pub account: String,
+    pub granted_scopes: Vec<String>,
 }
 
 impl std::fmt::Debug for SignedIn {
@@ -57,8 +61,8 @@ impl GoogleGrant {
     /// Every scope the sign-in asks for, beside the identity scopes.
     const fn scopes(self) -> &'static [&'static str] {
         match self {
-            Self::Calendar => &[CALENDAR_SCOPE],
-            Self::Drive => &[DRIVE_FILE_SCOPE, DRIVE_READONLY_SCOPE],
+            Self::Calendar => &[CALENDAR_EVENTS_READONLY],
+            Self::Drive => &[DRIVE_FILE, DRIVE_READONLY],
         }
     }
 
@@ -67,8 +71,8 @@ impl GoogleGrant {
     /// sign-in.
     const fn required_scope(self) -> &'static str {
         match self {
-            Self::Calendar => CALENDAR_SCOPE,
-            Self::Drive => DRIVE_FILE_SCOPE,
+            Self::Calendar => CALENDAR_EVENTS_READONLY,
+            Self::Drive => DRIVE_FILE,
         }
     }
 }
@@ -151,11 +155,13 @@ pub async fn sign_in(
         .await
         .map_err(|error| SignInError::TokenRequest(error.to_string()))?;
     // Google's consent screen lets the user untick the box and still sign in.
-    let is_granted = token.scopes().is_some_and(|scopes| {
-        scopes
-            .iter()
-            .any(|scope| scope.as_str() == grant.required_scope())
-    });
+    let granted_scopes: Vec<String> = token
+        .scopes()
+        .map(|scopes| scopes.iter().map(|scope| scope.to_string()).collect())
+        .unwrap_or_default();
+    let is_granted = granted_scopes
+        .iter()
+        .any(|scope| scope == grant.required_scope());
     if !is_granted {
         return Err(SignInError::NotGranted(grant));
     }
@@ -168,22 +174,30 @@ pub async fn sign_in(
     Ok(SignedIn {
         account,
         refresh_token,
+        granted_scopes,
     })
 }
 
-/// The email of the account a refresh token belongs to: one refresh, then the userinfo read
-/// that a browser sign-in uses. A token imported from another app on the same OAuth client is
-/// checked this way before it is stored.
+/// The account a refresh token belongs to and the scopes of its grant: one refresh, whose reply
+/// lists the scopes, then the userinfo read that a browser sign-in uses. A token imported from
+/// another app on the same OAuth client is checked this way before it is stored.
 ///
 /// # Errors
 /// [`SignInError::RefreshRefused`] when the refresh fails, [`SignInError::UserInfo`] when the
 /// email cannot be read, such as for a token granted without the `email` scope.
-pub async fn account_of(client: &OAuthClient, refresh_token: &str) -> Result<String, SignInError> {
-    let access_token = client
-        .access_token(&RefreshToken::new(refresh_token.to_owned()))
+pub async fn account_of(
+    client: &OAuthClient,
+    refresh_token: &str,
+) -> Result<GrantOwner, SignInError> {
+    let (access_token, granted_scopes) = client
+        .access_token_with_scopes(&RefreshToken::new(refresh_token.to_owned()))
         .await
         .map_err(SignInError::RefreshRefused)?;
-    account_email(client, access_token.secret()).await
+    let account = account_email(client, access_token.secret()).await?;
+    Ok(GrantOwner {
+        account,
+        granted_scopes,
+    })
 }
 
 #[derive(Deserialize)]

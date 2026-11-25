@@ -11,6 +11,7 @@ mod tickets;
 
 use std::sync::Arc;
 
+use lifefs_core::MeetingId;
 use lifefs_settings::SettingsService;
 use lifefs_store::Store;
 use utoipa_axum::router::OpenApiRouter;
@@ -18,6 +19,7 @@ use utoipa_axum::routes;
 
 use crate::access::{ApiRoute, DriveRoute};
 use crate::app::{AppState, guarded};
+use crate::media::MediaStore;
 
 pub use readers::DriveReadScope;
 
@@ -53,10 +55,15 @@ pub fn routes() -> OpenApiRouter<AppState> {
 
 impl DriveStream {
     #[must_use]
-    pub fn new(secrets: Arc<SettingsService<Store>>) -> Self {
+    pub fn new(secrets: Arc<SettingsService<Store>>, media: Arc<dyn MediaStore>) -> Self {
         Self {
             tickets: StreamTickets::default(),
-            readers: DriveReaders::new(secrets),
+            readers: DriveReaders::new(secrets, media),
         }
+    }
+
+    /// Ends the stream of every file of a deleted meeting.
+    pub fn revoke_meeting(&self, meeting: MeetingId) {
+        self.tickets.revoke_meeting(meeting);
     }
 }

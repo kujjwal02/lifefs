@@ -34,5 +34,5 @@ pub use lock::ArchiveLock;
 pub use purge_record::PurgeRecord;
 pub use receipt::{ArchiveReceipt, ArchivedFile};
 pub use restore::restore_call;
-pub use stream::{ByteRange, DriveMedia, MediaExtent};
+pub use stream::{DriveMedia, MediaExtent, RequestedRange};
 pub use verify::{rebuild_receipt, verify_call};

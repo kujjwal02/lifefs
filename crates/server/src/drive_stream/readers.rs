@@ -1,27 +1,31 @@
-//! The Drive clients the stream route reads with, one per token scope. Each token is narrowed to
-//! the files it must read: `drive.file` for the archive lifefs uploaded, `drive.readonly` only
-//! for meeting-capture's uploads, which `drive.file` cannot open. The archive step's own token
-//! (`POST /google/drive/token`) stays `drive.file`.
+//! The Drive clients the stream route reads with, one per token scope, and the stream access
+//! Settings shows. Each token is narrowed to the files it must read: `drive.file` for the archive
+//! lifefs uploaded, `drive.readonly` only for meeting-capture's uploads, which `drive.file`
+//! cannot open. The archive step's own token (`POST /google/drive/token`) stays `drive.file`.
 //!
 //! A client keeps its access token until Drive refuses it, then asks [`GrantTokens`] for a new
 //! one once. So a seek costs no token request. The cache holds at most one client per scope and
-//! replaces nothing: a refused token is renewed inside the client.
+//! replaces nothing: a refused token is renewed inside the client. Each token request moves the
+//! Drive connection through the same writer as the archive's token route, so a grant Google
+//! refuses shows in Settings as "Reconnect Google Drive".
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use lifefs_core::AuthProblem;
 use lifefs_media_archive::{AccessTokenSource, DriveClient, DriveError, TokenRenewal};
-use lifefs_settings::SettingsService;
-use lifefs_source_sdk::SourceError;
+use lifefs_settings::{SecretKind, Settings, SettingsService};
+use lifefs_source_google_calendar::scopes::{DRIVE_FILE, DRIVE_READONLY};
 use lifefs_store::Store;
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::api_error::{ApiError, ErrorCode};
-use crate::routes::drive_token::{DRIVE_FILE_SCOPE, drive_grant, google_client};
-
-/// Reads every file in the owner's Drive, never writes.
-const DRIVE_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
+use crate::call_port::call_failure;
+use crate::media::MediaStore;
+use crate::routes::drive_token::{
+    DriveGrant, TokenRefusal, auth_lost, drive_grant, google_client, record, recorded_token,
+};
 
 /// The token scope that reads one streamed file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -35,21 +39,21 @@ pub enum DriveReadScope {
 impl DriveReadScope {
     const fn url(self) -> &'static str {
         match self {
-            Self::ArchiveFiles => DRIVE_FILE_SCOPE,
-            Self::AnyFile => DRIVE_READONLY_SCOPE,
+            Self::ArchiveFiles => DRIVE_FILE,
+            Self::AnyFile => DRIVE_READONLY,
         }
     }
 }
 
-/// Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the last
-/// `drive.readonly` token request since the server started.
+/// Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the scopes
+/// the Drive sign-in recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DriveStreamAccess {
-    /// No `drive.readonly` token was asked for since the server started.
-    Unchecked,
+    /// The Drive sign-in granted `drive.readonly`.
     Granted,
-    /// The grant lacks `drive.readonly`, or Google refused it: the owner signs in to Drive again.
+    /// No Drive sign-in recorded `drive.readonly`: the grant predates the scope, the owner
+    /// unticked it, or Drive uses a calendar grant. The owner signs in to Drive again.
     NeedsSignIn,
 }
 
@@ -57,64 +61,74 @@ pub enum DriveStreamAccess {
 pub enum ReadRefusal {
     /// Only a new Drive sign-in fixes the grant.
     NeedsSignIn,
-    /// The settings, the OAuth client or Google's token endpoint failed; the reply says which.
-    Failed(ApiError),
+    /// The settings, the store, the OAuth client or Google's token endpoint failed. `cause` is
+    /// the `error.kind` a log line names; `reply` says which to the caller.
+    Failed {
+        cause: &'static str,
+        reply: ApiError,
+    },
 }
 
-/// The token requests of one scope, and the access state they move.
+impl ReadRefusal {
+    const fn failed(cause: &'static str) -> impl FnOnce(ApiError) -> Self {
+        move |reply| Self::Failed { cause, reply }
+    }
+}
+
+async fn read_settings(secrets: &SettingsService<Store>) -> Result<Settings, ReadRefusal> {
+    secrets
+        .settings()
+        .await
+        .map_err(|_error| ReadRefusal::Failed {
+            cause: "drive_stream.settings_unreadable",
+            reply: ApiError::new(ErrorCode::Internal, "The settings could not be read."),
+        })
+}
+
+async fn read_grant(secrets: &SettingsService<Store>) -> Result<DriveGrant, ReadRefusal> {
+    let settings = read_settings(secrets).await?;
+    drive_grant(secrets, &settings)
+        .await
+        .map_err(ReadRefusal::failed("drive_stream.grant_unreadable"))
+}
+
+/// The token requests of one scope.
 struct GrantTokens {
     secrets: Arc<SettingsService<Store>>,
+    media: Arc<dyn MediaStore>,
     scope: DriveReadScope,
-    access: Arc<RwLock<DriveStreamAccess>>,
 }
 
 impl GrantTokens {
     /// A new access token narrowed to the scope. The token passes through memory only.
     async fn token(&self) -> Result<String, ReadRefusal> {
-        let settings = self.secrets.settings().await.map_err(|_error| {
-            ReadRefusal::Failed(ApiError::new(
-                ErrorCode::Internal,
-                "The settings could not be read.",
-            ))
-        })?;
+        let settings = read_settings(&self.secrets).await?;
         let grant = drive_grant(&self.secrets, &settings)
             .await
-            .map_err(ReadRefusal::Failed)?;
-        let Some(refresh_token) = grant.refresh_token else {
-            self.record(DriveStreamAccess::NeedsSignIn);
+            .map_err(ReadRefusal::failed("drive_stream.grant_unreadable"))?;
+        let account = grant.account.as_deref();
+        let media = self.media.as_ref();
+        let Some(stored) = grant.stored else {
+            record(media, account, auth_lost(AuthProblem::NotSignedIn)).await;
             return Err(ReadRefusal::NeedsSignIn);
         };
         let client = google_client(&self.secrets, settings.google.client_id)
             .await
-            .map_err(ReadRefusal::Failed)?;
-        match client
-            .narrowed_access_token(refresh_token.expose(), self.scope.url())
-            .await
-        {
-            Ok(token) => {
-                self.record(DriveStreamAccess::Granted);
-                Ok(token.access_token.secret().clone())
-            }
-            Err(SourceError::NeedsAuth { .. }) => {
+            .map_err(ReadRefusal::failed("drive_stream.oauth_client"))?;
+        let scope = self.scope.url();
+        match recorded_token(media, account, &client, &stored.refresh_token, scope).await {
+            Ok(token) => Ok(token.access_token.secret().clone()),
+            Err(TokenRefusal::NeedsAuth(_problem)) => {
                 log_grant_refused();
-                self.record(DriveStreamAccess::NeedsSignIn);
                 Err(ReadRefusal::NeedsSignIn)
             }
-            // The detail can quote Google's reply, so it stays out of the message.
-            Err(SourceError::Fault { .. } | SourceError::CursorExpired) => {
-                Err(ReadRefusal::Failed(ApiError::new(
+            Err(TokenRefusal::Unreachable) => Err(ReadRefusal::Failed {
+                cause: "drive_stream.token_endpoint",
+                reply: ApiError::new(
                     ErrorCode::Unavailable,
                     "Google's token endpoint cannot be reached.",
-                )))
-            }
-        }
-    }
-
-    /// Only the `drive.readonly` outcome is the stream access Settings shows; the archive scope
-    /// has the Drive connection of `GET /google/drive/connection`.
-    fn record(&self, access: DriveStreamAccess) {
-        if self.scope == DriveReadScope::AnyFile {
-            *self.access.write().unwrap_or_else(PoisonError::into_inner) = access;
+                ),
+            }),
         }
     }
 }
@@ -124,9 +138,13 @@ impl AccessTokenSource for GrantTokens {
         Box::pin(async move {
             self.token().await.map_err(|refusal| match refusal {
                 ReadRefusal::NeedsSignIn => DriveError::SignInAgain,
-                ReadRefusal::Failed(_reply) => DriveError::Network {
-                    message: "no new Drive access token could be had".to_owned(),
-                },
+                // The player only learns that Drive gave no bytes; the log names the cause.
+                ReadRefusal::Failed { cause, .. } => {
+                    log_renewal_failed(cause);
+                    DriveError::Network {
+                        message: "no new Drive access token could be had".to_owned(),
+                    }
+                }
             })
         })
     }
@@ -139,37 +157,69 @@ fn log_grant_refused() {
     );
 }
 
+fn log_renewal_failed(cause: &'static str) {
+    tracing::warn!(
+        error.kind = cause,
+        "a Drive access token for streaming could not be renewed"
+    );
+}
+
 /// The stream route's Drive clients and the stream access state.
 pub struct DriveReaders {
     secrets: Arc<SettingsService<Store>>,
+    media: Arc<dyn MediaStore>,
     clients: Mutex<HashMap<DriveReadScope, Arc<DriveClient>>>,
-    access: Arc<RwLock<DriveStreamAccess>>,
 }
 
 impl DriveReaders {
     #[must_use]
-    pub fn new(secrets: Arc<SettingsService<Store>>) -> Self {
+    pub fn new(secrets: Arc<SettingsService<Store>>, media: Arc<dyn MediaStore>) -> Self {
         Self {
             secrets,
+            media,
             clients: Mutex::default(),
-            access: Arc::new(RwLock::new(DriveStreamAccess::Unchecked)),
         }
     }
 
-    #[must_use]
-    pub fn access(&self) -> DriveStreamAccess {
-        *self.access.read().unwrap_or_else(PoisonError::into_inner)
+    /// Whether the stored grant can stream meeting-capture's uploads, from the scopes its Drive
+    /// sign-in recorded. No Google request.
+    pub async fn access(&self) -> Result<DriveStreamAccess, ReadRefusal> {
+        let grant = read_grant(&self.secrets).await?;
+        let (Some(account), Some(stored)) = (grant.account, grant.stored) else {
+            return Ok(DriveStreamAccess::NeedsSignIn);
+        };
+        // Only a Drive sign-in records scopes; a calendar grant never asks for drive.readonly.
+        if stored.kind != SecretKind::DriveRefreshToken {
+            return Ok(DriveStreamAccess::NeedsSignIn);
+        }
+        let scopes = self
+            .media
+            .drive_grant_scopes(&account)
+            .await
+            .map_err(|error| ReadRefusal::Failed {
+                cause: "drive_stream.scopes_unreadable",
+                reply: call_failure(error),
+            })?;
+        let is_granted = scopes.is_some_and(|scopes| scopes.iter().any(|s| s == DRIVE_READONLY));
+        Ok(if is_granted {
+            DriveStreamAccess::Granted
+        } else {
+            DriveStreamAccess::NeedsSignIn
+        })
     }
 
-    /// Notes a Drive refusal that only a new sign-in fixes.
-    pub fn note_refusal(&self, scope: DriveReadScope, error: &DriveError) {
-        let is_sign_in_needed = matches!(
-            error,
-            DriveError::SignInAgain | DriveError::AccessTokenExpired
-        );
-        if is_sign_in_needed && scope == DriveReadScope::AnyFile {
-            *self.access.write().unwrap_or_else(PoisonError::into_inner) =
-                DriveStreamAccess::NeedsSignIn;
+    /// Records a Drive refusal that only a new sign-in fixes. Only the archive scope's refusal
+    /// is the grant's: a `drive.readonly` token that Drive refuses for one file is that file's
+    /// permission, not the grant.
+    pub async fn note_refusal(&self, scope: DriveReadScope, error: &DriveError) {
+        let is_scope_missing = matches!(error, DriveError::SignInAgain);
+        if !is_scope_missing || scope != DriveReadScope::ArchiveFiles {
+            return;
+        }
+        // The refusal reply goes out either way; an unread grant only skips the Settings state.
+        if let Ok(grant) = read_grant(&self.secrets).await {
+            let lost = auth_lost(AuthProblem::MissingScope);
+            record(self.media.as_ref(), grant.account.as_deref(), lost).await;
         }
     }
 
@@ -181,30 +231,16 @@ impl DriveReaders {
         }
         let tokens = Arc::new(GrantTokens {
             secrets: Arc::clone(&self.secrets),
+            media: Arc::clone(&self.media),
             scope,
-            access: Arc::clone(&self.access),
         });
         let access_token = tokens.token().await?;
-        let root_folder = self
-            .secrets
-            .settings()
-            .await
-            .map_err(|_error| {
-                ReadRefusal::Failed(ApiError::new(
-                    ErrorCode::Internal,
-                    "The settings could not be read.",
-                ))
-            })?
-            .drive
-            .root_folder;
-        let client = DriveClient::with_access_token(access_token, root_folder, tokens).map_err(
-            |_error| {
-                ReadRefusal::Failed(ApiError::new(
-                    ErrorCode::Internal,
-                    "The Drive client could not be set up.",
-                ))
-            },
-        )?;
+        let client = DriveClient::for_reading(access_token, tokens).map_err(|_error| {
+            ReadRefusal::Failed {
+                cause: "drive_stream.client_setup",
+                reply: ApiError::new(ErrorCode::Internal, "The Drive client could not be set up."),
+            }
+        })?;
         let client = Arc::new(client);
         self.clients
             .lock()

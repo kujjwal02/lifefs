@@ -90,7 +90,8 @@ struct FileList {
 impl DriveClient {
     /// The archive's root folder `<root_folder>` in My Drive, when it exists.
     pub(crate) async fn archive_root(&self) -> Result<Option<DriveFileId>, DriveError> {
-        self.find_folder(&self.root_folder, ROOT_FOLDER_ID).await
+        self.find_folder(self.root.folder_name()?, ROOT_FOLDER_ID)
+            .await
     }
 
     /// Finds `<root_folder>/<call_folder_name>` in My Drive, creating what is missing.
@@ -99,7 +100,7 @@ impl DriveClient {
         call_folder_name: &str,
     ) -> Result<DriveFileId, DriveError> {
         let root = self
-            .find_or_make_folder(&self.root_folder, ROOT_FOLDER_ID)
+            .find_or_make_folder(self.root.folder_name()?, ROOT_FOLDER_ID)
             .await?;
         self.ensure_folder(call_folder_name, &root).await
     }

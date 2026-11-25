@@ -1,4 +1,7 @@
-//! The bytes of a file one response carries, from the request's `Range` header.
+//! The bytes of a file one response carries, from the request's `Range` header. The header is
+//! parsed by [`RequestedRange::of_header`], the one parser the server's Drive stream uses too.
+
+use lifefs_media_archive::RequestedRange;
 
 use super::MediaRequestError;
 
@@ -24,22 +27,6 @@ pub enum ByteRange {
     Part { first: u64, last: u64 },
 }
 
-/// One side of a `first-last` pair.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Offset {
-    Absent,
-    At(u64),
-}
-
-/// One `bytes=` range as the header states it, before the file's length is known.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RangeSpec {
-    /// `bytes=a-b` or `bytes=a-`.
-    From { first: u64, last: Option<u64> },
-    /// `bytes=-n`: the last n bytes.
-    Suffix { suffix_bytes: u64 },
-}
-
 /// The bytes to send for a `Range` header value on a file of `file_bytes`.
 ///
 /// A header that is not one `bytes=` range (several ranges, another unit, `5-3`, text that is
@@ -62,7 +49,7 @@ pub fn byte_range(
     file_bytes: u64,
     reply: Reply,
 ) -> Result<ByteRange, MediaRequestError> {
-    let Some(spec) = header.and_then(range_spec) else {
+    let Some(spec) = header.and_then(RequestedRange::of_header) else {
         return match reply {
             Reply::Headers => Ok(ByteRange::Whole),
             Reply::Body if file_bytes <= PART_CAP_BYTES => Ok(ByteRange::Whole),
@@ -73,13 +60,13 @@ pub fn byte_range(
         .checked_sub(1)
         .ok_or(MediaRequestError::RangeNotSatisfiable)?;
     let (first, last) = match spec {
-        RangeSpec::Suffix { suffix_bytes: 0 } => {
+        RequestedRange::Suffix { suffix_bytes: 0 } => {
             return Err(MediaRequestError::RangeNotSatisfiable);
         }
-        RangeSpec::Suffix { suffix_bytes } => {
+        RequestedRange::Suffix { suffix_bytes } => {
             (file_bytes.saturating_sub(suffix_bytes), last_in_file)
         }
-        RangeSpec::From { first, last } => (
+        RequestedRange::From { first, last } => (
             first,
             last.map_or(last_in_file, |last| last.min(last_in_file)),
         ),
@@ -91,36 +78,4 @@ pub fn byte_range(
         first,
         last: last.min(first.saturating_add(PART_CAP_BYTES - 1)),
     })
-}
-
-/// The one range of a `bytes=` header, or `None` for a header this module ignores.
-fn range_spec(header: &str) -> Option<RangeSpec> {
-    let (unit, ranges) = header.trim().split_once('=')?;
-    if !unit.trim().eq_ignore_ascii_case("bytes") {
-        return None;
-    }
-    let (first_text, last_text) = ranges.split_once('-')?;
-    match (offset(first_text)?, offset(last_text)?) {
-        (Offset::Absent, Offset::Absent) => None,
-        (Offset::Absent, Offset::At(suffix_bytes)) => Some(RangeSpec::Suffix { suffix_bytes }),
-        (Offset::At(first), Offset::At(last)) if last < first => None,
-        (Offset::At(first), Offset::At(last)) => Some(RangeSpec::From {
-            first,
-            last: Some(last),
-        }),
-        (Offset::At(first), Offset::Absent) => Some(RangeSpec::From { first, last: None }),
-    }
-}
-
-/// One side of a range, or `None` for text that is not digits. `u64::from_str` alone would
-/// accept a `+` sign, and a second range (`0-1,5-6`) fails here on its comma.
-fn offset(text: &str) -> Option<Offset> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Some(Offset::Absent);
-    }
-    if !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok().map(Offset::At)
 }

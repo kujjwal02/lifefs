@@ -1,7 +1,8 @@
 //! `POST /meetings/{meeting_id}/media/{file}/ticket`, its renewal, and
 //! `GET /google/drive/stream-access`. The main window asks a ticket before it points a `<video>`
 //! at the stream route. The issue checks that Drive gives the file to the server's token, so a
-//! file the player cannot stream shows its fallback at once, with the reason.
+//! file the player cannot stream shows its fallback at once, with the reason. A renewal checks
+//! again that the meeting holds the file, so a deleted meeting's ticket ends.
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -11,15 +12,16 @@ use axum::http::header::CACHE_CONTROL;
 use axum::response::{IntoResponse as _, Response};
 use jiff::Timestamp;
 use lifefs_core::{DriveFileId, MediaPath, MeetingId};
-use lifefs_media_archive::{ByteRange, DriveClient, DriveError};
+use lifefs_media_archive::{DriveClient, DriveError, RequestedRange};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::DriveReadScope;
 use super::locate::{DriveCopy, drive_copy};
 use super::readers::{DriveStreamAccess, ReadRefusal};
 use super::tickets::{DriveSource, TicketBinding};
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, path_refused};
 use crate::app::AppState;
 
 /// The meeting file a ticket or a stream names. `file` is the file's path in the call folder,
@@ -48,15 +50,10 @@ impl MeetingFileKey {
     }
 }
 
-pub fn binding_of(
+fn binding_of(
     path: Result<Path<MeetingFileKey>, PathRejection>,
 ) -> Result<TicketBinding, ApiError> {
-    let Path(key) = path.map_err(|_rejection| {
-        ApiError::new(
-            ErrorCode::InvalidParams,
-            "meeting_id must be a UUID and file a path segment.",
-        )
-    })?;
+    let Path(key) = path.map_err(|rejection| path_refused(&rejection))?;
     key.binding()
 }
 
@@ -70,6 +67,8 @@ pub enum DriveStreamFailure {
     NotFound,
     /// Drive refused the server's token for this file.
     Refused,
+    /// Drive holds the file, but it is empty: there is nothing to play.
+    Empty,
 }
 
 /// A stream ticket, or why the file cannot stream. No `Debug`: one variant holds a ticket.
@@ -77,10 +76,11 @@ pub enum DriveStreamFailure {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StreamTicketReply {
     Granted {
-        /// Opens this one file until `expires_at`. Never logged.
+        /// Opens this one file until `expires_at`. Never logged. The player puts it in the
+        /// stream URL's `ticket` query parameter.
         ticket: String,
         expires_at: Timestamp,
-        /// The stream route's path with the ticket, to append to the server's base URL.
+        /// The stream route's path, to append to the server's base URL. It holds no ticket.
         stream_path: String,
     },
     Unavailable {
@@ -124,16 +124,27 @@ pub async fn issue_stream_ticket(
     let binding = binding_of(path)?;
     let copy = drive_copy(&app, &binding).await?;
     let scope = copy.scope();
-    let reader = match app.drive_stream.readers.reader(scope).await {
+    let readers = &app.drive_stream.readers;
+    // The stored scopes answer for drive.readonly with no Google request, and a sign-in that
+    // dropped the scope shows here at once, before a cached client's token runs out.
+    if scope == DriveReadScope::AnyFile {
+        match readers.access().await {
+            Ok(DriveStreamAccess::Granted) => {}
+            Ok(DriveStreamAccess::NeedsSignIn) => {
+                return Ok(unavailable(DriveStreamFailure::NeedsSignIn));
+            }
+            Err(refusal) => return Err(refusal_reply(refusal)),
+        }
+    }
+    let reader = match readers.reader(scope).await {
         Ok(reader) => reader,
-        Err(ReadRefusal::NeedsSignIn) => return Ok(unavailable(DriveStreamFailure::NeedsSignIn)),
-        Err(ReadRefusal::Failed(reply)) => return Err(reply),
+        Err(refusal) => return refused_reader(refusal),
     };
     let file_id = match readable_file(&reader, copy).await {
         Ok(file_id) => file_id,
         Err(error) => {
-            app.drive_stream.readers.note_refusal(scope, &error);
-            return stream_failure(&error).map(unavailable);
+            readers.note_refusal(scope, &error).await;
+            return stream_failure(&error, scope).map(unavailable);
         }
     };
     let stream_path = stream_path(&binding);
@@ -143,11 +154,35 @@ pub async fn issue_stream_ticket(
         .issue(binding, DriveSource { file_id, scope }, Timestamp::now())
         .map_err(|_error| ApiError::new(ErrorCode::Internal, "No ticket could be made."))?;
     let reply = StreamTicketReply::Granted {
-        stream_path: format!("{stream_path}?ticket={}", ticket.expose()),
+        stream_path,
         ticket: ticket.expose().to_owned(),
         expires_at,
     };
     Ok(not_stored(reply))
+}
+
+fn refused_reader(refusal: ReadRefusal) -> Result<Response, ApiError> {
+    match refusal {
+        ReadRefusal::NeedsSignIn => Ok(unavailable(DriveStreamFailure::NeedsSignIn)),
+        ReadRefusal::Failed { .. } => Err(refusal_reply(refusal)),
+    }
+}
+
+/// The error reply of a refusal. Its cause is logged: the reply text is the same for several.
+pub fn refusal_reply(refusal: ReadRefusal) -> ApiError {
+    match refusal {
+        ReadRefusal::NeedsSignIn => ApiError::new(
+            ErrorCode::Forbidden,
+            "Drive needs a new sign-in to stream this file.",
+        ),
+        ReadRefusal::Failed { cause, reply } => {
+            tracing::warn!(
+                error.kind = cause,
+                "no Drive client could read for the stream"
+            );
+            reply
+        }
+    }
 }
 
 /// The Drive id of the copy, once Drive has shown it gives the server its bytes. An imported
@@ -155,8 +190,11 @@ pub async fn issue_stream_ticket(
 async fn readable_file(reader: &DriveClient, copy: DriveCopy) -> Result<DriveFileId, DriveError> {
     match copy {
         DriveCopy::Imported(file_id) => {
-            let first_byte = ByteRange::parse("bytes=0-0")?;
-            reader.media(&file_id, Some(&first_byte)).await?;
+            let first_byte = RequestedRange::From {
+                first: 0,
+                last: Some(0),
+            };
+            reader.media(&file_id, Some(first_byte)).await?;
             Ok(file_id)
         }
         DriveCopy::Archived { folder, file } => reader.archived_file(&folder, &file).await,
@@ -164,21 +202,27 @@ async fn readable_file(reader: &DriveClient, copy: DriveCopy) -> Result<DriveFil
 }
 
 /// The failure the player shows, or the error reply for a fault the owner cannot act on here.
-pub fn stream_failure(error: &DriveError) -> Result<DriveStreamFailure, ApiError> {
-    match error {
-        DriveError::SignInAgain | DriveError::AccessTokenExpired => {
-            Ok(DriveStreamFailure::NeedsSignIn)
+pub fn stream_failure(
+    error: &DriveError,
+    scope: DriveReadScope,
+) -> Result<DriveStreamFailure, ApiError> {
+    match (error, scope) {
+        (DriveError::SignInAgain, DriveReadScope::ArchiveFiles)
+        | (DriveError::AccessTokenExpired, _) => Ok(DriveStreamFailure::NeedsSignIn),
+        // The token holds drive.readonly, as its narrowing proved, so a refusal is this file's
+        // own permission: another account owns it and did not share it.
+        (DriveError::SignInAgain, DriveReadScope::AnyFile) => Ok(DriveStreamFailure::Refused),
+        (DriveError::NotFound { .. } | DriveError::Trashed, _) => Ok(DriveStreamFailure::NotFound),
+        // The issue's probe asks the first byte; an empty file has none.
+        (DriveError::RangeNotSatisfiable { .. }, _) => Ok(DriveStreamFailure::Empty),
+        (DriveError::QuotaExceeded | DriveError::Other { .. }, _) => {
+            Ok(DriveStreamFailure::Refused)
         }
-        // An empty file has no first byte to play.
-        DriveError::NotFound { .. } | DriveError::Trashed | DriveError::RangeNotSatisfiable => {
-            Ok(DriveStreamFailure::NotFound)
-        }
-        DriveError::QuotaExceeded | DriveError::Other { .. } => Ok(DriveStreamFailure::Refused),
-        DriveError::Network { .. } => Err(ApiError::new(
+        (DriveError::Network { .. }, _) => Err(ApiError::new(
             ErrorCode::Unavailable,
             "Google Drive cannot be reached.",
         )),
-        DriveError::MalformedReply { .. } => Err(ApiError::new(
+        (DriveError::MalformedReply { .. }, _) => Err(ApiError::new(
             ErrorCode::Internal,
             "Google Drive sent a reply that is not valid.",
         )),
@@ -225,8 +269,9 @@ fn unavailable(failure: DriveStreamFailure) -> Response {
         (status = 200, description = "The ticket's new end", body = StreamTicketRenewed),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
-        (status = 404, description = "The ticket is unknown, expired, or opens another file: ask a new one", body = ApiError),
+        (status = 404, description = "The ticket is unknown, expired, or opens another file, or the meeting no longer holds the file: ask a new one", body = ApiError),
         (status = 422, description = "The path or body is not valid", body = ApiError),
+        (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
 pub async fn renew_stream_ticket(
@@ -238,6 +283,8 @@ pub async fn renew_stream_ticket(
     let Json(renewal) = body.map_err(|_rejection| {
         ApiError::new(ErrorCode::InvalidParams, "The body must be { ticket }.")
     })?;
+    // A meeting deleted since the issue answers 404 here, so the player stops asking.
+    drive_copy(&app, &binding).await?;
     let expires_at = app
         .drive_stream
         .tickets
@@ -263,15 +310,23 @@ pub struct DriveStreamAccessReply {
     tag = "google",
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "The stream access since the server started", body = DriveStreamAccessReply),
+        (status = 200, description = "The stream access the Drive sign-in recorded", body = DriveStreamAccessReply),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
+        (status = 500, description = "The settings or the stored grant could not be read", body = ApiError),
+        (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
-pub async fn drive_stream_access(State(app): State<AppState>) -> Json<DriveStreamAccessReply> {
-    Json(DriveStreamAccessReply {
-        access: app.drive_stream.readers.access(),
-    })
+pub async fn drive_stream_access(
+    State(app): State<AppState>,
+) -> Result<Json<DriveStreamAccessReply>, ApiError> {
+    let access = app
+        .drive_stream
+        .readers
+        .access()
+        .await
+        .map_err(refusal_reply)?;
+    Ok(Json(DriveStreamAccessReply { access }))
 }
 
 /// The reply with `Cache-Control: no-store`, so no cache keeps a ticket.

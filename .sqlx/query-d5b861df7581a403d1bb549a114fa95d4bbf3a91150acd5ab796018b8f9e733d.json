@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO drive_grant_scopes (account, scopes) VALUES ($1, $2)\n             ON CONFLICT (account) DO UPDATE\n             SET scopes = EXCLUDED.scopes, signed_in_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d5b861df7581a403d1bb549a114fa95d4bbf3a91150acd5ab796018b8f9e733d"
+}
