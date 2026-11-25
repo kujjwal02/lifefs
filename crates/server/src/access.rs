@@ -10,6 +10,10 @@ use std::collections::BTreeSet;
 
 use lifefs_core::TokenScope;
 
+mod notes;
+
+pub use notes::NotesRoute;
+
 /// Every route the server serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ApiRoute {
@@ -72,6 +76,7 @@ pub enum ApiRoute {
     RenameMeeting,
     GetMeetingNote,
     EditMeetingNote,
+    Notes(NotesRoute),
     ExportMeetingNote,
 }
 
@@ -136,6 +141,7 @@ impl ApiRoute {
             | Self::ChatHistory
             | Self::ListBackups
             | Self::GetBackup => "GET",
+            Self::Notes(route) => route.method(),
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
             Self::RetryJob
             | Self::StopCall
@@ -224,6 +230,7 @@ impl ApiRoute {
             Self::MeetingTranscript => "/meetings/{meeting_id}/transcript",
             Self::GetMeetingNote => "/meetings/{meeting_id}/note",
             Self::EditMeetingNote => "/meetings/{meeting_id}/note/edits",
+            Self::Notes(route) => route.template(),
             Self::ExportMeetingNote => "/meetings/{meeting_id}/export",
         }
     }
@@ -285,6 +292,7 @@ impl ApiRoute {
             | Self::GetMeeting
             | Self::MeetingTranscript
             | Self::GetMeetingNote => LIBRARY_READER,
+            Self::Notes(route) => route.accepts(),
             // The main window finds a media link's meeting by its folder, and the app checks the
             // link with its device token before it opens the window. Today in the main window
             // lists the live calls.

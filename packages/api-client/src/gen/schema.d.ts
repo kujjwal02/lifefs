@@ -663,6 +663,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meetings/{meeting_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The meeting's extracted notes. Citations point at lines of the current transcript; notes
+         *     made from an older transcript come without them.
+         */
+        get: operations["get_meeting_notes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/owner-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest revision of the owner's notes on the meeting. */
+        get: operations["get_owner_notes"];
+        put?: never;
+        /** Stores the owner's notes as the next revision. */
+        post: operations["save_owner_notes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/meetings/{meeting_id}/restore": {
         parameters: {
             query?: never;
@@ -974,6 +1012,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActionItemView: {
+            cites: components["schemas"]["CiteView"][];
+            /** @description The deadline as spoken. */
+            due: string | null;
+            owner: string | null;
+            task: string;
+        };
         AgentHealthView: {
             /** Format: date-time */
             checked_at: string;
@@ -1270,6 +1315,14 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description Captioned words that look misheard, with what the speaker most likely said. */
+        CaptionFixView: {
+            cites: components["schemas"]["CiteView"][];
+            heard: string;
+            /** @description A guess from little evidence. */
+            is_unsure: boolean;
+            likely: string;
+        };
         ChatHistoryView: {
             /** Format: uuid */
             id: string;
@@ -1337,6 +1390,27 @@ export interface components {
             /** Format: int64 */
             seq: number;
         };
+        /**
+         * @description Where the quote was found: the cited line, the line beside it, mostly in either, or
+         *     elsewhere in the call.
+         * @enum {string}
+         */
+        CiteVerdict: "exact" | "neighbour" | "fuzzy" | "moved";
+        /** @description One checked quote and the transcript line that holds it. */
+        CiteView: {
+            quote: string;
+            /**
+             * Format: int32
+             * @description The line's `seq` in `GET /meetings/{meeting_id}/transcript`.
+             */
+            seq: number;
+            /**
+             * Format: int64
+             * @description The line's start from the start of the call.
+             */
+            start_ms: number;
+            verdict: components["schemas"]["CiteVerdict"];
+        };
         ClaimRequest: {
             occurrence_key: string;
             /** @enum {string} */
@@ -1359,6 +1433,17 @@ export interface components {
         } | {
             /** @enum {string} */
             claim: "band_closed";
+        };
+        /** @enum {string} */
+        CommitmentStrengthView: "committed" | "hedged" | "aspirational";
+        /** @description What the owner said they would do. */
+        CommitmentView: {
+            cites: components["schemas"]["CiteView"][];
+            /** @description The deadline as spoken. */
+            due: string | null;
+            recipient: string | null;
+            strength: components["schemas"]["CommitmentStrengthView"];
+            task: string;
         };
         /**
          * @description The tray's one-word state of a source, the worst of its connections.
@@ -1402,6 +1487,10 @@ export interface components {
             jobs: components["schemas"]["BundledJobView"][];
             server_log: components["schemas"]["ServerLogView"];
             sources: components["schemas"]["BundledSourceView"][];
+        };
+        DecisionView: {
+            cites: components["schemas"]["CiteView"][];
+            decision: string;
         };
         DeletedPersonView: {
             /**
@@ -1790,6 +1879,19 @@ export interface components {
              */
             stale_corrections: components["schemas"]["StaleCorrectionView"][];
         };
+        NotesBody: {
+            action_items: components["schemas"]["ActionItemView"][];
+            caption_fixes: components["schemas"]["CaptionFixView"][];
+            decisions: components["schemas"]["DecisionView"][];
+            my_commitments: components["schemas"]["CommitmentView"][];
+            open_questions: components["schemas"]["OpenQuestionView"][];
+            summary: string;
+        };
+        /**
+         * @description Why the run gave no notes.
+         * @enum {string}
+         */
+        NotesFailure: "truncated" | "reply_rejected" | "not_installed" | "environment" | "sign_in" | "rate_limit" | "unavailable" | "exited" | "timeout" | "invalid_reply" | "rejected";
         NotesFolderChange: {
             /** @description An absolute path on the server. */
             folder: string;
@@ -1799,6 +1901,40 @@ export interface components {
             file_name: string;
             /** @description The absolute folder notes go into; the default when none is set. */
             folder: string;
+        };
+        /** @description `made_at` is when the extraction run was recorded. */
+        NotesState: {
+            /** @enum {string} */
+            kind: "pending";
+        } | {
+            /** @enum {string} */
+            kind: "ready";
+            /** Format: date-time */
+            made_at: string;
+            notes: components["schemas"]["NotesBody"];
+            quotes: components["schemas"]["QuoteTally"];
+        } | {
+            /** @enum {string} */
+            kind: "outdated";
+            /** Format: date-time */
+            made_at: string;
+            notes: components["schemas"]["NotesBody"];
+        } | {
+            /** @enum {string} */
+            kind: "empty";
+            /** Format: date-time */
+            made_at: string;
+        } | {
+            failure: components["schemas"]["NotesFailure"];
+            /** @enum {string} */
+            kind: "partial";
+            /** Format: date-time */
+            made_at: string;
+        };
+        NotesView: {
+            /** Format: uuid */
+            meeting_id: string;
+            state: components["schemas"]["NotesState"];
         };
         ObservationReceipt: {
             /** Format: uuid */
@@ -1820,6 +1956,10 @@ export interface components {
             /** @description Groups observations of one stream, such as a call's log stem. */
             stream_key: string;
         };
+        OpenQuestionView: {
+            cites: components["schemas"]["CiteView"][];
+            question: string;
+        };
         /**
          * @description What the OS did with the notification.
          * @enum {string}
@@ -1830,6 +1970,41 @@ export interface components {
             outcome: components["schemas"]["OutcomeName"];
             /** @enum {string} */
             stage: "at_start" | "five_minutes_in";
+        };
+        OwnerNotesSaveRequest: {
+            /**
+             * Format: int32
+             * @description The revision the editor read. `0` when the notes were blank.
+             */
+            expected_revision: number;
+            /** @description The whole notes text. Empty clears the notes. */
+            markdown: string;
+        };
+        OwnerNotesState: {
+            /** @enum {string} */
+            kind: "blank";
+        } | {
+            /** @enum {string} */
+            kind: "written";
+            /** @description Empty when the owner cleared the notes. */
+            markdown: string;
+            /**
+             * Format: int32
+             * @description From 1. Send it back as `expected_revision` with a save.
+             */
+            revision: number;
+            /** Format: date-time */
+            written_at: string;
+        };
+        OwnerNotesView: {
+            /**
+             * Format: int32
+             * @description How many times the owner or an agent edited the meeting's generated note.
+             */
+            earlier_note_edit_count: number;
+            /** Format: uuid */
+            meeting_id: string;
+            notes: components["schemas"]["OwnerNotesState"];
         };
         PersonView: {
             display_name: string;
@@ -1875,6 +2050,24 @@ export interface components {
             kept_at: string;
             /** @enum {string} */
             reason: "too_recent" | "no_archive_folder" | "duplicate_path" | "no_media" | "no_matching_folder" | "archive_not_verified" | "job_open" | "delete_failed" | "archive_off" | "drive_needs_consent" | "other_drive_folder" | "local_fault";
+        };
+        /**
+         * @description Quotes per verdict over the accepted reply, failed ones included, and the items dropped
+         *     because none of their quotes was found.
+         */
+        QuoteTally: {
+            /** Format: int32 */
+            dropped_item_count: number;
+            /** Format: int32 */
+            exact: number;
+            /** Format: int32 */
+            failed: number;
+            /** Format: int32 */
+            fuzzy: number;
+            /** Format: int32 */
+            moved: number;
+            /** Format: int32 */
+            neighbour: number;
         };
         RecentCallView: {
             call: components["schemas"]["CallView"];
@@ -4649,6 +4842,214 @@ export interface operations {
                 };
             };
             /** @description The body is invalid, or the edit would leave the note blank */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_meeting_notes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The meeting's notes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A parameter is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_owner_notes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The owner's notes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerNotesView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    save_owner_notes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerNotesSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description The new revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerNotesView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another save landed first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The body is invalid, too long, or unchanged */
             422: {
                 headers: {
                     [name: string]: unknown;

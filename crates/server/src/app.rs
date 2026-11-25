@@ -13,7 +13,7 @@ use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouter};
 use utoipa_axum::routes;
 
-use crate::access::ApiRoute;
+use crate::access::{ApiRoute, NotesRoute};
 use crate::agent_health::AgentHealthCache;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::call_port::CallStore;
@@ -25,7 +25,7 @@ use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
     source_pause, sources, stt_proxy,
 };
-use crate::routes::{export, meeting_writes, meetings, notes};
+use crate::routes::{export, meeting_notes, meeting_writes, meetings, notes, owner_notes};
 use crate::routes::{people, speakers};
 use crate::store_port::ServerStore;
 use lifefs_server_config::LogsConfig;
@@ -341,8 +341,20 @@ fn library_routes() -> OpenApiRouter<AppState> {
         ))
         .merge(guarded(ApiRoute::GetMeetingNote, routes!(notes::get_note)))
         .merge(guarded(
+            ApiRoute::Notes(NotesRoute::GetMeetingNotes),
+            routes!(meeting_notes::get_meeting_notes),
+        ))
+        .merge(guarded(
             ApiRoute::EditMeetingNote,
             routes!(notes::edit_note),
+        ))
+        .merge(guarded(
+            ApiRoute::Notes(NotesRoute::GetOwnerNotes),
+            routes!(owner_notes::get_owner_notes),
+        ))
+        .merge(guarded(
+            ApiRoute::Notes(NotesRoute::SaveOwnerNotes),
+            routes!(owner_notes::save_owner_notes),
         ))
         .merge(guarded(
             ApiRoute::ExportMeetingNote,

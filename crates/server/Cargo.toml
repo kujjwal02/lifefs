@@ -19,6 +19,7 @@ lifefs-backup = { path = "../backup" }
 lifefs-core = { path = "../core" }
 lifefs-device-token = { path = "../device-token" }
 lifefs-embedded-postgres = { path = "../embedded-postgres" }
+lifefs-extraction = { path = "../pipelines/extraction" }
 lifefs-server-config = { path = "../server-config" }
 lifefs-meetings = { path = "../pipelines/meetings" }
 lifefs-projector = { path = "../projector" }
