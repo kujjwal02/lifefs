@@ -127,6 +127,42 @@ impl Store {
         .await?;
         row.map(ExtractionRow::into_record).transpose()
     }
+
+    /// The newest complete extraction of a meeting made from a transcript equal to the one of
+    /// its current input revision, on any input revision. `None` when the current revision has
+    /// no transcript yet.
+    ///
+    /// # Errors
+    /// Returns [`Error::Corrupt`] for a row that breaks the table's checks, and
+    /// [`Error::Database`] when the read fails.
+    pub async fn current_transcript_complete_extraction(
+        &self,
+        meeting: MeetingId,
+    ) -> Result<Option<ExtractionRecord>> {
+        let row = sqlx::query_as!(
+            ExtractionRow,
+            "SELECT extractions.id, extractions.meeting_id, extractions.input_revision,
+                    extractions.prompt_version, extractions.runner, extractions.model,
+                    extractions.repair_turns, extractions.status, extractions.extraction,
+                    extractions.failure_code, extractions.recorded_at
+             FROM meetings
+             JOIN meeting_transcripts AS current
+               ON current.meeting_id = meetings.id
+              AND current.input_revision = meetings.input_revision
+             JOIN meeting_transcripts AS source
+               ON source.meeting_id = meetings.id
+              AND source.transcript_sha256 = current.transcript_sha256
+             JOIN extractions
+               ON extractions.meeting_id = meetings.id
+              AND extractions.input_revision = source.input_revision
+             WHERE meetings.id = $1 AND extractions.status = 'complete'
+             ORDER BY extractions.id DESC LIMIT 1",
+            meeting.as_uuid(),
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(ExtractionRow::into_record).transpose()
+    }
 }
 
 struct ExtractionRow {

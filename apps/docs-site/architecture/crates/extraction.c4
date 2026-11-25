@@ -12,6 +12,11 @@ model {
         description 'Normalises words (lower case, punctuation as spaces, fillers gone) and finds each quote in the cited line, a neighbour, by 75 percent word coverage, or anywhere in the call. Points a kept citation at the segment that holds the quote.'
         summary 'One verdict per quote'
       }
+      standing = module 'Standing notes' {
+        technology 'Rust'
+        description 'standing_notes(store, meeting) names the notes that stand for a meeting now. The newest complete run whose transcript sha256 equals the current transcript\'s is Current; a failed re-run after it does not hide it. Else the newest run decides: none, Outdated for a complete run of an older transcript, Partial with its FailureCode, or Empty. A citation\'s transcript_seq is its segment id minus 1, valid only against the transcript the run read.'
+        summary 'The run that stands for a meeting'
+      }
       repair-loop = module 'Repair loop' {
         technology 'Rust, AgentRunner'
         description 'Sends the instructions as the system prompt and the numbered transcript, roster and glossary as the envelope. Judges each reply, and sends the reply with its errors back at most twice.'
@@ -32,6 +37,7 @@ model {
   lifefs.extraction -> lifefs.core 'Transcript, FailureKind'
   lifefs.extraction -> lifefs.store 'saves and reads runs in extractions'
   lifefs.cli -> lifefs.extraction 'check-quotes'
+  lifefs.extraction.standing -> lifefs.store.extractions 'newest complete run of the current transcript sha, else the newest run' { #runtime }
 }
 
 views {

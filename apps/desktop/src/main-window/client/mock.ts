@@ -19,8 +19,15 @@ import {
   mockSpeakers,
   mockTranscript,
 } from "./mock-world";
+import { mockOwnerNotes, notesHandlers } from "./mock-notes";
 import { peopleHandlers } from "./mock-people";
-import { importedStateOf, type MeetingSpeaker, type Person, type TranscriptLine } from "./schema";
+import {
+  importedStateOf,
+  type MeetingSpeaker,
+  type OwnerNotesState,
+  type Person,
+  type TranscriptLine,
+} from "./schema";
 
 const PAGE_MEETINGS = 4;
 const PAGE_LINES = 50;
@@ -32,6 +39,7 @@ interface MockLibrary {
   deleted: MockMeeting[];
   people: Person[];
   speakers: MeetingSpeaker[];
+  ownerNotes: Map<string, OwnerNotesState>;
   readonly transcript: readonly TranscriptLine[];
 }
 
@@ -45,7 +53,7 @@ type MeetingOperation =
 
 type MediaOperation = "callMedia" | "importedRecording";
 
-type NoteOperation = "note" | "editNote" | "exportNote";
+type NoteOperation = "note" | "exportNote";
 
 /** Finds the one meeting that matches, as a server read does: no match is `not_found`. */
 function meetingFinder(library: MockLibrary) {
@@ -63,17 +71,6 @@ function noteHandlers(library: MockLibrary): Pick<MockHandlers<LibraryOperations
       const { note } = found((meeting) => meeting.id === meetingId);
       if (note === null) throw new MockError("not_found", "This meeting has no note yet.");
       return note;
-    },
-    editNote: ({ meetingId, expectedRevision, newText }) => {
-      const meeting = found((candidate) => candidate.id === meetingId);
-      if (meeting.note?.revision !== expectedRevision) {
-        throw new MockError("conflict", "The note changed since you opened it. Read it again.");
-      }
-      const saved = { revision: expectedRevision + 1, markdown: newText };
-      library.meetings = library.meetings.map((candidate) =>
-        candidate.id === meetingId ? { ...candidate, note: saved } : candidate,
-      );
-      return saved;
     },
     exportNote: ({ meetingId }) => ({
       path: `/Users/you/Documents/lifefs/Meetings/2026/11/${meetingId}.md`,
@@ -171,12 +168,14 @@ function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
     deleted: [],
     people: isPopulated ? mockPeople() : [],
     speakers: isPopulated ? mockSpeakers() : [],
+    ownerNotes: isPopulated ? mockOwnerNotes() : new Map<string, OwnerNotesState>(),
     transcript: isPopulated ? mockTranscript() : [],
   };
   return {
     ...meetingHandlers(library),
     ...mediaHandlers(library),
     ...noteHandlers(library),
+    ...notesHandlers(library),
     ...peopleHandlers(library),
     createChat: () => ({ id: crypto.randomUUID() }),
     cancelTurn: ({ chatId }) => {
@@ -252,7 +251,9 @@ function mockLibraryApi(scenario: Scenario): LibraryApi {
     deleteMeeting: call("deleteMeeting"),
     restoreMeeting: call("restoreMeeting"),
     note: call("note"),
-    editNote: call("editNote"),
+    meetingNotes: call("meetingNotes"),
+    ownerNotes: call("ownerNotes"),
+    saveOwnerNotes: call("saveOwnerNotes"),
     exportNote: call("exportNote"),
     callMedia: call("callMedia"),
     importedRecording: call("importedRecording"),

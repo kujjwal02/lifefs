@@ -5,10 +5,12 @@
 use std::collections::HashSet;
 
 use lifefs_core::{CallFolderName, MeetingId};
+use lifefs_extraction::StandingNotes;
 use lifefs_store::{
     ImportedRecording, MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery,
     MeetingRestoreOutcome, NewProjectionFile, NoteCorrection, NoteCorrectionOutcome, NoteHit,
-    NoteRevision, ProjectionFile, SearchQuery, StaleCorrection, TranscriptPage, UserTitleOutcome,
+    NoteRevision, OwnerNotes, OwnerNotesSave, OwnerNotesSaveOutcome, ProjectionFile, SearchQuery,
+    StaleCorrection, TranscriptPage, UserTitleOutcome,
 };
 
 /// Why a library call failed. The caller maps it and logs [`LibraryError::kind`]; no store
@@ -122,6 +124,22 @@ pub trait MeetingLibrary: Send + Sync + 'static {
         &self,
         file: &NewProjectionFile,
     ) -> Result<ProjectionFile, LibraryError>;
+
+    /// The extracted notes the meeting shows now. The caller checks the meeting exists first.
+    async fn standing_notes(&self, meeting: MeetingId) -> Result<StandingNotes, LibraryError>;
+
+    /// The newest revision of the owner's own notes. `None` when there is none or the meeting
+    /// is deleted.
+    async fn owner_notes(&self, meeting: MeetingId) -> Result<Option<OwnerNotes>, LibraryError>;
+
+    /// The owner's notes as the next revision, when the editor read the newest one.
+    async fn save_owner_notes(
+        &self,
+        save: &OwnerNotesSave,
+    ) -> Result<OwnerNotesSaveOutcome, LibraryError>;
+
+    /// How many times the owner or an agent edited the meeting's generated note.
+    async fn earlier_note_edit_count(&self, meeting: MeetingId) -> Result<u32, LibraryError>;
 
     /// Full-text hits in the newest revision of each note.
     async fn search_notes(&self, query: &SearchQuery) -> Result<Vec<NoteHit>, LibraryError>;

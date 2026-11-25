@@ -5,7 +5,9 @@ import type { WholeTranscript } from "../client/queries";
 import type { TranscriptLine } from "../client/schema";
 import { type Playback, useCurrentLineIndex } from "./playback";
 import type { SegmentFocus } from "./segment-focus";
-import { clockOf, speakerColours, type Turn, turnsOf } from "./transcript-turns";
+import { clockOf } from "./call-clock";
+import { speakerColours } from "./speaker-colours";
+import { type Turn, turnsOf } from "./transcript-turns";
 
 /** After the owner scrolls, the transcript stops following the player for this long. */
 const FOLLOW_PAUSE_MS = 3_000;
@@ -225,7 +227,7 @@ function Lines({
         <TurnBlock
           key={turn.firstIndex}
           turn={turn}
-          speakerClass={turn.speaker === null ? "text-muted" : (colours.get(turn.speaker) ?? "")}
+          speakerClass={turn.speaker === null ? "text-muted" : (colours.get(turn.speaker)?.text ?? "text-muted")}
           currentSeqInTurn={
             currentSeq !== undefined &&
             currentIndex >= turn.firstIndex &&

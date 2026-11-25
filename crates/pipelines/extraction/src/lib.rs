@@ -13,12 +13,14 @@ mod prompt;
 mod quotes;
 mod reply;
 mod run;
+mod standing;
 mod stored;
 mod words;
 
 use lifefs_agents::{Failure, RunnerKind};
-use lifefs_core::FailureKind;
+use lifefs_core::{ClosedSet, FailureKind, UnknownVariant};
 use serde::{Deserialize, Serialize};
+use strum::{EnumString, IntoStaticStr, VariantArray};
 
 pub use notes::{
     ActionItem, CaptionFix, CheckedCitation, CheckedNotes, Citation, CitationVerdict, Commitment,
@@ -27,6 +29,7 @@ pub use notes::{
 pub use prompt::{CallContext, Prompt};
 pub use quotes::{QuoteCheck, QuoteVerdict, check_quotes};
 pub use run::extract;
+pub use standing::{StandingNotes, standing_notes};
 pub use stored::{
     StoredExtraction, StoredExtractionError, StoredOutcome, latest, latest_complete, save,
 };
@@ -134,12 +137,8 @@ impl ExtractionFailure {
 
     /// The value of the `error.kind` log field and the stored failure code.
     #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Truncated => "truncated",
-            Self::Runner(failure) => failure.code(),
-            Self::ReplyRejected { .. } => "reply_rejected",
-        }
+    pub fn code(self) -> &'static str {
+        FailureCode::of(self).as_str()
     }
 
     /// How the extraction job fails. A truncated reply fails the same way on every retry, so it
@@ -162,6 +161,50 @@ impl ExtractionFailure {
                 | Failure::InvalidReply,
             )
             | Self::ReplyRejected { .. } => FailureKind::Transient,
+        }
+    }
+}
+
+/// Why an extraction gave no notes, as stored. A truncated reply has one code whether the
+/// runner or the extraction noticed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, EnumString, IntoStaticStr, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum FailureCode {
+    Truncated,
+    ReplyRejected,
+    NotInstalled,
+    Environment,
+    SignIn,
+    RateLimit,
+    Unavailable,
+    Exited,
+    Timeout,
+    InvalidReply,
+    Rejected,
+}
+
+impl ClosedSet for FailureCode {
+    const FIELD: &'static str = "extractions.failure_code";
+}
+
+impl FailureCode {
+    #[must_use]
+    pub const fn of(failure: ExtractionFailure) -> Self {
+        match failure {
+            ExtractionFailure::Truncated | ExtractionFailure::Runner(Failure::Truncated) => {
+                Self::Truncated
+            }
+            ExtractionFailure::ReplyRejected { .. } => Self::ReplyRejected,
+            ExtractionFailure::Runner(Failure::NotInstalled) => Self::NotInstalled,
+            ExtractionFailure::Runner(Failure::Environment(_)) => Self::Environment,
+            ExtractionFailure::Runner(Failure::SignIn) => Self::SignIn,
+            ExtractionFailure::Runner(Failure::RateLimit) => Self::RateLimit,
+            ExtractionFailure::Runner(Failure::Unavailable) => Self::Unavailable,
+            ExtractionFailure::Runner(Failure::Exited) => Self::Exited,
+            ExtractionFailure::Runner(Failure::Timeout) => Self::Timeout,
+            ExtractionFailure::Runner(Failure::InvalidReply) => Self::InvalidReply,
+            ExtractionFailure::Runner(Failure::Rejected) => Self::Rejected,
         }
     }
 }

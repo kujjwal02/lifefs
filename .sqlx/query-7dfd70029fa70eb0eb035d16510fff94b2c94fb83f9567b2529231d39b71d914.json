@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO owner_notes (meeting_id, revision, markdown)\n                 SELECT $1, $2, $3\n                 WHERE EXISTS (SELECT 1 FROM meetings m WHERE m.id = $1)\n                   AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)\n                   AND COALESCE((SELECT max(o.revision) FROM owner_notes o\n                                 WHERE o.meeting_id = $1), 0) = $2 - 1\n                   AND COALESCE((SELECT o.markdown FROM owner_notes o WHERE o.meeting_id = $1\n                                 ORDER BY o.revision DESC LIMIT 1), '') <> $3\n                 ON CONFLICT (meeting_id, revision) DO NOTHING\n                 RETURNING written_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "written_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "owner_notes",
+            "name": "written_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7dfd70029fa70eb0eb035d16510fff94b2c94fb83f9567b2529231d39b71d914"
+}

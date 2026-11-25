@@ -1,0 +1,42 @@
+import { Badge } from "@lifefs/ui";
+import { istDayClock } from "../../format";
+import type { QuoteTally } from "../client/schema";
+
+function plural(count: number, one: string, many: string): string {
+  return `${String(count)} ${count === 1 ? one : many}`;
+}
+
+/** The quote check's result: how many quotes match the transcript word for word or nearby. */
+function QuoteBadge({ quotes }: { readonly quotes: QuoteTally }) {
+  const matched = quotes.exact + quotes.neighbour;
+  const total = matched + quotes.fuzzy + quotes.moved + quotes.failed;
+  if (total === 0) return null;
+  const words = `${String(matched)} of ${plural(total, "quote", "quotes")} match`;
+  if (matched === total) return <Badge tone="success">{words}</Badge>;
+  const loose = [
+    quotes.fuzzy === 0 ? null : `${String(quotes.fuzzy)} approximate`,
+    quotes.moved === 0 ? null : `${String(quotes.moved)} found elsewhere`,
+  ].filter((part) => part !== null);
+  return (
+    <>
+      <Badge tone="warning">{words}</Badge>
+      {loose.length === 0 ? null : <span>{loose.join(", ")}</span>}
+    </>
+  );
+}
+
+/** When the notes were made, in IST, and the quote check's result when there is one. */
+export function NoteMeta({
+  madeAt,
+  quotes = null,
+}: {
+  readonly madeAt: string;
+  readonly quotes?: QuoteTally | null;
+}) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 text-caption text-muted">
+      <span>Made {istDayClock(madeAt)}</span>
+      {quotes === null ? null : <QuoteBadge quotes={quotes} />}
+    </div>
+  );
+}

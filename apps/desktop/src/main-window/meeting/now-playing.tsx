@@ -3,7 +3,7 @@ import { IconPlayerPause, IconPlayerPlay } from "@tabler/icons-react";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { type Playback, type Run, usePositionMs, useRun } from "./playback";
-import { clockOf } from "./transcript-turns";
+import { clockOf } from "./call-clock";
 
 /** The runs that show the pill: the media is under way. */
 type UnderWay = Exclude<Run, "idle">;
