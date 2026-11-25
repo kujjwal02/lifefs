@@ -201,6 +201,7 @@ async fn commands(key: SecretKey) -> anyhow::Result<()> {
     let anthropic = SettingsCommand::ChangeLlmEndpoint {
         provider: Some(LlmProvider::Anthropic),
         base_url: None,
+        model: None,
     };
     say(&format!(
         "queue with no provider: {:?}",
@@ -230,6 +231,7 @@ async fn commands(key: SecretKey) -> anyhow::Result<()> {
     let change = SettingsCommand::ChangeLlmEndpoint {
         provider: Some(LlmProvider::ClaudeCode),
         base_url: None,
+        model: None,
     };
     say(&format!(
         "change-llm-endpoint to claude-code: follow-ups {:?}",

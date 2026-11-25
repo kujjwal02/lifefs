@@ -166,7 +166,7 @@ command_registry! {
     pub(crate) enum SecretsCommand {
         /// Create a new key file with mode 0600. Never overwrites a file.
         InitKey(secrets_init_key::SecretsInitKey),
-        /// Store `google.client_id` or `google.client_secret`, read from stdin.
+        /// Store `google.client_id`, `google.client_secret` or an API key, read from stdin.
         Set(secrets_set::SecretsSet),
     }
 }

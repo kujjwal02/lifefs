@@ -54,7 +54,7 @@ impl AskFailure {
             Self::Agent(failure) => failure.to_string(),
             Self::Store => "The store failed. The server log has the kind.".to_owned(),
             Self::TooManyMoves => "The agent did not reach an answer. Ask again.".to_owned(),
-            Self::NoRunner => "Ask needs llm.provider set to claude-code in Settings.".to_owned(),
+            Self::NoRunner => "Choose the AI for notes in Settings, Notes.".to_owned(),
             Self::Settings => {
                 "The settings could not be read. The server log has the kind.".to_owned()
             }

@@ -1,17 +1,19 @@
-//! `lifefs secrets set <name> --stdin --secrets-key <file>`: store the Google OAuth client. The
-//! value comes from stdin only, never from argv, and is never printed.
+//! `lifefs secrets set <name> --stdin --secrets-key <file>`: store the Google OAuth client or an
+//! API key. The value comes from stdin only, never from argv, and is never printed.
 
 use std::io::{IsTerminal as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Context as _;
-use lifefs_settings::{SecretKey, SecretSlot, SecretValue, SettingsCommand, SettingsService};
+use lifefs_settings::{
+    ApiKey, SecretKey, SecretSlot, SecretValue, SettingsCommand, SettingsService,
+};
 use lifefs_store::Store;
 
 use crate::registry::{Context, RunCommand};
 
-/// The longest value accepted from stdin. A client id or secret is under 100 bytes.
+/// The longest value accepted from stdin. A client id, secret or API key is under 200 bytes.
 const MAX_VALUE_BYTES: u64 = 4096;
 
 #[derive(clap::Args)]
@@ -36,6 +38,13 @@ enum CredentialName {
     /// The OAuth client secret, sealed into the secrets table as `google_client_secret`.
     #[value(name = "google.client_secret")]
     GoogleClientSecret,
+    /// Deepgram's key, sealed as `transcription_api_key`. The desktop Settings sets it too.
+    #[value(name = "transcription_api_key")]
+    TranscriptionApiKey,
+    /// The key for `llm.provider` `anthropic` or `openai-compatible`, sealed as `llm_api_key`.
+    /// A later change of provider or base URL deletes it.
+    #[value(name = "llm_api_key")]
+    LlmApiKey,
 }
 
 impl RunCommand for SecretsSet {
@@ -57,6 +66,16 @@ impl RunCommand for SecretsSet {
                     .put_secret(&SecretSlot::GoogleClientSecret, &value)
                     .await?;
                 writeln!(out, "stored google.client_secret ({outcome:?})")?;
+            }
+            CredentialName::TranscriptionApiKey => {
+                let outcome = settings
+                    .set_api_key(ApiKey::Transcription, value.expose())
+                    .await?;
+                writeln!(out, "stored transcription_api_key ({outcome:?})")?;
+            }
+            CredentialName::LlmApiKey => {
+                let outcome = settings.set_api_key(ApiKey::Llm, value.expose()).await?;
+                writeln!(out, "stored llm_api_key ({outcome:?})")?;
             }
         }
         Ok(ExitCode::SUCCESS)

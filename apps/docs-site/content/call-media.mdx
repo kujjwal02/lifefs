@@ -226,7 +226,9 @@ and deletes nothing. A copy that is gone already counts as erased. A missing cal
 an unmounted volume, fails the erase.
 
 The setting `media.archive_enabled` gates the archive. It starts off, and a settings write that
-turns it on with no `drive.account` is refused.
+turns it on with no `drive.account` is refused with `ArchiveNeedsAccount`. The desktop Settings
+turns it on with `PATCH /settings` and `{ "field": "media_archive_enabled", "value": true }`; with
+no account that keeps recordings, the route answers 409.
 
 The archive step gets its Google token from `POST /google/drive/token`, with the device token.
 The server answers with one of three replies. `granted` holds a short-lived `drive.file` access

@@ -14,13 +14,18 @@ model {
       }
       settings-commands = module 'Settings commands' {
         technology 'Rust'
-        description 'Save, ChangeLlmEndpoint, ChangeGoogleClient and QueueMissingExtractions. A pure apply returns the next settings and the effects: secrets to delete, extractions to queue.'
+        description 'Save, ChangeLlmEndpoint (provider, base URL and model together), ChangeGoogleClient, QueueMissingExtractions, ClearApiKey and SetField (one field on the settings read inside the write). A pure apply returns the next settings and the effects: secrets to delete, extractions to queue.'
         summary 'Changes as values'
       }
       secret-sealing = module 'Secret sealing' {
         technology 'chacha20poly1305'
         description 'Seals each secret with a new random 24-byte nonce, bound to its kind and account. Refuses a key file whose mode is not 0600.'
         summary 'XChaCha20-Poly1305'
+      }
+      api-keys = module 'API keys' {
+        technology 'Rust'
+        description 'ApiKey: the transcription (Deepgram) and model keys the owner types in. set_api_key trims the text, refuses a blank key, one over 4096 bytes or one with whitespace inside, and seals it. api_key_state reports Set, NotSet or Unreadable, never the value. The Settings route and lifefs secrets set share it.'
+        summary 'Write-only owner keys'
       }
       desktop-settings = module 'Desktop settings' {
         technology 'serde'
@@ -47,6 +52,7 @@ model {
   lifefs.settings.mc-settings -> lifefs.settings.settings-document 'maps mc keys into' { #runtime }
   lifefs.settings.mc-settings -> lifefs.settings.secret-sealing 'hands secrets to' { #runtime }
   lifefs.settings.secret-sealing -> lifefs.secrets-key 'loads once at start' { #runtime }
+  lifefs.settings.api-keys -> lifefs.settings.secret-sealing 'seals and opens through' { #runtime }
 }
 
 views {

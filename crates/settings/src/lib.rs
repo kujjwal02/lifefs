@@ -4,12 +4,14 @@
 //!   `deny_unknown_fields`, then `validate`, with errors that name the field and what it accepts.
 //! - `SettingsCommand` is every change a caller can ask for. Dropping a secret and queueing
 //!   extractions are commands of their own, never side effects of a save.
+//! - `ApiKey` names the keys the owner types in; callers learn only their `SecretState`.
 //! - Secrets are sealed with XChaCha20-Poly1305 under a key file of mode 0600 (decision 28).
 //! - `SettingsService` runs it all over a `SettingsRepository`, which the store implements.
 //! - `DesktopSettings` is the per-Mac file: the theme, the notifications, the call language and
 //!   the media retention.
 //! - `McSettings` reads meeting-capture's settings file for `lifefs import mc`.
 
+mod api_key;
 mod call_language;
 mod command;
 mod desktop;
@@ -26,12 +28,13 @@ mod validate;
 
 use std::path::PathBuf;
 
+pub use api_key::{ApiKey, SecretState};
 pub use call_language::CallLanguage;
-pub use command::SettingsCommand;
+pub use command::{FieldChange, SettingsCommand};
 pub use desktop::{Appearance, DesktopSettings};
 pub use document::{
-    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
-    TranscriptionProvider, TranscriptionSettings,
+    ArchiveAccount, DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings,
+    SlackSettings, TranscriptionProvider, TranscriptionSettings,
 };
 pub use import_merge::{FieldImport, SettingsField, SettingsImport};
 pub use key_file::SecretKey;
@@ -61,6 +64,8 @@ pub enum SettingsError {
         "a stored {kind} secret does not open with this key file: the key file is not the one that sealed it, or the row changed"
     )]
     Open { kind: SecretKind },
+    #[error("media.archive_enabled needs an account that keeps recordings; connect Drive first")]
+    ArchiveNeedsAccount,
     #[error("the settings changed since they were read; read them again and retry")]
     StaleWrite,
     #[error("desktop settings file {}: {reason}", .path.display())]

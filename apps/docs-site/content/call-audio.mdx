@@ -205,19 +205,20 @@ archive, and its job skips the diarise step. The host looks for the files at eac
 that skipped the step runs again once they are installed, with no restart. With `lifefs-models`,
 install them as `--model pyannote-segmentation-3-0 --model 3dspeaker-campplus-en`.
 
-The Local models pane lists the call jobs of this Mac. A job that waits for the owner shows what
-to do: pair the Mac, set the Deepgram key on the server, fix the settings file, or install the
+The Local models pane lists the call jobs of this Mac. A job that waits for the owner shows what to
+do: pair the Mac, set the Deepgram key in Settings (`PUT /settings/api-keys/transcription_api_key`)
+or with `lifefs secrets set transcription_api_key`, fix the settings file, or install the
 multilingual model. A failed job shows its reason. Both have Try again, which calls
 `requeue_call_job`; the job skips the steps it already finished. For a job that waits on the
 settings file, Try again first writes the file from the app's settings. Queued and running jobs
-follow, with the step and the window a running job is at. Each row names the call key and the
-call's start in IST. A done job whose speakers were skipped because the speaker models did not
-read is listed with what to do and no Try again: the host runs it again once the models read.
-When a job starts to wait for the owner, or ends with that skip, the app sends one notification
-per job and alert, and a click opens the pane. The notification text comes from
-`owner_alert_text`, and the job list gets the same text as `instruction`. The queue file keeps
-the announced alerts in `owner_alerts`, so an app start does not announce one again. A
-notification that does not reach the system is not stored, so the next app start sends it.
+follow, with the step and the window a running job is at. Each row names the call key and the call's
+start in IST. A done job whose speakers were skipped because the speaker models did not read is
+listed with what to do and no Try again: the host runs it again once the models read. When a job
+starts to wait for the owner, or ends with that skip, the app sends one notification per job and
+alert, and a click opens the pane. The notification text comes from `owner_alert_text`, and the job
+list gets the same text as `instruction`. The queue file keeps the announced alerts in
+`owner_alerts`, so an app start does not announce one again. A notification that does not reach the
+system is not stored, so the next app start sends it.
 
 The desktop setting `call_language` names the language of this Mac's calls. The Local models pane
 sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins a
