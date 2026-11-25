@@ -243,6 +243,10 @@ fn app_state(
     settings: &Arc<SettingsService<Store>>,
     pipeline_version: &PipelineVersion,
 ) -> Result<AppState, ServeError> {
+    let google = Arc::new(lifefs_google_accounts::GoogleAccounts::new(
+        meetings.clone(),
+        settings.clone(),
+    ));
     Ok(AppState {
         store: store.clone(),
         jobs: store.clone(),
@@ -270,10 +274,9 @@ fn app_state(
         )),
         speaker_store: meetings.clone(),
         drive_tokens: Arc::default(),
-        drive_stream: Arc::new(crate::drive_stream::DriveStream::new(
-            settings.clone(),
-            store.clone(),
-        )),
+        drive_stream: Arc::new(crate::drive_stream::DriveStream::new(google.clone())),
+        google,
+        sign_ins: Arc::default(),
     })
 }
 
@@ -315,6 +318,10 @@ fn spawn_sweepers(
         tokio::spawn(
             PipelineSweep {
                 pipeline: pipeline.clone(),
+                google: Arc::new(lifefs_google_accounts::GoogleAccounts::new(
+                    meetings.clone(),
+                    settings.clone(),
+                )),
                 store: meetings,
                 media: store.clone(),
                 settings: settings.clone(),

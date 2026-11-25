@@ -34,9 +34,17 @@ function populatedCalls(): LiveCall[] {
 
 function populatedSources(): SourceHealth[] {
   return [
-    { source: "meet", connection: "healthy", last_synced_at: minutesAgo(2) },
-    { source: "slack-huddle", connection: "healthy", last_synced_at: minutesAgo(0) },
-    { source: "google-calendar", connection: "degraded", last_synced_at: minutesAgo(50) },
+    { source: "meet", connection: "healthy", last_synced_at: minutesAgo(2), accounts: [] },
+    { source: "slack-huddle", connection: "healthy", last_synced_at: minutesAgo(0), accounts: [] },
+    {
+      source: "google-calendar",
+      connection: "degraded",
+      last_synced_at: minutesAgo(50),
+      accounts: [
+        { account: "work@example.com", connection: "degraded", last_synced_at: minutesAgo(50) },
+        { account: "home@example.com", connection: "healthy", last_synced_at: minutesAgo(5) },
+      ],
+    },
   ];
 }
 

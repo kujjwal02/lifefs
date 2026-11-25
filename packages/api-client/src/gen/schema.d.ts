@@ -286,6 +286,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/google/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every Google account with each use's health, and the account that keeps recordings. */
+        get: operations["list_accounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/accounts/match-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sets the calendar match order. */
+        put: operations["set_match_order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/accounts/{email}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes an account: revokes its grant at Google, deletes its tokens, and stops its pulls.
+         *     Its stored observations stay.
+         */
+        delete: operations["remove_account"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/accounts/{email}/uses/{google_use}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switches one use of one account on or off. Calendar off pauses the account's pulls and
+         *     drops it from the match; Calendar on resumes them.
+         */
+        put: operations["set_account_use"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/google/drive/connection": {
         parameters: {
             query?: never;
@@ -310,7 +384,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether the Google grant lets the app stream meeting-capture's Drive uploads. */
+        /** Whether an account with Drive playback on can stream meeting-capture's Drive uploads. */
         get: operations["drive_stream_access"];
         put?: never;
         post?: never;
@@ -331,6 +405,78 @@ export interface paths {
         put?: never;
         /** A short-lived Drive access token for the archive step. Device tokens open it. */
         post: operations["drive_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Google OAuth client the server signs in with. */
+        get: operations["get_oauth_client"];
+        /** Stores the OAuth client. Another id drops every refresh token. */
+        put: operations["put_oauth_client"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/recordings-keeper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Sets the account that keeps new recordings, or none. None turns the archive off. An account
+         *     needs `drive.file`.
+         */
+        put: operations["set_recordings_keeper"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/sign-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts a sign-in. A sign-in still waiting stops. */
+        post: operations["start_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/sign-ins/{sign_in_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The state of the sign-in `sign_in_id`. */
+        get: operations["sign_in_state"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1080,6 +1226,31 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description What a change did. */
+        AccountChangeView: {
+            /** @enum {string} */
+            outcome: "changed";
+        } | {
+            email: string;
+            /** @enum {string} */
+            outcome: "needs_sign_in";
+            uses: string[];
+        };
+        /** @description One account's connection of a source, such as one Google account's calendar. */
+        AccountHealthView: {
+            account: string;
+            connection: components["schemas"]["ConnectionName"];
+            /**
+             * Format: date-time
+             * @description When a pull for the account last finished. Absent before the first one.
+             */
+            last_synced_at?: string | null;
+        };
+        /** @description Why one account's Drive gave no bytes of the file. */
+        AccountStreamFailure: {
+            account: string;
+            failure: components["schemas"]["DriveStreamFailure"];
+        };
         ActionItemView: {
             cites: components["schemas"]["CiteView"][];
             /** @description The deadline as spoken. */
@@ -1569,16 +1740,16 @@ export interface components {
             voice: components["schemas"]["VoiceForgotten"];
         };
         /**
-         * @description The Drive connection for Settings: whether Drive needs a new sign-in ("Reconnect Google
-         *     Drive"). Absent state means no token was asked for yet.
+         * @description The Drive connection of the account that keeps recordings, for Settings: whether Drive needs
+         *     a new sign-in. The accounts list (`GET /google/accounts`) has each account's.
          */
         DriveConnectionReply: {
             /** @enum {string} */
             drive: "not_checked";
         } | {
             /**
-             * @description The account whose grant the last token request used, or the one the owner must
-             *     sign in with. Absent when no Google account is set.
+             * @description The account that keeps recordings. Absent when no account keeps them, and then the
+             *     connection is `needs_auth` with `not_signed_in`.
              */
             account?: string | null;
             connection: components["schemas"]["ConnectionStatus"];
@@ -1591,8 +1762,8 @@ export interface components {
          */
         DriveConsentProblem: "not_signed_in" | "missing_scope" | "revoked" | "client_refused";
         /**
-         * @description Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the scopes
-         *     the Drive sign-in recorded.
+         * @description Whether any account with Drive playback on can stream meeting-capture's Drive uploads, from
+         *     the scopes its sign-in recorded.
          * @enum {string}
          */
         DriveStreamAccess: "granted" | "needs_sign_in";
@@ -1608,6 +1779,8 @@ export interface components {
         DriveTokenReply: {
             /** @description Opens `drive.file` only. Never stored; sent to Google's Drive API as a bearer token. */
             access_token: string;
+            /** @description The account that keeps recordings, whose Drive the token opens. */
+            account: string;
             /**
              * Format: int64
              * @description Seconds until Google refuses the token. Absent when Google did not say.
@@ -1693,6 +1866,23 @@ export interface components {
             meeting_id: string;
             /** Format: int32 */
             note_revision: number;
+        };
+        GoogleAccountView: {
+            calendar: components["schemas"]["UseHealthView"];
+            /**
+             * Format: date-time
+             * @description When a calendar pull for the account last finished. Absent before the first one.
+             */
+            calendar_synced_at?: string | null;
+            drive_playback: components["schemas"]["UseHealthView"];
+            email: string;
+            /** @description Every scope the account's stored grants hold. */
+            granted_scopes: string[];
+        };
+        GoogleAccountsView: {
+            /** @description In calendar match order: on an equal match the first names the call. */
+            accounts: components["schemas"]["GoogleAccountView"][];
+            recordings_keeper: components["schemas"]["RecordingsKeeperView"];
         };
         Health: {
             database: components["schemas"]["DatabaseReach"];
@@ -1852,6 +2042,10 @@ export interface components {
             erased_at: string;
             /** @enum {string} */
             local_files: "erased";
+        };
+        MatchOrderInput: {
+            /** @description Every account's email, once each, first match first. */
+            emails: string[];
         };
         /**
          * @description Where the call's media files are. `untracked`: the meeting has no media row.
@@ -2036,6 +2230,33 @@ export interface components {
             meeting_id: string;
             state: components["schemas"]["NotesState"];
         };
+        /** @description What storing the client did to the signed-in accounts. */
+        OAuthClientChangeView: {
+            /** @enum {string} */
+            change: "same_client";
+        } | {
+            /** @enum {string} */
+            change: "new_client";
+        };
+        /** @description A Desktop-app OAuth client from the owner's Google Cloud project. */
+        OAuthClientInput: {
+            /** @description Ends in `.apps.googleusercontent.com`. */
+            client_id: string;
+            client_secret: string;
+        };
+        /** @description Whether the OAuth client is stored. Never the secret. */
+        OAuthClientView: {
+            /** @enum {string} */
+            client: "set";
+            client_id: string;
+        } | {
+            /** @enum {string} */
+            client: "secret_missing";
+            client_id: string;
+        } | {
+            /** @enum {string} */
+            client: "not_set";
+        };
         ObservationReceipt: {
             /** Format: uuid */
             observation_id: string;
@@ -2187,11 +2408,38 @@ export interface components {
             /** @description The note file, when one exists. */
             note_path?: string | null;
         };
+        /** @description The account whose Drive keeps new recordings, or none. */
+        RecordingsKeeperView: {
+            email: string;
+            /** @enum {string} */
+            keeper: "account";
+        } | {
+            /** @enum {string} */
+            keeper: "no_account";
+        };
+        /**
+         * @description Why a sign-in ended without an account.
+         * @enum {string}
+         */
+        RefusalReasonView: "denied" | "google_error" | "token_exchange_failed" | "no_refresh_token" | "email_unreadable" | "not_stored";
         /**
          * @description Whether to keep the speaker's voice so later calls can name the person.
          * @enum {string}
          */
         RememberVoiceChoice: "remember" | "do_not_remember";
+        RemovedAccountView: {
+            /**
+             * @description The keeper after the removal. `no_account` when the removed account kept recordings;
+             *     the archive is then off.
+             */
+            recordings_keeper: components["schemas"]["RecordingsKeeperView"];
+            revoke: components["schemas"]["RevokeView"];
+        };
+        /**
+         * @description How the revoke at Google went.
+         * @enum {string}
+         */
+        RevokeView: "revoked" | "already_invalid" | "no_token" | "unreachable";
         SearchHitView: {
             /** @description Matches in `snippet` as `[start, end)` Unicode scalar offsets. */
             highlights: number[][];
@@ -2255,6 +2503,31 @@ export interface components {
             /** @enum {string} */
             kept: "unreadable";
         };
+        /** @description The uses to sign in for, and the account to preset on Google's chooser. */
+        SignInInput: {
+            /** @description An email Google's account chooser opens on. Without it Google shows the chooser. */
+            login_hint?: string | null;
+            /** @description One or more of `calendar`, `drive_playback`. Each asked use is switched on. */
+            uses: string[];
+        };
+        /** @description One sign-in's state. */
+        SignInStateView: {
+            /** @enum {string} */
+            state: "waiting";
+        } | {
+            email: string;
+            /** @description Every scope Google granted. A scope the owner unticked is missing here. */
+            scopes: string[];
+            /** @enum {string} */
+            state: "signed_in";
+        } | {
+            reason: components["schemas"]["RefusalReasonView"];
+            /** @enum {string} */
+            state: "refused";
+        } | {
+            /** @enum {string} */
+            state: "expired";
+        };
         SourceConnectionView: {
             /** @description The account, such as a calendar's email; empty for a source with one connection. */
             account: string;
@@ -2268,6 +2541,9 @@ export interface components {
             status: components["schemas"]["ConnectionStatus"];
         };
         SourceHealthView: {
+            /** @description Each account's connection. Empty for a source with one connection and no account. */
+            accounts: components["schemas"]["AccountHealthView"][];
+            /** @description The worst of the source's connections. */
             connection: components["schemas"]["ConnectionName"];
             /**
              * Format: date-time
@@ -2345,6 +2621,12 @@ export interface components {
          * @enum {string}
          */
         StaleReasonView: "old_text_missing" | "old_text_repeated" | "breaks_note_shape";
+        StartedSignInView: {
+            /** @description Google's consent page. The app opens it in the browser. */
+            consent_url: string;
+            /** Format: uuid */
+            sign_in_id: string;
+        };
         /** @description The ticket to keep open. */
         StreamTicketRenewal: {
             ticket: string;
@@ -2367,6 +2649,15 @@ export interface components {
              */
             ticket: string;
         } | {
+            /**
+             * @description Each account with Drive playback on that was tried, and its failure. Empty when no
+             *     account has Drive playback on.
+             */
+            accounts: components["schemas"]["AccountStreamFailure"][];
+            /**
+             * @description The file's own state when an account could ask Drive; `needs_sign_in` when none
+             *     could.
+             */
             failure: components["schemas"]["DriveStreamFailure"];
             /** @enum {string} */
             kind: "unavailable";
@@ -2413,6 +2704,26 @@ export interface components {
         TurnStateView: {
             /** @description `idle`, `running`, `cancelling` or `failed`. */
             turn: string;
+        };
+        /** @description One use's health on one account. */
+        UseHealthView: {
+            /** @enum {string} */
+            health: "off";
+        } | {
+            /** @enum {string} */
+            health: "needs_sign_in";
+            problem: components["schemas"]["AuthProblemView"];
+        } | {
+            /** @enum {string} */
+            health: "not_checked";
+        } | {
+            /** @enum {string} */
+            health: "connection";
+            status: components["schemas"]["ConnectionStatus"];
+        };
+        UseSwitchInput: {
+            /** @enum {string} */
+            switch: "on" | "off";
         };
         VoiceForgotten: {
             /**
@@ -3546,6 +3857,241 @@ export interface operations {
             };
         };
     };
+    list_accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The accounts in match order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleAccountsView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_match_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchOrderInput"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The list is not every account once */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remove_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                email: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedAccountView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No account has this email */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_account_use: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                email: string;
+                google_use: "calendar" | "drive_playback";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseSwitchInput"];
+            };
+        };
+        responses: {
+            /** @description Changed, or the sign-in the change needs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountChangeView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No account has this email */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description An unknown use or switch */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     drive_connection: {
         parameters: {
             query?: never;
@@ -3602,7 +4148,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The stream access the Drive sign-in recorded */
+            /** @description The stream access the accounts' sign-ins recorded */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3629,7 +4175,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The settings or the stored grant could not be read */
+            /** @description The stored grants could not be read */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3705,6 +4251,318 @@ export interface operations {
             };
             /** @description Google's token endpoint cannot be reached */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_oauth_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the client is stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClientView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The settings could not be read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_oauth_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthClientInput"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClientChangeView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The settings changed while saving */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The id does not end in .apps.googleusercontent.com, or the secret is empty */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The settings store failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_recordings_keeper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingsKeeperView"];
+            };
+        };
+        responses: {
+            /** @description Changed, or the sign-in the account needs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountChangeView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No account has this email */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The body is not a keeper */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    start_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInInput"];
+            };
+        };
+        responses: {
+            /** @description Started; poll its state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedSignInView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The OAuth client is not stored */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No use, an unknown use, or a login_hint that is no email */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No loopback port could be bound, or the database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    sign_in_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sign_in_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sign-in's state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInStateView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not the latest sign-in, or the server restarted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description sign_in_id is not a UUID */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

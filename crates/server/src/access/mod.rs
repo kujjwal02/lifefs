@@ -11,9 +11,11 @@ use std::collections::BTreeSet;
 use lifefs_core::TokenScope;
 
 mod drive;
+mod google;
 mod notes;
 
 pub use drive::DriveRoute;
+pub use google::GoogleRoute;
 pub use notes::NotesRoute;
 
 /// Every route the server serves.
@@ -42,6 +44,8 @@ pub enum ApiRoute {
     SttDeepgram,
     /// The Google Drive routes: the archive token, its connection, and Drive playback.
     Drive(DriveRoute),
+    /// The Google OAuth client, the app's sign-in, and the accounts.
+    Google(GoogleRoute),
     DueReminders,
     ClaimReminder,
     ReminderOutcome,
@@ -153,6 +157,7 @@ impl ApiRoute {
             Self::Notes(route) => route.method(),
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
             Self::Drive(route) => route.method(),
+            Self::Google(route) => route.method(),
             Self::RetryJob
             | Self::StopCall
             | Self::PauseSource
@@ -224,6 +229,7 @@ impl ApiRoute {
             Self::CallMedia => "/calls/{call_id}/media",
             Self::ImportedRecording => "/meetings/{meeting_id}/imported-recording",
             Self::Drive(route) => route.template(),
+            Self::Google(route) => route.template(),
             Self::MediaPurgeDue => "/media/purge-due",
             Self::MediaPurgeKept => "/media/purge-kept",
             Self::CreateBackup | Self::ListBackups => "/backups",
@@ -290,10 +296,9 @@ impl ApiRoute {
             | Self::MarkSpeakerUnknown
             | Self::MergeSpeakers
             | Self::ForgetVoice => &[TokenScope::MainWindow],
-            Self::Search
             // `/mcp` opens for any agent token; each tool then checks its own scope in
             // `crate::mcp::tool::MeetingTool::permits`.
-            | Self::Mcp => &[TokenScope::AgentRead],
+            Self::Search | Self::Mcp => &[TokenScope::AgentRead],
             Self::ListMeetings
             | Self::GetMeeting
             | Self::MeetingTranscript
@@ -307,6 +312,7 @@ impl ApiRoute {
             // shows them too. Never an agent.
             Self::MediaPurgeKept => DEVICE_OR_MAIN_WINDOW,
             Self::Drive(route) => route.accepts(),
+            Self::Google(route) => route.accepts(),
             Self::ListJobs
             | Self::JobTransitions
             | Self::Journey

@@ -7,6 +7,8 @@ pub mod calls;
 pub mod debug_bundle;
 pub mod drive_token;
 pub mod export;
+pub mod google_accounts;
+pub mod google_sign_in;
 pub mod health;
 pub mod imported_recording;
 pub mod jobs;

@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    GoogleUse, GrantToken, RecordingsKeeper, SourceConnectionEvent, SourceKind, UseSwitch,
+    GoogleUse, GrantToken, RecordingsKeeper, SourceConnection, SourceConnectionEvent, SourceKind,
+    UseSwitch,
 };
 use lifefs_settings::{SecretSlot, SecretValue, SettingsCommand, SettingsService};
 use lifefs_source_google_calendar::OAuthClient;
@@ -156,6 +157,17 @@ impl GoogleAccounts {
             Some(token) => GrantLookup::Token(token),
             None => GrantLookup::Missing(lifefs_core::AuthProblem::NotSignedIn),
         })
+    }
+
+    /// The Drive connection of `email`. `None` before its first Drive token request.
+    ///
+    /// # Errors
+    /// [`AccountsError::Store`].
+    pub async fn drive_connection(
+        &self,
+        email: &str,
+    ) -> Result<Option<SourceConnection>, AccountsError> {
+        Ok(self.store.google_drive_connection(email).await?)
     }
 
     /// Moves the Drive connection of `email`. `None` when nothing was written.

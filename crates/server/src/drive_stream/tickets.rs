@@ -44,9 +44,12 @@ pub struct TicketBinding {
     pub file: MediaPath,
 }
 
-/// The Drive file behind a ticket, resolved once at issue, and the token scope that reads it.
+/// The Drive file behind a ticket, resolved once at issue, and the account and token scope that
+/// read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveSource {
+    /// The account whose token read the file at issue.
+    pub account: String,
     pub file_id: DriveFileId,
     pub scope: DriveReadScope,
 }

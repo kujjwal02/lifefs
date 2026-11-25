@@ -4,6 +4,7 @@
 //! server's token. The refresh token and the access tokens never leave the server.
 
 mod locate;
+mod probe;
 mod readers;
 pub mod stream_route;
 pub mod ticket_routes;
@@ -12,14 +13,12 @@ mod tickets;
 use std::sync::Arc;
 
 use lifefs_core::MeetingId;
-use lifefs_settings::SettingsService;
-use lifefs_store::Store;
+use lifefs_google_accounts::GoogleAccounts;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::access::{ApiRoute, DriveRoute};
 use crate::app::{AppState, guarded};
-use crate::media::MediaStore;
 
 pub use readers::DriveReadScope;
 
@@ -55,10 +54,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
 
 impl DriveStream {
     #[must_use]
-    pub fn new(secrets: Arc<SettingsService<Store>>, media: Arc<dyn MediaStore>) -> Self {
+    pub fn new(accounts: Arc<GoogleAccounts>) -> Self {
         Self {
             tickets: StreamTickets::default(),
-            readers: DriveReaders::new(secrets, media),
+            readers: DriveReaders::new(accounts),
         }
     }
 

@@ -53,6 +53,10 @@ pub struct AppState {
     pub backups: Arc<crate::routes::backups::ServerBackups>,
     pub drive_tokens: Arc<drive_token::DriveTokenLimit>,
     pub drive_stream: Arc<crate::drive_stream::DriveStream>,
+    /// The Google accounts: their uses, grants, health and the recordings keeper.
+    pub google: Arc<lifefs_google_accounts::GoogleAccounts>,
+    /// The one Google sign-in the app may have open.
+    pub sign_ins: Arc<lifefs_google_accounts::SignIns>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -374,6 +378,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(ask_routes())
         .merge(people_routes())
         .merge(library_routes())
+        .merge(crate::routes::google_accounts::routes())
 }
 
 /// The served router.
