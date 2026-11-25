@@ -543,6 +543,12 @@
           "markdownDescription": "Enables the open_settings command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_settings_row command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-settings-row",
+          "markdownDescription": "Enables the open_settings_row command without any pre-configured scope."
+        },
+        {
           "description": "Enables the paused_device_sources command without any pre-configured scope.",
           "type": "string",
           "const": "allow-paused-device-sources",
@@ -751,6 +757,12 @@
           "type": "string",
           "const": "deny-open-settings",
           "markdownDescription": "Denies the open_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_settings_row command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-settings-row",
+          "markdownDescription": "Denies the open_settings_row command without any pre-configured scope."
         },
         {
           "description": "Denies the paused_device_sources command without any pre-configured scope.",

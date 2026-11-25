@@ -24,6 +24,7 @@ const COMMANDS: &[&str] = &[
     "call_language_route",
     "set_open_at_login",
     "open_settings",
+    "open_settings_row",
     "take_pending_main_view",
     "choose_notes_folder",
     "server_in_use",
