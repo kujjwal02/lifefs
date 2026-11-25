@@ -78,7 +78,8 @@ const fn progress(progress: NoteProgress) -> &'static str {
     }
 }
 
-/// The same words the Settings window uses for each source.
+/// The same words the Settings window uses for each source. The menu never lists the
+/// meeting-capture import, so its name is only the fallback a closed match needs.
 pub(super) const fn source_name(source: SourceKind) -> &'static str {
     match source {
         SourceKind::Meet => "Meet extension",

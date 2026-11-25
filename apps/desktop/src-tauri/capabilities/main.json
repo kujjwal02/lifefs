@@ -2,7 +2,9 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
   "description": "The main window: hears app events and calls the commands its screens need. It emits no event. HTTP to the server is granted at start for its one origin (see lib.rs). Call media reaches the player through the lifefs-media protocol, never through a file path.",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
@@ -13,6 +15,8 @@
     "allow-report-webview-failure",
     "allow-set-main-window-draft",
     "allow-restore-call-media",
-    "allow-open-drive-copy"
+    "allow-open-drive-copy",
+    "allow-list-call-jobs",
+    "allow-requeue-call-job"
   ]
 }

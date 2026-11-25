@@ -18,6 +18,7 @@ use crate::device_pauses::DeviceSource;
 use crate::main_view_ids::MeetingId;
 use crate::server_replies::ConnectionName;
 use crate::uploads::UploadsStatus;
+use crate::windows::SettingsPane;
 
 pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
@@ -117,9 +118,12 @@ pub enum TrayAction {
     OpenMain,
     OpenMeeting(MeetingId),
     OpenNotesFolder,
-    SwitchSource { source: SourceKind, to: SwitchTo },
-    OpenSourceSettings,
-    OpenPermissionSettings,
+    SwitchSource {
+        source: SourceKind,
+        to: SwitchTo,
+    },
+    /// Settings on the pane that holds the row's fix.
+    OpenSettingsPane(SettingsPane),
     SwitchAll(SwitchTo),
     OpenSettings,
     OpenInspector,
@@ -146,8 +150,7 @@ impl TrayAction {
                 };
                 format!("source:{verb}:{source}")
             }
-            Self::OpenSourceSettings => "settings-sources".to_owned(),
-            Self::OpenPermissionSettings => "settings-permissions".to_owned(),
+            Self::OpenSettingsPane(pane) => format!("settings-{}", pane.name()),
             Self::SwitchAll(SwitchTo::Pause) => "pause-all".to_owned(),
             Self::SwitchAll(SwitchTo::Resume) => "resume-all".to_owned(),
             Self::OpenSettings => "settings".to_owned(),
@@ -302,6 +305,7 @@ fn source_entries(
         Feed::Read(listed) => {
             return listed
                 .iter()
+                .filter(|(source, _)| settings_pane_of(*source).is_some())
                 .map(|(source, connection)| row(*source, Some(*connection)))
                 .collect();
         }
@@ -322,7 +326,9 @@ fn source_entry(source: SourceKind, health: SourceRowHealth) -> MenuEntry {
     };
     let is_switchable = DeviceSource::of(source).is_some();
     let action = match (is_switchable, health) {
-        (false, _) => TrayAction::OpenSourceSettings,
+        (false, _) => {
+            TrayAction::OpenSettingsPane(settings_pane_of(source).unwrap_or(SettingsPane::General))
+        }
         (true, SourceRowHealth::Paused) => TrayAction::SwitchSource {
             source,
             to: SwitchTo::Resume,
@@ -342,13 +348,25 @@ fn source_entry(source: SourceKind, health: SourceRowHealth) -> MenuEntry {
     }
 }
 
+/// The Settings pane that holds a source's row. `None` for the meeting-capture import, which only
+/// the owner runs, from the CLI, so the menu does not list it.
+const fn settings_pane_of(source: SourceKind) -> Option<SettingsPane> {
+    match source {
+        SourceKind::Meet | SourceKind::SlackHuddle | SourceKind::CallAudio => {
+            Some(SettingsPane::Recording)
+        }
+        SourceKind::GoogleCalendar => Some(SettingsPane::Accounts),
+        SourceKind::McLegacy => None,
+    }
+}
+
 /// A refused Screen Recording, with the way to fix it. No row for any other answer: macOS asks at
 /// the first call, and an unreadable answer is not a refusal.
 fn screen_recording_entry(answer: PermissionState) -> Option<MenuEntry> {
     match answer {
         PermissionState::Denied => Some(action(
             text::SCREEN_RECORDING_REFUSED,
-            TrayAction::OpenPermissionSettings,
+            TrayAction::OpenSettingsPane(SettingsPane::Recording),
             None,
         )),
         PermissionState::Granted | PermissionState::NotDetermined | PermissionState::Unknown => {

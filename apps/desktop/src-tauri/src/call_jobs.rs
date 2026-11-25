@@ -1,4 +1,4 @@
-//! The call jobs of this Mac as the Settings Local models pane shows them, and the owner's requeue.
+//! The call jobs of this Mac as each meeting's page shows them, and the owner's requeue.
 //! The queue belongs to `lifefs-desktop-jobs`; this module maps its states to the webview's
 //! types, so a new state in the crate fails this match and not the page. The step, the owner
 //! action and the failure are the crate's own types. The text that tells the owner what to do
@@ -77,7 +77,7 @@ pub const fn owner_alert_text(alert: OwnerAlert) -> OwnerText {
         OwnerAlert::Wait(action) => owner_text(action),
         OwnerAlert::SpeakerModelsUnreadable => OwnerText {
             title: "Speaker detection was skipped",
-            instruction: "The speaker detection models could not be read, so a call has no speakers. Its transcript was sent. Install speaker detection again in Settings, Local models; the call then runs again.",
+            instruction: "The speaker detection models could not be read, so a call has no speakers. Its transcript was sent. Install speaker detection again in Settings, Recording; the call then runs again.",
         },
     }
 }
@@ -99,7 +99,7 @@ const fn owner_text(action: OwnerAction) -> OwnerText {
         },
         OwnerAction::InstallMultilingualModel => OwnerText {
             title: "Install speech recognition",
-            instruction: "This call's language needs the full speech recognition set. Install speech recognition in Settings, Local models, then choose Try again.",
+            instruction: "This call's language needs the full speech recognition set. Install speech recognition in Settings, Recording, then choose Try again.",
         },
         OwnerAction::RetryStopCut => OwnerText {
             title: "A call waits for its Stop",

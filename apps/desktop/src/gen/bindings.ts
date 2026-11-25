@@ -42,6 +42,8 @@ export const commands = {
 	takePendingMainView: (options?: InvokeOptions) => __TAURI_INVOKE<MainTarget | null>("take_pending_main_view", undefined, options),
 	/**  Asks for a new notes folder. `None` when the user cancels. */
 	chooseNotesFolder: (current: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_notes_folder", { current }, options),
+	/**  Which server the app talks to, as chosen at launch. */
+	serverInUse: (options?: InvokeOptions) => __TAURI_INVOKE<ServerInUse>("server_in_use", undefined, options),
 	/**
 	 *  Writes `state.json` and `desktop.log` into a new folder under `bundles/` in the data folder,
 	 *  opens it in Finder and returns its path. `state_json` is the inspector's own snapshot.
@@ -350,7 +352,20 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
  */
 { status: "token_file_exposed"; base_url: string; path: string };
 
-export type SettingsPane = "general" | "sources" | "permissions" | "local-models";
+/**
+ *  The server the app talks to, for the Settings Advanced pane and the sign-in steps that name
+ *  the secrets key. Paths are whole, so a copied command works from any folder.
+ */
+export type ServerInUse = 
+/**  The app's own server, started with the app. */
+{ kind: "own"; base_url: string; folder: string; secrets_key_path: string } | 
+/**
+ *  A server named in `LIFEFS_SERVER_URL`. Its secrets key lives with that server, so the app
+ *  does not know its path.
+ */
+{ kind: "external"; base_url: string; variable: string };
+
+export type SettingsPane = "setup" | "accounts" | "recording" | "notes" | "storage" | "general" | "advanced";
 
 /**  Asks an open inspector to select a job. */
 export type ShowInspectorJob = {
