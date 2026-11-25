@@ -1,18 +1,15 @@
 // A recording that only Drive keeps, played through the server's stream under a ticket. When
 // Drive will not stream it, the player shows the notice the file had before streaming.
 import { Skeleton } from "@lifefs/ui";
-import { useRef, useState } from "react";
-import type { DriveStreamFailure } from "../client/schema";
+import { useEffect } from "react";
+import type { StreamFailure } from "../client/schema";
 import type { Playback } from "./playback";
 import type { Streamed } from "./player-media";
 import { DriveFallbackNotice } from "./player-notes";
-import { RecordingVideo } from "./recording-video";
-import { useStreamTicket } from "./stream-ticket";
+import { mediaBoxClass, RecordingVideo, usePlaybackSeek } from "./recording-video";
+import { useStream } from "./stream-ticket";
 
-/** Whether the stream still sends the file. A stopped stream does not come back on its own. */
-type StreamState = "sending" | "stopped";
-
-function failureWords(failure: DriveStreamFailure): string {
+function failureWords(failure: StreamFailure): string {
   switch (failure) {
     case "needs_sign_in":
       return "Drive needs a new sign-in to play this here. Settings shows how.";
@@ -20,6 +17,10 @@ function failureWords(failure: DriveStreamFailure): string {
       return "Drive no longer has this file.";
     case "refused":
       return "Drive refused access to this file.";
+    case "empty":
+      return "The file on Drive is empty.";
+    case "remote_server":
+      return "Only a lifefs server on this Mac can stream from Drive.";
   }
 }
 
@@ -29,40 +30,44 @@ interface StreamedProps {
   readonly focusPlayer: () => void;
 }
 
-/** A new file is a new player, so it asks its own ticket and its stream starts as sending. */
+/** A new file is a new player, so it asks its own ticket and starts with its recovery unused. */
 export function StreamedPlayer(props: StreamedProps) {
   const { meetingId, relativePath } = props.media.target;
   return <StreamedFile key={`${meetingId}/${relativePath}`} {...props} />;
 }
 
 function StreamedFile({ media, playback, focusPlayer }: StreamedProps) {
-  const ticket = useStreamTicket(media.target);
-  const [stream, setStream] = useState<StreamState>("sending");
-  const isPlayingRef = useRef(false);
+  const [stream, elementFailed] = useStream(media.target);
+  // The transport lives here, not in the element, so a new URL's element takes over the run.
+  const element = usePlaybackSeek(playback);
+  const isStopped = stream.kind === "stopped";
+  useEffect(() => {
+    // A stopped stream plays nothing, so the call is no longer under way.
+    if (isStopped) playback.reportRun("idle");
+  }, [isStopped, playback]);
   const fallback = (why: string) => (
     <DriveFallbackNotice fallback={media.fallback} why={why} focusPlayer={focusPlayer} />
   );
-  if (stream === "stopped") return fallback("Drive stopped sending the recording.");
-  switch (ticket.kind) {
+  switch (stream.kind) {
     case "asking":
-      return <Skeleton className="h-10 w-full rounded-md" />;
+      return <Skeleton className={mediaBoxClass(media.file)} />;
     case "unavailable":
-      return fallback(failureWords(ticket.failure));
+      return fallback(failureWords(stream.failure));
     case "failed":
-      return fallback(`The stream from Drive did not start. ${ticket.message}`);
+      return fallback(`The stream from Drive did not start. ${stream.message}`);
+    case "stopped":
+      return fallback("Drive stopped sending the recording.");
     case "ready":
       return (
         <div className="flex flex-col gap-1.5">
           {/* A new URL is a new element, which resumes where the old one stopped. */}
           <RecordingVideo
-            key={ticket.url}
-            src={ticket.url}
+            key={stream.url}
+            src={stream.url}
             file={media.file}
             playback={playback}
-            isPlayingRef={isPlayingRef}
-            onUnplayable={() => {
-              setStream("stopped");
-            }}
+            element={element}
+            onUnplayable={elementFailed}
           />
           <p className="text-caption text-muted">Streaming from Drive</p>
         </div>

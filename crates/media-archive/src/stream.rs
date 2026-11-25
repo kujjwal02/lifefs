@@ -1,58 +1,62 @@
 //! A ranged read of one archived Drive file as a byte stream, for a player that seeks, and the
 //! lookup of an archived file's Drive id from the call's manifest.
 
+use std::num::NonZeroUsize;
+
 use futures::{Stream, TryStreamExt as _};
+use http_range_header::SyntacticallyCorrectRange;
 use lifefs_core::{DriveFileId, MediaFile};
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, HeaderMap, HeaderName, RANGE};
 
-use crate::drive::{DriveClient, network_error};
+use crate::drive::{DriveClient, Retries, network_error};
 use crate::drive_files::file_url;
 use crate::error::DriveError;
 
-/// A longer `Range` value is no single range a browser sends.
-const MAX_RANGE_CHARS: usize = 64;
-const RANGE_UNIT_PREFIX: &str = "bytes=";
+/// One byte range a player asked for. Several ranges, another unit and a malformed value are no
+/// [`RequestedRange`]: HTTP lets a server ignore such a `Range` and send the whole file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestedRange {
+    /// `bytes=<first>-<last>`, or `bytes=<first>-` to the end. `first <= last`.
+    From { first: u64, last: Option<u64> },
+    /// `bytes=-<suffix_bytes>`: the last bytes of the file.
+    Suffix { suffix_bytes: u64 },
+}
 
-/// One byte range of a browser's `Range` header, `bytes=<start>-[<end>]`, in the form Drive
-/// takes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ByteRange(String);
-
-impl ByteRange {
-    /// Accepts a single range `bytes=<start>-` or `bytes=<start>-<end>` with `start <= end`.
-    ///
-    /// # Errors
-    /// [`DriveError::Other`] naming the `Range` header and its valid form, for any other value.
-    pub fn parse(raw: &str) -> Result<Self, DriveError> {
-        let invalid = || DriveError::Other {
-            message: format!(
-                "the Range header must be one range of the form bytes=<start>-[<end>], at most \
-                 {MAX_RANGE_CHARS} characters, with start <= end"
-            ),
-        };
-        if raw.len() > MAX_RANGE_CHARS {
-            return Err(invalid());
+impl RequestedRange {
+    /// The one range of a `Range` header value, parsed by `http-range-header`, the parser
+    /// tower-http uses. `None` for a value that is not exactly one `bytes=` range.
+    #[must_use]
+    pub fn of_header(value: &str) -> Option<Self> {
+        let parsed =
+            http_range_header::parse_range_header_with_max_ranges(value, NonZeroUsize::MIN).ok()?;
+        match parsed.into_ranges().as_slice() {
+            [SyntacticallyCorrectRange::FromStart(first)] => Some(Self::From {
+                first: *first,
+                last: None,
+            }),
+            [SyntacticallyCorrectRange::Indexed(first, last)] => Some(Self::From {
+                first: *first,
+                last: Some(*last),
+            }),
+            [SyntacticallyCorrectRange::FromLast(suffix_bytes)] => Some(Self::Suffix {
+                suffix_bytes: *suffix_bytes,
+            }),
+            _ => None,
         }
-        let (start, end) = raw
-            .strip_prefix(RANGE_UNIT_PREFIX)
-            .and_then(|bounds| bounds.split_once('-'))
-            .ok_or_else(invalid)?;
-        let start_byte = byte_offset(start).ok_or_else(invalid)?;
-        if end.is_empty() {
-            return Ok(Self(format!("{RANGE_UNIT_PREFIX}{start_byte}-")));
-        }
-        let end_byte = byte_offset(end).ok_or_else(invalid)?;
-        if start_byte > end_byte {
-            return Err(invalid());
-        }
-        Ok(Self(format!("{RANGE_UNIT_PREFIX}{start_byte}-{end_byte}")))
     }
 
-    /// The header value, rebuilt from the parsed offsets.
+    /// The `Range` header value that asks Drive for this range.
     #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
+    pub fn header_value(self) -> String {
+        match self {
+            Self::From { first, last: None } => format!("bytes={first}-"),
+            Self::From {
+                first,
+                last: Some(last),
+            } => format!("bytes={first}-{last}"),
+            Self::Suffix { suffix_bytes } => format!("bytes=-{suffix_bytes}"),
+        }
     }
 }
 
@@ -118,14 +122,14 @@ impl DriveClient {
     pub async fn media(
         &self,
         id: &DriveFileId,
-        range: Option<&ByteRange>,
+        range: Option<RequestedRange>,
     ) -> Result<DriveMedia, DriveError> {
         let url = file_url(id);
         let response = self
-            .call("the file", |http| {
+            .call_with("the file", Retries::Playback, |http| {
                 let request = http.get(&url).query(&[("alt", "media")]);
                 match range {
-                    Some(range) => request.header(RANGE, range.as_str()),
+                    Some(range) => request.header(RANGE, range.header_value()),
                     None => request,
                 }
             })

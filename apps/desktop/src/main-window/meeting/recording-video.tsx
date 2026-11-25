@@ -14,8 +14,12 @@ function startPlaying(shown: HTMLVideoElement) {
   });
 }
 
-/** Moves the element when the page asks: a link or citation plays from a place, the pill pauses. */
-function usePlaybackSeek(playback: Playback) {
+/**
+ * Moves the element when the page asks: a link or citation plays from a place, the pill pauses.
+ * The caller owns the transport, so it outlives the element: a streamed file remounts its element
+ * for a new URL, and the page's playback keeps its run, so the new element plays on.
+ */
+export function usePlaybackSeek(playback: Playback): RefObject<HTMLVideoElement | null> {
   const element = useRef<HTMLVideoElement | null>(null);
   useEffect(
     () =>
@@ -38,25 +42,31 @@ function usePlaybackSeek(playback: Playback) {
   return element;
 }
 
+/** The box a file's element fills, which its skeleton keeps while a stream is asked for. */
+export function mediaBoxClass(file: MediaFile): string {
+  return file.role === "call_video"
+    ? "aspect-video max-h-[42dvh] w-full rounded-md bg-subtle"
+    : "h-10 w-full rounded-md bg-subtle";
+}
+
 /**
- * Plays `src` on the page's playback. `isPlayingRef` outlives the element: a new stream URL
- * remounts it, and the new element plays on when the old one was playing.
+ * Plays `src` on the page's playback, in the element `element` names. It starts where the
+ * playback stands, and plays at once when the playback was playing, as after a remount.
  */
 export function RecordingVideo({
   src,
   file,
   playback,
-  isPlayingRef,
+  element,
   onUnplayable,
 }: {
   readonly src: string;
   readonly file: MediaFile;
   readonly playback: Playback;
-  readonly isPlayingRef: RefObject<boolean>;
+  readonly element: RefObject<HTMLVideoElement | null>;
+  /** The element could not load or play its file. The caller says what the call does now. */
   readonly onUnplayable: () => void;
 }) {
-  const element = usePlaybackSeek(playback);
-  const isVideo = file.role === "call_video";
   return (
     // A <video> element plays audio files too, so one element serves both.
     <video
@@ -64,29 +74,21 @@ export function RecordingVideo({
       src={src}
       controls
       preload="metadata"
-      className={
-        isVideo ? "max-h-[42dvh] w-full rounded-md bg-subtle" : "h-10 w-full rounded-md bg-subtle"
-      }
+      className={mediaBoxClass(file)}
       onLoadedMetadata={(event) => {
         // The link or citation that opened the page names where to start, or the last element
         // stopped there.
         event.currentTarget.currentTime = playback.positionMs() / 1000;
-        if (isPlayingRef.current) startPlaying(event.currentTarget);
+        if (playback.run() === "playing") startPlaying(event.currentTarget);
       }}
       onPlay={() => {
-        isPlayingRef.current = true;
         playback.reportRun("playing");
       }}
       onPause={(event) => {
-        isPlayingRef.current = false;
         // An element pauses at its end too, and a finished call is no longer under way.
         playback.reportRun(event.currentTarget.ended ? "idle" : "paused");
       }}
-      onError={() => {
-        // A failed element plays nothing, so the call is no longer under way.
-        playback.reportRun("idle");
-        onUnplayable();
-      }}
+      onError={onUnplayable}
       onTimeUpdate={(event) => {
         playback.report(Math.floor(event.currentTarget.currentTime * 1000));
       }}

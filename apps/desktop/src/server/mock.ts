@@ -94,8 +94,8 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
             connection: { state: "needs_auth", problem: "revoked", since: minutesAgo(180) },
           }
         : { drive: "not_checked" },
-    // Nothing has streamed from Drive since the mock server started.
-    driveStreamAccess: () => "unchecked",
+    // A grant from before drive.readonly, so Settings shows the playback row.
+    driveStreamAccess: () => (isPopulated ? "needs_sign_in" : "granted"),
     keptRecordings: () => (isPopulated ? populatedKept() : []),
     ...inspectorHandlers(isPopulated),
   };

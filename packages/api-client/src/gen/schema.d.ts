@@ -1591,11 +1591,11 @@ export interface components {
          */
         DriveConsentProblem: "not_signed_in" | "missing_scope" | "revoked" | "client_refused";
         /**
-         * @description Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the last
-         *     `drive.readonly` token request since the server started.
+         * @description Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the scopes
+         *     the Drive sign-in recorded.
          * @enum {string}
          */
-        DriveStreamAccess: "unchecked" | "granted" | "needs_sign_in";
+        DriveStreamAccess: "granted" | "needs_sign_in";
         DriveStreamAccessReply: {
             access: components["schemas"]["DriveStreamAccess"];
         };
@@ -1603,7 +1603,7 @@ export interface components {
          * @description Why Drive gives the server no bytes of a file.
          * @enum {string}
          */
-        DriveStreamFailure: "needs_sign_in" | "not_found" | "refused";
+        DriveStreamFailure: "needs_sign_in" | "not_found" | "refused" | "empty";
         /** @description What the desktop's archive step may do now. No `Debug`: one variant holds a token. */
         DriveTokenReply: {
             /** @description Opens `drive.file` only. Never stored; sent to Google's Drive API as a bearer token. */
@@ -2341,9 +2341,12 @@ export interface components {
             expires_at: string;
             /** @enum {string} */
             kind: "granted";
-            /** @description The stream route's path with the ticket, to append to the server's base URL. */
+            /** @description The stream route's path, to append to the server's base URL. It holds no ticket. */
             stream_path: string;
-            /** @description Opens this one file until `expires_at`. Never logged. */
+            /**
+             * @description Opens this one file until `expires_at`. Never logged. The player puts it in the
+             *     stream URL's `ticket` query parameter.
+             */
             ticket: string;
         } | {
             failure: components["schemas"]["DriveStreamFailure"];
@@ -3581,7 +3584,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The stream access since the server started */
+            /** @description The stream access the Drive sign-in recorded */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3601,6 +3604,24 @@ export interface operations {
             };
             /** @description The token's scopes do not open this route */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The settings or the stored grant could not be read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4927,7 +4948,14 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The range starts past the end of the file, or is not one byte range */
+            /** @description HEAD: the route answers GET only */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The range starts past the end of the file; Drive's Content-Range names its size */
             416: {
                 headers: {
                     [name: string]: unknown;
@@ -5069,7 +5097,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The ticket is unknown, expired, or opens another file: ask a new one */
+            /** @description The ticket is unknown, expired, or opens another file, or the meeting no longer holds the file: ask a new one */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -5080,6 +5108,15 @@ export interface operations {
             };
             /** @description The path or body is not valid */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

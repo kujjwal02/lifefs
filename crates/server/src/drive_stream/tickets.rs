@@ -3,9 +3,10 @@
 //! 10 minutes from its issue or its last renewal. The table keeps the SHA-256 of each ticket,
 //! never the ticket, so a lookup's timing reveals at most a hash prefix.
 //!
-//! The table lives in server memory: a restart ends every ticket, and the player asks a new one.
-//! It holds at most [`TICKET_CAP`] entries. Each write drops the expired ones first, then the
-//! one closest to its end when the table is still full.
+//! The table lives in server memory: a restart ends every ticket, and the player asks a new one
+//! when its stream fails. It holds at most [`TICKET_CAP`] entries. Each write drops the expired
+//! ones first, then the one closest to its end when the table is still full. Deleting a meeting
+//! ends its tickets ([`StreamTickets::revoke_meeting`]).
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -19,7 +20,7 @@ use sha2::{Digest as _, Sha256};
 use super::DriveReadScope;
 
 /// How long a ticket opens its file after its issue or its last renewal.
-pub const TICKET_LIFETIME: SignedDuration = SignedDuration::from_mins(10);
+const TICKET_LIFETIME: SignedDuration = SignedDuration::from_mins(10);
 
 /// One owner plays one recording at a time; a few windows and renewals fit far below this.
 const TICKET_CAP: usize = 64;
@@ -137,6 +138,12 @@ impl StreamTickets {
             .get(&hash)
             .filter(|entry| entry.binding == *binding && entry.expires_at > now)
             .map(|entry| entry.source.clone())
+    }
+
+    /// Ends every ticket of `meeting`, so a deleted meeting's stream stops at its next `Range`.
+    pub fn revoke_meeting(&self, meeting: MeetingId) {
+        self.lock()
+            .retain(|_hash, entry| entry.binding.meeting != meeting);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<TicketHash, TicketEntry>> {

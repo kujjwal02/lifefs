@@ -62,8 +62,9 @@ pub const BEARER_SCHEME: &str = "bearer";
 #[openapi(
     info(
         title = "lifefs",
-        description = "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>`. \
-            A route lists the token scopes it accepts; `admin` opens every route, \
+        description = "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>` \
+            but the Drive stream route, which takes a stream ticket in its `ticket` query. \
+            A route lists the token scopes it accepts; `admin` opens every bearer route, \
             `agent_control` includes `agent_read`, and `main_window` opens the routes the \
             desktop's main window calls."
     ),

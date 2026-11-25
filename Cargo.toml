@@ -58,6 +58,8 @@ dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
 # Lossless stems for the Drive archive, pure Rust.
 flacenc = { version = "0.5", default-features = false }
 futures = "0.3"
+# The `Range` parser tower-http uses: the server stream route and the desktop media protocol.
+http-range-header = "1.1"
 getrandom = "0.3"
 # The rate limits on the Drive token route and the Deepgram proxy (`lifefs-server`). The
 # proxy's keyed limiter needs the default `dashmap` and `quanta` features.
