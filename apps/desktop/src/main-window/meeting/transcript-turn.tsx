@@ -2,13 +2,15 @@ import { cn } from "@lifefs/ui";
 import { Fragment, memo, type MouseEvent, useEffect, useRef } from "react";
 import { clockOf } from "./call-clock";
 import type { Turn } from "./transcript-turns";
-import { isSpoken, type SegmentRoving, segmentMoves } from "./transcript-roving";
+import { isSpoken, type SegmentRoving, segmentMoveOf } from "./transcript-roving";
 
 /**
  * How long a click waits for a second one before it plays. A double click selects a word, and
- * its first click must not play; a slower double click than this plays once and then selects.
+ * its first click must not play. Neither Tauri nor WebKit gives a page the system's double-click
+ * interval, so this is the macOS default of 500 ms; an owner who set a slower speed in System
+ * Settings plays once on a slow double click, then selects.
  */
-const WORD_SELECT_WAIT_MS = 300;
+const WORD_SELECT_WAIT_MS = 500;
 
 /** Plays from `startMs` on a lone click, but not on a click that selects text. */
 function useClickSeek(seekLine: (positionMs: number) => void, startMs: number) {
@@ -75,7 +77,7 @@ const Segment = memo(function Segment({
           seekLine(startMs);
           return;
         }
-        const move = segmentMoves.get(event.key);
+        const move = segmentMoveOf(event.nativeEvent);
         if (move === undefined) return;
         event.preventDefault();
         roving.move(seq, move);

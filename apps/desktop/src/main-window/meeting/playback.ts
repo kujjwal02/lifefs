@@ -105,11 +105,8 @@ interface LineSpan {
   readonly end_ms: number;
 }
 
-/**
- * The index of the line that holds the position: the last one that starts at or before it,
- * while the position is before its end. -1 before the first line and in silence between lines.
- */
-function currentLineIndex(spans: readonly LineSpan[], positionMs: number): number {
+/** The index of the last line that starts at or before the position, or -1 before the first. */
+function startedLineIndex(spans: readonly LineSpan[], positionMs: number): number {
   let low = 0;
   let high = spans.length - 1;
   let found = -1;
@@ -123,13 +120,38 @@ function currentLineIndex(spans: readonly LineSpan[], positionMs: number): numbe
       high = middle - 1;
     }
   }
-  const span = spans[found];
-  return span !== undefined && positionMs < span.end_ms ? found : -1;
+  return found;
 }
 
-/** Rereads only when the current line changes, not on every time update. */
-export function useCurrentLineIndex(playback: Playback, spans: readonly LineSpan[]): number {
-  return useSyncExternalStore(playback.subscribe, () =>
-    currentLineIndex(spans, playback.positionMs()),
+/**
+ * Where the playhead stands among the lines, as indexes. Each rereads only when it changes, not on
+ * every time update.
+ */
+interface PlayheadLines {
+  /**
+   * The line that holds the position, which the transcript marks and follows. -1 before the first
+   * line and in silence between lines, where no words play.
+   */
+  readonly holdingIndex: number;
+  /**
+   * The last line that started at or before the position, so the place nearest the playhead
+   * stays known in a silence. -1 only before the first line.
+   */
+  readonly startedIndex: number;
+}
+
+export function usePlayheadLines(playback: Playback, spans: readonly LineSpan[]): PlayheadLines {
+  const startedIndex = useSyncExternalStore(playback.subscribe, () =>
+    startedLineIndex(spans, playback.positionMs()),
   );
+  const holdingIndex = useSyncExternalStore(playback.subscribe, () =>
+    holdingLineIndex(spans, playback.positionMs()),
+  );
+  return { holdingIndex, startedIndex };
+}
+
+function holdingLineIndex(spans: readonly LineSpan[], positionMs: number): number {
+  const started = startedLineIndex(spans, positionMs);
+  const span = spans[started];
+  return span !== undefined && positionMs < span.end_ms ? started : -1;
 }

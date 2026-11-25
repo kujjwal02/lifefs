@@ -7,7 +7,7 @@ import type { Playback } from "./playback";
 import type { Streamed } from "./player-media";
 import { DriveFallbackNotice } from "./player-notes";
 import { mediaBoxClass, RecordingVideo, usePlaybackSeek } from "./recording-video";
-import { useStream } from "./stream-ticket";
+import { type StreamState, useStream } from "./stream-ticket";
 
 function failureWords(failure: StreamFailure): string {
   switch (failure) {
@@ -24,6 +24,22 @@ function failureWords(failure: StreamFailure): string {
   }
 }
 
+/**
+ * Whether the stream shows a notice in place of an element, so nothing plays and the call is no
+ * longer under way. An ask keeps the run: the element it brings resumes a call that was playing.
+ */
+function hasEndedPlay(stream: StreamState): boolean {
+  switch (stream.kind) {
+    case "unavailable":
+    case "failed":
+    case "stopped":
+      return true;
+    case "asking":
+    case "ready":
+      return false;
+  }
+}
+
 interface StreamedProps {
   readonly media: Streamed;
   readonly playback: Playback;
@@ -37,14 +53,13 @@ export function StreamedPlayer(props: StreamedProps) {
 }
 
 function StreamedFile({ media, playback, focusPlayer }: StreamedProps) {
-  const [stream, elementFailed] = useStream(media.target);
+  const [stream, elementFared] = useStream(media.target);
   // The transport lives here, not in the element, so a new URL's element takes over the run.
-  const element = usePlaybackSeek(playback);
-  const isStopped = stream.kind === "stopped";
+  const { element, metadataLoaded } = usePlaybackSeek(playback);
+  const isEnded = hasEndedPlay(stream);
   useEffect(() => {
-    // A stopped stream plays nothing, so the call is no longer under way.
-    if (isStopped) playback.reportRun("idle");
-  }, [isStopped, playback]);
+    if (isEnded) playback.reportRun("idle");
+  }, [isEnded, playback]);
   const fallback = (why: string) => (
     <DriveFallbackNotice fallback={media.fallback} why={why} focusPlayer={focusPlayer} />
   );
@@ -67,7 +82,8 @@ function StreamedFile({ media, playback, focusPlayer }: StreamedProps) {
             file={media.file}
             playback={playback}
             element={element}
-            onUnplayable={elementFailed}
+            onMetadataLoaded={metadataLoaded}
+            onOutcome={elementFared}
           />
           <p className="text-caption text-muted">Streaming from Drive</p>
         </div>

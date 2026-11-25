@@ -19,7 +19,7 @@ function MediaElement({
   readonly onPlayWholeCall: () => void;
 }) {
   const [state, setState] = useState<ElementState>("openable");
-  const element = usePlaybackSeek(playback);
+  const { element, metadataLoaded } = usePlaybackSeek(playback);
   if (state === "unplayable") {
     return (
       <Notice>
@@ -35,10 +35,17 @@ function MediaElement({
         file={media.file}
         playback={playback}
         element={element}
-        onUnplayable={() => {
-          // A failed element plays nothing, so the call is no longer under way.
-          playback.reportRun("idle");
-          setState("unplayable");
+        onMetadataLoaded={metadataLoaded}
+        onOutcome={(outcome) => {
+          switch (outcome) {
+            case "loaded":
+              return;
+            case "failed":
+              // A failed element plays nothing, so the call is no longer under way.
+              playback.reportRun("idle");
+              setState("unplayable");
+              return;
+          }
         }}
       />
       <StemNote clock={media.clock} onPlayWholeCall={onPlayWholeCall} />

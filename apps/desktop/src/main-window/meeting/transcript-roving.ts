@@ -15,19 +15,28 @@ type RovingStop =
 /** Where a key moves focus among the spoken segments. */
 export type SegmentMove = "previous" | "next" | "first" | "last";
 
-export const segmentMoves: ReadonlyMap<string, SegmentMove> = new Map([
+const segmentMoves: ReadonlyMap<string, SegmentMove> = new Map([
   ["ArrowUp", "previous"],
   ["ArrowDown", "next"],
   ["Home", "first"],
   ["End", "last"],
 ]);
 
+/**
+ * The move a key asks for. A key held with Shift, Cmd, Ctrl or Alt is the system's: Shift+Arrow
+ * extends a text selection, and Cmd or Alt with an arrow moves by line or word.
+ */
+export function segmentMoveOf(event: KeyboardEvent): SegmentMove | undefined {
+  if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return undefined;
+  return segmentMoves.get(event.key);
+}
+
 /** A segment with no words keeps its place in the transcript but is not a control. */
 export function isSpoken(line: TranscriptLine): boolean {
   return line.text.trim() !== "";
 }
 
-/** The spoken segment at or before `index`, else the first spoken one. */
+/** The spoken segment at or before `index`, else the first spoken one, as before the first line. */
 function spokenSeqNear(lines: readonly TranscriptLine[], index: number): number | undefined {
   for (let at = Math.min(index, lines.length - 1); at >= 0; at -= 1) {
     const line = lines[at];
@@ -59,10 +68,13 @@ export interface SegmentRoving {
   readonly left: (next: EventTarget | null) => void;
 }
 
-/** The segment that holds the tab stop, and the handlers that move it. */
+/**
+ * The segment that holds the tab stop, and the handlers that move it. `startedIndex` is the last
+ * line that started at or before the playhead, so in a silence Tab lands on the line just spoken.
+ */
 export function useRovingStop(
   lines: readonly TranscriptLine[],
-  currentIndex: number,
+  startedIndex: number,
   scroller: RefObject<HTMLDivElement | null>,
 ): { readonly stopSeq: number | undefined; readonly roving: SegmentRoving } {
   const [stop, setStop] = useState<RovingStop>({ kind: "follows_current" });
@@ -91,7 +103,6 @@ export function useRovingStop(
     }),
     [move],
   );
-  const stopSeq =
-    stop.kind === "focused" ? stop.seq : spokenSeqNear(lines, Math.max(currentIndex, 0));
+  const stopSeq = stop.kind === "focused" ? stop.seq : spokenSeqNear(lines, startedIndex);
   return { stopSeq, roving };
 }

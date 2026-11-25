@@ -53,6 +53,9 @@ const caseless = new Intl.Collator(undefined, { sensitivity: "accent", usage: "s
 /**
  * Where `quote` starts in `text`, ignoring case, or -1. Each window is a slice of `text` as
  * it is: `toLowerCase` changes the length of some characters ("İ"), so its indexes drift.
+ * A window is `quote.length` code units of the line, so a quote in another Unicode form than
+ * the line (NFC "é" against NFD "e" plus an accent) has no window of the right length and
+ * finds no match. That shows the line unmarked, never a wrong mark, so it is left as a limit.
  */
 function quoteStart(text: string, quote: string): number {
   for (let start = 0; start + quote.length <= text.length; start += 1) {

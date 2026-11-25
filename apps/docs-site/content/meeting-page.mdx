@@ -36,11 +36,16 @@ Back-to-back segments of one speaker form a turn, with the speaker and the turn'
 | Enter or Space on a segment | Plays from its start |
 | ArrowUp, ArrowDown | Moves focus to the previous or next segment |
 | Home, End | Moves focus to the first or last segment |
-| Tab into the transcript | Lands on the current segment |
+| An arrow, Home or End with Shift, Cmd, Ctrl or Alt | The system's own action, such as extending a selection |
+| Tab into the transcript | Lands on the last segment that started at or before the playhead |
 
 The transcript is one tab stop. While focus is in it, the stop is on the focused segment. When
-focus leaves, the stop moves back to the current segment. A segment with no words keeps its place
-for citations but is not a control.
+focus leaves, the stop moves back to the last segment that started at or before the playhead. In
+a silence between segments that is the one just spoken, and before the first segment it is the
+first. A segment with no words keeps its place for citations but is not a control.
+
+The marked segment is the one whose span holds the playhead, so a silence marks none and the follow
+stays where it was.
 
 The transcript follows the current segment. A wheel, a touch scroll, a scroll key or a scrollbar
 drag pauses the follow for 3 seconds.
@@ -49,13 +54,15 @@ drag pauses the follow for 3 seconds.
 
 A citation chip in the Note tab opens the Transcript tab, centres and flashes the cited segment,
 and plays from it. An Ask citation or a link that names a line opens the page the same way, but
-the first opening only cues the player. See [Meeting notes](/meeting-notes) for how a chip finds
-its segment.
+the first opening only cues the player. While a stem plays, a chip opens the whole call at the
+cited segment and plays from it the same way. See [Meeting notes](/meeting-notes) for how a chip
+finds its segment.
 
 ## Known limits
 
 - A citation of a segment on a transcript page the app has not read yet seeks but does not
   scroll to the segment or flash it. The follow scrolls there once the page loads.
-- A single click waits 300 ms before it plays, so a double click can select a word. A double click
-  slower than that plays once, then selects.
+- A single click waits 500 ms, the macOS default double-click interval, before it plays, so a
+  double click can select a word. The page cannot read the interval set in System Settings, so a
+  double click slower than 500 ms plays once, then selects.
 - A turn whose segments all have no words still shows its speaker and start.
