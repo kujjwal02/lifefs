@@ -67,7 +67,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `specta` | 2.0.0-rc.28 | MIT | `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-settings` |
 | `specta-typescript` | 0.0.15 | MIT | `lifefs-desktop` |
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-live`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
-| `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-source-meet` |
+| `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-source-meet` |
 | `subtle` | 2.6.1 | BSD-3-Clause | `lifefs-source-google-calendar` |
 | `sysinfo` | 0.40.4 | MIT | `lifefs-desktop-macos`, `lifefs-embedded-postgres` |
 | `tar` | 0.4.46 | MIT OR Apache-2.0 | `lifefs-stt-local` |
