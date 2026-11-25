@@ -12,17 +12,58 @@ model {
 
       tray = module 'Menu bar menu' {
         technology 'Rust, Tauri menu (NSMenu)'
-        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, with Stop recording under a live call, Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes one source; Pause all sources; Settings, Inspector, an update when ready, and Quit. While the app\'s own server starts, restarts or failed to start, a failed read names that state, such as Starting the lifefs server…, instead of Server unreachable. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
+        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, with Stop recording under a live call, Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes Meet or Slack huddles and opens Settings on the pane of any other source, without the meeting-capture import; Pause all sources; Settings, Inspector, an update when ready, and Quit. While the app\'s own server starts, restarts or failed to start, a failed read names that state, such as Starting the lifefs server…, instead of Server unreachable. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
         summary 'Native menu from one state'
       }
       settings-window = module 'Settings window' {
-        technology 'React'
-        description 'General: appearance, open at login, note notifications, calendar reminders. Sources: pause per source, notes folder, file names, the summary runner, and call recordings: the days a recording stays on this Mac, the server\'s Google Drive connection and the calls the last media purge kept, each with its reason, and Try again. Permissions: reads the seven macOS permissions through the capture helper and requests one. Local models: the local Parakeet set and its install, the optional speaker models and their install, the call language, and the call jobs of this Mac: those that wait for the owner or failed, each with what to do and Try again, a done job whose speaker models did not read, with what to do, then those queued or running with their step.'
-        summary 'General, Sources, Permissions, Local models'
+        technology 'React, TanStack Query'
+        description 'One pane per question the owner asks (decision 109): Accounts, Recording, Notes, Storage, General, Advanced and Setup, picked with Cmd+1 to Cmd+7. Every row with a state shows one RowStatus word: On, Needs you, Off, Not set up or Working. A Needs you row says why and carries its fix, and its pane shows a dot in the nav. The menu bar menu, notifications and a second launch open it on a named pane.'
+        summary 'Seven panes, one status set'
+
+        row-status = module 'Row status' {
+          technology 'TypeScript'
+          description 'The closed RowStatus set and the one mapping to it from each health type: source connection, Drive connection, Drive playback, AI runner, macOS permission and model set install. Each pane lists its rows\' statuses from it, and the nav dots read the same lists.'
+          summary 'One status vocabulary'
+        }
+        accounts-pane = module 'Accounts pane' {
+          technology 'React'
+          description 'Google Calendar with its status, last sync and pause switch; the server\'s Google Drive connection and its account; Drive playback. A sign-in that is needed shows the Terminal steps with the app\'s real secrets key and a Copy button.'
+          summary 'Google Calendar and Drive'
+        }
+        recording-pane = module 'Recording pane' {
+          technology 'React'
+          description 'Meet extension, Slack huddle captions and Call audio, each with its status, pause switch and the macOS permissions it needs under it: Grant on a first ask, Open System Settings after a refusal. Below them the speech and speaker model sets with their install, and the call language with the route of the next call.'
+          summary 'Sources, permissions, models, language'
+        }
+        notes-pane = module 'Notes pane' {
+          technology 'React'
+          description 'The notes folder and its fixed file names, and the AI runner that writes summaries, with Check and, when it is missing or signed out, the steps that install Claude Code and sign in.'
+          summary 'Notes folder and AI runner'
+        }
+        storage-pane = module 'Storage pane' {
+          technology 'React'
+          description 'The days a recording stays on this Mac, and the calls the last media purge kept, each with its reason, and Try again.'
+          summary 'Retention and kept recordings'
+        }
+        general-pane = module 'General pane' {
+          technology 'React'
+          description 'Appearance, open at login, note notifications and calendar reminders, with the Notifications permission under them.'
+          summary 'Per-Mac preferences'
+        }
+        advanced-pane = module 'Advanced pane' {
+          technology 'React'
+          description 'The server the app chose at launch, read only: its own server with its address, folder and secrets key, or the URL in LIFEFS_SERVER_URL.'
+          summary 'Server in use'
+        }
+        setup-pane = module 'Setup pane' {
+          technology 'React'
+          description 'The Set up lifefs heading. The readiness checklist fills it.'
+          summary 'Set up lifefs'
+        }
       }
       main-window = module 'Main window' {
         technology 'React, TanStack Query'
-        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the main window token (decision 68). Closing it asks first while it holds an unsaved draft, then the shell stops its running Ask turns (decision 86). It reports page failures to Rust by closed kind for the log; a crash in one screen shows a fallback there and reports screen_crashed. The player says why the purge kept a call\'s files and opens Settings on Sources. For a meeting imported from meeting-capture it plays the files from the app\'s calls folder. A recording that only Drive holds streams from Drive through the server with a stream ticket; when the Drive grant cannot stream it, the player offers Open in Drive or the restore notice.'
+        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the main window token (decision 68). Closing it asks first while it holds an unsaved draft, then the shell stops its running Ask turns (decision 86). It reports page failures to Rust by closed kind for the log; a crash in one screen shows a fallback there and reports screen_crashed. The player says why the purge kept a call\'s files and opens Settings on Storage. The meeting page shows its call\'s transcription job on this Mac, matched by call folder: its step, or what the owner must do with Try again. For a meeting imported from meeting-capture it plays the files from the app\'s calls folder. A recording that only Drive holds streams from Drive through the server with a stream ticket; when the Drive grant cannot stream it, the player offers Open in Drive or the restore notice.'
         summary 'Library, meeting, call and Ask'
 
         note-pane = module 'Note pane' {
@@ -98,7 +139,7 @@ model {
       }
       job-host = module 'Job host keeper' {
         technology 'Rust, tokio'
-        description 'Spawns lifefs-jobs with the desktop settings file, starts it again when it exits, and at quit closes its stdin and kills it after 6 s if it has not exited. A host left by a crashed app sees its stdin close and exits; the new host waits for the queue lock. A notification names a server job that failed, and its click opens the inspector on the job. Every 10 s it reads the call job queue; a job that starts to wait for the owner, or ends with its speakers skipped because the speaker models did not read, sends one notification per alert, and its click opens Settings on Local models.'
+        description 'Spawns lifefs-jobs with the desktop settings file, starts it again when it exits, and at quit closes its stdin and kills it after 6 s if it has not exited. A host left by a crashed app sees its stdin close and exits; the new host waits for the queue lock. A notification names a server job that failed, and its click opens the inspector on the job. Every 10 s it reads the call job queue; a job that starts to wait for the owner, or ends with its speakers skipped because the speaker models did not read, sends one notification per alert, and its click opens Settings on Recording.'
         summary 'Keeps lifefs-jobs running'
       }
       server-keeper = module 'Server keeper' {
@@ -144,7 +185,7 @@ model {
   lifefs.desktop -> lifefs.server-config 'writes its own server\'s server.toml'
   lifefs.desktop -> lifefs.media-archive 'takes the folder lock, writes the purge record before the media purge'
   lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due with the retention' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.desktop.media-purge 'Try again wakes a pass now' { #runtime }
+  lifefs.desktop.settings-window.storage-pane -> lifefs.desktop.media-purge 'Try again wakes a pass now' { #runtime }
   lifefs.desktop.live-calls -> lifefs.server 'GET /calls/live every 10 s' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.live-calls 'shows its live calls' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.desktop.live-calls 'ends Meet sessions the server ended, follows the huddle call' { #runtime }
@@ -153,9 +194,9 @@ model {
   lifefs.desktop-jobs -> lifefs.server 'POST /google/drive/token for an archive or its check' { #runtime }
   lifefs.desktop.media-purge -> lifefs.media-archive 'holds archive.lock, writes the purge record' { #runtime }
   lifefs.desktop.media-purge -> lifefs.outbox 'queues the media_purged, media_purge_kept, media_erased and media_restored lines' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.desktop-jobs 'reads the route of the call language' { #runtime }
+  lifefs.desktop.settings-window.recording-pane -> lifefs.desktop-jobs 'reads the route of the call language' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'reads the queue for jobs that wait for the owner' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.desktop-jobs 'lists call jobs, requeues one' { #runtime }
+  lifefs.desktop.main-window -> lifefs.desktop-jobs 'lists the call jobs, requeues the meeting\'s job' { #runtime }
   lifefs.desktop -> lifefs.core 'source kinds'
   lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys, key presses, the status item press'
   lifefs.desktop -> lifefs.accessibility 'reads the Accessibility grant before a key press'
@@ -171,7 +212,7 @@ model {
   lifefs.desktop.tray -> lifefs.desktop.shell 'opens windows through' { #runtime }
   lifefs.desktop.tray -> lifefs.outbox 'writes Meet stop requests, requeues rejected rows' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.device-pauses 'pauses or resumes new calls' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.desktop.device-pauses 'Sources switch for Meet and Slack huddles' { #runtime }
+  lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.device-pauses 'pause switch for Meet and Slack huddles' { #runtime }
   lifefs.desktop.device-pauses -> lifefs.outbox 'steps the source pause' { #runtime }
   lifefs.desktop.huddle-reader -> lifefs.desktop.device-pauses 'judges a new huddle by the slack-huddle pause' { #runtime }
   lifefs.desktop.tray -> lifefs.server 'Stop: POST /calls/{id}/stop' { #runtime }
@@ -179,9 +220,18 @@ model {
   lifefs.desktop.inspector -> lifefs.desktop.shell 'writes the debug bundle through' { #runtime }
   lifefs.desktop.inspector -> lifefs.server 'reads calls, jobs and transitions; retries a job' { #runtime }
   lifefs.desktop.shell -> lifefs.desktop.inspector 'opens it on a failed job' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.desktop.shell 'saves per-Mac settings through' { #runtime }
+  lifefs.desktop.settings-window.general-pane -> lifefs.desktop.shell 'saves per-Mac settings through' { #runtime }
   lifefs.desktop.tray -> lifefs.server 'reads calls, sources and notes' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.server 'reads and saves the notes folder' { #runtime }
+  lifefs.desktop.settings-window.notes-pane -> lifefs.server 'reads and saves the notes folder, reads the AI runner health' { #runtime }
+  lifefs.desktop.settings-window.accounts-pane -> lifefs.server 'reads the source health and the Drive connection, pauses Google Calendar' { #runtime }
+  lifefs.desktop.settings-window.recording-pane -> lifefs.server 'reads the source health' { #runtime }
+  lifefs.desktop.settings-window.storage-pane -> lifefs.server 'GET /media/purge-kept' { #runtime }
+  lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.shell 'server_in_use' { #runtime }
+  lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'server_in_use, for the secrets key in the sign-in steps' { #runtime }
+  lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
+  lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
+  lifefs.desktop.settings-window.notes-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
+  lifefs.desktop.settings-window.general-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.server 'PUT /observations' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.outbox 'claims and marks rows' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.server 'GET /health after an unexplained failure' { #runtime }
@@ -197,12 +247,13 @@ model {
   lifefs.desktop.main-window -> lifefs.desktop.drive-copy 'open_drive_copy' { #runtime }
   lifefs.desktop.drive-copy -> lifefs.browser 'opens a drive.google.com link' { #runtime }
   lifefs.desktop.media-links -> lifefs.desktop.main-window 'opens a call view' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.permissions 'reads and requests permissions' { #runtime }
+  lifefs.desktop.settings-window.recording-pane -> lifefs.permissions 'reads and requests each source\'s permissions' { #runtime }
+  lifefs.desktop.settings-window.general-pane -> lifefs.permissions 'reads and requests Notifications' { #runtime }
   lifefs.desktop.tray -> lifefs.permissions 'reads Screen Recording once a minute' { #runtime }
   lifefs.desktop.reminders -> lifefs.permissions 'reads Notifications before each poll' { #runtime }
   lifefs.desktop.shell -> lifefs.server 'GET /chats, then DELETE /chats/{id}/turns/current for each running turn, when the main window closes' { #runtime }
   lifefs.desktop.main-window -> lifefs.desktop.shell 'token, draft state, page failures, pending view' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.stt-local 'speech model state and install' { #runtime }
+  lifefs.desktop.settings-window.recording-pane -> lifefs.stt-local 'speech model state and install' { #runtime }
   lifefs.desktop.main-window -> lifefs.server 'reads the library, people and speakers; runs chat turns' { #runtime }
   lifefs.desktop.main-window.note-pane -> lifefs.server.notes-read-model 'GET /meetings/{meeting_id}/notes' { #runtime }
   lifefs.desktop.main-window.note-pane -> lifefs.server.owner-notes-routes 'GET and POST /meetings/{meeting_id}/owner-notes' { #runtime }
@@ -216,6 +267,13 @@ views {
     title 'Desktop app'
     description 'The menu bar menu, Settings, the main window and the dev inspector over the native shell, and what each reads from the server.'
     include *, lifefs.server
+    autoLayout LeftRight
+  }
+
+  view settings-window of lifefs.desktop.settings-window {
+    title 'Settings window'
+    description 'The seven panes, the one status mapping they share, and what each pane reads or changes.'
+    include *
     autoLayout LeftRight
   }
 
@@ -251,7 +309,8 @@ views {
     lifefs.desktop.job-host -> lifefs.desktop-jobs 'read the queue every 10 s'
     lifefs.desktop.job-host -> lifefs.desktop-macos 'one notification per job and alert'
     lifefs.desktop.job-host -> lifefs.desktop-jobs 'keep the announced owner alerts in owner_alerts'
-    owner -> lifefs.desktop.settings-window 'clicks it; Settings opens on Local models'
-    lifefs.desktop.settings-window -> lifefs.desktop-jobs 'Try again requeues the job'
+    owner -> lifefs.desktop.settings-window 'clicks it; Settings opens on Recording'
+    owner -> lifefs.desktop.main-window 'opens the call\'s meeting'
+    lifefs.desktop.main-window -> lifefs.desktop-jobs 'Try again requeues the job'
   }
 }

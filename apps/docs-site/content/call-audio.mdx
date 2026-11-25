@@ -193,41 +193,41 @@ it queues every folder no capture holds. The queue ignores a folder it already h
 At quit the app stays open while every capture stops at once, each on its own thread. Each
 stopped folder is queued before the app exits.
 
-A job cuts each stem into 5-minute windows. Settings has a Local models pane that installs the
+A job cuts each stem into 5-minute windows. The Settings Recording pane installs the
 Parakeet set and shows the download as a progress bar. The installer verifies each download
 before it publishes it. The `lifefs-models` command installs, lists and removes the same models
 without the app. It also installs from an archive file already on the Mac.
 
-The pane has a second row, Speaker detection, with its own Install button. It installs pyannote
-segmentation 3.0 (7 MB) and the CAM++ English voice model (30 MB), 37 MB together. The speaker
-models are optional: a call without them still gets its transcript, its `call.mp4` and its
-archive, and its job skips the diarise step. The host looks for the files at each job, so a job
-that skipped the step runs again once they are installed, with no restart. With `lifefs-models`,
-install them as `--model pyannote-segmentation-3-0 --model 3dspeaker-campplus-en`.
+The pane has a second model row, Speaker detection, with its own Install button. It installs
+pyannote segmentation 3.0 (7 MB) and the CAM++ English voice model (30 MB), 37 MB together. The
+speaker models are optional: a call without them still gets its transcript, its `call.mp4` and its
+archive, and its job skips the diarise step. The host looks for the files at each job, so a job that
+skipped the step runs again once they are installed, with no restart. With `lifefs-models`, install
+them as `--model pyannote-segmentation-3-0 --model 3dspeaker-campplus-en`.
 
-The Local models pane lists the call jobs of this Mac. A job that waits for the owner shows what
-to do: pair the Mac, set the Deepgram key on the server, fix the settings file, or install the
-multilingual model. A failed job shows its reason. Both have Try again, which calls
+Each meeting's page shows its call's job on this Mac, matched by call folder. A job that waits for
+the owner shows what to do: pair the Mac, set the Deepgram key on the server, fix the settings file,
+or install the multilingual model. A failed job shows its reason. Both have Try again, which calls
 `requeue_call_job`; the job skips the steps it already finished. For a job that waits on the
-settings file, Try again first writes the file from the app's settings. Queued and running jobs
-follow, with the step and the window a running job is at. Each row names the call key and the
-call's start in IST. A done job whose speakers were skipped because the speaker models did not
-read is listed with what to do and no Try again: the host runs it again once the models read.
-When a job starts to wait for the owner, or ends with that skip, the app sends one notification
-per job and alert, and a click opens the pane. The notification text comes from
-`owner_alert_text`, and the job list gets the same text as `instruction`. The queue file keeps
-the announced alerts in `owner_alerts`, so an app start does not announce one again. A
-notification that does not reach the system is not stored, so the next app start sends it.
+settings file, Try again first writes the file from the app's settings. Queued and running jobs show
+their step and the time of the last change in IST. A done job whose speakers were skipped because
+the speaker models did not read shows what to do and no Try again: the host runs it again once the
+models read. When a job starts to wait for the owner, or ends with that skip, the app sends one
+notification per job and alert, and a click opens Settings on Recording, which holds the models. The
+notification text comes from `owner_alert_text`, and the job list gets the same text as
+`instruction`. The queue file keeps the announced alerts in `owner_alerts`, so an app start does not
+announce one again. A notification that does not reach the system is not stored, so the next app
+start sends it.
 
-The desktop setting `call_language` names the language of this Mac's calls. The Local models pane
-sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins a
-route with. The host loads the model again before its next job when an install changed it. A models
-folder or catalogue that does not read is never taken as a missing model: the pane says the folder
-could not be read, and a host with no speech model loaded fails the next job as `models_unreadable`.
-A host that holds a loaded model keeps it and logs the read error. The route is read off the main
-thread. English is the default. A job reads the setting at its first transcribe run, picks the
-route, and pins both in `stt-language.json` in the call folder. A later change of the setting or of
-the installed model does not mix two routes in one call.
+The desktop setting `call_language` names the language of this Mac's calls. The Settings Recording
+pane sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins
+a route with. The host loads the model again before its next job when an install changed it. A
+models folder or catalogue that does not read is never taken as a missing model: the pane says the
+folder could not be read, and a host with no speech model loaded fails the next job as
+`models_unreadable`. A host that holds a loaded model keeps it and logs the read error. The route is
+read off the main thread. English is the default. A job reads the setting at its first transcribe
+run, picks the route, and pins both in `stt-language.json` in the call folder. A later change of the
+setting or of the installed model does not mix two routes in one call.
 
 | Call language | Route |
 |---|---|
@@ -377,8 +377,8 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - Zoom, Teams and other call apps are not recorded.
 - The stems stay as 16 kHz WAV segments in the call folder. Nothing compresses them.
 - The proxy's limits live in the server process and start full at each server start.
-- The Local models pane installs the VAD only as part of the speech set, with Parakeet v3. A Mac
-  that needs only the Deepgram route still downloads Parakeet; `lifefs-models` can install the
+- The Settings Recording pane installs the VAD only as part of the speech set, with Parakeet v3. A
+  Mac that needs only the Deepgram route still downloads Parakeet; `lifefs-models` can install the
   VAD alone.
 - The speech recognition row reads installed only with Parakeet v3 and the VAD on disk. A Mac
   with the English-only Parakeet from `lifefs-models` transcribes English, and the row still
