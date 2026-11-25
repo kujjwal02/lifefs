@@ -24,6 +24,7 @@
     "allow-install-local-models",
     "allow-list-call-jobs",
     "allow-requeue-call-job",
-    "allow-retry-media-purge"
+    "allow-retry-media-purge",
+    "allow-server-in-use"
   ]
 }

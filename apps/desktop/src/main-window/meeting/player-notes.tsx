@@ -99,7 +99,7 @@ export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocal
               size="sm"
               variant="ghost"
               onClick={() => {
-                void appCommands.openSettings("sources");
+                void appCommands.openSettings("storage");
               }}
             >
               Open Settings

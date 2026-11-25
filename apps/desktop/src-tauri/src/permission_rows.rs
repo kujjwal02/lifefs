@@ -1,5 +1,5 @@
-//! The Settings Permissions pane: the seven macOS permissions, read with no prompt, and the
-//! Request button. A request is the only call here that can show a macOS prompt.
+//! The macOS permissions the Settings Recording and General panes show under the features that
+//! need them, read with no prompt, and the Grant button. A request is the only call here that can show a macOS prompt.
 
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -95,7 +95,7 @@ pub fn start(app: &AppHandle) {
     let Ok(helper) = sibling_binary::locate(SiblingBinary::CaptureHelper) else {
         crate::log::error(
             "permissions.helper_missing",
-            "the lifefs-capture binary was not found, so the Permissions pane is off",
+            "the lifefs-capture binary was not found, so Settings shows no permissions",
         );
         return;
     };
@@ -131,7 +131,7 @@ enum HelperAudio {
 #[derive(Debug, Default)]
 pub struct HelperAudioAnswer(Mutex<HelperAudio>);
 
-/// Called when a capture finds system audio refused, so the Permissions pane shows Denied.
+/// Called when a capture finds system audio refused, so Settings shows it as needing the user.
 pub fn note_system_audio_refused(app: &AppHandle) {
     if let Some(held) = app.try_state::<HelperAudioAnswer>() {
         *held.0.lock().unwrap_or_else(PoisonError::into_inner) = HelperAudio::Refused;

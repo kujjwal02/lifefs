@@ -28,7 +28,7 @@ model {
   lifefs.server.routes -> lifefs.server.stream-ticket 'DELETE /meetings/{meeting_id} revokes the meeting\'s tickets' { #runtime }
   lifefs.server.drive-stream -> lifefs.server.media 'archive-scope refusals move the Drive connection' { #runtime }
   lifefs.desktop.main-window -> lifefs.server.drive-stream 'video src: GET .../stream?ticket=..., with Range' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.server.stream-ticket 'GET /google/drive/stream-access' { #runtime }
+  lifefs.desktop.settings-window.accounts-pane -> lifefs.server.stream-ticket 'GET /google/drive/stream-access' { #runtime }
   lifefs.server.guard -> lifefs.server.stream-ticket 'passes authorized requests' { #runtime }
   lifefs.server.stream-ticket -> lifefs.server.media 'the archived call\'s manifest, the Drive connection and the stored grant scopes' { #runtime }
   lifefs.server.stream-ticket -> lifefs.server.library-port 'the Drive file id in the import\'s media index' { #runtime }

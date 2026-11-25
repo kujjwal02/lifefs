@@ -73,6 +73,53 @@ impl ServerSource {
     }
 }
 
+/// The server the app talks to, for the Settings Advanced pane and the sign-in steps that name
+/// the secrets key. Paths are whole, so a copied command works from any folder.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ServerInUse {
+    /// The app's own server, started with the app.
+    Own {
+        base_url: String,
+        folder: String,
+        secrets_key_path: String,
+    },
+    /// A server named in `LIFEFS_SERVER_URL`. Its secrets key lives with that server, so the app
+    /// does not know its path.
+    External { base_url: String, variable: String },
+}
+
+impl ServerSource {
+    #[must_use]
+    pub fn in_use(&self) -> ServerInUse {
+        let base_url = self
+            .address()
+            .base_url
+            .as_str()
+            .trim_end_matches('/')
+            .to_owned();
+        match self {
+            Self::External(_) => ServerInUse::External {
+                base_url,
+                variable: SERVER_URL_VARIABLE.to_owned(),
+            },
+            Self::Own(own) => ServerInUse::Own {
+                base_url,
+                folder: own.folder.display().to_string(),
+                secrets_key_path: own.secrets_key_path().display().to_string(),
+            },
+        }
+    }
+}
+
+/// Which server the app talks to, as chosen at launch.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)]
+pub fn server_in_use(in_use: tauri::State<'_, ServerInUse>) -> ServerInUse {
+    in_use.inner().clone()
+}
+
 /// The files of pgvector that the bundle ships for the server's Postgres.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PgvectorFiles {
@@ -81,6 +128,11 @@ pub struct PgvectorFiles {
 }
 
 impl OwnServer {
+    #[must_use]
+    pub fn secrets_key_path(&self) -> PathBuf {
+        self.folder.join("secrets.key")
+    }
+
     /// Writes the server's config for this launch, in an owner-only folder, and returns its path.
     /// The file is written whole each launch, so a new app version brings its own settings.
     ///
@@ -98,7 +150,7 @@ impl OwnServer {
                 pgvector_library: pgvector.library.clone(),
                 pgvector_sql_dir: pgvector.sql_dir.clone(),
             },
-            secrets_key_path: self.folder.join("secrets.key"),
+            secrets_key_path: self.secrets_key_path(),
             missing_secrets_key: MissingSecretsKey::Create,
             token_dir: Some(self.folder.clone()),
             logs: LogsConfig::DailyFiles {

@@ -24,10 +24,44 @@ const SCENARIO_VARIABLE: &str = "LIFEFS_UI_SCENARIO";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsPane {
+    Setup,
+    Accounts,
+    Recording,
+    Notes,
+    Storage,
     General,
-    Sources,
-    Permissions,
-    LocalModels,
+    Advanced,
+}
+
+impl SettingsPane {
+    pub const ALL: [Self; 7] = [
+        Self::Setup,
+        Self::Accounts,
+        Self::Recording,
+        Self::Notes,
+        Self::Storage,
+        Self::General,
+        Self::Advanced,
+    ];
+
+    /// The pane's name in the page's query string, the launch flag and menu item ids. It matches
+    /// the serde name, which the webview reads back.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Setup => "setup",
+            Self::Accounts => "accounts",
+            Self::Recording => "recording",
+            Self::Notes => "notes",
+            Self::Storage => "storage",
+            Self::General => "general",
+            Self::Advanced => "advanced",
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|pane| pane.name() == name)
+    }
 }
 
 /// Asks an open Settings window to show a pane.
@@ -53,8 +87,8 @@ fn page(window: &str, extra: &str) -> WebviewUrl {
     WebviewUrl::App(format!("index.html?window={window}{extra}{scenario}").into())
 }
 
-/// What a second launch opens: Settings for
-/// `--settings [general|sources|permissions|local-models]`, else the main window.
+/// What a second launch opens: Settings for `--settings [<pane>]`, where `<pane>` is a
+/// `SettingsPane` name, else the main window.
 pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
     let Some(flag) = arguments
         .iter()
@@ -63,12 +97,13 @@ pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
         open_main(app, MainTarget::Today);
         return;
     };
-    match arguments.get(flag + 1).map(String::as_str) {
-        Some("sources") => open_settings(app, SettingsPane::Sources),
-        Some("permissions") => open_settings(app, SettingsPane::Permissions),
-        Some("local-models") => open_settings(app, SettingsPane::LocalModels),
-        Some("general") | None => open_settings(app, SettingsPane::General),
-        Some(_) => {
+    match arguments
+        .get(flag + 1)
+        .map(|name| SettingsPane::named(name))
+    {
+        Some(Some(pane)) => open_settings(app, pane),
+        None => open_settings(app, SettingsPane::General),
+        Some(None) => {
             crate::log::warn(
                 "launch.unknown_pane",
                 "a second launch asked for an unknown Settings pane",
@@ -80,12 +115,7 @@ pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
 
 /// Opens Settings on a pane, or brings the open window forward on it.
 pub fn open_settings(app: &AppHandle, pane: SettingsPane) {
-    let pane_query = match pane {
-        SettingsPane::General => "&pane=general",
-        SettingsPane::Sources => "&pane=sources",
-        SettingsPane::Permissions => "&pane=permissions",
-        SettingsPane::LocalModels => "&pane=local-models",
-    };
+    let pane_query = format!("&pane={}", pane.name());
     if let Some(window) = app.get_webview_window(SETTINGS) {
         if (ShowSettingsPane { pane }).emit_to(app, SETTINGS).is_err() {
             tracing::debug!(
@@ -96,7 +126,7 @@ pub fn open_settings(app: &AppHandle, pane: SettingsPane) {
         focus(app, &window);
         return;
     }
-    let built = WebviewWindowBuilder::new(app, SETTINGS, page(SETTINGS, pane_query))
+    let built = WebviewWindowBuilder::new(app, SETTINGS, page(SETTINGS, &pane_query))
         .title("lifefs Settings")
         .inner_size(760.0, 600.0)
         .min_inner_size(640.0, 420.0)

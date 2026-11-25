@@ -26,6 +26,7 @@ const COMMANDS: &[&str] = &[
     "open_settings",
     "take_pending_main_view",
     "choose_notes_folder",
+    "server_in_use",
     "write_debug_bundle",
     "set_device_pause",
     "paused_device_sources",

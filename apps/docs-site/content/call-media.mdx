@@ -97,7 +97,7 @@ are installed, the host queues those jobs again, and the rerun only diarises. A 
 are gone, as after a purge, is marked `media_gone` instead and not queued. A speaker models
 folder that does not read, or a catalogue entry the step cannot use, skips the step as
 `models_unreadable`: speakers are an extra, so the transcript and the archive still go out. The
-host logs the cause. The Local models pane lists the job with what to do, the app sends one
+host logs the cause. The call's meeting page shows the job with what to do, the app sends one
 notification for it, and the host queues the job again once the models read.
 
 A queue row whose state this build cannot read, such as one a newer build wrote, stays as it is.
@@ -432,7 +432,6 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
   every vector until the outbox prunes it, 48 hours after the line was queued.
 - A refused purge shows in the desktop log and as a `media_purge_kept` line. It refuses while the
   archive setting is off, while Drive needs consent, and while the call's job has not finished.
-- No Settings screen shows the Drive connection or the kept records yet.
 - A `media_purged` line from an older desktop carries no `reported_at`, so its `purged_at` is the
   server's time. A Mac clock ahead of the server holds off the next purge mark, which compares
   `restored_at` with the server's clock.

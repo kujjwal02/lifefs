@@ -7,11 +7,15 @@ export type Route =
   | { readonly window: "inspector"; readonly jobId: string | null }
   | { readonly window: "main"; readonly view: MainView };
 
-const settingsPanes: readonly SettingsPane[] = [
+/** Every Settings pane, as the Rust `SettingsPane` names them. */
+export const settingsPanes: readonly SettingsPane[] = [
+  "setup",
+  "accounts",
+  "recording",
+  "notes",
+  "storage",
   "general",
-  "sources",
-  "permissions",
-  "local-models",
+  "advanced",
 ];
 const windows: readonly Route["window"][] = ["settings", "inspector", "main"];
 
