@@ -30,49 +30,22 @@ export const transitions = {
   reveal: { duration: seconds("reveal"), ease: ease.out },
 } as const satisfies Record<MotionDuration, Transition>;
 
-/** A complete enter and exit for `motion.*` elements inside `AnimatePresence`. */
+/** An entrance for a `motion.*` element: where it starts, where it lands, and how it moves. */
 export interface MotionPreset {
-  readonly initial: { readonly opacity: number; readonly y?: number; readonly scale?: number };
-  readonly animate: { readonly opacity: number; readonly y?: number; readonly scale?: number };
-  readonly exit: { readonly opacity: number; readonly y?: number; readonly scale?: number };
+  readonly initial: { readonly opacity: number };
+  readonly animate: { readonly opacity: number };
   readonly transition: Transition;
 }
 
 /**
- * Spread one onto a motion element: `<motion.div {...presets.rise} />`.
- * Only opacity and transform move. Under `UiProvider`, reduced motion drops the transform part
- * and keeps the fade.
+ * Spread one onto a motion element: `<motion.div {...presets.fade} />`.
+ * Only opacity moves, so reduced motion needs no other variant.
  */
 export const presets = {
-  /** Swap content in place. */
+  /** Content arrives in place. */
   fade: {
     initial: { opacity: 0 },
     animate: { opacity: 1 },
-    exit: { opacity: 0 },
-    transition: transitions.change,
-  },
-  /** A row or a card arrives in a list. */
-  rise: {
-    initial: { opacity: 0, y: 6 },
-    animate: { opacity: 1, y: 0 },
-    exit: { opacity: 0, y: -4 },
-    transition: transitions.change,
-  },
-  /** A panel slides up from the bottom edge. */
-  sheet: {
-    initial: { opacity: 0, y: 24 },
-    animate: { opacity: 1, y: 0 },
-    exit: { opacity: 0, y: 16 },
-    transition: transitions.panel,
-  },
-  /** A small confirmation, such as a completed check. */
-  pop: {
-    initial: { opacity: 0, scale: 0.92 },
-    animate: { opacity: 1, scale: 1 },
-    exit: { opacity: 0, scale: 0.96 },
     transition: transitions.change,
   },
 } as const satisfies Record<string, MotionPreset>;
-
-/** For `layoutId` transitions between a list row and its detail view. */
-export const layoutTransition = transitions.panel;

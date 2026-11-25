@@ -22,7 +22,6 @@ export { Field, type FieldControlProps, type FieldProps, Input, Textarea } from 
 export {
   durationMs,
   ease,
-  layoutTransition,
   type MotionDuration,
   type MotionPreset,
   presets,
@@ -49,4 +48,5 @@ export { Notice, type NoticeProps, RowList, type RowListProps } from "./rows";
 export { Select, type SelectOption, type SelectProps } from "./select";
 export { applyShell, type ShellState, type ThemePreference, type WindowKind } from "./shell";
 export { Badge, type BadgeProps, type BadgeTone, Kbd, Skeleton } from "./status";
+export { Tabs } from "./tabs";
 export { Checkbox, type Choice, Segmented, type SegmentedProps, Switch } from "./toggles";

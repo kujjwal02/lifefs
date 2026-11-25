@@ -134,12 +134,13 @@ function NoteEditor({
   const isEmpty = isBlankNote(draft.draft);
   const emptyHintId = useId();
   return (
-    <div className="flex flex-col gap-3 pb-6">
+    // The draft fills its tab, so Save stays in view at the smallest window.
+    <div className="flex h-full flex-col gap-3 pb-6">
       <Textarea
         ref={editor}
         aria-label="Note"
         aria-describedby={isEmpty ? emptyHintId : undefined}
-        className="min-h-[40dvh] max-w-note font-mono"
+        className="min-h-24 max-w-note flex-1 font-mono"
         value={draft.draft}
         onChange={(event) => {
           onDraft({ ...draft, draft: event.target.value });

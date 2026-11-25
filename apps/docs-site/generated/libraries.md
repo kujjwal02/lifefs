@@ -125,6 +125,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `@vitejs/plugin-react` | 6.3.0 | MIT | `@lifefs/desktop` |
 | `class-variance-authority` | 0.7.1 | Apache-2.0 | `@lifefs/ui` |
 | `clsx` | 2.1.1 | MIT | `@lifefs/ui` |
+| `compute-scroll-into-view` | 4.0.0 | MIT | `@lifefs/desktop` |
 | `elkjs` | 0.12.1 | EPL-2.0 OR GPL-3.0-or-later | `@lifefs/docs-site` |
 | `eslint` | 9.39.5 | MIT | `lifefs` |
 | `eslint-plugin-jsx-a11y` | 6.10.2 | MIT | `lifefs` |

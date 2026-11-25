@@ -1,4 +1,5 @@
 import { type AsyncState, AsyncView, cn } from "@lifefs/ui";
+import { compute } from "compute-scroll-into-view";
 import { memo, type ReactNode, type RefObject, useEffect, useMemo, useRef } from "react";
 import type { WholeTranscript } from "../client/queries";
 import type { TranscriptLine } from "../client/schema";
@@ -102,9 +103,12 @@ function useFollow(scroller: RefObject<HTMLDivElement | null>, currentSeq: numbe
     const onKey = (event: KeyboardEvent) => {
       if (scrollKeys.has(event.key)) pause();
     };
-    // A press on the scrollbar lands on the scroller itself, not on a line inside it.
+    // A press on the scrollbar lands on the scroller itself, not on a line inside it. Classic and
+    // overlay scrollbars both sit at the right edge, so a press in the left gutter is no scroll.
     const onPointer = (event: PointerEvent) => {
-      if (event.target === element) pause();
+      if (event.target !== element) return;
+      const rightPaddingPx = Number.parseFloat(getComputedStyle(element).paddingRight);
+      if (event.offsetX >= element.clientWidth - rightPaddingPx) pause();
     };
     element.addEventListener("wheel", pause, { passive: true });
     element.addEventListener("touchmove", pause, { passive: true });
@@ -118,12 +122,20 @@ function useFollow(scroller: RefObject<HTMLDivElement | null>, currentSeq: numbe
     };
   }, [scroller]);
   useEffect(() => {
-    if (currentSeq === undefined) return;
+    const element = scroller.current;
+    if (currentSeq === undefined || element === null) return;
     if (performance.now() - ownScrollAtMs.current < FOLLOW_PAUSE_MS) return;
+    // A hidden tab keeps its layout, so measuring it would cost a layout per line for nothing.
+    if (!element.checkVisibility({ visibilityProperty: true })) return;
+    const row = element.querySelector(`[data-seq="${String(currentSeq)}"]`);
+    if (row === null) return;
     const isReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    scroller.current
-      ?.querySelector(`[data-seq="${String(currentSeq)}"]`)
-      ?.scrollIntoView({ block: "nearest", behavior: isReduced ? "auto" : "smooth" });
+    // Only the transcript's own scroll box moves. In a short window the page scrolls too, and
+    // `scrollIntoView` would push the header out of view on every line, while a scroll of the
+    // page does not pause the follow.
+    for (const { el, top } of compute(row, { block: "nearest", container: "nearest" })) {
+      el.scrollTo({ top, behavior: isReduced ? "auto" : "smooth" });
+    }
   }, [scroller, currentSeq]);
 }
 
@@ -159,34 +171,34 @@ function Lines({
 }
 
 /**
- * The transcript. The current line follows `playback`, the call's clock; a click on a line's
- * time hands its position to `seekLine`. Pass a stable `seekLine`, or every row rerenders.
+ * The transcript, inside the scroll box `scroller` names. The current line follows `playback`,
+ * the call's clock; a click on a line's time hands its position to `seekLine`. Pass a stable
+ * `seekLine`, or every row rerenders.
  */
 export function Transcript({
   transcript,
   playback,
   seekLine,
+  scroller,
 }: {
   readonly transcript: WholeTranscript;
   readonly playback: Playback;
   readonly seekLine: (positionMs: number) => void;
+  readonly scroller: RefObject<HTMLDivElement | null>;
 }): ReactNode {
-  const scroller = useRef<HTMLDivElement | null>(null);
   return (
-    <div ref={scroller} className="h-full overflow-y-auto">
-      <AsyncView
-        state={transcriptState(transcript)}
-        loadingLabel="Reading the transcript"
-        empty={{
-          title: "No transcript yet",
-          children: "It appears here when the call is transcribed.",
-        }}
-      >
-        {(shown) => (
-          <Lines lines={shown} playback={playback} seekLine={seekLine} scroller={scroller} />
-        )}
-      </AsyncView>
-    </div>
+    <AsyncView
+      state={transcriptState(transcript)}
+      loadingLabel="Reading the transcript"
+      empty={{
+        title: "No transcript yet",
+        children: "It appears here when the call is transcribed.",
+      }}
+    >
+      {(shown) => (
+        <Lines lines={shown} playback={playback} seekLine={seekLine} scroller={scroller} />
+      )}
+    </AsyncView>
   );
 }
 
