@@ -480,7 +480,11 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 - An `imported_on_mac` recording shows "This Mac cannot open the recording file" until
   `scripts/clone-mc-calls.sh --apply` has run.
 - The purge of a deleted imported meeting does not erase its cloned call folder. The erase of
-  decision 93 acts only on `call_media` records.
-- 41 imported meetings have no recording, because mc recorded no media for them. 40 predate mc's
-  `calls/` folder, which starts on 2026-11-01. One huddle on 2026-11-19 overlapped a Meet
-  recording.
+  decision 93 acts only on `call_media` records. Decision 106 is open on it.
+- An `imported_on_mac` file that is also on Drive, and missing from the app's calls folder, shows
+  "This Mac cannot open the recording file" with no Drive link. The import listed no such file.
+- An `imported_on_mac` recording with stems and no video does not play as a whole call: mc made no
+  mixed audio. The player says so. A link to one stem still plays that stem. The import listed
+  no meeting with such a recording.
+- An imported meeting mc recorded no media for has no recording. The oldest call folder mc kept is
+  from 2026-11-01.

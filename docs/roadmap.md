@@ -190,6 +190,7 @@ plan in [engineering-standards.md](engineering-standards.md). Add the telemetry 
 
 | Work | From | Slots |
 |---|---|---|
+| An index on `meetings(stream_key)`, which the lookup of an imported meeting by its call folder reads | imported media | 1 |
 | Batch upload API: the outbox drainer sends many lines per request and the server stores them in one transaction, so a server far from its database or a long backlog drains in seconds | phase 2 live test (one line per request took 1.8 s over a 200 ms database link) | 2 |
 
 ### Later ports
