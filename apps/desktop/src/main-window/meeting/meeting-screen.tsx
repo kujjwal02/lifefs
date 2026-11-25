@@ -82,7 +82,7 @@ function MeetingPage({
   const { shownClock, playerPlayback, transcriptPlayback, seekLine, playWholeCall } =
     useClocks(player);
   const [tab, setTab] = useState<MeetingTab>("transcript");
-  const { focus, showLine, onCite } = useCite(meeting.id, shownClock, setTab, seekLine);
+  const { focus, showLine, onCite } = useCite(shownClock, setTab, seekLine);
   useOpening(playerPlayback, at, transcript, player, showLine);
   const exported = useExportNote();
   const { mutate: startExport } = exported;

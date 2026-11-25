@@ -1,9 +1,9 @@
 // Where the meeting page goes when it opens, and when a citation names a line.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WholeTranscript } from "../client/queries";
-import { type MeetingAt, meetingLineView, useNavigation } from "../view";
+import { type MeetingAt, useNavigation } from "../view";
 import type { CiteTarget } from "./cite-target";
-import type { ShownClock } from "./meeting-clocks";
+import { type ShownClock, wholeCallView } from "./meeting-clocks";
 import type { MeetingTab } from "./meeting-tabs";
 import type { Playback } from "./playback";
 import type { PlayerMedia } from "./player-media";
@@ -59,10 +59,10 @@ export function useOpening(
 
 /**
  * A citation opens the Transcript at its segment, shows it, and plays from there. A stem plays
- * on its own clock, so a citation there opens the whole call at the line instead.
+ * on its own clock, so a citation there opens the whole call at the line, which then shows the
+ * line and plays from it the same way.
  */
 export function useCite(
-  meetingId: string,
   shownClock: ShownClock,
   showTab: (tab: MeetingTab) => void,
   seekLine: (positionMs: number) => void,
@@ -82,17 +82,17 @@ export function useCite(
   );
   const onCite = useCallback(
     (cite: CiteTarget) => {
-      switch (shownClock) {
+      switch (shownClock.kind) {
         case "call":
           showLine(cite.seq);
           seekLine(cite.startMs);
           return;
         case "stem":
-          show(meetingLineView(meetingId, cite.seq));
+          show(wholeCallView(shownClock.folderName, { kind: "line", seq: cite.seq }));
           return;
       }
     },
-    [shownClock, showLine, seekLine, show, meetingId],
+    [shownClock, showLine, seekLine, show],
   );
   return { focus, showLine, onCite };
 }
