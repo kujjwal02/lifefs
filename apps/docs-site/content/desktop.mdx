@@ -298,8 +298,9 @@ window or quits, Keep editing keeps it open. A second close while the prompt sho
 The Ask turns stop only when the window does close. A new main window starts with no draft.
 
 The page has no log sink, so it reports its own failures through `report_webview_failure` with one
-closed kind: `cancel_refused`, `play_refused`, `screen_crashed` or `pending_view_unread`. Rust logs
-each as `error.kind=webview.<kind>`. No page text reaches the log.
+closed kind: `cancel_refused`, `play_refused`, `screen_crashed`, `pending_view_unread`,
+`stream_unavailable`, `stream_stopped` or `stream_renewal_failed`. Rust logs each as
+`error.kind=webview.<kind>`. No page text reaches the log.
 
 ## Server replies
 
