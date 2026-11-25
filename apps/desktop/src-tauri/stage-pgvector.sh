@@ -94,5 +94,8 @@ mkdir -p "$out/notices/postgresql"
 cp "$work/pgvector/LICENSE" "$out/notices/pgvector-LICENSE"
 cp "$work/postgres/COPYRIGHT" "$work/postgres/LICENSE" "$out/notices/postgresql/"
 cp -R "$work/postgres/dependency-notices" "$out/notices/postgresql/"
+# The release ships some notices read-only. The bundler clears extended attributes on every file
+# in the app with `xattr -cr`, which fails on a file the owner cannot write.
+chmod -R u+w "$out"
 printf '%s\n' "$stamp" >"$out/stamp"
 echo "pgvector $pgvector_tag for Postgres $pg_version: $out"
