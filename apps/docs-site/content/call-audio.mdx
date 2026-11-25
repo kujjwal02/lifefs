@@ -206,16 +206,16 @@ skipped the step runs again once they are installed, with no restart. With `life
 them as `--model pyannote-segmentation-3-0 --model 3dspeaker-campplus-en`.
 
 Each meeting's page shows its call's job on this Mac, matched by call folder. A job that waits for
-the owner shows what to do: pair the Mac, set the Deepgram key (`PUT /settings/api-keys/transcription_api_key`,
-or `lifefs secrets set transcription_api_key`), fix the settings file,
-or install the multilingual model. A failed job shows its reason. Both have Try again, which calls
-`requeue_call_job`; the job skips the steps it already finished. For a job that waits on the
-settings file, Try again first writes the file from the app's settings. Queued and running jobs show
-their step and the time of the last change in IST. A done job whose speakers were skipped because
-the speaker models did not read shows what to do and no Try again: the host runs it again once the
-models read. When a job starts to wait for the owner, or ends with that skip, the app sends one
-notification per job and alert, and a click opens Settings on Recording, which holds the models. The
-notification text comes from `owner_alert_text`, and the job list gets the same text as
+the owner shows what to do: pair the Mac, set the Deepgram key
+(`PUT /settings/api-keys/transcription_api_key`, or `lifefs secrets set transcription_api_key`), fix
+the settings file, or install the multilingual model. A failed job shows its reason. Both have Try
+again, which calls `requeue_call_job`; the job skips the steps it already finished. For a job that
+waits on the settings file, Try again first writes the file from the app's settings. Queued and
+running jobs show their step and the time of the last change in IST. A done job whose speakers were
+skipped because the speaker models did not read shows what to do and no Try again: the host runs it
+again once the models read. When a job starts to wait for the owner, or ends with that skip, the app
+sends one notification per job and alert, and a click opens Settings on Recording, which holds the
+models. The notification text comes from `owner_alert_text`, and the job list gets the same text as
 `instruction`. The queue file keeps the announced alerts in `owner_alerts`, so an app start does not
 announce one again. A notification that does not reach the system is not stored, so the next app
 start sends it.

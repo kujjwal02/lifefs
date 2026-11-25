@@ -8,7 +8,15 @@ import {
 } from "@lifefs/ui/mock";
 import type { ServerApi, ServerOperations } from "./api";
 import { inspectorHandlers } from "./inspector-mock";
-import type { KeptRecording, LiveCall, NotesSettings, SourceHealth } from "./schema";
+import type {
+  ApiKeys,
+  KeptRecording,
+  LiveCall,
+  NotesSettings,
+  OwnerSettings,
+  SettingChange,
+  SourceHealth,
+} from "./schema";
 
 const FOLDER = "/Users/you/Documents/lifefs/Meetings";
 
@@ -44,11 +52,13 @@ function keptMock(
   callKey: string,
   daysOld: number,
   reason: KeptRecording["reason"],
+  title?: string,
 ): KeptRecording {
   return {
     local_files: "kept",
     call_id: crypto.randomUUID(),
     call_key: callKey,
+    ...(title === undefined ? {} : { title }),
     media_at: minutesAgo(60 * 24 * daysOld),
     state: "archived",
     marked_at: minutesAgo(60),
@@ -59,9 +69,32 @@ function keptMock(
 
 function populatedKept(): KeptRecording[] {
   return [
-    keptMock("abc-defg-hij", 95, "archive_not_verified"),
+    keptMock("abc-defg-hij", 95, "archive_not_verified", "Weekly design sync"),
     keptMock("huddle-T0123-C0456", 92, "job_open"),
   ];
+}
+
+function changedOwner(owner: OwnerSettings, change: SettingChange): OwnerSettings {
+  switch (change.field) {
+    case "llm":
+      return {
+        ...owner,
+        llm: change.value.provider === "off" ? {} : { provider: change.value.provider },
+      };
+    case "my_name":
+      return { ...owner, my_name: change.value };
+    case "time_zone":
+      return { ...owner, time_zone: change.value };
+    case "media_archive_enabled":
+      if (change.value && owner.archive_account === "not_chosen") {
+        throw new Error(
+          "No Google account keeps recordings. Connect Drive in Settings, Accounts, then turn this on.",
+        );
+      }
+      return { ...owner, media_archive_enabled: change.value };
+    case "media_purge_enabled":
+      return { ...owner, media_purge_enabled: change.value };
+  }
 }
 
 function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
@@ -69,6 +102,13 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
   const calls = isPopulated ? populatedCalls() : [];
   let sources = isPopulated ? populatedSources() : [];
   let settings: NotesSettings = { folder: FOLDER, file_name: "YYYY/MM/yyyy-mm-dd-hhmm-<title>.md" };
+  let owner: OwnerSettings = {
+    llm: { provider: null },
+    media_archive_enabled: false,
+    media_purge_enabled: false,
+    archive_account: isPopulated ? "chosen" : "not_chosen",
+  };
+  let keys: ApiKeys = { transcription_api_key: "not_set", llm_api_key: "not_set" };
   return {
     liveCalls: () => calls,
     sourcesHealth: () => sources,
@@ -84,6 +124,21 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
     setNotesFolder: ({ folder }) => {
       settings = { ...settings, folder };
       return settings;
+    },
+    ownerSettings: () => owner,
+    changeSetting: (change) => {
+      owner = changedOwner(owner, change);
+      return owner;
+    },
+    apiKeys: () => keys,
+    setApiKey: ({ key, value }) => {
+      if (value.trim() === "") throw new Error(`${key}: the key is blank`);
+      keys = { ...keys, [key]: "set" };
+      return keys;
+    },
+    clearApiKey: ({ key }) => {
+      keys = { ...keys, [key]: "not_set" };
+      return keys;
     },
     agentHealth: () => ({ runner: "Claude Code", status: "ready", checked_at: minutesAgo(1) }),
     driveConnection: () =>
@@ -111,6 +166,11 @@ export function mockServerApi(scenario: Scenario): ServerApi {
     retryJob: (params, signal) => engine.call("retryJob", params, signal),
     notesSettings: (params, signal) => engine.call("notesSettings", params, signal),
     setNotesFolder: (params, signal) => engine.call("setNotesFolder", params, signal),
+    ownerSettings: (params, signal) => engine.call("ownerSettings", params, signal),
+    changeSetting: (params, signal) => engine.call("changeSetting", params, signal),
+    apiKeys: (params, signal) => engine.call("apiKeys", params, signal),
+    setApiKey: (params, signal) => engine.call("setApiKey", params, signal),
+    clearApiKey: (params, signal) => engine.call("clearApiKey", params, signal),
     agentHealth: (params, signal) => engine.call("agentHealth", params, signal),
     driveConnection: (params, signal) => engine.call("driveConnection", params, signal),
     driveStreamAccess: (params, signal) => engine.call("driveStreamAccess", params, signal),

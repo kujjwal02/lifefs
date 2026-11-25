@@ -4,10 +4,12 @@ import { IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react";
 import type { Appearance } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { filledState } from "../server/queries";
+import { useOwnerSettings } from "../server/settings-queries";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { type PermissionNeed, PermissionNeeds, permissionStatuses } from "./permission-rows";
 import { usePermissionRows } from "./permissions-query";
 import type { RowStatus } from "./row-status";
+import { SavedTextRow } from "./saved-text-row";
 import { PaneHeading, SettingCell, SettingError, SettingList, SettingRow } from "./rows";
 
 const notificationNeeds: readonly PermissionNeed[] = [
@@ -126,11 +128,48 @@ function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences
   );
 }
 
+/** Every zone the browser engine knows, so the field offers real names as the user types. */
+const timeZones: readonly string[] = Intl.supportedValuesOf("timeZone");
+
+const defaultTimeZone = "Asia/Kolkata";
+
+function IdentityRows() {
+  const settings = useOwnerSettings();
+  return (
+    <AsyncView
+      state={filledState(settings)}
+      loadingLabel="Loading your name and time zone"
+      loading={<Skeleton className="h-24 w-full rounded-md" />}
+    >
+      {(owner) => (
+        <SettingList label="You">
+          <SavedTextRow
+            field="my_name"
+            title="Your name"
+            subtitle="Notes show this name where your voice is."
+            savedValue={owner.my_name ?? null}
+            placeholder="Your name"
+          />
+          <SavedTextRow
+            field="time_zone"
+            title="Time zone"
+            subtitle="The zone for note names and shown times. Clear it to use the default."
+            savedValue={owner.time_zone ?? null}
+            placeholder={`${defaultTimeZone} (default)`}
+            suggestions={timeZones}
+          />
+        </SettingList>
+      )}
+    </AsyncView>
+  );
+}
+
 export function GeneralPane() {
   const preferences = usePreferences();
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="General" />
+      <IdentityRows />
       <AsyncView
         state={filledState(preferences)}
         loadingLabel="Loading settings"

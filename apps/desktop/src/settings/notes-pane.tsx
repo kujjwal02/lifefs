@@ -1,20 +1,46 @@
 // Where notes go, how they are named, and the AI runner that writes their summaries.
-import { Button, Skeleton } from "@lifefs/ui";
+import { Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { IconRefresh } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
 import { istClock, shortPath } from "../format";
 import { commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { useAgentHealth, useNotesSettings, useSetNotesFolder } from "../server/queries";
-import type { AgentHealth } from "../server/schema";
+import type { AgentHealth, OwnerSettings } from "../server/schema";
+import { useChangeSetting, useOwnerSettings } from "../server/settings-queries";
+import { DeepgramKeyRow, useDeepgramStatus } from "./deepgram-key";
 import { type FixStep, FixSteps } from "./fix-steps";
 import { agentStatus, type RowStatus } from "./row-status";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
+/** What the notes step runs: no AI, Claude Code, or a provider the server stores but cannot run. */
+type NotesAi = "off" | "claude-code" | "cannot_run_yet";
+
+function notesAiOf(llm: OwnerSettings["llm"]): NotesAi {
+  switch (llm.provider ?? null) {
+    case null:
+      return "off";
+    case "claude-code":
+      return "claude-code";
+    case "anthropic":
+    case "openai-compatible":
+      return "cannot_run_yet";
+  }
+}
+
 /** Every Notes row's status, for the pane's Needs you dot. */
 export function useNotesStatuses(): RowStatus[] {
+  const settings = useOwnerSettings().data;
   const agent = useAgentHealth().data;
-  return agent === undefined ? [] : [agentStatus(agent.status)];
+  const deepgram = useDeepgramStatus();
+  const statuses: RowStatus[] = [];
+  if (settings !== undefined) {
+    const ai = notesAiOf(settings.llm);
+    statuses.push(ai === "claude-code" ? "on" : "needs_you");
+    if (ai === "claude-code" && agent !== undefined) statuses.push(agentStatus(agent.status));
+  }
+  if (deepgram !== undefined) statuses.push(deepgram);
+  return statuses;
 }
 
 function FolderRow() {
@@ -96,13 +122,72 @@ function agentSteps(status: AgentHealth["status"]): readonly FixStep[] {
   }
 }
 
+// Only Claude Code has a runner today. The server stores the other providers, but a note then
+// fails with "no runner yet", so the select offers Off and Claude Code alone.
+const aiOptions: readonly SelectOption<string>[] = [
+  { value: "off", label: "Off" },
+  { value: "claude-code", label: "Claude Code" },
+];
+
+/** The offered choices, plus a stored provider that cannot write notes, so the select shows it. */
+function aiChoices(settings: OwnerSettings): readonly SelectOption<string>[] {
+  const stored = settings.llm.provider ?? null;
+  if (notesAiOf(settings.llm) !== "cannot_run_yet" || stored === null) return aiOptions;
+  return [...aiOptions, { value: stored, label: `${stored} (cannot write notes yet)` }];
+}
+
+function aiReason(ai: NotesAi): string {
+  switch (ai) {
+    case "off":
+      return "Notes get a transcript only. Choose Claude Code to add a summary.";
+    case "claude-code":
+      return "Claude Code writes the summary of each call.";
+    case "cannot_run_yet":
+      return "This provider cannot write notes yet. Choose Claude Code.";
+  }
+}
+
+function AiChoiceRow() {
+  const settings = useOwnerSettings();
+  const change = useChangeSetting();
+  const ai = settings.data === undefined ? undefined : notesAiOf(settings.data.llm);
+  const failure = settings.error ?? change.error;
+  return (
+    <SettingRow
+      title="AI for notes"
+      status={ai === undefined ? undefined : ai === "claude-code" ? "on" : "needs_you"}
+      subtitle={ai === undefined ? "Checking…" : aiReason(ai)}
+      control={
+        settings.data === undefined ? (
+          <Skeleton className="h-8 w-40 rounded-md" />
+        ) : (
+          <Select
+            aria-label="AI for notes"
+            className="w-44"
+            value={settings.data.llm.provider ?? "off"}
+            options={aiChoices(settings.data)}
+            isPending={change.isPending}
+            onValueChange={(choice) => {
+              if (choice === "off") change.mutate({ field: "llm", value: { provider: "off" } });
+              if (choice === "claude-code") {
+                change.mutate({ field: "llm", value: { provider: "claude-code", model: null } });
+              }
+            }}
+          />
+        )
+      }
+      detail={failure === null ? undefined : <SettingError message={failureMessage(failure)} />}
+    />
+  );
+}
+
 function AgentRow() {
   const agent = useAgentHealth();
   const status = agent.data === undefined ? undefined : agentStatus(agent.data.status);
   const steps = agent.data === undefined ? [] : agentSteps(agent.data.status);
   return (
     <SettingRow
-      title="AI for summaries"
+      title="Claude Code"
       status={status}
       subtitle={
         agent.error === null
@@ -128,14 +213,18 @@ function AgentRow() {
 }
 
 export function NotesPane() {
+  const settings = useOwnerSettings().data;
+  const isClaudeCode = settings !== undefined && notesAiOf(settings.llm) === "claude-code";
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="Notes">
-        Where notes go, and the AI that writes their summaries.
+        Where notes go, the AI that writes their summaries, and the key for speech to text.
       </PaneHeading>
       <SettingList label="Notes">
         <FolderRow />
-        <AgentRow />
+        <AiChoiceRow />
+        {isClaudeCode ? <AgentRow /> : null}
+        <DeepgramKeyRow />
       </SettingList>
     </div>
   );

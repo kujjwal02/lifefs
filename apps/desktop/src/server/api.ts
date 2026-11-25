@@ -11,11 +11,15 @@ import type {
 } from "./inspector-schema";
 import type {
   AgentHealth,
+  ApiKeyName,
+  ApiKeys,
   DriveConnection,
   DriveStreamAccess,
   KeptRecording,
   LiveCall,
   NotesSettings,
+  OwnerSettings,
+  SettingChange,
   SourceHealth,
   SourceKind,
 } from "./schema";
@@ -34,6 +38,18 @@ export interface ServerOperations {
     readonly params: { readonly folder: string };
     readonly output: NotesSettings;
   };
+  readonly ownerSettings: { readonly params: null; readonly output: OwnerSettings };
+  readonly changeSetting: {
+    readonly params: SettingChange;
+    readonly output: OwnerSettings;
+  };
+  readonly apiKeys: { readonly params: null; readonly output: ApiKeys };
+  /** The key text goes to the server and nowhere else; the reply holds only each key's state. */
+  readonly setApiKey: {
+    readonly params: { readonly key: ApiKeyName; readonly value: string };
+    readonly output: ApiKeys;
+  };
+  readonly clearApiKey: { readonly params: { readonly key: ApiKeyName }; readonly output: ApiKeys };
   readonly agentHealth: { readonly params: null; readonly output: AgentHealth };
   readonly driveConnection: { readonly params: null; readonly output: DriveConnection };
   readonly driveStreamAccess: { readonly params: null; readonly output: DriveStreamAccess };

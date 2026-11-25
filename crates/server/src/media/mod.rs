@@ -9,6 +9,7 @@
 //! the desktop deletes only what `POST /media/purge-due` lists, in its records or its erase list.
 
 mod erase_list;
+mod kept_list;
 mod manifest_view;
 mod meeting_erase;
 pub mod replay_job;
@@ -46,6 +47,9 @@ pub trait MediaStore: Send + Sync + 'static {
 
     /// The records whose files the desktop kept at its last purge pass.
     async fn media_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
+
+    /// The title of each listed call that has one, for the Settings list of kept recordings.
+    async fn call_titles(&self, calls: &[CallId]) -> Result<Vec<(CallId, String)>, CallStoreError>;
 
     /// The records of purged meetings whose erase the desktop has not reported.
     async fn media_erase_due(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
@@ -106,6 +110,13 @@ impl MediaStore for PostgresStore {
     async fn media_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
         self.0
             .media_purge_kept()
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn call_titles(&self, calls: &[CallId]) -> Result<Vec<(CallId, String)>, CallStoreError> {
+        self.0
+            .call_titles(calls)
             .await
             .map_err(CallStoreError::from)
     }
