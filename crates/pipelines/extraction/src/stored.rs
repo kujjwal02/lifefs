@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use lifefs_core::{InputRevision, MeetingId};
 use lifefs_store::{ExtractionBody, NewExtraction, Store};
 
-use crate::{Extraction, ExtractionOutcome, ExtractionRun};
+use crate::{Extraction, ExtractionOutcome, ExtractionRun, FailureCode};
 
 /// A stored extraction run, read back.
 #[derive(Debug, Clone)]
@@ -22,10 +22,7 @@ pub struct StoredExtraction {
 #[derive(Debug, Clone)]
 pub enum StoredOutcome {
     Complete(Extraction),
-    /// The failure code, such as `truncated` or `sign_in`.
-    Partial {
-        failure_code: String,
-    },
+    Partial { failure: FailureCode },
     Empty,
 }
 
@@ -33,7 +30,8 @@ pub enum StoredOutcome {
 pub enum StoredExtractionError {
     #[error(transparent)]
     Store(#[from] lifefs_store::Error),
-    /// The stored notes do not match this crate's `Extraction`: the schema changed.
+    /// The stored notes do not match this crate's `Extraction`, or the failure code is not a
+    /// [`FailureCode`]: the schema changed.
     #[error("stored extraction {id} does not match the extraction shape")]
     Shape { id: i64 },
 }
@@ -85,6 +83,22 @@ pub async fn latest(
         .transpose()
 }
 
+/// The newest complete extraction of `meeting` made from a transcript equal to its current one,
+/// on any input revision. A failed or empty run after it does not hide it.
+///
+/// # Errors
+/// As [`latest`].
+pub(crate) async fn latest_complete_of_current_transcript(
+    store: &Store,
+    meeting: MeetingId,
+) -> Result<Option<StoredExtraction>, StoredExtractionError> {
+    store
+        .current_transcript_complete_extraction(meeting)
+        .await?
+        .map(stored_extraction)
+        .transpose()
+}
+
 /// The newest complete extraction of `meeting` made from a transcript with `transcript_sha256`.
 /// A failed or empty run after it does not hide it.
 ///
@@ -110,7 +124,11 @@ fn stored_extraction(
             serde_json::from_value(document)
                 .map_err(|_| StoredExtractionError::Shape { id: record.id })?,
         ),
-        ExtractionBody::Partial { failure_code } => StoredOutcome::Partial { failure_code },
+        ExtractionBody::Partial { failure_code } => StoredOutcome::Partial {
+            failure: failure_code
+                .parse()
+                .map_err(|_| StoredExtractionError::Shape { id: record.id })?,
+        },
         ExtractionBody::Empty => StoredOutcome::Empty,
     };
     Ok(StoredExtraction {
