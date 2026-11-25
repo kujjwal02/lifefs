@@ -12,10 +12,26 @@ use lifefs_store::{
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use super::meetings::{MeetingKey, invalid, library_failure, meeting_id, no_such_meeting};
+use crate::access::{ApiRoute, NotesRoute};
 use crate::api_error::{ApiError, ErrorCode};
-use crate::app::AppState;
+use crate::app::{AppState, guarded};
+
+/// The owner's notes: read the newest revision and save a new one.
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .merge(guarded(
+            ApiRoute::Notes(NotesRoute::GetOwnerNotes),
+            routes!(get_owner_notes),
+        ))
+        .merge(guarded(
+            ApiRoute::Notes(NotesRoute::SaveOwnerNotes),
+            routes!(save_owner_notes),
+        ))
+}
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OwnerNotesView {

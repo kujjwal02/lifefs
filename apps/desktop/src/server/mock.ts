@@ -94,6 +94,8 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
             connection: { state: "needs_auth", problem: "revoked", since: minutesAgo(180) },
           }
         : { drive: "not_checked" },
+    // Nothing has streamed from Drive since the mock server started.
+    driveStreamAccess: () => "unchecked",
     keptRecordings: () => (isPopulated ? populatedKept() : []),
     ...inspectorHandlers(isPopulated),
   };
@@ -111,6 +113,7 @@ export function mockServerApi(scenario: Scenario): ServerApi {
     setNotesFolder: (params, signal) => engine.call("setNotesFolder", params, signal),
     agentHealth: (params, signal) => engine.call("agentHealth", params, signal),
     driveConnection: (params, signal) => engine.call("driveConnection", params, signal),
+    driveStreamAccess: (params, signal) => engine.call("driveStreamAccess", params, signal),
     keptRecordings: (params, signal) => engine.call("keptRecordings", params, signal),
     inspectorCalls: (params, signal) => engine.call("inspectorCalls", params, signal),
     callTransitions: (params, signal) => engine.call("callTransitions", params, signal),

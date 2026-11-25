@@ -187,6 +187,7 @@ pub(crate) fn is_transient(error: &DriveError) -> bool {
         | DriveError::QuotaExceeded
         | DriveError::NotFound { .. }
         | DriveError::Trashed
+        | DriveError::RangeNotSatisfiable
         | DriveError::MalformedReply { .. }
         | DriveError::Other { .. } => false,
     }
@@ -224,6 +225,7 @@ pub(crate) async fn refusal(response: Response, what: &'static str) -> DriveErro
         .unwrap_or_default();
     match (status, reason.as_str()) {
         (StatusCode::NOT_FOUND, _) => DriveError::NotFound { what },
+        (StatusCode::RANGE_NOT_SATISFIABLE, _) => DriveError::RangeNotSatisfiable,
         // `call` renews the token once and sends again.
         (StatusCode::UNAUTHORIZED, _) => DriveError::AccessTokenExpired,
         (StatusCode::FORBIDDEN, "insufficientPermissions" | "insufficientFilePermissions") => {

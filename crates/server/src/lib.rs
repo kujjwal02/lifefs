@@ -15,6 +15,7 @@ pub mod call_intake;
 pub mod call_port;
 pub mod call_sweeper;
 mod database;
+mod drive_stream;
 pub mod guard;
 pub mod job_port;
 pub mod lease_sweeper;

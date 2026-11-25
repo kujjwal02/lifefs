@@ -13,7 +13,7 @@ use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouter};
 use utoipa_axum::routes;
 
-use crate::access::{ApiRoute, NotesRoute};
+use crate::access::{ApiRoute, DriveRoute, NotesRoute};
 use crate::agent_health::AgentHealthCache;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::call_port::CallStore;
@@ -52,6 +52,7 @@ pub struct AppState {
     pub speaker_store: Store,
     pub backups: Arc<crate::routes::backups::ServerBackups>,
     pub drive_tokens: Arc<drive_token::DriveTokenLimit>,
+    pub drive_stream: Arc<crate::drive_stream::DriveStream>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -89,7 +90,10 @@ impl Modify for BearerScheme {
 }
 
 /// One route in its own router, so its guard layer sees only its own `ApiRoute`.
-fn guarded(route: ApiRoute, handler: UtoipaMethodRouter<AppState>) -> OpenApiRouter<AppState> {
+pub(crate) fn guarded(
+    route: ApiRoute,
+    handler: UtoipaMethodRouter<AppState>,
+) -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(handler)
         .route_layer(middleware::from_fn_with_state(route, guard))
@@ -112,11 +116,11 @@ fn intake_routes() -> OpenApiRouter<AppState> {
                 .route_layer(middleware::from_fn_with_state(ApiRoute::SttDeepgram, guard)),
         )
         .merge(guarded(
-            ApiRoute::DriveToken,
+            ApiRoute::Drive(DriveRoute::Token),
             routes!(drive_token::drive_token),
         ))
         .merge(guarded(
-            ApiRoute::DriveConnection,
+            ApiRoute::Drive(DriveRoute::Connection),
             routes!(drive_token::drive_connection),
         ))
 }
@@ -283,6 +287,7 @@ fn media_routes() -> OpenApiRouter<AppState> {
             ApiRoute::MediaPurgeKept,
             routes!(crate::media::routes::media_purge_kept),
         ))
+        .merge(crate::drive_stream::routes())
 }
 
 fn backup_routes() -> OpenApiRouter<AppState> {
@@ -348,14 +353,7 @@ fn library_routes() -> OpenApiRouter<AppState> {
             ApiRoute::EditMeetingNote,
             routes!(notes::edit_note),
         ))
-        .merge(guarded(
-            ApiRoute::Notes(NotesRoute::GetOwnerNotes),
-            routes!(owner_notes::get_owner_notes),
-        ))
-        .merge(guarded(
-            ApiRoute::Notes(NotesRoute::SaveOwnerNotes),
-            routes!(owner_notes::save_owner_notes),
-        ))
+        .merge(owner_notes::routes())
         .merge(guarded(
             ApiRoute::ExportMeetingNote,
             routes!(export::export_note),

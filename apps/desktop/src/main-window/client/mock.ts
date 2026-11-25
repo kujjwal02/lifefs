@@ -51,7 +51,7 @@ type MeetingOperation =
   | "deleteMeeting"
   | "restoreMeeting";
 
-type MediaOperation = "callMedia" | "importedRecording";
+type MediaOperation = "callMedia" | "importedRecording" | "streamTicket" | "renewStreamTicket";
 
 type NoteOperation = "note" | "exportNote";
 
@@ -155,6 +155,9 @@ function mediaHandlers(
       }
       return mockImportedRecording(state);
     },
+    // The mock world has no Drive to stream from.
+    streamTicket: () => ({ kind: "unavailable", failure: "not_found" }),
+    renewStreamTicket: () => ({ kind: "gone" }),
   };
 }
 
@@ -257,6 +260,8 @@ function mockLibraryApi(scenario: Scenario): LibraryApi {
     exportNote: call("exportNote"),
     callMedia: call("callMedia"),
     importedRecording: call("importedRecording"),
+    streamTicket: call("streamTicket"),
+    renewStreamTicket: call("renewStreamTicket"),
     people: call("people"),
     createPerson: call("createPerson"),
     forgetVoice: call("forgetVoice"),

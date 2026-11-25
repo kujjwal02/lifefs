@@ -3,6 +3,7 @@
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import { lifefsClient, replyOf } from "../../server/transport";
 import type { LibraryApi, LibraryClient, SendTurn } from "./api";
+import { streamRoutes } from "./http-stream";
 import {
   callMediaOf,
   importedRecordingOf,
@@ -176,15 +177,18 @@ function chatRoutes(): Pick<LibraryApi, "createChat" | "cancelTurn"> {
   };
 }
 
-/** The operations the other route groups serve. */
-type OtherRoutes =
+/** Every route the other groups leave, so a new operation fails the typecheck until it is sent. */
+type PeopleOperation = Exclude<
+  keyof LibraryApi,
   | keyof ReturnType<typeof meetingRoutes>
   | keyof ReturnType<typeof deletionRoutes>
   | keyof ReturnType<typeof noteRoutes>
   | keyof ReturnType<typeof notesRoutes>
-  | keyof ReturnType<typeof chatRoutes>;
+  | keyof ReturnType<typeof chatRoutes>
+  | keyof ReturnType<typeof streamRoutes>
+>;
 
-function peopleRoutes(): Omit<LibraryApi, OtherRoutes> {
+function peopleRoutes(): Pick<LibraryApi, PeopleOperation> {
   return {
     people: async (_params, signal) => {
       const client = await lifefsClient();
@@ -272,6 +276,7 @@ export function httpLibraryClient(): LibraryClient {
       ...notesRoutes(),
       ...peopleRoutes(),
       ...chatRoutes(),
+      ...streamRoutes(),
     },
     sendTurn,
   };

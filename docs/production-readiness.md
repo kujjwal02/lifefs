@@ -36,6 +36,10 @@ rework. The review skill checks this list on every change.
 - Gmail and Drive restricted scopes need Google verification and a yearly CASA security assessment
   for a public app. Prefer narrower scopes (`gmail.metadata`, `drive.file`) when they cover the
   feature. Each new scope is recorded in `docs/oauth-scopes.md` with its verification cost.
+- Streaming an imported recording from Drive needs the restricted scope `drive.readonly`. Before a
+  public release, pass Google's verification and the CASA security assessment for it (decision
+  107). The first-run prompt for it is the Google Drive sign-in. To uninstall, the user revokes
+  lifefs at `myaccount.google.com/connections`.
 - Slack and Microsoft apps follow the same rule: smallest scopes, one table of what each enables.
 - Bring-your-own-key works for every provider. Agent runners detect installed CLIs and say which
   are signed in.

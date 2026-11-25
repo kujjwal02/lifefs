@@ -26,6 +26,9 @@ export type AgentHealth = Schemas["AgentHealthView"];
 /** Whether the server's Google grant can copy recordings to Drive (decision 77). */
 export type DriveConnection = Schemas["DriveConnectionReply"];
 
+/** Whether the Google sign-in lets the app play recordings stored only on Drive. */
+export type DriveStreamAccess = Schemas["DriveStreamAccessReply"]["access"];
+
 /** Why a Google grant cannot give a token. */
 export type AuthProblem = Schemas["AuthProblemView"];
 

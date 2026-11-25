@@ -1420,6 +1420,50 @@
         ]
       }
     },
+    "/google/drive/stream-access": {
+      "get": {
+        "tags": ["google"],
+        "summary": "Whether the Google grant lets the app stream meeting-capture's Drive uploads.",
+        "operationId": "drive_stream_access",
+        "responses": {
+          "200": {
+            "description": "The stream access since the server started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveStreamAccessReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/google/drive/token": {
       "post": {
         "tags": ["google"],
@@ -3009,6 +3053,300 @@
           },
           "503": {
             "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/media/{file}/stream": {
+      "get": {
+        "tags": ["media"],
+        "summary": "The bytes of one meeting file's Drive copy, the whole file or the asked range.",
+        "operationId": "stream_drive_media",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file's `relative_path`, with `/` sent as `%2F`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "description": "The ticket from `POST /meetings/{meeting_id}/media/{file}/ticket`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "206": {
+            "description": "The asked range, with Drive's Content-Range",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "401": {
+            "description": "No ticket, or one that is unknown, expired or for another file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Google grant needs a new Drive sign-in, or Drive refused the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Drive no longer holds the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range starts past the end of the file, or is not one byte range"
+          },
+          "503": {
+            "description": "Google Drive or its token endpoint cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/meetings/{meeting_id}/media/{file}/ticket": {
+      "post": {
+        "tags": ["media"],
+        "summary": "A ticket that opens one meeting file's Drive copy for the stream route.",
+        "operationId": "issue_stream_ticket",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file's `relative_path`, with `/` sent as `%2F`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A ticket, or why Drive gives no bytes of the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTicketReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting, or its recording has no Drive copy of the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The Google OAuth client id or secret is not set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "meeting_id is not a UUID, or file is no relative path",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database, Google's token endpoint or Drive cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/media/{file}/ticket/renewal": {
+      "post": {
+        "tags": ["media"],
+        "summary": "Keeps a live ticket open for another ten minutes, so the stream URL stays the same.",
+        "operationId": "renew_stream_ticket",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file's `relative_path`, with `/` sent as `%2F`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StreamTicketRenewal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ticket's new end",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTicketRenewed"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The ticket is unknown, expired, or opens another file: ask a new one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The path or body is not valid",
             "content": {
               "application/json": {
                 "schema": {
@@ -6421,6 +6759,25 @@
         "description": "Why the stored Google grant cannot give a Drive token.",
         "enum": ["not_signed_in", "missing_scope", "revoked", "client_refused"]
       },
+      "DriveStreamAccess": {
+        "type": "string",
+        "description": "Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the last\n`drive.readonly` token request since the server started.",
+        "enum": ["unchecked", "granted", "needs_sign_in"]
+      },
+      "DriveStreamAccessReply": {
+        "type": "object",
+        "required": ["access"],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/DriveStreamAccess"
+          }
+        }
+      },
+      "DriveStreamFailure": {
+        "type": "string",
+        "description": "Why Drive gives the server no bytes of a file.",
+        "enum": ["needs_sign_in", "not_found", "refused"]
+      },
       "DriveTokenReply": {
         "oneOf": [
           {
@@ -8133,6 +8490,67 @@
         "type": "string",
         "description": "Why a stored correction did not apply to the newest render.",
         "enum": ["old_text_missing", "old_text_repeated", "breaks_note_shape"]
+      },
+      "StreamTicketRenewal": {
+        "type": "object",
+        "description": "The ticket to keep open.",
+        "required": ["ticket"],
+        "properties": {
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StreamTicketRenewed": {
+        "type": "object",
+        "required": ["expires_at"],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "StreamTicketReply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["ticket", "expires_at", "stream_path", "kind"],
+            "properties": {
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["granted"]
+              },
+              "stream_path": {
+                "type": "string",
+                "description": "The stream route's path with the ticket, to append to the server's base URL."
+              },
+              "ticket": {
+                "type": "string",
+                "description": "Opens this one file until `expires_at`. Never logged."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["failure", "kind"],
+            "properties": {
+              "failure": {
+                "$ref": "#/components/schemas/DriveStreamFailure"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["unavailable"]
+              }
+            }
+          }
+        ],
+        "description": "A stream ticket, or why the file cannot stream. No `Debug`: one variant holds a ticket."
       },
       "TitleSourceView": {
         "type": "string",

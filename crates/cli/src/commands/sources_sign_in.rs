@@ -2,9 +2,10 @@
 //! the browser. The refresh token goes into the secrets table, the account into settings
 //! `google.accounts`, and the connection becomes healthy.
 //!
-//! `lifefs sources sign-in google-drive --secrets-key <file>`: the same for the Drive archive,
-//! with the `drive.file` scope only (decision 77). The account goes into `drive.account`; the
-//! server records the Drive connection at the next token request.
+//! `lifefs sources sign-in google-drive --secrets-key <file>`: the same for Drive, with the
+//! `drive.file` scope for the archive (decision 77) and `drive.readonly` to play recordings
+//! another app uploaded. The account goes into `drive.account`; the server records the Drive
+//! connection at the next token request.
 //!
 //! `--import-account <email>` skips the browser and stores a refresh token piped into stdin, for
 //! an account another app on the same OAuth client already signed in. The token is refreshed once
@@ -47,7 +48,7 @@ pub(crate) enum SignInSource {
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub(crate) enum SignInGrant {
     GoogleCalendar,
-    /// The Drive archive of call media.
+    /// The Drive archive of call media, and playback of recordings stored on Drive.
     GoogleDrive,
 }
 

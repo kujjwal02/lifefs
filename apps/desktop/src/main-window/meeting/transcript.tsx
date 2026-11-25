@@ -227,7 +227,9 @@ function Lines({
         <TurnBlock
           key={turn.firstIndex}
           turn={turn}
-          speakerClass={turn.speaker === null ? "text-muted" : (colours.get(turn.speaker)?.text ?? "text-muted")}
+          speakerClass={
+            turn.speaker === null ? "text-muted" : (colours.get(turn.speaker)?.text ?? "text-muted")
+          }
           currentSeqInTurn={
             currentSeq !== undefined &&
             currentIndex >= turn.firstIndex &&

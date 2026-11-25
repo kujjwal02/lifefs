@@ -7,7 +7,47 @@ import { commands as appCommands } from "../../gen/bindings";
 import { keptReasonText } from "../../media-kept";
 import { failureMessage } from "../../server/api";
 import { type PlayedClock, sideWords } from "./played-file";
-import type { DriveLink, PlayableLocalFiles, RestoreTarget } from "./player-media";
+import type {
+  DriveFallback,
+  DriveLink,
+  PlayableLocalFiles,
+  PlayerMedia,
+  RestoreTarget,
+} from "./player-media";
+
+/** Says the purge took the files off this Mac, with a restore when Drive keeps a copy. */
+export function RemovedNotice({
+  media,
+  focusPlayer,
+}: {
+  readonly media: Extract<PlayerMedia, { kind: "removed" }>;
+  readonly focusPlayer: () => void;
+}) {
+  if (media.restore === null) return <Notice>{media.reason}</Notice>;
+  return <RestoreNotice reason={media.reason} target={media.restore} focusPlayer={focusPlayer} />;
+}
+
+/** The notice of a Drive file that would not stream, and the line that says why it would not. */
+export function DriveFallbackNotice({
+  fallback,
+  why,
+  focusPlayer,
+}: {
+  readonly fallback: DriveFallback;
+  readonly why: string;
+  readonly focusPlayer: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      {fallback.kind === "removed" ? (
+        <RemovedNotice media={fallback} focusPlayer={focusPlayer} />
+      ) : (
+        <DriveNotice reason={fallback.reason} copies={fallback.copies} />
+      )}
+      <p className="text-caption text-muted">{why}</p>
+    </div>
+  );
+}
 
 /** Says which stem plays and offers the whole call, whose clock the transcript follows. */
 export function StemNote({
@@ -76,7 +116,7 @@ export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocal
  * player reads the record again and shows them, and this notice and its button go: focus moves
  * to the player, which stays.
  */
-export function RestoreNotice({
+function RestoreNotice({
   reason,
   target,
   focusPlayer,

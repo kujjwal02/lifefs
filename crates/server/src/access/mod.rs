@@ -10,8 +10,10 @@ use std::collections::BTreeSet;
 
 use lifefs_core::TokenScope;
 
+mod drive;
 mod notes;
 
+pub use drive::DriveRoute;
 pub use notes::NotesRoute;
 
 /// Every route the server serves.
@@ -38,8 +40,8 @@ pub enum ApiRoute {
     PauseSource,
     ResumeSource,
     SttDeepgram,
-    DriveToken,
-    DriveConnection,
+    /// The Google Drive routes: the archive token, its connection, and Drive playback.
+    Drive(DriveRoute),
     DueReminders,
     ClaimReminder,
     ReminderOutcome,
@@ -82,6 +84,14 @@ pub enum ApiRoute {
 
 /// The desktop's tray and inspector read with its device token; agents read too.
 const DEVICE_OR_READER: &[TokenScope] = &[TokenScope::Device, TokenScope::AgentRead];
+
+/// What opens a route: a bearer token whose scopes [`ApiRoute::permits`] checks, or a stream
+/// ticket the Drive stream checks against the file its path names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Credential {
+    Bearer,
+    StreamTicket,
+}
 
 /// The library reads: agents and the main window.
 const LIBRARY_READER: &[TokenScope] = &[TokenScope::AgentRead, TokenScope::MainWindow];
@@ -129,7 +139,6 @@ impl ApiRoute {
             | Self::CallMedia
             | Self::ImportedRecording
             | Self::MediaPurgeKept
-            | Self::DriveConnection
             | Self::ListMeetings
             | Self::GetMeeting
             | Self::MeetingByCallFolder
@@ -143,6 +152,7 @@ impl ApiRoute {
             | Self::GetBackup => "GET",
             Self::Notes(route) => route.method(),
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
+            Self::Drive(route) => route.method(),
             Self::RetryJob
             | Self::StopCall
             | Self::PauseSource
@@ -150,7 +160,6 @@ impl ApiRoute {
             | Self::ClaimReminder
             | Self::ReminderOutcome
             | Self::SttDeepgram
-            | Self::DriveToken
             | Self::EditMeetingNote
             | Self::ExportMeetingNote
             | Self::Mcp
@@ -197,8 +206,6 @@ impl ApiRoute {
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
-            Self::DriveToken => "/google/drive/token",
-            Self::DriveConnection => "/google/drive/connection",
             Self::DueReminders => "/reminders/due",
             Self::ClaimReminder => "/reminders/claim",
             Self::ReminderOutcome => "/reminders/outcome",
@@ -216,6 +223,7 @@ impl ApiRoute {
             Self::ForgetVoice => "/people/{id}/voice",
             Self::CallMedia => "/calls/{call_id}/media",
             Self::ImportedRecording => "/meetings/{meeting_id}/imported-recording",
+            Self::Drive(route) => route.template(),
             Self::MediaPurgeDue => "/media/purge-due",
             Self::MediaPurgeKept => "/media/purge-kept",
             Self::CreateBackup | Self::ListBackups => "/backups",
@@ -253,8 +261,6 @@ impl ApiRoute {
             | Self::ReminderOutcome
             // The server's Deepgram key pays for it: the owner's device only.
             | Self::SttDeepgram
-            // A Google token that writes to the owner's Drive: the owner's device only.
-            | Self::DriveToken
             // Server log lines: the owner's device and admin, never an agent.
             | Self::DebugBundle
             // The delete list: the owner's device and admin, never an agent.
@@ -297,9 +303,10 @@ impl ApiRoute {
             // link with its device token before it opens the window. Today in the main window
             // lists the live calls.
             Self::MeetingByCallFolder | Self::LiveCalls => EVERY_READER,
-            // Settings reads with the device token and shows the refused purges and the Drive
-            // sign-in state; the main window shows them too. Never an agent.
-            Self::MediaPurgeKept | Self::DriveConnection => DEVICE_OR_MAIN_WINDOW,
+            // Settings reads with the device token and shows the refused purges; the main window
+            // shows them too. Never an agent.
+            Self::MediaPurgeKept => DEVICE_OR_MAIN_WINDOW,
+            Self::Drive(route) => route.accepts(),
             Self::ListJobs
             | Self::JobTransitions
             | Self::Journey
@@ -319,6 +326,17 @@ impl ApiRoute {
             | Self::VerifyBackup
             | Self::ListBackups
             | Self::GetBackup => &[TokenScope::Admin],
+        }
+    }
+
+    /// What a caller presents to open this route. Only a Drive route can take another
+    /// credential than a bearer token, and [`DriveRoute::credential`] names each one.
+    #[must_use]
+    pub const fn credential(self) -> Credential {
+        if let Self::Drive(route) = self {
+            route.credential()
+        } else {
+            Credential::Bearer
         }
     }
 

@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { failureMessage, ServerFailure } from "../../server/api";
-import type { LibraryClient, LibraryOperations, VoiceMemory } from "./api";
+import type { LibraryApi, LibraryClient, LibraryOperations, VoiceMemory } from "./api";
 import type { DeletedMeeting, MeetingSpeaker, TranscriptLine } from "./schema";
 
 /** A record the server does not have reads as `null`, so its screen shows the empty state. */
@@ -34,6 +34,11 @@ export function useLibraryClient(): LibraryClient {
   const client = useContext(LibraryClientContext);
   if (client === null) throw new Error("LibraryClientContext: render inside the main window");
   return client;
+}
+
+/** A stream ticket renews on its own clock and is never cached, so it skips TanStack Query. */
+export function useStreamTicketApi(): Pick<LibraryApi, "streamTicket" | "renewStreamTicket"> {
+  return useLibraryClient().api;
 }
 
 export const libraryKeys = {

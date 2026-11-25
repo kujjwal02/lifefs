@@ -30,6 +30,7 @@ const keys = {
   notesSettings: ["settings", "notes"],
   agentHealth: ["agents", "health"],
   driveConnection: ["google", "drive", "connection"],
+  driveStreamAccess: ["google", "drive", "stream-access"],
   keptRecordings: ["media", "purge-kept"],
 } as const;
 
@@ -105,6 +106,14 @@ export function useDriveConnection() {
   return useQuery({
     queryKey: keys.driveConnection,
     queryFn: ({ signal }) => api.driveConnection(null, signal),
+  });
+}
+
+export function useDriveStreamAccess() {
+  const api = useServerApi();
+  return useQuery({
+    queryKey: keys.driveStreamAccess,
+    queryFn: ({ signal }) => api.driveStreamAccess(null, signal),
   });
 }
 

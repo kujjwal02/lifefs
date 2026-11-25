@@ -13,6 +13,9 @@ import type {
   NotesView,
   OwnerNotesView,
   Person,
+  StreamTarget,
+  StreamTicket,
+  StreamTicketRenewal,
   TranscriptPage,
 } from "./schema";
 
@@ -75,6 +78,12 @@ export interface LibraryOperations {
   readonly importedRecording: {
     readonly params: { readonly meetingId: string };
     readonly output: ImportedRecording;
+  };
+  /** Leave to stream one recording file that only Drive keeps. */
+  readonly streamTicket: { readonly params: StreamTarget; readonly output: StreamTicket };
+  readonly renewStreamTicket: {
+    readonly params: StreamTarget & { readonly ticket: string };
+    readonly output: StreamTicketRenewal;
   };
   readonly people: { readonly params: null; readonly output: Person[] };
   readonly createPerson: { readonly params: { readonly name: string }; readonly output: Person };
