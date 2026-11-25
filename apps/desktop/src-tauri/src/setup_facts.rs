@@ -6,11 +6,13 @@
 // Tauri hands commands their `AppHandle` by value.
 #![allow(clippy::needless_pass_by_value)]
 
+pub mod extension_status;
+
 use serde::Serialize;
 use tauri::AppHandle;
 
+use self::extension_status::ExtensionStatus;
 use crate::commands::CommandError;
-use crate::extension_status::{self, ExtensionStatus};
 use crate::local_models::{self, ModelSet, ModelSetInstall};
 use crate::permission_rows::{self, PermissionAnswer, PermissionKind};
 use crate::windows::{self, SettingsPane};

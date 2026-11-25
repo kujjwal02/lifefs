@@ -16,7 +16,6 @@ mod click_press;
 mod commands;
 mod device_pauses;
 mod drive_copy;
-mod extension_status;
 pub mod host_mode;
 mod huddle;
 mod job_host;
@@ -141,9 +140,9 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             call_route::call_language_route,
             webview_failures::report_webview_failure,
             windows::main_draft::set_main_window_draft,
-            extension_status::extension_status,
-            extension_status::extension_install_route,
-            extension_status::reveal_extension_folder,
+            setup_facts::extension_status::extension_status,
+            setup_facts::extension_status::extension_install_route,
+            setup_facts::extension_status::reveal_extension_folder,
             setup_facts::setup_facts,
             server_choice::server_choice,
             server_choice::set_server_choice,
