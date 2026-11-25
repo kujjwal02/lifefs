@@ -146,7 +146,8 @@ pub struct CheckedCitation {
 
 impl CheckedCitation {
     /// The 0-based `seq` of the cited line in the transcript view. It holds only against the
-    /// transcript the extraction read: the prompt numbers that transcript's segments from 1.
+    /// transcript the extraction read, and only for a `notes-1` run, whose prompt numbers that
+    /// transcript's segments from 1. `standing_notes` gives no citations for another version.
     #[must_use]
     pub const fn transcript_seq(&self) -> Option<u32> {
         self.segment_id.checked_sub(1)

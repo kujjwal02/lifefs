@@ -79,6 +79,7 @@ static FIELDS: &[FieldSpec] = &[
     field("event.name", FieldClass::Code, "What happened, such as process.panic"),
     field("exception.message", FieldClass::Text, "Panic or error message"),
     field("exception.stacktrace", FieldClass::Text, "Backtrace of a panic"),
+    field("extraction.id", FieldClass::Id, "extractions row id"),
     field("extraction.items.dropped", FieldClass::Count, "Note items the quote check dropped for having no found quote"),
     field("extraction.prompt_version", FieldClass::Version, "Prompt version an extraction ran with"),
     field("extraction.quotes.exact", FieldClass::Count, "Quotes found word for word in the cited line"),

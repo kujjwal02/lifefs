@@ -6,7 +6,10 @@ use lifefs_core::MeetingId;
 use lifefs_store::Store;
 
 use crate::stored::latest_complete_of_current_transcript;
-use crate::{CheckedNotes, Extraction, FailureCode, StoredExtractionError, StoredOutcome, latest};
+use crate::{
+    CheckedNotes, Extraction, FailureCode, PromptVersion, StoredExtractionError, StoredOutcome,
+    latest,
+};
 
 /// A meeting's notes as its pane shows them. `made_at` is when the run was recorded.
 #[derive(Debug, Clone)]
@@ -18,7 +21,8 @@ pub enum StandingNotes {
         made_at: Timestamp,
         extraction: Extraction,
     },
-    /// Complete, made from an older transcript: its citations index another transcript.
+    /// Complete, made from an older transcript, or by a prompt whose line numbering this build
+    /// does not know: its citations would name the wrong lines.
     Outdated {
         made_at: Timestamp,
         notes: CheckedNotes,
@@ -45,9 +49,17 @@ pub async fn standing_notes(
     if let Some(stored) = latest_complete_of_current_transcript(store, meeting).await?
         && let StoredOutcome::Complete(extraction) = stored.outcome
     {
-        return Ok(StandingNotes::Current {
-            made_at: stored.recorded_at,
-            extraction,
+        let made_at = stored.recorded_at;
+        return Ok(match PromptVersion::parse(&stored.prompt_version) {
+            // `CheckedCitation::transcript_seq` undoes this prompt's numbering from 1.
+            Some(PromptVersion::Notes1) => StandingNotes::Current {
+                made_at,
+                extraction,
+            },
+            None => StandingNotes::Outdated {
+                made_at,
+                notes: extraction.notes,
+            },
         });
     }
     let Some(stored) = latest(store, meeting).await? else {

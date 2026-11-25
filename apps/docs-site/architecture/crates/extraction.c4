@@ -28,7 +28,7 @@ model {
   extend lifefs.store {
     extractions = module 'Extractions' {
       technology 'SQL, jsonb'
-      description 'One append-only row per extraction run: meeting, input revision, prompt version, runner, model, repair turns and status (complete, partial, empty). A complete row holds the checked notes and every quote verdict; a partial row holds the failure code.'
+      description 'One append-only row per extraction run: meeting, input revision, the sha256 of the transcript the run read, prompt version, runner, model, repair turns and status (complete, partial, empty). A rerun can replace a revision\'s transcript, so the sha256, not the revision, says which transcript the citations index; a row from before the column with no provable transcript has none and never counts as current. A complete row holds the checked notes and every quote verdict; a partial row holds the failure code.'
       summary 'Extraction runs with the prompt version'
     }
   }
