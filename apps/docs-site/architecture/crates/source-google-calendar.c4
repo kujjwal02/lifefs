@@ -9,7 +9,7 @@ model {
 
       oauth = module 'OAuth' {
         technology 'oauth2'
-        description 'The Desktop app OAuth client, sign-in with PKCE and a loopback redirect on 127.0.0.1, and the refresh-token exchange. invalid_grant gives NeedsAuth Revoked; a dropped network gives a Network fault.'
+        description 'The Desktop app OAuth client, sign-in with PKCE and a loopback redirect on 127.0.0.1, and the refresh-token exchange. invalid_grant gives NeedsAuth Revoked; a dropped network gives a Network fault. The scopes module names each Google scope once; a sign-in and an imported refresh token report the scopes Google granted, which the CLI stores for a Drive grant.'
         summary 'PKCE, loopback, refresh'
       }
       events = module 'Event pull' {
