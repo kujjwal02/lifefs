@@ -6,6 +6,7 @@ import { useEditNote, useNote } from "../client/queries";
 import type { Note } from "../client/schema";
 import { useFocusOnMount } from "../focus-on-mount";
 import { useDraftHold } from "../shell-holds";
+import type { CiteTarget } from "./cite-target";
 import { NoteMarkdown } from "./note-markdown";
 
 /**
@@ -214,7 +215,13 @@ function NoteBody({ meetingId, note }: { readonly meetingId: string; readonly no
 }
 
 /** The meeting's note, with corrections saved against the revision they started from. */
-export function NotePane({ meetingId }: { readonly meetingId: string }) {
+export function NotePane({
+  meetingId,
+}: {
+  readonly meetingId: string;
+  // The typed note pane opens its citations here; this pane has none yet.
+  readonly onCite: (cite: CiteTarget) => void;
+}) {
   const note = useNote(meetingId);
   return (
     <AsyncView

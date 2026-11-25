@@ -8,23 +8,33 @@ import { DriveNotice, RemovalNote, RestoreNotice, StemNote } from "./player-note
 /** Whether the element could open its file. A missing file shows a reason, not a dead control. */
 type ElementState = "openable" | "unplayable";
 
-/** Moves the element when the page asks to play from a place, as a link or citation does. */
+/** A refused play leaves the element paused, which its controls show. */
+function playElement(shown: HTMLVideoElement) {
+  shown.play().catch((error: unknown) => {
+    // A new seek or a pause interrupts a play as AbortError; that is routine, not a refusal.
+    if (error instanceof DOMException && error.name === "AbortError") return;
+    reportFailure("play_refused");
+  });
+}
+
+/** Moves the element when the page asks: a link or citation plays from a place, the pill pauses. */
 function usePlaybackSeek(playback: Playback) {
   const element = useRef<HTMLVideoElement | null>(null);
   useEffect(
     () =>
-      playback.attach((positionMs, then) => {
-        const shown = element.current;
-        if (shown === null) return;
-        shown.currentTime = positionMs / 1000;
-        // A refused play leaves the element paused at the new place, which its controls show.
-        if (then === "play") {
-          shown.play().catch((error: unknown) => {
-            // A new seek or a pause interrupts a play as AbortError; that is routine, not a refusal.
-            if (error instanceof DOMException && error.name === "AbortError") return;
-            reportFailure("play_refused");
-          });
-        }
+      playback.attach({
+        jump: (positionMs, then) => {
+          const shown = element.current;
+          if (shown === null) return;
+          shown.currentTime = positionMs / 1000;
+          if (then === "play") playElement(shown);
+        },
+        resume: () => {
+          if (element.current !== null) playElement(element.current);
+        },
+        pause: () => {
+          element.current?.pause();
+        },
       }),
     [playback],
   );
@@ -68,6 +78,13 @@ function MediaElement({
         }}
         onError={() => {
           setState("unplayable");
+        }}
+        onPlay={() => {
+          playback.reportRun("playing");
+        }}
+        onPause={(event) => {
+          // An element pauses at its end too, and a finished call is no longer under way.
+          playback.reportRun(event.currentTarget.ended ? "idle" : "paused");
         }}
         onTimeUpdate={(event) => {
           playback.report(Math.floor(event.currentTarget.currentTime * 1000));

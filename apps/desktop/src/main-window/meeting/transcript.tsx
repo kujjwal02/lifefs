@@ -1,9 +1,11 @@
-import { type AsyncState, AsyncView, cn } from "@lifefs/ui";
+import { type AsyncState, AsyncView, cn, durationMs, ease } from "@lifefs/ui";
 import { compute } from "compute-scroll-into-view";
-import { memo, type ReactNode, type RefObject, useEffect, useMemo, useRef } from "react";
+import { Fragment, memo, type ReactNode, type RefObject, useEffect, useMemo, useRef } from "react";
 import type { WholeTranscript } from "../client/queries";
 import type { TranscriptLine } from "../client/schema";
 import { type Playback, useCurrentLineIndex } from "./playback";
+import type { SegmentFocus } from "./segment-focus";
+import { clockOf, speakerColours, type Turn, turnsOf } from "./transcript-turns";
 
 /** After the owner scrolls, the transcript stops following the player for this long. */
 const FOLLOW_PAUSE_MS = 3_000;
@@ -11,85 +13,109 @@ const FOLLOW_PAUSE_MS = 3_000;
 /** Keys that scroll a focused list: arrows, page keys, Home, End and Space. */
 const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
-const speakerClasses = [
-  "text-speaker-1",
-  "text-speaker-2",
-  "text-speaker-3",
-  "text-speaker-4",
-  "text-speaker-5",
-  "text-speaker-6",
-] as const;
+/** A cited segment starts at this tint and fades to its own background. */
+const FLASH_TINT = "color-mix(in oklab, var(--accent) 35%, transparent)";
 
-/** Each speaker's colour, in the order they first speak, so two labels never share one. */
-function speakerColours(lines: readonly TranscriptLine[]): ReadonlyMap<string, string> {
-  const colours = new Map<string, string>();
-  for (const line of lines) {
-    if (line.speaker === null || colours.has(line.speaker)) continue;
-    colours.set(line.speaker, speakerClasses[colours.size % speakerClasses.length] ?? "text-muted");
-  }
-  return colours;
+function isReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** A position as m:ss, or h:mm:ss past an hour. */
-function clockOf(positionMs: number): string {
-  const totalSeconds = Math.floor(positionMs / 1000);
-  const seconds = String(totalSeconds % 60).padStart(2, "0");
-  const minutes = Math.floor(totalSeconds / 60) % 60;
-  const hours = Math.floor(totalSeconds / 3600);
-  return hours === 0
-    ? `${String(minutes)}:${seconds}`
-    : `${String(hours)}:${String(minutes).padStart(2, "0")}:${seconds}`;
+/** Whether an event comes from a segment, whose Space plays it rather than scrolling. */
+function isSegment(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.dataset["seq"] !== undefined;
 }
 
 /**
- * One line. The row is text the owner can select; its time is the button that seeks. Rows are
- * memoised, so a new current line rerenders two rows, not the whole transcript.
+ * One segment: text the owner can select, which plays from its start on a click, Enter or Space.
+ * Segments are memoised on plain values, so a new current line rerenders two of them.
  */
-const LineRow = memo(function LineRow({
-  line,
-  startsTurn,
-  speakerClass,
+const Segment = memo(function Segment({
+  seq,
+  text,
+  startMs,
   isCurrent,
   seekLine,
 }: {
-  readonly line: TranscriptLine;
-  readonly startsTurn: boolean;
-  readonly speakerClass: string;
+  readonly seq: number;
+  readonly text: string;
+  readonly startMs: number;
   readonly isCurrent: boolean;
   readonly seekLine: (positionMs: number) => void;
 }) {
-  const clock = clockOf(line.start_ms);
   return (
-    <li data-seq={line.seq} aria-current={isCurrent ? "true" : undefined}>
-      {startsTurn ? (
-        <p className={cn("mt-3 px-2 text-caption font-semibold", speakerClass)}>
-          {line.speaker ?? "Unknown speaker"}
-        </p>
-      ) : null}
-      <div
-        className={cn(
-          "flex w-full gap-3 rounded-sm px-2 py-1 transition-colors duration-(--duration-press)",
-          isCurrent && "bg-accent-soft",
-        )}
-      >
-        <button
-          type="button"
-          aria-label={`Play from ${clock}`}
-          onClick={() => {
-            seekLine(line.start_ms);
-          }}
-          className="w-12 shrink-0 rounded-sm pt-px text-left font-mono text-caption text-muted tabular-nums hover:text-ink focus-visible:text-ink"
-        >
-          {clock}
-        </button>
-        <span className="min-w-0 flex-1 select-text">{line.text}</span>
-      </div>
+    // biome-ignore lint/a11y/useSemanticElements: a <button> breaks text selection and line wrapping inside the paragraph.
+    <span
+      data-seq={seq}
+      role="button"
+      tabIndex={0}
+      title={`Play from ${clockOf(startMs)}`}
+      aria-current={isCurrent ? "true" : undefined}
+      onClick={() => {
+        // A drag that selects text ends in a click; the owner meant to copy, not to play.
+        const selection = window.getSelection();
+        if (selection !== null && !selection.isCollapsed && selection.toString() !== "") return;
+        seekLine(startMs);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        seekLine(startMs);
+      }}
+      className={cn(
+        "-mx-0.5 cursor-pointer select-text rounded-sm px-0.5 transition-colors duration-(--duration-press) box-decoration-clone",
+        isCurrent ? "bg-accent-soft" : "hover:bg-tint",
+      )}
+    >
+      {text}
+    </span>
+  );
+});
+
+/**
+ * One speaker's run of segments. `currentSeqInTurn` is a plain value, so when the current line
+ * moves only the turn it leaves and the turn it enters rerender.
+ */
+const TurnBlock = memo(function TurnBlock({
+  turn,
+  speakerClass,
+  currentSeqInTurn,
+  seekLine,
+}: {
+  readonly turn: Turn;
+  readonly speakerClass: string;
+  readonly currentSeqInTurn: number | "none";
+  readonly seekLine: (positionMs: number) => void;
+}) {
+  return (
+    <li className="mt-3 px-2">
+      <p className="flex items-baseline gap-2 text-caption">
+        <span className={cn("font-semibold", speakerClass)}>
+          {turn.speaker ?? "Unknown speaker"}
+        </span>
+        <span className="font-mono text-muted tabular-nums">
+          {clockOf(turn.lines[0]?.start_ms ?? 0)}
+        </span>
+      </p>
+      <p className="mt-0.5">
+        {turn.lines.map((line, index) => (
+          <Fragment key={line.seq}>
+            {index === 0 ? null : " "}
+            <Segment
+              seq={line.seq}
+              text={line.text}
+              startMs={line.start_ms}
+              isCurrent={line.seq === currentSeqInTurn}
+              seekLine={seekLine}
+            />
+          </Fragment>
+        ))}
+      </p>
     </li>
   );
 });
 
 /**
- * Follows the current line unless the owner scrolled in the last few seconds. Every way a
+ * Follows the current segment unless the owner scrolled in the last few seconds. Every way a
  * person scrolls (wheel, touch, keys, a scrollbar drag) counts; the follow's own scroll does not.
  */
 function useFollow(scroller: RefObject<HTMLDivElement | null>, currentSeq: number | undefined) {
@@ -101,6 +127,7 @@ function useFollow(scroller: RefObject<HTMLDivElement | null>, currentSeq: numbe
       ownScrollAtMs.current = performance.now();
     };
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === " " && isSegment(event.target)) return;
       if (scrollKeys.has(event.key)) pause();
     };
     // A press on the scrollbar lands on the scroller itself, not on a line inside it. Classic and
@@ -127,16 +154,48 @@ function useFollow(scroller: RefObject<HTMLDivElement | null>, currentSeq: numbe
     if (performance.now() - ownScrollAtMs.current < FOLLOW_PAUSE_MS) return;
     // A hidden tab keeps its layout, so measuring it would cost a layout per line for nothing.
     if (!element.checkVisibility({ visibilityProperty: true })) return;
-    const row = element.querySelector(`[data-seq="${String(currentSeq)}"]`);
-    if (row === null) return;
-    const isReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const segment = element.querySelector(`[data-seq="${String(currentSeq)}"]`);
+    if (segment === null) return;
     // Only the transcript's own scroll box moves. In a short window the page scrolls too, and
     // `scrollIntoView` would push the header out of view on every line, while a scroll of the
     // page does not pause the follow.
-    for (const { el, top } of compute(row, { block: "nearest", container: "nearest" })) {
-      el.scrollTo({ top, behavior: isReduced ? "auto" : "smooth" });
+    for (const { el, top } of compute(segment, { block: "nearest", container: "nearest" })) {
+      el.scrollTo({ top, behavior: isReducedMotion() ? "auto" : "smooth" });
     }
   }, [scroller, currentSeq]);
+}
+
+/**
+ * Shows a cited segment: centres it in the transcript's own box and flashes it. The scroll
+ * comes from code, so it never pauses the follow.
+ */
+function useSegmentFocus(scroller: RefObject<HTMLDivElement | null>, focus: SegmentFocus) {
+  useEffect(() => {
+    let frame = 0;
+    const show = (seq: number) => {
+      cancelAnimationFrame(frame);
+      // The citation switches to the transcript tab, which is laid out on the next render.
+      frame = requestAnimationFrame(() => {
+        const element = scroller.current;
+        const segment = element?.querySelector<HTMLElement>(`[data-seq="${String(seq)}"]`);
+        if (segment === null || segment === undefined) return;
+        const isReduced = isReducedMotion();
+        for (const { el, top } of compute(segment, { block: "center", container: "nearest" })) {
+          el.scrollTo({ top, behavior: isReduced ? "auto" : "smooth" });
+        }
+        // One keyframe: the flash ends on the segment's own background, current or not.
+        segment.animate([{ backgroundColor: FLASH_TINT, offset: 0 }], {
+          duration: durationMs.reveal,
+          easing: isReduced ? "steps(1, end)" : `cubic-bezier(${ease.out.join(", ")})`,
+        });
+      });
+    };
+    const detach = focus.attach(show);
+    return () => {
+      cancelAnimationFrame(frame);
+      detach();
+    };
+  }, [scroller, focus]);
 }
 
 function Lines({
@@ -144,25 +203,34 @@ function Lines({
   playback,
   seekLine,
   scroller,
+  focus,
 }: {
   readonly lines: readonly TranscriptLine[];
   readonly playback: Playback;
   readonly seekLine: (positionMs: number) => void;
   readonly scroller: RefObject<HTMLDivElement | null>;
+  readonly focus: SegmentFocus;
 }) {
   const currentIndex = useCurrentLineIndex(playback, lines);
+  const turns = useMemo(() => turnsOf(lines), [lines]);
   const colours = useMemo(() => speakerColours(lines), [lines]);
-  useFollow(scroller, lines[currentIndex]?.seq);
+  const currentSeq = lines[currentIndex]?.seq;
+  useFollow(scroller, currentSeq);
+  useSegmentFocus(scroller, focus);
   return (
     <ol className="flex flex-col pb-6">
-      {lines.map((line, index) => (
-        <LineRow
-          key={line.seq}
-          line={line}
-          // A turn starts where the label changes; labels, not numbers, name the speaker.
-          startsTurn={index === 0 || lines[index - 1]?.speaker !== line.speaker}
-          speakerClass={line.speaker === null ? "text-muted" : (colours.get(line.speaker) ?? "")}
-          isCurrent={index === currentIndex}
+      {turns.map((turn) => (
+        <TurnBlock
+          key={turn.firstIndex}
+          turn={turn}
+          speakerClass={turn.speaker === null ? "text-muted" : (colours.get(turn.speaker) ?? "")}
+          currentSeqInTurn={
+            currentSeq !== undefined &&
+            currentIndex >= turn.firstIndex &&
+            currentIndex < turn.firstIndex + turn.lines.length
+              ? currentSeq
+              : "none"
+          }
           seekLine={seekLine}
         />
       ))}
@@ -171,20 +239,22 @@ function Lines({
 }
 
 /**
- * The transcript, inside the scroll box `scroller` names. The current line follows `playback`,
- * the call's clock; a click on a line's time hands its position to `seekLine`. Pass a stable
- * `seekLine`, or every row rerenders.
+ * The transcript, inside the scroll box `scroller` names. The current segment follows
+ * `playback`, the call's clock; a click on a segment hands its start to `seekLine`, and `focus`
+ * shows a cited segment. Pass a stable `seekLine`, or every segment rerenders.
  */
 export function Transcript({
   transcript,
   playback,
   seekLine,
   scroller,
+  focus,
 }: {
   readonly transcript: WholeTranscript;
   readonly playback: Playback;
   readonly seekLine: (positionMs: number) => void;
   readonly scroller: RefObject<HTMLDivElement | null>;
+  readonly focus: SegmentFocus;
 }): ReactNode {
   return (
     <AsyncView
@@ -196,7 +266,13 @@ export function Transcript({
       }}
     >
       {(shown) => (
-        <Lines lines={shown} playback={playback} seekLine={seekLine} scroller={scroller} />
+        <Lines
+          lines={shown}
+          playback={playback}
+          seekLine={seekLine}
+          scroller={scroller}
+          focus={focus}
+        />
       )}
     </AsyncView>
   );
