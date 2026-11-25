@@ -31,6 +31,11 @@ pub enum ExtensionMessage {
         #[serde(default)]
         #[ts(type = "Array<string> | undefined")]
         sessions: Vec<String>,
+        /// The browser the extension runs in, for the app's Settings. Older extensions leave
+        /// it out.
+        #[serde(default)]
+        #[ts(optional)]
+        browser: Option<ExtensionBrowser>,
     },
     /// One call event. `seq` counts the session's events, so `<session_id>:<seq>` is unique.
     Event {
@@ -69,6 +74,31 @@ impl ExtensionMessage {
         "video_fragment",
         "video_state",
     ];
+}
+
+/// The Chromium browser the extension runs in, from its user agent brands. A brand this list
+/// lacks, such as Arc or Vivaldi, is `chromium`. A new name here is a protocol change: a host
+/// that cannot decode it skips the whole hello.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    TS,
+    strum::IntoStaticStr,
+    strum::EnumString,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+#[ts(export)]
+pub enum ExtensionBrowser {
+    Chrome,
+    Edge,
+    Brave,
+    Chromium,
 }
 
 /// The desktop theme setting.

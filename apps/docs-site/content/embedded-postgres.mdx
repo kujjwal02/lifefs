@@ -29,7 +29,7 @@ bundle, or `server/` under `LIFEFS_DATA_DIR`).
 |---|---|
 | `server.toml` | The server config. The app writes it whole on each launch |
 | `secrets.key` | The secrets key. The server creates it on the first start (`missing_secrets_key = "create"`) |
-| `device.token`, `main-window.token` | The app's two tokens. The server issues them |
+| `device.token`, `main-window.token` | The app's two tokens. The server issues them. A remote server's tokens are in the Keychain instead |
 | `postgres/postgres.password` | The Postgres superuser password, mode 0600 |
 | `postgres/server.claim` | The lock one server holds while it uses the database |
 | `postgres/install/` | The Postgres release, extracted from the server binary |

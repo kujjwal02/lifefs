@@ -7,9 +7,11 @@ import {
   type LinkStatus,
   linkStatusSchema,
 } from "../shared/native-messages";
+import type { ExtensionMessage } from "../gen/ExtensionMessage";
 import { PROTOCOL_VERSION } from "../gen/ProtocolVersion";
 import { HOST_NAME } from "../shared/names";
 import { LINK_KEY } from "../shared/worker-state";
+import { extensionBrowser } from "./browser-brand";
 import { noteError } from "./error-log";
 import {
   initialLink,
@@ -93,6 +95,17 @@ export class NativeConnection {
     this.#connect(sessions);
   }
 
+  /**
+   * Opens the port even with no work, so the host records a hello and the desktop knows the
+   * extension is there. The welcome's idle check closes it again.
+   */
+  async checkIn(): Promise<void> {
+    if (this.#link.kind !== "closed") return;
+    const sessions = await this.#handlers.openSessionIds();
+    if (!this.#isClosed()) return;
+    this.#connect(sessions);
+  }
+
   async closeIfIdle(): Promise<void> {
     if (this.#link.kind === "closed" || this.#link.kind === "retry_wait") return;
     if (await this.#handlers.hasWork()) return;
@@ -136,12 +149,14 @@ export class NativeConnection {
       void noteError({ kind: "native_port_closed" });
       this.#apply({ kind: "lost" });
     });
-    port.postMessage({
+    const hello: ExtensionMessage = {
       type: "hello",
       protocol: PROTOCOL_VERSION,
       extension_version: chrome.runtime.getManifest().version,
       sessions,
-    });
+      browser: extensionBrowser(),
+    };
+    port.postMessage(hello);
   }
 
   #isClosed(): boolean {

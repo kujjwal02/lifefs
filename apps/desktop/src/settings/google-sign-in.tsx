@@ -52,7 +52,8 @@ function stepsFor(grant: GoogleGrant, server: ServerInUse): FixStep[] {
           command: ownServerCommand(grant, server.folder, server.secrets_key_path),
         },
       ];
-    case "external":
+    case "remote":
+    case "environment":
       return [
         buildCli,
         {

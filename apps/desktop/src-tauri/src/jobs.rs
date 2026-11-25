@@ -4,11 +4,13 @@
 //! transcribes finished calls; a crash there must not take the app down, which is why it is
 //! its own process (decision D3). The host's lifecycle is `JobHost` in `job_host`.
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use lifefs_device_token::DeviceTokenSource;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
@@ -37,7 +39,7 @@ struct HostArguments {
     outbox: PathBuf,
     models: PathBuf,
     server: String,
-    device_token_file: PathBuf,
+    device_token: DeviceTokenSource,
     desktop_settings: PathBuf,
     data_dir: PathBuf,
     logs: PathBuf,
@@ -80,8 +82,11 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
         return None;
     };
     let state = app.state::<DesktopState>();
-    let Some(device_token_file) = state.server().token_path().map(PathBuf::from) else {
-        crate::log::error("jobs.no_token_path", "no token folder, so no job host");
+    let Some(device_token) = state.server().device_token_source() else {
+        crate::log::error(
+            "jobs.no_token_path",
+            "no token folder or Keychain token, so no job host",
+        );
         return None;
     };
     let dirs = state.dirs();
@@ -91,7 +96,7 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
         outbox: dirs.outbox(),
         models: dirs.models(),
         server: state.server().base_url().to_string(),
-        device_token_file,
+        device_token,
         desktop_settings: dirs.desktop_settings(),
         data_dir: dirs.data_dir().to_path_buf(),
         logs: dirs.logs(),
@@ -152,8 +157,15 @@ impl JobHostProcess {
     }
 }
 
+/// Starts the host. A token from the Keychain goes as the first line on stdin, never in an
+/// argument or a file.
 fn spawn(arguments: &HostArguments) -> std::io::Result<Child> {
-    Command::new(&arguments.binary)
+    let mut command = Command::new(&arguments.binary);
+    match &arguments.device_token {
+        DeviceTokenSource::File(file) => command.arg("--device-token-file").arg(file.path()),
+        DeviceTokenSource::Given(_) => command.arg("--device-token-on-stdin"),
+    };
+    let mut child = command
         .arg("--queue")
         .arg(&arguments.queue)
         .arg("--outbox")
@@ -162,8 +174,6 @@ fn spawn(arguments: &HostArguments) -> std::io::Result<Child> {
         .arg(&arguments.models)
         .arg("--server")
         .arg(&arguments.server)
-        .arg("--device-token-file")
-        .arg(&arguments.device_token_file)
         .arg("--desktop-settings")
         .arg(&arguments.desktop_settings)
         .arg("--data-dir")
@@ -178,7 +188,18 @@ fn spawn(arguments: &HostArguments) -> std::io::Result<Child> {
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn()?;
+    if let DeviceTokenSource::Given(token) = &arguments.device_token
+        && let Some(stdin) = child.stdin.as_mut()
+    {
+        let handed = writeln!(stdin, "{}", token.reveal()).and_then(|()| stdin.flush());
+        if let Err(error) = handed {
+            child.kill().ok();
+            child.wait().ok();
+            return Err(error);
+        }
+    }
+    Ok(child)
 }
 
 /// Steps the host's state and logs the change. A refused event keeps the state.

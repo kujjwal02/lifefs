@@ -41,6 +41,12 @@ const COMMANDS: &[&str] = &[
     "open_drive_copy",
     "report_webview_failure",
     "set_main_window_draft",
+    "extension_status",
+    "extension_install_route",
+    "reveal_extension_folder",
+    "setup_facts",
+    "server_choice",
+    "set_server_choice",
 ];
 
 /// The server's API description, which `just check` keeps equal to what the server's routes

@@ -183,6 +183,15 @@ The debug report holds ids, versions, counts, states and fault kinds. It never h
 text, chat text, titles, names or the Meet code, which lets a reader ask to join the meeting. The
 popup copies it to the clipboard.
 
+## Check-in
+
+The worker opens the native port only when it has work, so an idle extension never reaches the
+app. It checks in instead: a hello every 15 min from the `lifefs-meet-check-in` alarm, at install
+or update, and at browser start. The hello carries the browser, read from
+`navigator.userAgentData` brands. After the welcome the worker sends anything unacked, then closes
+the port when it holds no work. The app counts the extension stale after 35 min without a hello:
+two missed check-ins and one late alarm.
+
 ## Build
 
 `bun run build` in `apps/extension` writes the unpacked extension to `dist/`. Bun bundles the

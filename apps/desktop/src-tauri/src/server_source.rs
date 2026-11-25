@@ -1,5 +1,6 @@
 //! Which server the app talks to, chosen once at launch: a server named in `LIFEFS_SERVER_URL`,
-//! or the app's own `lifefs-server`, which `server_keeper` starts with the app and stops at quit.
+//! else the choice in the per-Mac settings: a remote server with its tokens in the Keychain, or
+//! the app's own `lifefs-server`, which `server_keeper` starts with the app and stops at quit.
 
 use std::env::VarError;
 use std::io::Write as _;
@@ -10,10 +11,13 @@ use lifefs_server_config::{
     BackupsConfig, CallsConfig, DatabaseConfig, LogsConfig, MissingSecretsKey, ServerConfig,
     WorkerConfig,
 };
+use lifefs_settings::ServerChoice;
 use url::Url;
 
 use crate::app_dirs::AppDirs;
-use crate::server::{SERVER_URL_VARIABLE, ServerAddress, external_token_dir, external_url};
+use crate::server::{
+    SERVER_URL_VARIABLE, ServerAddress, TokenStore, external_token_dir, external_url,
+};
 
 /// The app's own server port. A dev build has its own, so it can run beside the installed app.
 pub const OWN_SERVER_PORT: u16 = if cfg!(debug_assertions) { 7421 } else { 7420 };
@@ -23,8 +27,24 @@ const WORKER_POLL_INTERVAL_MS: u64 = 2000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerSource {
-    External(ServerAddress),
+    External(ExternalServer),
     Own(OwnServer),
+}
+
+/// A server the app does not run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalServer {
+    pub address: ServerAddress,
+    pub named_by: ExternalNamer,
+}
+
+/// What named a server the app does not run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalNamer {
+    /// `LIFEFS_SERVER_URL`, with the tokens in `LIFEFS_TOKEN_DIR` or `~/.config/lifefs`.
+    Environment,
+    /// The server choice in Settings, with the tokens in the Keychain.
+    Settings,
 }
 
 /// The app's own server: its folder, which holds its config, secrets key, both tokens and its
@@ -37,29 +57,43 @@ pub struct OwnServer {
 }
 
 impl ServerSource {
+    /// `LIFEFS_SERVER_URL` wins over `choice`, so a launch from a shell can name another server.
+    ///
     /// # Errors
     ///
     /// When `LIFEFS_SERVER_URL` is not a usable URL, or not Unicode.
-    pub fn choose(dirs: &AppDirs) -> anyhow::Result<Self> {
-        match std::env::var(SERVER_URL_VARIABLE) {
-            Ok(text) => Ok(Self::External(ServerAddress {
-                base_url: external_url(&text)?,
-                token_dir: external_token_dir(),
+    pub fn choose(dirs: &AppDirs, choice: &ServerChoice) -> anyhow::Result<Self> {
+        match (std::env::var(SERVER_URL_VARIABLE), choice) {
+            (Ok(text), _) => Ok(Self::External(ExternalServer {
+                address: ServerAddress {
+                    base_url: external_url(&text)?,
+                    tokens: TokenStore::Folder(external_token_dir()),
+                },
+                named_by: ExternalNamer::Environment,
             })),
-            Err(VarError::NotPresent) => {
+            (Err(VarError::NotUnicode(_)), _) => {
+                anyhow::bail!("{SERVER_URL_VARIABLE} is not Unicode")
+            }
+            (Err(VarError::NotPresent), ServerChoice::Remote { url }) => {
+                Ok(Self::External(ExternalServer {
+                    address: ServerAddress {
+                        base_url: url.as_url().clone(),
+                        tokens: TokenStore::Keychain,
+                    },
+                    named_by: ExternalNamer::Settings,
+                }))
+            }
+            (Err(VarError::NotPresent), ServerChoice::Local) => {
                 let folder = dirs.server();
                 let base_url = Url::parse(&format!("http://127.0.0.1:{OWN_SERVER_PORT}"))?;
                 Ok(Self::Own(OwnServer {
                     address: ServerAddress {
                         base_url,
-                        token_dir: Some(folder.clone()),
+                        tokens: TokenStore::Folder(Some(folder.clone())),
                     },
                     folder,
                     port: OWN_SERVER_PORT,
                 }))
-            }
-            Err(VarError::NotUnicode(_)) => {
-                anyhow::bail!("{SERVER_URL_VARIABLE} is not Unicode")
             }
         }
     }
@@ -67,7 +101,7 @@ impl ServerSource {
     #[must_use]
     pub const fn address(&self) -> &ServerAddress {
         match self {
-            Self::External(address) => address,
+            Self::External(external) => &external.address,
             Self::Own(own) => &own.address,
         }
     }
@@ -84,9 +118,11 @@ pub enum ServerInUse {
         folder: String,
         secrets_key_path: String,
     },
-    /// A server named in `LIFEFS_SERVER_URL`. Its secrets key lives with that server, so the app
+    /// The remote server chosen in Settings. Its secrets key lives with that server, so the app
     /// does not know its path.
-    External { base_url: String, variable: String },
+    Remote { base_url: String },
+    /// The server in `LIFEFS_SERVER_URL`, set in the shell that started the app.
+    Environment { base_url: String, variable: String },
 }
 
 impl ServerSource {
@@ -99,9 +135,12 @@ impl ServerSource {
             .trim_end_matches('/')
             .to_owned();
         match self {
-            Self::External(_) => ServerInUse::External {
-                base_url,
-                variable: SERVER_URL_VARIABLE.to_owned(),
+            Self::External(external) => match external.named_by {
+                ExternalNamer::Settings => ServerInUse::Remote { base_url },
+                ExternalNamer::Environment => ServerInUse::Environment {
+                    base_url,
+                    variable: SERVER_URL_VARIABLE.to_owned(),
+                },
             },
             Self::Own(own) => ServerInUse::Own {
                 base_url,

@@ -13,6 +13,7 @@ mod event;
 pub mod frames;
 mod gate;
 pub mod message;
+mod presence;
 mod serve;
 mod settings;
 mod video;
@@ -23,6 +24,7 @@ use std::process::ExitCode;
 use directories::BaseDirs;
 use lifefs_outbox::Outbox;
 
+pub use presence::{ExtensionPresence, extension_presence};
 pub use serve::{HostError, serve};
 pub use settings::read_appearance;
 

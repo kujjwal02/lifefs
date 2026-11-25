@@ -39,11 +39,13 @@ mod permission_rows;
 mod purge_retry;
 mod run_events;
 mod server;
+mod server_choice;
 mod server_host;
 mod server_keeper;
 mod server_replies;
 mod server_source;
 mod server_watch;
+mod setup_facts;
 mod sibling_binary;
 mod state;
 mod tray;
@@ -139,6 +141,12 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             call_route::call_language_route,
             webview_failures::report_webview_failure,
             windows::main_draft::set_main_window_draft,
+            setup_facts::extension_status::extension_status,
+            setup_facts::extension_status::extension_install_route,
+            setup_facts::extension_status::reveal_extension_folder,
+            setup_facts::setup_facts,
+            server_choice::server_choice,
+            server_choice::set_server_choice,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -206,7 +214,7 @@ pub fn run() -> anyhow::Result<()> {
     })?;
     let settings = DesktopSettings::load(&dirs.desktop_settings())
         .unwrap_or_else(|_| set_aside_unreadable(&dirs.desktop_settings()));
-    let source = server_source::ServerSource::choose(&dirs)?;
+    let source = server_source::ServerSource::choose(&dirs, &settings.server)?;
     let server = server::ServerClient::new(source.address())?;
     let bindings = bindings();
     let builder = media_protocol::register(tauri::Builder::default());
@@ -243,6 +251,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(permission_rows::HelperAudioAnswer::default())
         .manage(updater::Updates::default())
         .manage(local_models::ModelSetInstallRuns::default())
+        .manage(server_choice::LaunchedServer::of(&source))
         .invoke_handler(bindings.invoke_handler())
         .on_window_event(windows::on_window_event)
         .setup(move |app| {
@@ -387,6 +396,7 @@ fn setup(
     start_drainer(&handle);
     jobs::start(&handle);
     permission_rows::start(&handle);
+    setup_facts::open_when_not_ready(&handle);
     updater::start(&handle);
     Ok(())
 }

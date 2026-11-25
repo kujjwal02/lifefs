@@ -38,7 +38,7 @@ reads.
 | From the extension | Reply |
 |---|---|
 | `ping` | `pong` |
-| `hello` with the host's protocol version | `welcome` |
+| `hello` with the host's protocol version, and the browser when the extension knows it | `welcome` |
 | `hello` with another protocol version | `protocol_mismatch`, then the host ends |
 | `event` with `seq` and `session_id` | `ack` after the outbox commit, or `rejected` when the event can never be stored |
 | `get_appearance` | `appearance`: `system`, `light` or `dark`. `system` when the setting is missing |
@@ -83,6 +83,16 @@ the server's parser classifies each body, and one it cannot read moves no call. 
 that cannot name an observation is `rejected`. If the outbox cannot commit, the host stops without
 an ack. The extension reconnects and resends every event it holds unacked, and the outbox drops
 repeats.
+
+## Presence
+
+The host stores every `hello` in the outbox's `extension_hellos` row: the extension version, the
+browser (`chrome`, `edge`, `brave` or `chromium`), the protocol and the time. It stores a hello on
+another protocol too, so the app can say the versions differ. While a welcomed port stays open, it
+moves the time on at most every 5 min. A failed write logs `native_host.presence_write_failed`
+and the port goes on. `extension_presence` reads the row back for the app.
+
+<ArchitectureView viewId="extension-presence" />
 
 ## Tab video
 

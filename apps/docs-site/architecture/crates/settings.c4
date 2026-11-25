@@ -29,7 +29,7 @@ model {
       }
       desktop-settings = module 'Desktop settings' {
         technology 'serde'
-        description 'DesktopSettings: the settings.json of one Mac. Appearance, note notifications, calendar reminders and CallLanguage, the language of the Mac\'s calls: one of the 25 Parakeet v3 languages, Hindi or multi, English by default. The app writes it; the job host reads the call language when a call\'s job starts.'
+        description 'DesktopSettings: the settings.json of one Mac. Appearance, note notifications, calendar reminders and CallLanguage, the language of the Mac\'s calls: one of the 25 Parakeet v3 languages, Hindi or multi, English by default. ServerChoice: local, or remote with a RemoteServerUrl, https or http to this Mac; its tokens live in the Keychain. The app writes it; the job host reads the call language when a call\'s job starts.'
         summary 'Per-Mac settings and call language'
       }
       mc-settings = module 'mc settings reader' {

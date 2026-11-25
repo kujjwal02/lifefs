@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use lifefs_device_token::DeviceTokenFile;
+use lifefs_device_token::DeviceTokenSource;
 use lifefs_media_archive::{
     AccessTokenSource, ArchiveError, DriveClient, DriveError, TokenRenewal,
 };
@@ -23,7 +23,7 @@ const GRANT_TIMEOUT: Duration = Duration::from_secs(45);
 #[derive(Debug, Clone)]
 pub(crate) struct DriveGrantClient {
     token_url: url::Url,
-    device_token: DeviceTokenFile,
+    device_token: DeviceTokenSource,
 }
 
 /// The server's reply to `POST /google/drive/token`. No `Debug`: one variant holds a token.
@@ -80,7 +80,7 @@ impl DriveGrantClient {
     /// # Errors
     ///
     /// Returns `ServerUrl` when `server` is not a URL.
-    pub fn new(server: &str, device_token: DeviceTokenFile) -> Result<Self, DesktopJobError> {
+    pub fn new(server: &str, device_token: DeviceTokenSource) -> Result<Self, DesktopJobError> {
         let invalid = |source| DesktopJobError::ServerUrl {
             raw: server.to_owned(),
             source,

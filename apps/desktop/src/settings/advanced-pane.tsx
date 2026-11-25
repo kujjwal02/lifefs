@@ -1,5 +1,4 @@
-// The server the app uses, as it chose at launch. Read only: the app takes a remote server from
-// `LIFEFS_SERVER_URL`.
+// The server the app uses, as it chose at launch.
 import { Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import type { ServerInUse } from "../gen/bindings";
@@ -31,7 +30,18 @@ function ServerRows({ server }: { readonly server: ServerInUse }) {
           />
         </>
       );
-    case "external":
+    case "remote":
+      return (
+        <SettingRow
+          title="Server"
+          subtitle={
+            <>
+              <span className="font-mono">{server.base_url}</span>, chosen in Settings.
+            </>
+          }
+        />
+      );
+    case "environment":
       return (
         <SettingRow
           title="Server"
