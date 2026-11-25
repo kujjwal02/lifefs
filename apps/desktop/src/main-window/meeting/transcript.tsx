@@ -2,7 +2,7 @@ import { type AsyncState, AsyncView } from "@lifefs/ui";
 import { type ReactNode, type RefObject, useMemo } from "react";
 import type { WholeTranscript } from "../client/queries";
 import type { TranscriptLine } from "../client/schema";
-import { type Playback, useCurrentLineIndex } from "./playback";
+import { type Playback, usePlayheadLines } from "./playback";
 import type { SegmentFocus } from "./segment-focus";
 import { speakerColours } from "./speaker-colours";
 import { useRovingStop } from "./transcript-roving";
@@ -23,11 +23,12 @@ function Lines({
   readonly scroller: RefObject<HTMLDivElement | null>;
   readonly focus: SegmentFocus;
 }) {
-  const currentIndex = useCurrentLineIndex(playback, lines);
+  const { holdingIndex, startedIndex } = usePlayheadLines(playback, lines);
   const turns = useMemo(() => turnsOf(lines), [lines]);
   const colours = useMemo(() => speakerColours(lines), [lines]);
-  const currentSeq = lines[currentIndex]?.seq;
-  const { stopSeq, roving } = useRovingStop(lines, currentIndex, scroller);
+  // In a silence no line is marked and the follow stays put; the tab stop keeps the last line.
+  const currentSeq = lines[holdingIndex]?.seq;
+  const { stopSeq, roving } = useRovingStop(lines, startedIndex, scroller);
   useFollow(scroller, currentSeq);
   useSegmentFocus(scroller, focus);
   return (
