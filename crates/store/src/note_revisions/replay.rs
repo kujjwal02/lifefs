@@ -1,6 +1,6 @@
 //! A render's revisions (decision 76). Each render appends a `rendered` revision, then replays
-//! every stored correction whose old text occurs once in the new note and that keeps the note's
-//! shape, one revision each with the correction's origin. A correction that no longer applies is
+//! every stored correction whose old text occurs once in the new note where the note format
+//! allows a change, one revision each with the correction's origin. A correction that no longer applies is
 //! kept and reported, never dropped.
 
 use lifefs_core::MeetingId;
@@ -90,7 +90,7 @@ pub enum RenderedNoteOutcome {
 }
 
 /// Replays `corrections` in revision order on `markdown` and returns the corrected note. The
-/// rule is the editor's: the old text must occur once, and the note must keep its shape.
+/// rule is the editor's: the old text must occur once where the note format allows a change.
 #[must_use]
 pub fn reapply_corrections(
     markdown: &str,
@@ -119,8 +119,15 @@ fn replay_steps(
     let mut current = markdown.to_owned();
     let mut steps = Vec::with_capacity(corrections.len());
     for correction in corrections {
-        let step = match replaced_once(&current, &correction.old_text, &correction.new_text) {
-            Replacement::Done(next) if !keeps_shape(&current, &next) => ReplayStep {
+        let replacement = replaced_once(
+            &current,
+            &correction.old_text,
+            &correction.new_text,
+            keeps_shape,
+        );
+        let step = match replacement {
+            // The shape rule refuses a blank note, so a replay names that cause.
+            Replacement::BreaksNoteShape | Replacement::LeavesNoteBlank => ReplayStep {
                 replay: CorrectionReplay::Stale(StaleReason::BreaksNoteShape),
                 corrected: None,
             },

@@ -12,7 +12,8 @@ use crate::text::sha256_hex;
 /// they were. A render takes those from the file on disk, so a correction there would be replayed
 /// onto itself on every render; a moved marker would make every later render refuse the note
 /// (decision 76). The owner's notes come from their own saves, which a correction would
-/// contradict.
+/// contradict. The store counts a correction's old text only where this rule accepts the
+/// change, so the same words in Your notes never make a correction ambiguous.
 #[must_use]
 pub fn changes_only_section_text(before: &str, after: &str) -> bool {
     let your_notes = SectionName::YourNotes.as_str();
