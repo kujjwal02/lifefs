@@ -7,6 +7,7 @@ mod idle_drill;
 mod meet_chrome;
 mod meet_session;
 mod pipeline_cancel;
+mod slack_huddle;
 
 use crate::drivers::lease_drill::{Drill, lease_drill};
 use crate::drivers::pull_race::pull_race;
@@ -32,6 +33,9 @@ pub enum Scenario {
         #[arg(long, value_enum, default_value_t = Llm::Unset)]
         llm: Llm,
     },
+    /// A huddle over the minimum length opens a call titled for its channel, ends as a closed
+    /// window, owns its audio lines and writes a note; a huddle under it is judged too short.
+    SlackHuddle,
     /// A pause during a google-calendar pull holds.
     PullRace,
     /// A step whose lease is lost stops within 2 s.
@@ -60,6 +64,7 @@ impl Scenario {
             Self::IdleDrill => "idle-drill",
             Self::MeetChrome => "meet-chrome",
             Self::PipelineCancel { .. } => "pipeline-cancel",
+            Self::SlackHuddle => "slack-huddle",
             Self::PullRace => "pull-race",
             Self::LeaseDrill { .. } => "lease-drill",
         }
@@ -71,6 +76,7 @@ impl Scenario {
             Self::CallAudio => Needs::SharedServer(call_audio::TIMERS),
             Self::IdleDrill => Needs::SharedServer(idle_drill::TIMERS),
             Self::MeetChrome => Needs::SharedServer(meet_chrome::TIMERS),
+            Self::SlackHuddle => Needs::SharedServer(slack_huddle::TIMERS),
             Self::PipelineCancel { .. } | Self::PullRace | Self::LeaseDrill { .. } => {
                 Needs::OwnDatabase
             }
@@ -85,6 +91,7 @@ impl Scenario {
             Self::IdleDrill => idle_drill::run(live).await,
             Self::MeetChrome => meet_chrome::run(live).await,
             Self::PipelineCancel { llm } => pipeline_cancel::run(live, *llm).await,
+            Self::SlackHuddle => slack_huddle::run(live).await,
             Self::PullRace => pull_race(live.store()).await,
             Self::LeaseDrill { drill } => {
                 lease_drill(live.store(), live.database_url(), *drill).await

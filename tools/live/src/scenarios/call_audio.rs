@@ -17,7 +17,7 @@ use lifefs_core::{CallAudioLine, CallKey, ClosedSet as _, MeetingId, SourceKind}
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::live::Live;
+use crate::live::{Live, Reply};
 use crate::narrate::say;
 use crate::scenarios::meet_session::MeetSession;
 use crate::server::Timers;
@@ -230,7 +230,7 @@ async fn send_call(
 }
 
 /// Uploads `line` as the desktop's outbox does and gives `<status> <outcome>`.
-async fn put_line(live: &Live, audio_line: &CallAudioLine) -> anyhow::Result<String> {
+pub(super) async fn put_line(live: &Live, audio_line: &CallAudioLine) -> anyhow::Result<String> {
     let body = json!({"stream_key": audio_line.call_key().as_str(),
                       "observed_at": Timestamp::now().to_string(),
                       "payload": audio_line});
@@ -240,6 +240,11 @@ async fn put_line(live: &Live, audio_line: &CallAudioLine) -> anyhow::Result<Str
         audio_line.external_id()
     );
     let reply = live.api(Method::PUT, &path, Some(&body)).await?;
+    Ok(receipt_text(&reply))
+}
+
+/// `<status> <outcome>` of an observation upload, `-` for an answer with no outcome.
+pub(super) fn receipt_text(reply: &Reply) -> String {
     let outcome = reply
         .json()
         .ok()
@@ -250,5 +255,5 @@ async fn put_line(live: &Live, audio_line: &CallAudioLine) -> anyhow::Result<Str
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "-".to_owned());
-    Ok(format!("{} {outcome}", reply.status))
+    format!("{} {outcome}", reply.status)
 }

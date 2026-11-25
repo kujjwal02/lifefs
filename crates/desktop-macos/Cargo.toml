@@ -24,7 +24,6 @@ objc2-app-kit = { workspace = true, features = [
   "NSStatusItem",
   "NSView",
 ] }
-objc2-application-services = { workspace = true, features = ["AXUIElement", "HIServices"] }
 objc2-core-graphics = { workspace = true, features = [
   "CGEvent",
   "CGEventTypes",

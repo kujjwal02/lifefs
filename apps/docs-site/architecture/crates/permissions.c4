@@ -11,6 +11,7 @@ model {
 
   lifefs.check -> lifefs.permissions 'clippy, cargo deny' { #runtime }
   lifefs.permissions -> lifefs.capture 'runs the helper for a system audio request' { #runtime }
+  lifefs.permissions -> lifefs.accessibility 'reads and asks for the Accessibility grant'
   lifefs.permissions -> lifefs.stem-timing 'reads the helper reply in its permission state type'
 }
 

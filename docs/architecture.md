@@ -62,10 +62,13 @@ crates/
   server/          axum routes, auth, OpenAPI, scheduler
   capture/         lifefs-capture helper
   cli/
+  accessibility/   macOS accessibility adapter: every unsafe AX call, trust, reads, presses
   telemetry/       field registry, JSON lines, flight recorder, crash sidecar, upload
   detectors/       problem rules per layer, failing-layer verdict, replay
   actions/         (phase A1) proposals, policy, executors
 tools/
+  ax/              lifefs-ax: presses, reads and waits for app controls in live passes
+  e2e/             bun drivers for live passes on the Mac, such as just live-slack
   port/            crate import script, rename codemod
   oracle/          its own Cargo workspace: unchanged mc code as legacy crates beside lifefs,
                    so each stage diffs both engines on mc's recorded calls

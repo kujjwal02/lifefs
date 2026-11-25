@@ -86,7 +86,7 @@ non-null `!`.
 
 The workspace forbids unsafe code. An OS adapter crate is the exception: a crate whose job is to
 call an OS API that has no safe binding. The adapter crates are `desktop-macos` (AppKit and
-UserNotifications), `huddle-captions` (the macOS accessibility API) and `capture` when it lands.
+UserNotifications), `accessibility` (the macOS accessibility API) and `capture` when it lands.
 
 - An adapter crate restates the workspace lints in its own `[lints]` table with
   `unsafe_code = "deny"`, since `forbid` cannot be lowered below the workspace.

@@ -2,13 +2,13 @@ model {
   extend lifefs {
     huddle-captions = module 'huddle-captions' {
       #crate
-      technology 'Rust, macOS accessibility API'
+      technology 'Rust, macOS accessibility API through the accessibility crate'
       description 'Reads Slack huddle captions through the accessibility API every 0.5 s and hands each new line to an outbox port as a numbered observation. The caller stores the reader state, so a restart resumes the same huddle.'
       summary 'Slack huddle caption reader'
       metadata { cargo 'lifefs-huddle-captions' }
 
       ax-watcher = module 'AX watcher' {
-        technology 'objc2, accessibility API'
+        technology 'accessibility crate'
         description 'Finds the Slack process and its huddle windows, matches a layout profile, reads the caption list and the overlay, and presses the Captions tab when captions are on but hidden.'
         summary 'Reads Slack windows'
       }
@@ -36,6 +36,7 @@ model {
   lifefs.huddle-captions.ax-watcher -> lifefs.huddle-captions.line-emitter 'passes new lines to' { #runtime }
   lifefs.huddle-captions -> lifefs.slack-huddle 'produces lines for' { #runtime }
   lifefs.huddle-captions -> lifefs.core 'uses SourceKind'
+  lifefs.huddle-captions -> lifefs.accessibility 'reads Slack windows through'
   lifefs.huddle-captions -> lifefs.outbox 'enqueues each line, through the desktop LineOutbox' { #runtime }
 }
 
@@ -43,7 +44,7 @@ views {
   view huddle-captions of lifefs.huddle-captions {
     title 'Huddle captions'
     description 'How the reader turns Slack huddle windows into numbered lines, and where the state a restart needs lives.'
-    include *, lifefs.slack-huddle, lifefs.outbox
+    include *, lifefs.slack-huddle, lifefs.outbox, lifefs.accessibility
     autoLayout LeftRight
   }
 }

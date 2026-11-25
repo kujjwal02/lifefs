@@ -1,0 +1,59 @@
+# Slack huddle live pass
+
+`just live-slack` runs a real Slack huddle on the Mac and checks what lifefs made of it, step by
+step, in about 2 minutes. It drives Slack and the lifefs tray with `lifefs-ax`, speaks into the
+huddle through BlackHole, and writes a timed report. The owner runs it alone: the huddle has no
+other member, so the remote stem stays silent.
+
+<ArchitectureView viewId="live-slack" />
+
+## The pass
+
+The driver is `tools/e2e/src/slack-live.ts` (bun). It runs against the `just dev` stack. Before it
+touches anything, it checks the disk, the terminal's Accessibility, Screen Recording and System
+Audio grants, SwitchAudioSource, BlackHole, Slack, the installed lifefs app, an open huddle and the
+dev stack. Each failed check names its cause and its fix.
+
+It then quits Meeting Capture and sets the system input to `BlackHole 2ch`. One huddle follows in
+the configured channel: detected, three caption rows, mic stems, then the tray's Stop recording,
+which must end the call as `user_stopped` and keep later speech out of the outbox. The pass then
+leaves the huddle.
+
+Every wait polls for the row, log line or file the step expects.
+`tools/e2e/src/slack-live/timers.ts` holds every deadline in two groups. One group mirrors the
+lifefs constant that bounds the wait and names it. The other holds values measured outside lifefs,
+such as Slack's caption delay, and chosen values, each with its evidence or cause. At the end, on
+a failure and on Ctrl-C, the pass leaves the huddle and gives back the mic input and Meeting
+Capture.
+
+## lifefs-ax
+
+`lifefs-ax` finds a control under a known window of a running app and presses it, reads its state,
+or waits for it to show or go. The window is the main, focused or any window, the menu bar extras,
+or a window by title prefix. The control is found by role, and by DOM id, description or title,
+exact or by prefix. It reads five attributes of each element in one batched call: a Finder window of
+316 elements took 172 ms. Each call prints one JSON line with the nodes read and the time taken.
+Every command stops reading at `--timeout-ms` (2 s by default), checked before each read, so it
+ends at most one 0.5 s messaging timeout late. A read the app does not answer stops the walk and
+exits 2, never 1: a busy app is not reported as a missing control or as a control that went away.
+
+`crates/accessibility` holds every unsafe accessibility call. The huddle reader and `lifefs-ax`
+both use it, and no product crate depends on `lifefs-ax`.
+
+## The report
+
+`.scratch/live-slack/<UTC time>/report.md` lists each step with its start in UTC and IST, its
+duration, its outcome and its evidence: ids, row numbers, counts, states and delays. It holds no
+caption text.
+
+## Known limits
+
+- Slack's own delay from speech to caption has no lifefs bound. The pass allows 6.5 s
+  (`CAPTION_SEEN_MS`: the measured delay with margin, plus one reader poll) and reports the delay
+  it measured.
+- The remote stem stays silent, since the huddle has one member.
+- The huddle is shorter than the 120 s minimum, so the pass checks intake and Stop, not the note.
+- A Slack build that renames its huddle buttons fails the start or leave step with the button it
+  could not find.
+- The Microphone grant has no record another process can read, so preflight cannot check it. A
+  missing grant shows in the stems step, with no mic stem bytes.

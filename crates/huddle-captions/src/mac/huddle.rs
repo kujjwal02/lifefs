@@ -218,7 +218,7 @@ impl Huddle {
 
     fn press(&mut self, tab: &Node, moment: Moment) {
         if let Err(failure) = tab.element.press() {
-            warn_press_failed(failure.0);
+            warn_press_failed(failure.code());
             return;
         }
         tracing::info!("pressed the Captions tab");
@@ -279,11 +279,11 @@ impl Huddle {
                 );
                 ListRead::Kept
             }
-            Err(failure) if failure.is_busy() => {
+            Err(AxFailure::Busy) => {
                 self.list_was_busy();
                 ListRead::Kept
             }
-            Err(failure) => {
+            Err(failure @ (AxFailure::Gone | AxFailure::NoValue | AxFailure::Refused(_))) => {
                 self.drop_list(failure, moment);
                 ListRead::Missing
             }
@@ -299,8 +299,11 @@ impl Huddle {
     }
 
     fn drop_list(&mut self, failure: AxFailure, moment: Moment) {
-        if !failure.is_gone() {
-            tracing::debug!(ax.error = failure.0, "caption list read failed");
+        match failure {
+            AxFailure::Gone => {}
+            AxFailure::Busy | AxFailure::NoValue | AxFailure::Refused(_) => {
+                tracing::debug!(ax.error = failure.code(), "caption list read failed");
+            }
         }
         self.list = None;
         self.busy_reads = 0;

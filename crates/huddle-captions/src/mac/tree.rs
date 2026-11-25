@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use super::ax::Element;
+use super::ax::{AxFailure, Element};
 use crate::profile::LayoutProfile;
 use crate::tracker::{Caption, ListMatch, RowSight};
 
@@ -71,8 +71,8 @@ pub(super) fn walk(root: &Element, profiles: &[Rc<LayoutProfile>]) -> Walk {
                             .map(|child| (child, Some(index), depth + 1)),
                     );
                 }
-                Err(failure) if failure.is_busy() => return Walk::Busy,
-                Err(_) => {}
+                Err(AxFailure::Busy) => return Walk::Busy,
+                Err(AxFailure::Gone | AxFailure::NoValue | AxFailure::Refused(_)) => {}
             }
         }
         nodes.push(node);

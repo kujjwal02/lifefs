@@ -3108,6 +3108,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lifefs-accessibility"
+version = "0.0.0"
+dependencies = [
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "plist",
+ "serde",
+]
+
+[[package]]
 name = "lifefs-agents"
 version = "0.0.0"
 dependencies = [
@@ -3122,6 +3134,16 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "lifefs-ax"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "lifefs-accessibility",
+ "objc2",
+ "serde_json",
 ]
 
 [[package]]
@@ -3276,6 +3298,7 @@ dependencies = [
  "directories",
  "getrandom 0.3.4",
  "jiff",
+ "lifefs-accessibility",
  "lifefs-capture-supervisor",
  "lifefs-core",
  "lifefs-desktop-jobs",
@@ -3355,7 +3378,6 @@ dependencies = [
  "dispatch2",
  "objc2",
  "objc2-app-kit",
- "objc2-application-services",
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-user-notifications",
@@ -3406,12 +3428,9 @@ version = "0.0.0"
 dependencies = [
  "hmac",
  "jiff",
+ "lifefs-accessibility",
  "lifefs-core",
  "objc2",
- "objc2-app-kit",
- "objc2-application-services",
- "objc2-core-foundation",
- "objc2-foundation",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -3452,6 +3471,7 @@ dependencies = [
  "clap",
  "jiff",
  "lifefs-core",
+ "lifefs-huddle-captions",
  "lifefs-meetings",
  "lifefs-native-host",
  "lifefs-outbox",
@@ -3553,9 +3573,9 @@ dependencies = [
  "async-trait",
  "block2",
  "libc",
+ "lifefs-accessibility",
  "lifefs-stem-timing",
  "objc2",
- "objc2-application-services",
  "objc2-av-foundation",
  "objc2-core-foundation",
  "objc2-core-graphics",
@@ -5884,7 +5904,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.21.7",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",

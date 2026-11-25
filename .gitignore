@@ -12,3 +12,6 @@ apps/docs-site/build/
 .claude/settings.local.json
 .impeccable/config.local.json
 .vscode/
+
+# The Slack ids of the live pass: `just live-slack`.
+config/live-slack.local.json
