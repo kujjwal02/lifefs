@@ -411,9 +411,9 @@ added to `COMMANDS` in `src-tauri/build.rs` and granted to the windows that call
 
 The app and host mode share one folder: `~/Library/Application Support/app.lifefs.desktop`
 (`app.lifefs.dev.desktop` for a debug build, or `LIFEFS_DATA_DIR`). It holds `settings.json`,
-`outbox.sqlite` and `server/`, the app's own server and its Postgres. The host and the huddle
-reader write rows and the drainer sends them. Logs go to
-`logs/`, which Settings, Advanced, opens in Finder: `desktop-<date>.jsonl` for the app and `native-host-<date>.jsonl` for host mode.
+`outbox.sqlite` and `server/`, the app's own server and its Postgres. The host and the huddle reader
+write rows and the drainer sends them. Logs go to `logs/`, which Settings, Advanced, opens in
+Finder: `desktop-<date>.jsonl` for the app and `native-host-<date>.jsonl` for host mode.
 
 ## Launch modes
 
