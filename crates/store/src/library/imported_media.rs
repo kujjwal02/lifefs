@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use lifefs_core::{MediaPath, MeetingId, stem_segment_of};
+use lifefs_core::{DriveFileId, MediaPath, MeetingId, stem_segment_of};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -35,20 +35,23 @@ impl ImportedMedia {
     }
 }
 
-/// The link that opens the Drive copy of one imported file.
+/// The Drive copy of one imported file: its id, which the server streams, and the link that
+/// opens it in a browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedDriveLink {
+    pub file_id: DriveFileId,
     pub open_url: String,
 }
 
 impl ImportedDriveLink {
     /// mc's `drive.json` can omit the link Drive gave at upload, so the file id rebuilds it.
-    fn of(file_id: &str, web_view_link: Option<&str>) -> Self {
+    fn of(file_id: DriveFileId, web_view_link: Option<&str>) -> Self {
         Self {
             open_url: web_view_link.map_or_else(
                 || format!("https://drive.google.com/file/d/{file_id}/view"),
                 str::to_owned,
             ),
+            file_id,
         }
     }
 }
@@ -235,6 +238,7 @@ fn imported_file(
     };
     let drive = || {
         drive_file_id
+            .and_then(|file_id| DriveFileId::parse(file_id).ok())
             .map(|file_id| ImportedDriveLink::of(file_id, drive_web_view_link))
             .ok_or(Error::Corrupt {
                 field: "drive_file_id",
