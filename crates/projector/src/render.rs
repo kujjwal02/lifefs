@@ -6,7 +6,7 @@ use crate::error::ProjectorError;
 use crate::frontmatter;
 use crate::model::{Extraction, NoteModel};
 use crate::notes_view::{notes_view, recording_view};
-use crate::text::inline_markdown;
+use crate::text::{inline_markdown, owner_markdown};
 use crate::views::{
     attendees, chat_message_views, has_caption_lines, huddle_view, note_title, segment_views,
     transcription_line,
@@ -48,6 +48,7 @@ pub fn render_note(note: &NoteModel, now: Timestamp) -> Result<String, Projector
             meeting_url => transcript.meeting_url.as_deref(),
             attendees => attendees(note).iter().map(|name| inline_markdown(name)).collect::<Vec<_>>(),
             recording => minijinja::value::Serde(&recording),
+            owner_notes => owner_markdown(&note.owner_notes_markdown),
             segments => minijinja::value::Serde(segment_views(note)),
             notes => minijinja::value::Serde(&notes),
             chat_messages => minijinja::value::Serde(chat_message_views(note)),

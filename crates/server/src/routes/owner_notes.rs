@@ -38,7 +38,8 @@ pub struct OwnerNotesView {
     #[schema(value_type = String, format = Uuid)]
     pub meeting_id: MeetingId,
     pub notes: OwnerNotesState,
-    /// How many times the owner or an agent edited the meeting's generated note.
+    /// How many corrections the owner made to the meeting's vault note (`user_edit`). Agent
+    /// edits are not counted, and a correction a later render replays still counts once.
     pub earlier_note_edit_count: u32,
 }
 
@@ -102,6 +103,7 @@ async fn notes_view(
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token lacks the scope", body = ApiError),
         (status = 404, description = "No such meeting", body = ApiError),
+        (status = 422, description = "A parameter is invalid", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]

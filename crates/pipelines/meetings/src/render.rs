@@ -189,6 +189,12 @@ async fn note(
     let library_title = library_title(store, meeting).await?;
     let (legacy_meeting_id, transcription) =
         imported::note_source(store, meeting, revision).await?;
+    let owner_notes_markdown = store
+        .owner_notes(meeting)
+        .await
+        .map_err(|error| StepFault::store(&error))?
+        .map(|notes| notes.markdown)
+        .unwrap_or_default();
     Ok(NoteModel {
         meeting_id: meeting,
         legacy_meeting_id,
@@ -200,6 +206,7 @@ async fn note(
         recording: None,
         transcription,
         library_title,
+        owner_notes_markdown,
     })
 }
 

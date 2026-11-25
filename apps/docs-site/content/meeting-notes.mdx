@@ -30,14 +30,16 @@ changes.
 ## States
 
 `standing_notes` in `lifefs-extraction` picks the run that stands for the meeting. It first looks
-for the newest complete run whose transcript sha256 equals the current transcript's. A failed
-re-run after that run does not hide it. When no such run exists, the newest run decides.
+for the newest complete run that read a transcript whose sha256 equals the current transcript's.
+Each run stores that sha256 itself, so a rerun that replaced its revision's transcript does not
+make it current. A failed re-run after that run does not hide it. When no such run exists, the
+newest run decides.
 
 | State | When | The tab shows |
 |---|---|---|
 | `pending` | No extraction ran yet | A wait message |
 | `ready` | A complete run of a transcript equal to the current one | Every section with its chips |
-| `outdated` | The newest run is complete but read an older transcript | Every section, no chips |
+| `outdated` | The newest run is complete but read an older transcript, or a prompt version this build does not know | Every section, no chips |
 | `empty` | The transcript had no spoken line | No notes |
 | `partial` | The newest run failed: truncated, a runner failure or a rejected reply | The failure |
 
@@ -54,8 +56,10 @@ The extraction numbers the transcript segments from 1 and cites each item by seg
 Transcript tab numbers the same segments from 0 as `seq`. So a chip points at
 `seq = segment id - 1`, and starts at the segment's start in ms.
 
-That mapping holds only for the transcript the run read. The server checks it by sha256. When the
-current transcript differs, the state is `outdated` and every item has an empty `cites` list.
+That mapping holds only for the transcript the run read, and only for prompt `notes-1`, which
+numbers segments from 1. The server checks the transcript by sha256 and the prompt version with a
+closed match. When the current transcript differs, or the version is unknown, the state is
+`outdated` and every item has an empty `cites` list.
 
 A chip click opens the Transcript tab on that line, with a `CiteTarget` of the line's `seq` and
 its `startMs`. The transcript centres the line and flashes it, and the player plays from its
@@ -70,6 +74,9 @@ note is a render: it holds the text of each item but loses the segment ids, the 
 run's state. The sections read the stored run it renders from instead. The app reads the vault
 note in one place only: the read-only disclosure under Your notes.
 
+The note also carries Your notes, in its `your-notes` section (decision 108). So the export, note
+search and the Ask and MCP read tools, which all read the vault note, get the owner's text too.
+
 ## Your notes
 
 Your notes is the owner's own text for a meeting. The model never writes it.
@@ -80,17 +87,28 @@ Your notes is the owner's own text for a meeting. The model never writes it.
   editor read. A blank note sends `0`.
 
 The `owner_notes` table keeps one append-only row per save. Revisions count from 1 and the newest
-wins. A blank markdown row is a saved, cleared note. An erase of the meeting deletes its rows.
+wins. A blank markdown row is a saved, cleared note. The meeting purge deletes its rows in a step
+of its own, apart from the derived rows.
+
+A save queues the meeting's render note job again in the same transaction, as a title change
+does. The render reads the newest revision and writes it under a "Your notes" heading. A blank
+revision leaves the section empty. A line of the owner's text that would read as a section
+marker gets a backslash in front, so it cannot end the section.
+
+A note correction (`POST /meetings/{meeting_id}/note/edits`) may not change the `your-notes`
+section: it gets 409 as a change to the note's shape. The owner edits Your notes in the app only.
 
 The insert takes the next revision only while the newest one is still the expected revision. Of
 two editors that read the same revision, one saves and the other gets 409: "Your notes are at
 revision N. Read them again, then save." A save over 100000 characters, or equal to the newest
 revision, gets 422. An unknown meeting gets 404.
 
-The reply also counts the owner's own edits to the vault note, from before typed notes. When the
-count is above 0, a closed disclosure reads "Vault note, with your N earlier edits". Opened, it
-shows the vault note as it is now, read-only, through `GET /meetings/{meeting_id}/note`. That
-note holds the model's text as well as the owner's edits.
+The reply also counts the owner's corrections to the vault note (`user_edit`), from before typed
+notes. Agent edits are not counted. A render replays each correction as a new revision, but the
+count reads the stored corrections, so each one counts once. When the count is above 0, a closed
+disclosure reads "Vault note, with your N earlier edits". Opened, it shows the vault note as it is
+now, read-only, through `GET /meetings/{meeting_id}/note`. That note holds the model's text as
+well as the owner's edits.
 
 ## Known limits
 
@@ -102,3 +120,9 @@ note holds the model's text as well as the owner's edits.
   not scroll to the line or flash it. The transcript's follow then scrolls there once the page
   loads. A citation made while the transcript is still loading behaves the same way.
 - An owner gets their colour only when the owner name equals a transcript speaker label.
+- A call too short for a note has no vault note, so its Your notes reach no export or search.
+- A correction whose old text the owner later types into Your notes occurs twice in the next
+  render. That render reports the correction as stale and keeps it.
+- An edit to the `your-notes` section of the file on disk stops the next render with
+  `NoteEdited`, as an edit inside any section does.
+- An unclosed code fence in Your notes turns the rest of the note into code in Obsidian.

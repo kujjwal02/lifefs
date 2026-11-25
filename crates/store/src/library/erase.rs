@@ -56,7 +56,7 @@ pub struct ContentErasure {
 impl Store {
     /// Erases the content of a deleted meeting whose undo window is over, in one transaction:
     /// its transcripts with their echo judgements and merged audio lists, extractions, calendar
-    /// match, note revisions and corrections, note and export records,
+    /// match, note revisions and corrections, note and export records, the owner's own notes,
     /// search entries, titles, the call's speakers and voices, job error texts, the chat steps
     /// that cite it and the content of its observations. The files on disk are the caller's to
     /// delete first.
@@ -77,6 +77,7 @@ impl Store {
             erasure::step(current, MeetingErasureEvent::ContentErased, now).map_err(refused)?;
         let erased_observations = erase_observations(&mut transaction, meeting).await?;
         erase_derived(&mut transaction, meeting).await?;
+        erase_owner_notes(&mut transaction, meeting).await?;
         sqlx::query!(
             "UPDATE meeting_deletions SET state = $2, content_erased_at = now()
              WHERE meeting_id = $1",
@@ -140,6 +141,18 @@ impl Store {
 
 /// Rewrites every observation of the meeting that still holds content, and drops their search
 /// entries. Returns how many it rewrote.
+/// The owner's own notes on the meeting. They are not derived and no observation rebuilds them,
+/// but they are the owner's text about the call, so they go with its content.
+async fn erase_owner_notes(connection: &mut PgConnection, meeting: MeetingId) -> Result<()> {
+    sqlx::query!(
+        "DELETE FROM owner_notes WHERE meeting_id = $1",
+        meeting.as_uuid()
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
 async fn erase_observations(connection: &mut PgConnection, meeting: MeetingId) -> Result<u64> {
     let stream_key = sqlx::query_scalar!(
         "SELECT stream_key FROM meetings WHERE id = $1",

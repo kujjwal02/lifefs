@@ -23,6 +23,9 @@ pub struct NoteModel {
     pub transcription: TranscriptionSource,
     /// The title the library gave the meeting after capture.
     pub library_title: LibraryTitle,
+    /// The newest revision of the owner's own notes, as they wrote them. Blank when they wrote
+    /// none or cleared them.
+    pub owner_notes_markdown: String,
 }
 
 /// A title the meeting got after capture. A captured title is the transcript's own.

@@ -1,11 +1,13 @@
 //! The owner's own notes on a meeting: append-only revisions of free markdown. A save names the
 //! revision it read and takes the next one in a single statement, so two writers cannot both win.
+//! The vault note shows the newest revision, so a save queues the note's render again.
 
 use jiff::Timestamp;
 use lifefs_core::MeetingId;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::meeting_pipeline::rerender_note_in;
 use crate::{Error, NoteRevisionOrigin, Result, Store, clock};
 
 /// Most characters in one save of the owner's notes.
@@ -64,18 +66,29 @@ impl Store {
         newest(&mut connection, meeting.as_uuid()).await
     }
 
-    /// Stores the notes as the next revision when `expected_revision` is still the newest. The
-    /// insert checks the meeting, the revision and the text in one statement; when it writes
-    /// nothing, a second read names the cause.
+    /// Stores the notes as the next revision when `expected_revision` is still the newest, and
+    /// queues the meeting's note render again in the same transaction, because the vault note
+    /// shows Your notes. The insert checks the meeting, the revision and the text in one
+    /// statement; when it writes nothing, a second read names the cause.
     ///
     /// # Errors
-    /// [`crate::Error::Database`], [`crate::Error::Corrupt`].
+    /// [`crate::Error::Database`], [`crate::Error::Corrupt`], and a refused job transition from
+    /// the render it queues again.
     pub async fn save_owner_notes(&self, save: &OwnerNotesSave) -> Result<OwnerNotesSaveOutcome> {
         if save.markdown.chars().count() > MAX_OWNER_NOTES_CHARS {
             return Ok(OwnerNotesSaveOutcome::Refused(OwnerNotesFault::TooLong));
         }
         let id = save.meeting.as_uuid();
-        let mut connection = self.pool.acquire().await?;
+        let mut transaction = self.pool.begin().await?;
+        // The render queue locks the meeting row; taking it before the insert's foreign-key lock
+        // keeps every writer in one lock order.
+        let meeting_row =
+            sqlx::query_scalar!("SELECT id FROM meetings WHERE id = $1 FOR UPDATE", id)
+                .fetch_optional(&mut *transaction)
+                .await?;
+        if meeting_row.is_none() {
+            return Ok(OwnerNotesSaveOutcome::NoMeeting);
+        }
         // No stored revision can be this large, so the save can only be a conflict.
         let next_revision = save
             .expected_revision
@@ -98,35 +111,37 @@ impl Store {
                 next_revision,
                 save.markdown,
             )
-            .fetch_optional(&mut *connection)
+            .fetch_optional(&mut *transaction)
             .await?;
             if let Some(row) = row {
-                return Ok(OwnerNotesSaveOutcome::Saved(OwnerNotes {
+                let saved = OwnerNotes {
                     meeting: save.meeting,
                     revision: u32::try_from(next_revision)
                         .map_err(|_| Error::Corrupt { field: "revision" })?,
                     markdown: save.markdown.clone(),
                     written_at: clock::from_db(row.written_at, "written_at")?,
-                }));
+                };
+                rerender_note_in(&mut transaction, save.meeting).await?;
+                transaction.commit().await?;
+                return Ok(OwnerNotesSaveOutcome::Saved(saved));
             }
         }
-        unsaved_cause(&mut connection, save).await
+        unsaved_cause(&mut transaction, save).await
     }
 
-    /// How many times the owner or an agent edited the meeting's generated note.
+    /// How many corrections the owner made to the meeting's vault note through the note edit
+    /// route. An agent's edits are not counted, and neither are the revisions a render adds when
+    /// it replays a correction: each correction counts once.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
     pub async fn earlier_note_edit_count(&self, meeting: MeetingId) -> Result<u32> {
-        let edit_origins = [
-            NoteRevisionOrigin::UserEdit.as_str(),
-            NoteRevisionOrigin::AgentEdit.as_str(),
-        ];
         let edit_count = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "edit_count!" FROM note_revisions
-               WHERE meeting_id = $1 AND origin = ANY($2)"#,
+            r#"SELECT count(*) AS "edit_count!" FROM note_corrections c
+               JOIN note_revisions r ON r.meeting_id = c.meeting_id AND r.revision = c.revision
+               WHERE c.meeting_id = $1 AND r.origin = $2"#,
             meeting.as_uuid(),
-            &edit_origins as &[&str],
+            NoteRevisionOrigin::UserEdit.as_str(),
         )
         .fetch_one(&self.pool)
         .await?;

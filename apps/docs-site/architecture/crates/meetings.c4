@@ -50,6 +50,7 @@ model {
   lifefs.meetings -> lifefs.agents 'ClaudeCode runner from settings'
   lifefs.meetings -> lifefs.settings 'llm, google accounts, time zone'
   lifefs.meetings -> lifefs.store 'inputs, transcripts, matches, note writes, jobs'
+  lifefs.meetings.steps -> lifefs.store.owner-notes 'render_note reads the newest revision of Your notes' { #runtime }
   lifefs.server -> lifefs.meetings 'step handlers and the pipeline sweep'
   lifefs.cli -> lifefs.meetings 'reprocess'
 }

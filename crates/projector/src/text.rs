@@ -2,6 +2,8 @@
 
 use sha2::{Digest as _, Sha256};
 
+use crate::splice;
+
 /// Makes what someone said one line of literal Markdown: it cannot open a heading, list, code
 /// block, comment, link, embed, tag, math or HTML in the note.
 pub(crate) fn inline_markdown(text: &str) -> String {
@@ -19,6 +21,28 @@ pub(crate) fn inline_markdown(text: &str) -> String {
         }
     }
     escaped
+}
+
+/// The owner's own Markdown as they wrote it, or `None` when it is blank. A line the splice would
+/// read as a section marker gets a backslash in front, so the owner's text can neither close its
+/// own section nor open another one.
+pub(crate) fn owner_markdown(markdown: &str) -> Option<String> {
+    let markdown = markdown.trim_end();
+    if markdown.trim_start().is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = markdown
+        .lines()
+        .map(|line| {
+            let marker = line.trim_start();
+            if marker.starts_with(splice::BEGIN) || marker.starts_with(splice::END) {
+                format!("\\{marker}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    Some(lines.join("\n"))
 }
 
 /// `m:ss`, or `h:mm:ss` from one hour on. Whole seconds are enough to find a moment in a call.

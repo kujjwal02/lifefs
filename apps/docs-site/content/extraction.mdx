@@ -72,9 +72,18 @@ parsed to guess it. `ExtractionFailure::failure_kind` gives the job's failure ki
 
 ## Storage
 
-`save` appends one row to the `extractions` table per run. `latest` reads a meeting's newest
-run. A complete row holds the checked notes and every quote verdict as `jsonb`. A partial row
-holds the failure code.
+`save` appends one row to the `extractions` table per run, with the sha256 of the transcript
+the run read. A rerun can replace the transcript of an input revision, so the sha256 names the
+transcript a run's citations index, not the revision. `latest` reads a meeting's newest run. A
+complete row holds the checked notes and every quote verdict as `jsonb`. A partial row holds the
+failure code.
+
+A row recorded before runs kept the sha256 got it from its revision's transcript only when the
+run was recorded after that transcript was last written. Every other old row has none, and never
+counts as made from the current transcript or reused.
+
+The server reads a stored run whose notes or failure code no longer parse as an internal error.
+It logs the row as `extraction.id`, so one corrupt row is findable.
 
 ## Logs
 

@@ -221,9 +221,10 @@ fn saved_note(outcome: NoteCorrectionOutcome) -> Result<NoteRevision, ToolFailur
         NoteCorrectionOutcome::RevisionConflict { .. }
         | NoteCorrectionOutcome::OldTextMissing
         | NoteCorrectionOutcome::OldTextRepeated { .. } => Err(ToolFailure::Conflict),
-        NoteCorrectionOutcome::BreaksNoteShape => {
-            invalid("the edit must change text inside one section only, between its %% mc: lines")
-        }
+        NoteCorrectionOutcome::BreaksNoteShape => invalid(
+            "the edit must change text inside one section only, between its %% mc: lines, \
+                 and not the your-notes section",
+        ),
         NoteCorrectionOutcome::LeavesNoteBlank => {
             invalid("the edit would leave the note blank; keep at least one line")
         }

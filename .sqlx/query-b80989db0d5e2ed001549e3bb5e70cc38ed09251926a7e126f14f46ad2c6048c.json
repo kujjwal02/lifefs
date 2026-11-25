@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT extractions.id, extractions.meeting_id, extractions.input_revision,\n                    extractions.prompt_version, extractions.runner, extractions.model,\n                    extractions.repair_turns, extractions.status, extractions.extraction,\n                    extractions.failure_code, extractions.recorded_at\n             FROM meetings\n             JOIN meeting_transcripts AS current\n               ON current.meeting_id = meetings.id\n              AND current.input_revision = meetings.input_revision\n             JOIN meeting_transcripts AS source\n               ON source.meeting_id = meetings.id\n              AND source.transcript_sha256 = current.transcript_sha256\n             JOIN extractions\n               ON extractions.meeting_id = meetings.id\n              AND extractions.input_revision = source.input_revision\n             WHERE meetings.id = $1 AND extractions.status = 'complete'\n             ORDER BY extractions.id DESC LIMIT 1",
+  "query": "SELECT extractions.id, extractions.meeting_id, extractions.input_revision,\n                    extractions.prompt_version, extractions.runner, extractions.model,\n                    extractions.repair_turns, extractions.status, extractions.extraction,\n                    extractions.failure_code, extractions.recorded_at\n             FROM meetings\n             JOIN meeting_transcripts AS current\n               ON current.meeting_id = meetings.id\n              AND current.input_revision = meetings.input_revision\n             JOIN extractions\n               ON extractions.meeting_id = meetings.id\n              AND extractions.transcript_sha256 = current.transcript_sha256\n             WHERE meetings.id = $1 AND extractions.status = 'complete'\n             ORDER BY extractions.id DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -144,5 +144,5 @@
       false
     ]
   },
-  "hash": "a14920e1355be4d4cc65cba4903e517b49557ca40d984bf79ed048524efa6bee"
+  "hash": "b80989db0d5e2ed001549e3bb5e70cc38ed09251926a7e126f14f46ad2c6048c"
 }

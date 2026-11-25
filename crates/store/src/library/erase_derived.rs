@@ -1,6 +1,6 @@
 //! The derived rows of a purged meeting (decision 65): transcripts, notes, imports, voices,
-//! titles and citations, plus the owner's own notes on it. Derived data is rebuildable from
-//! observations, which the purge has erased in the same transaction.
+//! titles and citations. Derived data is rebuildable from observations, which the purge has
+//! erased in the same transaction.
 
 use lifefs_core::MeetingId;
 use sqlx::PgConnection;
@@ -42,8 +42,6 @@ async fn erase_transcripts_and_notes(connection: &mut PgConnection, id: Uuid) ->
             ),
             sqlx::query!("DELETE FROM note_corrections WHERE meeting_id = $1", id),
             sqlx::query!("DELETE FROM note_revisions WHERE meeting_id = $1", id),
-            // Not derived, but the owner's text about the meeting goes with its content.
-            sqlx::query!("DELETE FROM owner_notes WHERE meeting_id = $1", id),
             sqlx::query!("DELETE FROM projection_files WHERE meeting_id = $1", id),
             sqlx::query!("DELETE FROM note_projections WHERE meeting_id = $1", id),
         ],

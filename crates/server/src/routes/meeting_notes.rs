@@ -72,6 +72,10 @@ pub struct CommitmentView {
     pub cites: Vec<CiteView>,
 }
 
+// `CommitmentStrengthView`, `CiteVerdict` and `NotesFailure` copy enums of lifefs-extraction.
+// That crate has no utoipa, and these names are the API's contract, apart from the stored ones.
+// The mappings below match every variant with no wildcard, so a new variant there fails to
+// compile here until the API names it.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CommitmentStrengthView {

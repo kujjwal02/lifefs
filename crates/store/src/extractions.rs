@@ -22,6 +22,9 @@ pub enum ExtractionBody {
 pub struct NewExtraction {
     pub meeting_id: MeetingId,
     pub input_revision: InputRevision,
+    /// SHA-256 of the transcript the run read. A rerun can replace the transcript of
+    /// `input_revision`, so only this says which transcript the citations index.
+    pub transcript_sha256: Vec<u8>,
     pub prompt_version: String,
     /// The `AgentRunner` kind, such as `claude-code`.
     pub runner: String,
@@ -59,12 +62,14 @@ impl Store {
             ExtractionBody::Empty => ("empty", None, None),
         };
         let inserted = sqlx::query_scalar!(
-            "INSERT INTO extractions (meeting_id, input_revision, prompt_version, runner, model,
-                                      repair_turns, status, extraction, failure_code)
-             SELECT id, $2, $3, $4, $5, $6, $7, $8, $9 FROM meetings WHERE id = $1
+            "INSERT INTO extractions (meeting_id, input_revision, transcript_sha256, prompt_version,
+                                      runner, model, repair_turns, status, extraction,
+                                      failure_code)
+             SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10 FROM meetings WHERE id = $1
              RETURNING id",
             new.meeting_id.as_uuid(),
             new.input_revision.as_i64(),
+            new.transcript_sha256.as_slice(),
             new.prompt_version,
             new.runner,
             new.model,
@@ -96,8 +101,9 @@ impl Store {
         row.map(ExtractionRow::into_record).transpose()
     }
 
-    /// The newest complete extraction of a meeting that was made from a transcript with
+    /// The newest complete extraction of a meeting that read a transcript with
     /// `transcript_sha256`, on any input revision. A later failed or empty run does not hide it.
+    /// A run recorded before runs kept their transcript's hash never matches.
     ///
     /// # Errors
     /// Returns [`Error::Corrupt`] for a row that breaks the table's checks, and
@@ -114,11 +120,8 @@ impl Store {
                     extractions.repair_turns, extractions.status, extractions.extraction,
                     extractions.failure_code, extractions.recorded_at
              FROM extractions
-             JOIN meeting_transcripts AS transcript
-               ON transcript.meeting_id = extractions.meeting_id
-              AND transcript.input_revision = extractions.input_revision
              WHERE extractions.meeting_id = $1 AND extractions.status = 'complete'
-               AND transcript.transcript_sha256 = $2
+               AND extractions.transcript_sha256 = $2
              ORDER BY extractions.id DESC LIMIT 1",
             meeting.as_uuid(),
             transcript_sha256,
@@ -128,9 +131,9 @@ impl Store {
         row.map(ExtractionRow::into_record).transpose()
     }
 
-    /// The newest complete extraction of a meeting made from a transcript equal to the one of
+    /// The newest complete extraction of a meeting that read a transcript equal to the one of
     /// its current input revision, on any input revision. `None` when the current revision has
-    /// no transcript yet.
+    /// no transcript yet. A run recorded before runs kept their transcript's hash never matches.
     ///
     /// # Errors
     /// Returns [`Error::Corrupt`] for a row that breaks the table's checks, and
@@ -149,12 +152,9 @@ impl Store {
              JOIN meeting_transcripts AS current
                ON current.meeting_id = meetings.id
               AND current.input_revision = meetings.input_revision
-             JOIN meeting_transcripts AS source
-               ON source.meeting_id = meetings.id
-              AND source.transcript_sha256 = current.transcript_sha256
              JOIN extractions
                ON extractions.meeting_id = meetings.id
-              AND extractions.input_revision = source.input_revision
+              AND extractions.transcript_sha256 = current.transcript_sha256
              WHERE meetings.id = $1 AND extractions.status = 'complete'
              ORDER BY extractions.id DESC LIMIT 1",
             meeting.as_uuid(),

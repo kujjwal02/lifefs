@@ -31,12 +31,37 @@ pub use quotes::{QuoteCheck, QuoteVerdict, check_quotes};
 pub use run::extract;
 pub use standing::{StandingNotes, standing_notes};
 pub use stored::{
-    StoredExtraction, StoredExtractionError, StoredOutcome, latest, latest_complete, save,
+    StoredExtraction, StoredExtractionError, StoredOutcome, TranscriptRead, latest,
+    latest_complete, save,
 };
 
 /// The version of the system prompt, the envelope and the reply schema. Stored with each
 /// extraction. Raise it when any of the three changes.
-pub const PROMPT_VERSION: &str = "notes-1";
+pub const PROMPT_VERSION: &str = PromptVersion::Notes1.as_str();
+
+/// The prompt versions this build knows. Each prompt numbers the transcript lines its own way,
+/// and a stored citation's segment id means a line only under its run's numbering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, VariantArray)]
+pub(crate) enum PromptVersion {
+    /// Numbers the transcript's segments from 1, empty ones included.
+    Notes1,
+}
+
+impl PromptVersion {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Notes1 => "notes-1",
+        }
+    }
+
+    /// `None` for a version this build does not know, such as one a newer build stored.
+    pub(crate) fn parse(stored: &str) -> Option<Self> {
+        Self::VARIANTS
+            .iter()
+            .copied()
+            .find(|version| version.as_str() == stored)
+    }
+}
 
 /// Repair turns after the first reply. Two fixed every bad reply in mc's testing; more only
 /// burns plan usage.
@@ -190,7 +215,7 @@ impl ClosedSet for FailureCode {
 
 impl FailureCode {
     #[must_use]
-    pub const fn of(failure: ExtractionFailure) -> Self {
+    pub(crate) const fn of(failure: ExtractionFailure) -> Self {
         match failure {
             ExtractionFailure::Truncated | ExtractionFailure::Runner(Failure::Truncated) => {
                 Self::Truncated

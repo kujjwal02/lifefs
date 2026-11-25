@@ -27,11 +27,18 @@ impl From<lifefs_store::Error> for LibraryError {
     }
 }
 
-impl From<StoredExtractionError> for LibraryError {
-    fn from(error: StoredExtractionError) -> Self {
-        match error {
-            StoredExtractionError::Store(error) => error.into(),
-            StoredExtractionError::Shape { .. } => Self::Internal,
+/// The client gets a typed internal error that names no row; the log names the one stored run
+/// that no longer parses, so a single corrupt row is findable.
+fn extraction_failure(error: StoredExtractionError) -> LibraryError {
+    match error {
+        StoredExtractionError::Store(error) => error.into(),
+        StoredExtractionError::Shape { id } => {
+            tracing::error!(
+                extraction.id = id,
+                error.kind = "extraction_shape",
+                "stored extraction does not parse"
+            );
+            LibraryError::Internal
         }
     }
 }
@@ -151,7 +158,9 @@ impl MeetingLibrary for PostgresStore {
     }
 
     async fn standing_notes(&self, meeting: MeetingId) -> Result<StandingNotes, LibraryError> {
-        Ok(lifefs_extraction::standing_notes(&self.0, meeting).await?)
+        lifefs_extraction::standing_notes(&self.0, meeting)
+            .await
+            .map_err(extraction_failure)
     }
 
     async fn owner_notes(&self, meeting: MeetingId) -> Result<Option<OwnerNotes>, LibraryError> {

@@ -3689,6 +3689,16 @@
               }
             }
           },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The database cannot be reached",
             "content": {
@@ -8002,7 +8012,7 @@
           "earlier_note_edit_count": {
             "type": "integer",
             "format": "int32",
-            "description": "How many times the owner or an agent edited the meeting's generated note.",
+            "description": "How many corrections the owner made to the meeting's vault note (`user_edit`). Agent\nedits are not counted, and a correction a later render replays still counts once.",
             "minimum": 0
           },
           "meeting_id": {

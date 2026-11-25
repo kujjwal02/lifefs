@@ -234,7 +234,8 @@ fn saved_revision(outcome: NoteCorrectionOutcome) -> Result<NoteRevision, ApiErr
             "old_text occurs {occurrence_count} times. Send a longer old_text that occurs once."
         ))),
         NoteCorrectionOutcome::BreaksNoteShape => Err(conflict(
-            "The edit must change text inside one section only, between its %% mc: lines."
+            "The edit must change text inside one section only, between its %% mc: lines. \
+             Your notes change in the app only."
                 .to_owned(),
         )),
         NoteCorrectionOutcome::LeavesNoteBlank => Err(invalid(
