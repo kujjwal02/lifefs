@@ -25,6 +25,17 @@ function QuoteBadge({ quotes }: { readonly quotes: QuoteTally }) {
   );
 }
 
+/** Items the quote check removed because none of their quotes is in the transcript. */
+function DroppedItems({ count }: { readonly count: number }) {
+  if (count === 0) return null;
+  return (
+    <span className="text-warning">
+      <span aria-hidden>⊘ </span>
+      {plural(count, "item", "items")} left out: their quotes were not found
+    </span>
+  );
+}
+
 /** When the notes were made, in IST, and the quote check's result when there is one. */
 export function NoteMeta({
   madeAt,
@@ -37,6 +48,7 @@ export function NoteMeta({
     <div className="mb-4 flex flex-wrap items-center gap-2 text-caption text-muted">
       <span>Made {istDayClock(madeAt)}</span>
       {quotes === null ? null : <QuoteBadge quotes={quotes} />}
+      {quotes === null ? null : <DroppedItems count={quotes.dropped_item_count} />}
     </div>
   );
 }

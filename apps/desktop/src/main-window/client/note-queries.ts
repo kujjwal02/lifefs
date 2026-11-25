@@ -3,11 +3,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LibraryOperations } from "./api";
 import { libraryKeys, useLibraryClient } from "./queries";
 
+/** How often notes still waiting on the summary step are read again. */
+const PENDING_NOTES_REFETCH_MS = 10_000;
+
 export function useMeetingNotes(meetingId: string) {
   const { api } = useLibraryClient();
   return useQuery({
     queryKey: libraryKeys.notes(meetingId),
     queryFn: ({ signal }) => api.meetingNotes({ meetingId }, signal),
+    // The main window hears no job-finished signal, so pending notes poll until they change.
+    refetchInterval: (query) =>
+      query.state.data?.state.kind === "pending" ? PENDING_NOTES_REFETCH_MS : false,
   });
 }
 
