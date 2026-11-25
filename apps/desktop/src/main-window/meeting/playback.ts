@@ -2,29 +2,50 @@
 // update rerenders the transcript's current line only, never the player.
 import { useSyncExternalStore } from "react";
 
+/**
+ * Whether the media is under way. `idle` is before the first play and after the end, so a call
+ * the owner paused still counts as under way and keeps its now-playing pill.
+ */
+export type Run = "idle" | "playing" | "paused";
+
 export interface Playback {
   readonly subscribe: (onChange: () => void) => () => void;
   readonly positionMs: () => number;
+  readonly run: () => Run;
   /** The player reports where it is. */
   readonly report: (positionMs: number) => void;
+  /** The player reports that its media started, paused or ended. */
+  readonly reportRun: (run: Run) => void;
   /** The transcript asks the player to jump and play. */
   readonly seek: (positionMs: number) => void;
   /** Moves the player without starting it, as opening a meeting at a line does. */
   readonly cue: (positionMs: number) => void;
-  /** The player registers how to jump; one player per meeting page. */
-  readonly attach: (jump: Jump) => () => void;
+  /** Plays from where the media is, as the now-playing pill does. */
+  readonly resume: () => void;
+  readonly pause: () => void;
+  /** The player registers how to move its media; one player per meeting page. */
+  readonly attach: (transport: Transport) => () => void;
 }
 
-/** Moves the media element, then plays it or leaves it as it was. */
-type Jump = (positionMs: number, then: "play" | "stay") => void;
+/** How the page moves the media element without holding it. */
+export interface Transport {
+  /** Moves the element, then plays it or leaves it as it was. */
+  readonly jump: (positionMs: number, then: "play" | "stay") => void;
+  readonly resume: () => void;
+  readonly pause: () => void;
+}
 
 export function createPlayback(startMs: number): Playback {
   let positionMs = startMs;
-  let jump: Jump | null = null;
+  let run: Run = "idle";
+  let transport: Transport | null = null;
   const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
   const report = (reportedMs: number) => {
     positionMs = reportedMs;
-    for (const listener of listeners) listener();
+    notify();
   };
   return {
     subscribe: (onChange) => {
@@ -34,23 +55,48 @@ export function createPlayback(startMs: number): Playback {
       };
     },
     positionMs: () => positionMs,
+    run: () => run,
     report,
+    reportRun: (reported) => {
+      run = reported;
+      notify();
+    },
     seek: (targetMs) => {
       // With no player (media purged or not on this Mac) the transcript still moves its mark.
       report(targetMs);
-      jump?.(targetMs, "play");
+      transport?.jump(targetMs, "play");
     },
     cue: (targetMs) => {
       report(targetMs);
-      jump?.(targetMs, "stay");
+      transport?.jump(targetMs, "stay");
+    },
+    resume: () => {
+      transport?.resume();
+    },
+    pause: () => {
+      transport?.pause();
     },
     attach: (attached) => {
-      jump = attached;
+      transport = attached;
       return () => {
-        if (jump === attached) jump = null;
+        if (transport !== attached) return;
+        transport = null;
+        // A player that leaves takes its media with it, so nothing plays any more.
+        run = "idle";
+        notify();
       };
     },
   };
+}
+
+/** Rereads only when the media starts, pauses or ends, not on every time update. */
+export function useRun(playback: Playback): Run {
+  return useSyncExternalStore(playback.subscribe, playback.run);
+}
+
+/** The position on every time update. Only a small view should read it, such as a clock. */
+export function usePositionMs(playback: Playback): number {
+  return useSyncExternalStore(playback.subscribe, playback.positionMs);
 }
 
 /** Where one transcript line sits on the recording. */
