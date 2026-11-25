@@ -139,10 +139,8 @@ impl Store {
     }
 }
 
-/// Rewrites every observation of the meeting that still holds content, and drops their search
-/// entries. Returns how many it rewrote.
-/// The owner's own notes on the meeting. They are not derived and no observation rebuilds them,
-/// but they are the owner's text about the call, so they go with its content.
+/// Deletes the owner's own notes on the meeting. No observation rebuilds them, but they are the
+/// owner's text about the call, so they go with its content.
 async fn erase_owner_notes(connection: &mut PgConnection, meeting: MeetingId) -> Result<()> {
     sqlx::query!(
         "DELETE FROM owner_notes WHERE meeting_id = $1",
@@ -153,6 +151,8 @@ async fn erase_owner_notes(connection: &mut PgConnection, meeting: MeetingId) ->
     Ok(())
 }
 
+/// Rewrites every observation of the meeting that still holds content, and drops their search
+/// entries. Returns how many it rewrote.
 async fn erase_observations(connection: &mut PgConnection, meeting: MeetingId) -> Result<u64> {
     let stream_key = sqlx::query_scalar!(
         "SELECT stream_key FROM meetings WHERE id = $1",
