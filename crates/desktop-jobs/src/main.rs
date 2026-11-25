@@ -160,28 +160,29 @@ fn load_call_log_key(data_dir: &std::path::Path) -> Option<telemetry::CallLogKey
 /// The token file, or the first line of stdin when no file is named. Read before the host's
 /// quit watcher takes stdin. `None` once the failure is logged.
 fn device_token_of(file: Option<PathBuf>) -> Option<DeviceTokenSource> {
-    if let Some(file) = file {
-        return Some(DeviceTokenSource::File(DeviceTokenFile::at(file)));
+    match file {
+        Some(file) => Some(DeviceTokenSource::File(DeviceTokenFile::at(file))),
+        None => stdin_token().map(DeviceTokenSource::Given),
     }
+}
+
+fn stdin_token() -> Option<DeviceToken> {
     let mut line = String::new();
-    let read = std::io::stdin().lock().read_line(&mut line);
-    match read.map(|_| DeviceToken::parse(&line)) {
-        Ok(Ok(token)) => Some(DeviceTokenSource::Given(token)),
-        Ok(Err(problem)) => {
+    if std::io::stdin().lock().read_line(&mut line).is_err() {
+        tracing::error!(
+            error.kind = "jobs.stdin_token_unreadable",
+            "the device token on stdin could not be read"
+        );
+        return None;
+    }
+    DeviceToken::parse(&line)
+        .inspect_err(|problem| {
             tracing::error!(
                 error.kind = "jobs.stdin_token_unusable",
                 "the device token on stdin is not usable: {problem}"
             );
-            None
-        }
-        Err(_) => {
-            tracing::error!(
-                error.kind = "jobs.stdin_token_unreadable",
-                "the device token on stdin could not be read"
-            );
-            None
-        }
-    }
+        })
+        .ok()
 }
 
 fn host_options(
