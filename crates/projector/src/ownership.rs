@@ -56,11 +56,13 @@ pub enum WriteScope {
     OneSection(SectionName),
 }
 
-/// The nine sections of a note, in template order.
+/// The ten sections of a note, in template order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SectionName {
     Details,
     Recording,
+    /// The owner's own notes. The owner edits them in the app, never through a note correction.
+    YourNotes,
     Summary,
     Decisions,
     ActionItems,
@@ -77,6 +79,7 @@ impl SectionName {
         match self {
             Self::Details => "details",
             Self::Recording => "recording",
+            Self::YourNotes => "your-notes",
             Self::Summary => "summary",
             Self::Decisions => "decisions",
             Self::ActionItems => "action-items",

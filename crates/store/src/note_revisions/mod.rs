@@ -189,20 +189,16 @@ impl Store {
             &current.markdown,
             &correction.old_text,
             &correction.new_text,
+            keeps_shape,
         ) {
             Replacement::Done(markdown) => markdown,
             Replacement::Missing => return Ok(NoteCorrectionOutcome::OldTextMissing),
             Replacement::Repeated { occurrence_count } => {
                 return Ok(NoteCorrectionOutcome::OldTextRepeated { occurrence_count });
             }
+            Replacement::LeavesNoteBlank => return Ok(NoteCorrectionOutcome::LeavesNoteBlank),
+            Replacement::BreaksNoteShape => return Ok(NoteCorrectionOutcome::BreaksNoteShape),
         };
-        // Before the shape rule, which refuses a blank note too but names the wrong cause.
-        if markdown.trim().is_empty() {
-            return Ok(NoteCorrectionOutcome::LeavesNoteBlank);
-        }
-        if !keeps_shape(&current.markdown, &markdown) {
-            return Ok(NoteCorrectionOutcome::BreaksNoteShape);
-        }
         let next_revision = i32::try_from(current.revision + 1)
             .map_err(|_| Error::Corrupt { field: "revision" })?;
         sqlx::query!(
@@ -277,15 +273,49 @@ pub(super) async fn newest(
 pub(super) enum Replacement {
     Done(String),
     Missing,
-    Repeated { occurrence_count: u32 },
+    /// More than one place the format lets a correction change holds the old text.
+    Repeated {
+        occurrence_count: u32,
+    },
+    /// The old text occurs, and replacing it would leave the note blank.
+    LeavesNoteBlank,
+    /// The old text occurs only where the format forbids a change, such as Your notes.
+    BreaksNoteShape,
 }
 
-/// Replaces `old_text` only when it occurs once: with two places the editor's intent is unknown.
-pub(super) fn replaced_once(markdown: &str, old_text: &str, new_text: &str) -> Replacement {
-    let occurrence_count = u32::try_from(markdown.matches(old_text).count()).unwrap_or(u32::MAX);
-    match occurrence_count {
-        0 => Replacement::Missing,
-        1 => Replacement::Done(markdown.replacen(old_text, new_text, 1)),
-        _ => Replacement::Repeated { occurrence_count },
+/// Replaces `old_text` only when it occurs once in a place the note format lets a correction
+/// change: with two such places the editor's intent is unknown. An occurrence the format refuses,
+/// such as one in Your notes, is not counted, so the owner's own text never makes a correction
+/// of the model's text ambiguous.
+pub(super) fn replaced_once(
+    markdown: &str,
+    old_text: &str,
+    new_text: &str,
+    keeps_shape: &KeepsNoteShape,
+) -> Replacement {
+    let replacements: Vec<String> = markdown
+        .match_indices(old_text)
+        .map(|(start, _)| {
+            let end = start + old_text.len();
+            [&markdown[..start], new_text, &markdown[end..]].concat()
+        })
+        .collect();
+    if replacements.is_empty() {
+        return Replacement::Missing;
+    }
+    // Before the shape rule, which refuses a blank note too but names the wrong cause.
+    if replacements.iter().any(|next| next.trim().is_empty()) {
+        return Replacement::LeavesNoteBlank;
+    }
+    let mut fitting: Vec<String> = replacements
+        .into_iter()
+        .filter(|next| keeps_shape(markdown, next))
+        .collect();
+    match fitting.len() {
+        0 => Replacement::BreaksNoteShape,
+        1 => Replacement::Done(fitting.remove(0)),
+        count => Replacement::Repeated {
+            occurrence_count: u32::try_from(count).unwrap_or(u32::MAX),
+        },
     }
 }

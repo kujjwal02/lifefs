@@ -9,7 +9,7 @@ model {
 
       note-renderer = module 'Note renderer' {
         technology 'minijinja, serde-saphyr'
-        description 'One template with nine marked sections and the frontmatter. Everything a person said is escaped, so a transcript line cannot open a heading, link or marker.'
+        description 'One template with ten marked sections and the frontmatter. Everything a person said is escaped, so a transcript line cannot open a heading, link or marker. The owner\'s own notes keep their Markdown; only a line that would read as a marker is escaped.'
         summary 'Template to note text'
       }
       note-splice = module 'Note splice' {

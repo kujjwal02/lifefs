@@ -75,6 +75,12 @@ pub trait MediaStore: Send + Sync + 'static {
         account: Option<&str>,
         event: &SourceConnectionEvent,
     ) -> Result<Option<DriveConnectionWrite>, CallStoreError>;
+
+    /// The scopes `account`'s last Drive sign-in granted. `None` when no sign-in recorded them.
+    async fn drive_grant_scopes(
+        &self,
+        account: &str,
+    ) -> Result<Option<Vec<String>>, CallStoreError>;
 }
 
 #[async_trait::async_trait]
@@ -152,6 +158,16 @@ impl MediaStore for PostgresStore {
     ) -> Result<Option<DriveConnectionWrite>, CallStoreError> {
         self.0
             .apply_drive_event(account, event)
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn drive_grant_scopes(
+        &self,
+        account: &str,
+    ) -> Result<Option<Vec<String>>, CallStoreError> {
+        self.0
+            .drive_grant_scopes(account)
             .await
             .map_err(CallStoreError::from)
     }

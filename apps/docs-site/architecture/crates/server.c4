@@ -67,6 +67,16 @@ model {
         description 'MeetingLibrary: the one trait the library routes, the meeting tools and Ask read and change the meeting library through, with lifefs-store types in and out. Its Postgres side stores a note that exists only as the rendered file as revision 1, so both transports see the same revision numbers. PATCH /meetings/{meeting_id} sets the owner title through it.'
         summary 'Meetings, notes, titles, citations'
       }
+      notes-read-model = module 'Notes read model' {
+        technology 'axum, utoipa'
+        description 'GET /meetings/{meeting_id}/notes returns a NotesView for library readers, 404 for an unknown or deleted meeting. It reads standing_notes from lifefs-extraction through the library port. The state is pending (no run yet), ready (a complete run of a transcript equal to the current one, by sha256, with its quote tally), outdated (a complete run of an older transcript), empty or partial (with the failure code). Only ready items carry citations: each one maps to the transcript line seq, the segment id minus 1, and its start in ms. Outdated items carry none, since their segment ids index another transcript.'
+        summary 'Typed notes of a meeting'
+      }
+      owner-notes-routes = module 'Owner notes routes' {
+        technology 'axum, utoipa'
+        description 'GET /meetings/{meeting_id}/owner-notes for library readers and POST /meetings/{meeting_id}/owner-notes for library editors. Both return an OwnerNotesView: blank or the newest written revision, and the count of edits made to the earlier vault note. A save sends the revision it read, 0 for blank. 409 when the notes moved on, 422 when the text is too long or unchanged, 404 for an unknown meeting. A refused body is never echoed.'
+        summary 'Your notes: read, save'
+      }
       ask = module 'Ask' {
         technology 'tokio, axum SSE'
         description 'POST and GET /chats, GET and DELETE /chats/{id}, POST /chats/{id}/turns (SSE) and DELETE /chats/{id}/turns/current, for main_window and admin tokens: a turn spends the owner\'s model budget, so never a device or agent token. The token that creates a chat owns it; another token gets 404. Each turn runs in its own task with at most two at once (429 after). The task steps ChatTurn through the store, runs read tools only, caps each tool result at 24 KiB and the history at 256 KiB, checks citations, and records a failure step. A closed stream stops the turn. At start the server ends turns a restart left open.'
@@ -112,6 +122,7 @@ model {
   lifefs.server -> lifefs.embedded-postgres 'starts and stops the app\'s own Postgres with [database] kind = "embedded"'
   lifefs.server -> lifefs.server-config 'reads and validates its config file'
   lifefs.server -> lifefs.device-token 'token file names, owner-only token files for the app'
+  lifefs.server -> lifefs.extraction 'standing_notes for GET /meetings/{meeting_id}/notes'
   lifefs.server -> lifefs.backup 'POST and GET /backups, POST /backups/{backup_id}/verify, GET /backups/{backup_id}'
   lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, POST /media/purge-due, GET /media/purge-kept, GET /google/drive/connection' { #runtime }
   lifefs.server.audio-intake -> lifefs.server.media 'media lines' { #runtime }
@@ -124,6 +135,10 @@ model {
   lifefs.server.mcp-tools -> lifefs.server.library-port 'reads meetings, transcripts and notes, edits notes' { #runtime }
   lifefs.server.mcp-tools -> lifefs.server.store-port 'title and transcript search' { #runtime }
   lifefs.server.routes -> lifefs.server.library-port 'meeting list, detail, transcript, imported recording, delete, title, note, export' { #runtime }
+  lifefs.server.routes -> lifefs.server.notes-read-model 'GET /meetings/{meeting_id}/notes' { #runtime }
+  lifefs.server.routes -> lifefs.server.owner-notes-routes 'GET and POST /meetings/{meeting_id}/owner-notes' { #runtime }
+  lifefs.server.notes-read-model -> lifefs.extraction.standing 'standing_notes through the library port' { #runtime }
+  lifefs.server.owner-notes-routes -> lifefs.store.owner-notes 'newest revision, save with the expected revision, earlier note edit count, through the library port' { #runtime }
   lifefs.server.ask -> lifefs.server.library-port 'checks citations in one query' { #runtime }
   lifefs.server.library-port -> lifefs.store 'library, note revisions, titles, note search' { #runtime }
   lifefs.server.library-port -> lifefs.store.imported-media 'imported media state and files' { #runtime }

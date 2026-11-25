@@ -2,9 +2,11 @@
 //! the browser. The refresh token goes into the secrets table, the account into settings
 //! `google.accounts`, and the connection becomes healthy.
 //!
-//! `lifefs sources sign-in google-drive --secrets-key <file>`: the same for the Drive archive,
-//! with the `drive.file` scope only (decision 77). The account goes into `drive.account`; the
-//! server records the Drive connection at the next token request.
+//! `lifefs sources sign-in google-drive --secrets-key <file>`: the same for Drive, with the
+//! `drive.file` scope for the archive (decision 77) and `drive.readonly` to play recordings
+//! another app uploaded. The account goes into `drive.account`, and the scopes Google granted go
+//! into the store, where the server reads whether the grant can stream. The server records the
+//! Drive connection at the next token request.
 //!
 //! `--import-account <email>` skips the browser and stores a refresh token piped into stdin, for
 //! an account another app on the same OAuth client already signed in. The token is refreshed once
@@ -18,6 +20,7 @@ use anyhow::Context as _;
 use jiff::Timestamp;
 use lifefs_core::{ClosedSet as _, SourceConnectionEvent, SourceKind};
 use lifefs_settings::{SecretSlot, SecretValue, Settings, SettingsCommand, SettingsService};
+use lifefs_source_google_calendar::scopes::DRIVE_READONLY;
 use lifefs_source_google_calendar::{GoogleGrant, OAuthClient, account_of, sign_in};
 use lifefs_source_sdk::{ConnectionKey, record};
 use lifefs_store::Store;
@@ -47,7 +50,7 @@ pub(crate) enum SignInSource {
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub(crate) enum SignInGrant {
     GoogleCalendar,
-    /// The Drive archive of call media.
+    /// The Drive archive of call media, and playback of recordings stored on Drive.
     GoogleDrive,
 }
 
@@ -63,19 +66,20 @@ impl SignInGrant {
 impl RunCommand for SourcesSignIn {
     async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
         let settings = settings_service(context, &self.secrets_key).await?;
-        let (account, refresh_token) = if let Some(account) = self.import_account {
+        let (account, refresh_token, granted_scopes) = if let Some(account) = self.import_account {
             let refresh_token = read_stdin_value()?;
             let client = google_client(&settings).await?;
             let owner = account_of(&client, refresh_token.expose()).await.context(
                 "could not check which account the refresh token belongs to; nothing was stored",
             )?;
             // Google treats the address case-insensitively and returns it lower-case.
-            if !owner.eq_ignore_ascii_case(&account) {
+            if !owner.account.eq_ignore_ascii_case(&account) {
                 anyhow::bail!(
-                    "the refresh token belongs to {owner}, not {account}; nothing was stored"
+                    "the refresh token belongs to {}, not {account}; nothing was stored",
+                    owner.account
                 );
             }
-            (owner, refresh_token)
+            (owner.account, refresh_token, owner.granted_scopes)
         } else {
             let client = google_client(&settings).await?;
             let signed_in = sign_in(&client, self.source.grant(), |url| {
@@ -92,30 +96,47 @@ impl RunCommand for SourcesSignIn {
                 Ok(())
             })
             .await?;
-            (signed_in.account, SecretValue::new(signed_in.refresh_token))
+            (
+                signed_in.account,
+                SecretValue::new(signed_in.refresh_token),
+                signed_in.granted_scopes,
+            )
+        };
+        let grant = SignedInGrant {
+            account,
+            refresh_token,
+            granted_scopes,
         };
         match self.source {
-            SignInGrant::GoogleCalendar => {
-                store_calendar_account(context, &settings, account, &refresh_token).await
-            }
-            SignInGrant::GoogleDrive => {
-                store_drive_account(&settings, account, &refresh_token).await
-            }
+            SignInGrant::GoogleCalendar => store_calendar_account(context, &settings, grant).await,
+            SignInGrant::GoogleDrive => store_drive_account(context, &settings, grant).await,
         }
     }
+}
+
+/// One account's finished sign-in, from the browser or an imported refresh token.
+struct SignedInGrant {
+    account: String,
+    refresh_token: SecretValue,
+    /// Every scope Google's token reply listed for the grant.
+    granted_scopes: Vec<String>,
 }
 
 /// Stores the calendar grant, lists the account and records the connection as authorized.
 async fn store_calendar_account(
     context: &Context,
     settings: &SettingsService<Store>,
-    account: String,
-    refresh_token: &SecretValue,
+    grant: SignedInGrant,
 ) -> anyhow::Result<ExitCode> {
+    let SignedInGrant {
+        account,
+        refresh_token,
+        ..
+    } = grant;
     let slot = SecretSlot::GoogleRefreshToken {
         account: account.clone(),
     };
-    settings.put_secret(&slot, refresh_token).await?;
+    settings.put_secret(&slot, &refresh_token).await?;
     add_account(settings, &account).await?;
     let key = ConnectionKey {
         kind: SourceKind::GoogleCalendar,
@@ -136,22 +157,39 @@ async fn store_calendar_account(
     Ok(ExitCode::SUCCESS)
 }
 
-/// Stores the Drive grant and names its account in `drive.account`. The server records the
-/// Drive connection at the archive's next token request.
+/// Stores the Drive grant and its scopes, and names its account in `drive.account`. The server
+/// records the Drive connection at the archive's next token request.
 async fn store_drive_account(
+    context: &Context,
     settings: &SettingsService<Store>,
-    account: String,
-    refresh_token: &SecretValue,
+    grant: SignedInGrant,
 ) -> anyhow::Result<ExitCode> {
+    let SignedInGrant {
+        account,
+        refresh_token,
+        granted_scopes,
+    } = grant;
     let slot = SecretSlot::DriveRefreshToken {
         account: account.clone(),
     };
-    settings.put_secret(&slot, refresh_token).await?;
+    settings.put_secret(&slot, &refresh_token).await?;
     set_drive_account(settings, &account).await?;
+    context
+        .store()
+        .await?
+        .record_drive_grant_scopes(&account, &granted_scopes)
+        .await
+        .context("the refresh token is stored, but its scopes were not recorded")?;
+    let can_stream = granted_scopes.iter().any(|scope| scope == DRIVE_READONLY);
+    let playback = if can_stream {
+        "Recordings stored only on Drive play in the app."
+    } else {
+        "Without drive.readonly, recordings meeting-capture uploaded do not play in the app."
+    };
     writeln!(
         std::io::stdout().lock(),
         "signed in {account} for the Drive archive. Turn the archive on with \
-         media.archive_enabled."
+         media.archive_enabled. {playback}"
     )?;
     Ok(ExitCode::SUCCESS)
 }

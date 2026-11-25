@@ -5,8 +5,10 @@
 use std::time::Duration;
 
 use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile};
-use lifefs_core::{InputRevision, MeetingId};
-use lifefs_extraction::{CallContext, ExtractionOutcome, PROMPT_VERSION, StoredExtractionError};
+use lifefs_core::{InputRevision, MeetingId, TranscriptSha256};
+use lifefs_extraction::{
+    CallContext, ExtractionOutcome, PROMPT_VERSION, StoredExtractionError, TranscriptRead,
+};
 use lifefs_settings::{LlmProvider, Settings};
 use lifefs_store::{CalendarMatchRecord, Store};
 
@@ -74,7 +76,11 @@ pub(crate) async fn run(
     let deadline = tokio::time::Instant::now() + EXTRACTION_DEADLINE;
     let extraction_run =
         lifefs_extraction::extract(&runner, &kept.transcript, context, deadline).await;
-    lifefs_extraction::save(store, meeting, revision, &extraction_run)
+    let read = TranscriptRead {
+        input_revision: revision,
+        transcript_sha256: kept.sha256,
+    };
+    lifefs_extraction::save(store, meeting, read, &extraction_run)
         .await
         .map_err(|error| extraction_fault("saving the extraction", &error))?;
     match extraction_run.outcome {
@@ -120,12 +126,13 @@ async fn invitees(
     )
 }
 
-/// Whether the newest complete extraction of a transcript equal to `transcript_sha256` has this
-/// prompt version.
+/// Whether the newest complete extraction that read a transcript equal to `transcript_sha256`
+/// has this prompt version. The store compares the hash each run recorded, so a run whose
+/// revision's transcript a rerun replaced is never reused for the new transcript.
 pub(crate) async fn is_reusable(
     store: &Store,
     meeting: MeetingId,
-    transcript_sha256: &[u8],
+    transcript_sha256: &TranscriptSha256,
 ) -> Result<bool, StepFault> {
     let Some(stored) = complete_extraction(store, meeting, transcript_sha256).await? else {
         return Ok(false);
@@ -133,14 +140,31 @@ pub(crate) async fn is_reusable(
     Ok(stored.prompt_version == PROMPT_VERSION)
 }
 
-/// The newest complete extraction made from a transcript equal to `transcript_sha256`. A failed
+/// The newest complete extraction that read a transcript equal to `transcript_sha256`. A failed
 /// re-extraction after it does not hide it, so a complete note never turns partial.
 pub(crate) async fn complete_extraction(
     store: &Store,
     meeting: MeetingId,
-    transcript_sha256: &[u8],
+    transcript_sha256: &TranscriptSha256,
 ) -> Result<Option<lifefs_extraction::StoredExtraction>, StepFault> {
     lifefs_extraction::latest_complete(store, meeting, transcript_sha256)
+        .await
+        .map_err(|error| extraction_fault("reading the extraction", &error))
+}
+
+/// The notes a render puts in the note: the newest complete extraction of an equal transcript,
+/// else one recorded before runs kept their transcript's hash on a revision whose transcript is
+/// equal now. The second keeps the note's summary while the sweep's re-extraction is queued;
+/// reuse never takes it, so that run makes new notes.
+pub(crate) async fn note_extraction(
+    store: &Store,
+    meeting: MeetingId,
+    transcript_sha256: &TranscriptSha256,
+) -> Result<Option<lifefs_extraction::StoredExtraction>, StepFault> {
+    if let Some(stored) = complete_extraction(store, meeting, transcript_sha256).await? {
+        return Ok(Some(stored));
+    }
+    lifefs_extraction::unhashed_complete(store, meeting, transcript_sha256)
         .await
         .map_err(|error| extraction_fault("reading the extraction", &error))
 }

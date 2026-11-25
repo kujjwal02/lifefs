@@ -21,13 +21,18 @@ whose summary step failed or has not run (decision 18): it holds the transcript 
 the tag `status/needs-extraction`. `meeting_id` appears only on imported notes, with the mc id.
 Any other key or tag is the user's and stays.
 
-The body has nine sections between `%% mc:begin <name> %%` and `%% mc:end <name> %%` lines:
-`details`, `recording`, `summary`, `decisions`, `action-items`, `open-questions`,
+The body has ten sections between `%% mc:begin <name> %%` and `%% mc:end <name> %%` lines:
+`details`, `recording`, `your-notes`, `summary`, `decisions`, `action-items`, `open-questions`,
 `my-commitments`, `caption-fixes` and `transcript`. Each transcript line ends with a block id
 `^s<n>`, which the citations in the other sections link to.
 
 Everything a person said, and everything the model wrote, passes through one escape. A line
 cannot open a heading, list, code block, link, tag, math, HTML, a marker or a second block id.
+The owner's own notes in `your-notes` keep their Markdown. Only a line that would read as a
+section marker gets a backslash in front.
+
+`changes_only_section_text` is the note's rule for a text correction. A correction may change
+text inside the sections, except `your-notes`, whose text comes from the owner's saves.
 
 ## Edits survive
 

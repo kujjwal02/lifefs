@@ -1,35 +1,13 @@
 import { Button, Notice, Skeleton } from "@lifefs/ui";
-import { useEffect, useRef, useState } from "react";
-import { reportFailure } from "../app-log";
+import { useRef, useState } from "react";
 import type { Playback } from "./playback";
 import type { Playable, PlayerMedia } from "./player-media";
-import { DriveNotice, RemovalNote, RestoreNotice, StemNote } from "./player-notes";
+import { DriveNotice, RemovalNote, RemovedNotice, StemNote } from "./player-notes";
+import { RecordingVideo, usePlaybackSeek } from "./recording-video";
+import { StreamedPlayer } from "./streamed-player";
 
 /** Whether the element could open its file. A missing file shows a reason, not a dead control. */
 type ElementState = "openable" | "unplayable";
-
-/** Moves the element when the page asks to play from a place, as a link or citation does. */
-function usePlaybackSeek(playback: Playback) {
-  const element = useRef<HTMLVideoElement | null>(null);
-  useEffect(
-    () =>
-      playback.attach((positionMs, then) => {
-        const shown = element.current;
-        if (shown === null) return;
-        shown.currentTime = positionMs / 1000;
-        // A refused play leaves the element paused at the new place, which its controls show.
-        if (then === "play") {
-          shown.play().catch((error: unknown) => {
-            // A new seek or a pause interrupts a play as AbortError; that is routine, not a refusal.
-            if (error instanceof DOMException && error.name === "AbortError") return;
-            reportFailure("play_refused");
-          });
-        }
-      }),
-    [playback],
-  );
-  return element;
-}
 
 function MediaElement({
   media,
@@ -40,8 +18,8 @@ function MediaElement({
   readonly playback: Playback;
   readonly onPlayWholeCall: () => void;
 }) {
-  const element = usePlaybackSeek(playback);
   const [state, setState] = useState<ElementState>("openable");
+  const { element, metadataLoaded } = usePlaybackSeek(playback);
   if (state === "unplayable") {
     return (
       <Notice>
@@ -50,31 +28,26 @@ function MediaElement({
       </Notice>
     );
   }
-  const isVideo = media.file.role === "call_video";
   return (
     <div className="flex flex-col gap-1.5">
-      {/* A <video> element plays audio files too, so one element serves both. */}
-      <video
-        ref={element}
+      <RecordingVideo
         src={media.source}
-        controls
-        preload="metadata"
-        className={
-          isVideo ? "max-h-[42dvh] w-full rounded-md bg-subtle" : "h-10 w-full rounded-md bg-subtle"
-        }
-        onLoadedMetadata={(event) => {
-          // The link or citation that opened the page names where to start.
-          event.currentTarget.currentTime = playback.positionMs() / 1000;
+        file={media.file}
+        playback={playback}
+        element={element}
+        onMetadataLoaded={metadataLoaded}
+        onOutcome={(outcome) => {
+          switch (outcome) {
+            case "loaded":
+              return;
+            case "failed":
+              // A failed element plays nothing, so the call is no longer under way.
+              playback.reportRun("idle");
+              setState("unplayable");
+              return;
+          }
         }}
-        onError={() => {
-          setState("unplayable");
-        }}
-        onTimeUpdate={(event) => {
-          playback.report(Math.floor(event.currentTarget.currentTime * 1000));
-        }}
-      >
-        <track kind="captions" />
-      </video>
+      />
       <StemNote clock={media.clock} onPlayWholeCall={onPlayWholeCall} />
       <RemovalNote localFiles={media.localFiles} />
     </div>
@@ -100,17 +73,6 @@ function LoadFailed({
       The recording did not load. {message}
     </Notice>
   );
-}
-
-function RemovedNotice({
-  media,
-  focusPlayer,
-}: {
-  readonly media: Extract<PlayerMedia, { kind: "removed" }>;
-  readonly focusPlayer: () => void;
-}) {
-  if (media.restore === null) return <Notice>{media.reason}</Notice>;
-  return <RestoreNotice reason={media.reason} target={media.restore} focusPlayer={focusPlayer} />;
 }
 
 function LinkFileMissing({
@@ -184,6 +146,8 @@ function PlayerBody({
           }}
         />
       );
+    case "streamed":
+      return <StreamedPlayer media={media} playback={playback} focusPlayer={focusPlayer} />;
   }
 }
 

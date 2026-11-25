@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use jiff::Timestamp;
+use lifefs_core::DriveFileId;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -67,7 +68,9 @@ struct StoredFile {
     local_name: String,
     drive_name: String,
     kind: StoredFileKind,
-    file_id: String,
+    /// Parsed here, so a drive.json with an id that is no Drive id is unreadable at import, and
+    /// the store never holds one.
+    file_id: DriveFileId,
     size_bytes: u64,
     md5: String,
     local_md5: IgnoredAny,

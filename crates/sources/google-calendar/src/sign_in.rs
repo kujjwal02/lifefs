@@ -19,10 +19,8 @@ use tokio::sync::mpsc;
 use url::Url;
 
 use crate::oauth::OAuthClient;
+use crate::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
 
-const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
-/// Only the files lifefs made: the call media archive. Drive holds nothing else lifefs reads.
-const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 const IDENTITY_SCOPES: [&str; 2] = ["openid", "email"];
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
@@ -31,6 +29,15 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
 pub struct SignedIn {
     pub account: String,
     pub refresh_token: String,
+    /// Every scope Google granted, as its reply listed them. The owner may untick some.
+    pub granted_scopes: Vec<String>,
+}
+
+/// The account a refresh token belongs to, and the scopes its grant holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantOwner {
+    pub account: String,
+    pub granted_scopes: Vec<String>,
 }
 
 impl std::fmt::Debug for SignedIn {
@@ -45,15 +52,27 @@ impl std::fmt::Debug for SignedIn {
 pub enum GoogleGrant {
     /// Read the calendar's events.
     Calendar,
-    /// Read and write the files lifefs made in Drive: the call media archive.
+    /// Read and write the files lifefs made in Drive (the call media archive), and read the rest
+    /// of Drive to play recordings stored there.
     Drive,
 }
 
 impl GoogleGrant {
-    const fn scope(self) -> &'static str {
+    /// Every scope the sign-in asks for, beside the identity scopes.
+    const fn scopes(self) -> &'static [&'static str] {
         match self {
-            Self::Calendar => CALENDAR_SCOPE,
-            Self::Drive => DRIVE_FILE_SCOPE,
+            Self::Calendar => &[CALENDAR_EVENTS_READONLY],
+            Self::Drive => &[DRIVE_FILE, DRIVE_READONLY],
+        }
+    }
+
+    /// The scope without which the sign-in fails. The owner may untick the others: without
+    /// `drive.readonly` the archive still works, and only playback from Drive asks for a new
+    /// sign-in.
+    const fn required_scope(self) -> &'static str {
+        match self {
+            Self::Calendar => CALENDAR_EVENTS_READONLY,
+            Self::Drive => DRIVE_FILE,
         }
     }
 }
@@ -112,7 +131,10 @@ pub async fn sign_in(
     let oauth = client.oauth.clone().set_redirect_uri(redirect_url);
 
     let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
-    let scopes = std::iter::once(grant.scope())
+    let scopes = grant
+        .scopes()
+        .iter()
+        .copied()
         .chain(IDENTITY_SCOPES)
         .map(|scope| Scope::new(scope.to_owned()));
     let (auth_url, state) = oauth
@@ -133,9 +155,13 @@ pub async fn sign_in(
         .await
         .map_err(|error| SignInError::TokenRequest(error.to_string()))?;
     // Google's consent screen lets the user untick the box and still sign in.
-    let is_granted = token
+    let granted_scopes: Vec<String> = token
         .scopes()
-        .is_some_and(|scopes| scopes.iter().any(|scope| scope.as_str() == grant.scope()));
+        .map(|scopes| scopes.iter().map(|scope| scope.to_string()).collect())
+        .unwrap_or_default();
+    let is_granted = granted_scopes
+        .iter()
+        .any(|scope| scope == grant.required_scope());
     if !is_granted {
         return Err(SignInError::NotGranted(grant));
     }
@@ -148,22 +174,30 @@ pub async fn sign_in(
     Ok(SignedIn {
         account,
         refresh_token,
+        granted_scopes,
     })
 }
 
-/// The email of the account a refresh token belongs to: one refresh, then the userinfo read
-/// that a browser sign-in uses. A token imported from another app on the same OAuth client is
-/// checked this way before it is stored.
+/// The account a refresh token belongs to and the scopes of its grant: one refresh, whose reply
+/// lists the scopes, then the userinfo read that a browser sign-in uses. A token imported from
+/// another app on the same OAuth client is checked this way before it is stored.
 ///
 /// # Errors
 /// [`SignInError::RefreshRefused`] when the refresh fails, [`SignInError::UserInfo`] when the
 /// email cannot be read, such as for a token granted without the `email` scope.
-pub async fn account_of(client: &OAuthClient, refresh_token: &str) -> Result<String, SignInError> {
-    let access_token = client
-        .access_token(&RefreshToken::new(refresh_token.to_owned()))
+pub async fn account_of(
+    client: &OAuthClient,
+    refresh_token: &str,
+) -> Result<GrantOwner, SignInError> {
+    let (access_token, granted_scopes) = client
+        .access_token_with_scopes(&RefreshToken::new(refresh_token.to_owned()))
         .await
         .map_err(SignInError::RefreshRefused)?;
-    account_email(client, access_token.secret()).await
+    let account = account_email(client, access_token.secret()).await?;
+    Ok(GrantOwner {
+        account,
+        granted_scopes,
+    })
 }
 
 #[derive(Deserialize)]

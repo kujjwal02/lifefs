@@ -13,12 +13,14 @@ mod prompt;
 mod quotes;
 mod reply;
 mod run;
+mod standing;
 mod stored;
 mod words;
 
 use lifefs_agents::{Failure, RunnerKind};
-use lifefs_core::FailureKind;
+use lifefs_core::{ClosedSet, FailureKind, UnknownVariant};
 use serde::{Deserialize, Serialize};
+use strum::{EnumString, IntoStaticStr, VariantArray};
 
 pub use notes::{
     ActionItem, CaptionFix, CheckedCitation, CheckedNotes, Citation, CitationVerdict, Commitment,
@@ -27,13 +29,39 @@ pub use notes::{
 pub use prompt::{CallContext, Prompt};
 pub use quotes::{QuoteCheck, QuoteVerdict, check_quotes};
 pub use run::extract;
+pub use standing::{StandingNotes, standing_notes};
 pub use stored::{
-    StoredExtraction, StoredExtractionError, StoredOutcome, latest, latest_complete, save,
+    StoredExtraction, StoredExtractionError, StoredOutcome, TranscriptRead, latest,
+    latest_complete, save, unhashed_complete,
 };
 
 /// The version of the system prompt, the envelope and the reply schema. Stored with each
 /// extraction. Raise it when any of the three changes.
-pub const PROMPT_VERSION: &str = "notes-1";
+pub const PROMPT_VERSION: &str = PromptVersion::Notes1.as_str();
+
+/// The prompt versions this build knows. Each prompt numbers the transcript lines its own way,
+/// and a stored citation's segment id means a line only under its run's numbering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, VariantArray)]
+pub(crate) enum PromptVersion {
+    /// Numbers the transcript's segments from 1, empty ones included.
+    Notes1,
+}
+
+impl PromptVersion {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Notes1 => "notes-1",
+        }
+    }
+
+    /// `None` for a version this build does not know, such as one a newer build stored.
+    pub(crate) fn parse(stored: &str) -> Option<Self> {
+        Self::VARIANTS
+            .iter()
+            .copied()
+            .find(|version| version.as_str() == stored)
+    }
+}
 
 /// Repair turns after the first reply. Two fixed every bad reply in mc's testing; more only
 /// burns plan usage.
@@ -134,12 +162,8 @@ impl ExtractionFailure {
 
     /// The value of the `error.kind` log field and the stored failure code.
     #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Truncated => "truncated",
-            Self::Runner(failure) => failure.code(),
-            Self::ReplyRejected { .. } => "reply_rejected",
-        }
+    pub fn code(self) -> &'static str {
+        FailureCode::of(self).as_str()
     }
 
     /// How the extraction job fails. A truncated reply fails the same way on every retry, so it
@@ -162,6 +186,50 @@ impl ExtractionFailure {
                 | Failure::InvalidReply,
             )
             | Self::ReplyRejected { .. } => FailureKind::Transient,
+        }
+    }
+}
+
+/// Why an extraction gave no notes, as stored. A truncated reply has one code whether the
+/// runner or the extraction noticed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, EnumString, IntoStaticStr, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum FailureCode {
+    Truncated,
+    ReplyRejected,
+    NotInstalled,
+    Environment,
+    SignIn,
+    RateLimit,
+    Unavailable,
+    Exited,
+    Timeout,
+    InvalidReply,
+    Rejected,
+}
+
+impl ClosedSet for FailureCode {
+    const FIELD: &'static str = "extractions.failure_code";
+}
+
+impl FailureCode {
+    #[must_use]
+    pub(crate) const fn of(failure: ExtractionFailure) -> Self {
+        match failure {
+            ExtractionFailure::Truncated | ExtractionFailure::Runner(Failure::Truncated) => {
+                Self::Truncated
+            }
+            ExtractionFailure::ReplyRejected { .. } => Self::ReplyRejected,
+            ExtractionFailure::Runner(Failure::NotInstalled) => Self::NotInstalled,
+            ExtractionFailure::Runner(Failure::Environment(_)) => Self::Environment,
+            ExtractionFailure::Runner(Failure::SignIn) => Self::SignIn,
+            ExtractionFailure::Runner(Failure::RateLimit) => Self::RateLimit,
+            ExtractionFailure::Runner(Failure::Unavailable) => Self::Unavailable,
+            ExtractionFailure::Runner(Failure::Exited) => Self::Exited,
+            ExtractionFailure::Runner(Failure::Timeout) => Self::Timeout,
+            ExtractionFailure::Runner(Failure::InvalidReply) => Self::InvalidReply,
+            ExtractionFailure::Runner(Failure::Rejected) => Self::Rejected,
         }
     }
 }

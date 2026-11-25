@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { failureMessage, ServerFailure } from "../../server/api";
-import type { LibraryClient, LibraryOperations, VoiceMemory } from "./api";
+import type { LibraryApi, LibraryClient, LibraryOperations, VoiceMemory } from "./api";
 import type { DeletedMeeting, MeetingSpeaker, TranscriptLine } from "./schema";
 
 /** A record the server does not have reads as `null`, so its screen shows the empty state. */
@@ -30,13 +30,18 @@ function firstPageAfterSeq(): number | null {
 
 export const LibraryClientContext = createContext<LibraryClient | null>(null);
 
-function useLibraryClient(): LibraryClient {
+export function useLibraryClient(): LibraryClient {
   const client = useContext(LibraryClientContext);
   if (client === null) throw new Error("LibraryClientContext: render inside the main window");
   return client;
 }
 
-const libraryKeys = {
+/** A stream ticket renews on its own clock and is never cached, so it skips TanStack Query. */
+export function useStreamTicketApi(): Pick<LibraryApi, "streamTicket" | "renewStreamTicket"> {
+  return useLibraryClient().api;
+}
+
+export const libraryKeys = {
   meetings: (query: string) => ["meetings", "list", query] as const,
   allMeetings: ["meetings"] as const,
   meetingLists: ["meetings", "list"] as const,
@@ -45,6 +50,8 @@ const libraryKeys = {
   meetingForCall: (folderName: string) => ["meetings", "call", folderName] as const,
   transcript: (meetingId: string) => ["meetings", "transcript", meetingId] as const,
   note: (meetingId: string) => ["meetings", "note", meetingId] as const,
+  notes: (meetingId: string) => ["meetings", "notes", meetingId] as const,
+  ownerNotes: (meetingId: string) => ["meetings", "owner-notes", meetingId] as const,
   speakers: (meetingId: string) => ["meetings", "speakers", meetingId] as const,
   callMedia: (callId: string) => ["calls", "media", callId] as const,
   importedRecording: (meetingId: string) => ["meetings", "imported-recording", meetingId] as const,
@@ -169,20 +176,6 @@ export function usePeople() {
   });
 }
 
-export function useEditNote(meetingId: string) {
-  const { api } = useLibraryClient();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (edit: Omit<LibraryOperations["editNote"]["params"], "meetingId">) =>
-      api.editNote({ meetingId, ...edit }),
-    onSuccess: (saved) => {
-      client.setQueryData(libraryKeys.note(meetingId), saved);
-    },
-    // A refused edit means the note moved on: read it again.
-    onError: () => client.invalidateQueries({ queryKey: libraryKeys.note(meetingId) }),
-  });
-}
-
 export function useExportNote() {
   const { api } = useLibraryClient();
   return useMutation({ mutationFn: (meetingId: string) => api.exportNote({ meetingId }) });
@@ -204,6 +197,8 @@ export function useDeleteMeeting(onDeleted: (meeting: DeletedMeeting) => void) {
         libraryKeys.meeting(meeting.id),
         libraryKeys.transcript(meeting.id),
         libraryKeys.note(meeting.id),
+        libraryKeys.notes(meeting.id),
+        libraryKeys.ownerNotes(meeting.id),
         libraryKeys.speakers(meeting.id),
         libraryKeys.callLookups,
       ]) {

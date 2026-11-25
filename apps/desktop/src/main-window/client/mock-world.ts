@@ -208,13 +208,14 @@ const mockVideo: MediaFile = { role: "call_video", relative_path: "call.mp4", se
 export function mockImportedRecording(state: ImportedMediaState): ImportedRecording {
   switch (state) {
     case "imported_on_mac":
-      return { on_mac: { files: [mockVideo] }, drive_copies: [] };
+      return { on_mac: { files: [mockVideo] }, drive_copies: [], unreadable_drive_copies: [] };
     case "imported_on_drive":
       return {
         on_mac: { files: [] },
         drive_copies: [
           { file: mockVideo, drive_url: "https://drive.google.com/file/d/mock-video/view" },
         ],
+        unreadable_drive_copies: [],
       };
   }
 }

@@ -3,11 +3,13 @@
 use std::collections::HashSet;
 
 use lifefs_core::{CallFolderName, MeetingId};
+use lifefs_extraction::{StandingNotes, StoredExtractionError};
 use lifefs_projector::changes_only_section_text;
 use lifefs_store::{
     ImportedRecording, MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery,
     MeetingRestoreOutcome, NewProjectionFile, NoteCorrection, NoteCorrectionOutcome, NoteHit,
-    ProjectionFile, SearchQuery, StaleCorrection, TranscriptPage, UserTitleOutcome,
+    OwnerNotes, OwnerNotesSave, OwnerNotesSaveOutcome, ProjectionFile, SearchQuery,
+    StaleCorrection, TranscriptPage, UserTitleOutcome,
 };
 
 use crate::library_port::{CurrentNote, LibraryError, MeetingLibrary};
@@ -21,6 +23,22 @@ impl From<lifefs_store::Error> for LibraryError {
             StoreError::LeaseLost | StoreError::RunTimeOver | StoreError::Internal => {
                 Self::Internal
             }
+        }
+    }
+}
+
+/// The client gets a typed internal error that names no row; the log names the one stored run
+/// that no longer parses, so a single corrupt row is findable.
+fn extraction_failure(error: StoredExtractionError) -> LibraryError {
+    match error {
+        StoredExtractionError::Store(error) => error.into(),
+        StoredExtractionError::Shape { id } => {
+            tracing::error!(
+                extraction.id = id,
+                error.kind = "extraction_shape",
+                "stored extraction does not parse"
+            );
+            LibraryError::Internal
         }
     }
 }
@@ -137,6 +155,27 @@ impl MeetingLibrary for PostgresStore {
         file: &NewProjectionFile,
     ) -> Result<ProjectionFile, LibraryError> {
         Ok(self.0.record_projection_file(file).await?)
+    }
+
+    async fn standing_notes(&self, meeting: MeetingId) -> Result<StandingNotes, LibraryError> {
+        lifefs_extraction::standing_notes(&self.0, meeting)
+            .await
+            .map_err(extraction_failure)
+    }
+
+    async fn owner_notes(&self, meeting: MeetingId) -> Result<Option<OwnerNotes>, LibraryError> {
+        Ok(self.0.owner_notes(meeting).await?)
+    }
+
+    async fn save_owner_notes(
+        &self,
+        save: &OwnerNotesSave,
+    ) -> Result<OwnerNotesSaveOutcome, LibraryError> {
+        Ok(self.0.save_owner_notes(save).await?)
+    }
+
+    async fn earlier_note_edit_count(&self, meeting: MeetingId) -> Result<u32, LibraryError> {
+        Ok(self.0.earlier_note_edit_count(meeting).await?)
     }
 
     async fn search_notes(&self, query: &SearchQuery) -> Result<Vec<NoteHit>, LibraryError> {

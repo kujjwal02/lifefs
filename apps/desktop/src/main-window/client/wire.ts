@@ -6,11 +6,8 @@ import { ServerFailure } from "../../server/api";
 import type {
   CallMedia,
   ChatEvent,
-  DriveCopy,
   LocalFiles,
   ExportedNote,
-  ImportedRecording,
-  MediaFile,
   MediaManifest,
   MediaState,
   MeetingDetail,
@@ -19,6 +16,7 @@ import type {
   MeetingSummary,
   Note,
   Person,
+  StreamTicket,
   TranscriptPage,
 } from "./schema";
 
@@ -215,28 +213,19 @@ export function callMediaOf(view: Schemas["CallMediaView"]): CallMedia {
   };
 }
 
-function importedFileOf(view: Schemas["ImportedFileView"]): MediaFile {
-  return { role: view.role, relative_path: view.relative_path, segment: view.segment ?? null };
-}
-
-export function importedRecordingOf(view: Schemas["ImportedRecordingView"]): ImportedRecording {
-  const onMac: MediaFile[] = [];
-  const driveCopies: DriveCopy[] = [];
-  for (const file of view.files) {
-    switch (file.place.kind) {
-      case "mac":
-        onMac.push(importedFileOf(file));
-        break;
-      case "drive":
-        driveCopies.push({ file: importedFileOf(file), drive_url: file.place.drive_url });
-        break;
-      case "mac_and_drive":
-        onMac.push(importedFileOf(file));
-        driveCopies.push({ file: importedFileOf(file), drive_url: file.place.drive_url });
-        break;
-    }
+/** `baseUrl` is the server's; the reply names only the server-relative stream path. */
+export function streamTicketOf(view: Schemas["StreamTicketReply"], baseUrl: string): StreamTicket {
+  switch (view.kind) {
+    case "granted":
+      return {
+        kind: "granted",
+        ticket: view.ticket,
+        expiresAt: view.expires_at,
+        url: `${baseUrl.replace(/\/+$/, "")}${view.stream_path}?ticket=${encodeURIComponent(view.ticket)}`,
+      };
+    case "unavailable":
+      return { kind: "unavailable", failure: view.failure };
   }
-  return { on_mac: { files: onMac }, drive_copies: driveCopies };
 }
 
 const citation = z.object({ meeting_id: z.string(), seq: z.int().nonnegative() });

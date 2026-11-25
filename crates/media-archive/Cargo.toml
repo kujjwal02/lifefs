@@ -9,6 +9,9 @@ license.workspace = true
 
 [dependencies]
 backon.workspace = true
+bytes.workspace = true
+futures.workspace = true
+http-range-header.workspace = true
 jiff.workspace = true
 lifefs-core = { path = "../core" }
 oauth2.workspace = true

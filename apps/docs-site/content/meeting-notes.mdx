@@ -1,0 +1,134 @@
+# Meeting notes
+
+The Note tab of a meeting shows the notes the extraction wrote, as typed sections. Each item
+links to the transcript lines it cites. Below them, Your notes holds the owner's own text for the
+meeting.
+
+<ArchitectureView viewId="meeting-notes" />
+
+## What the Note tab shows
+
+The tab reads `GET /meetings/{meeting_id}/notes`. The reply is a `NotesView` with one state.
+A ready state holds these sections:
+
+- the summary
+- my commitments, each with its recipient, due date and strength (committed, hedged or
+  aspirational)
+- action items, each with its owner and due date
+- decisions
+- open questions
+- caption fixes: what the captions heard and the likely words
+
+Every item in a ready state carries its citations as chips. A ready state also holds the quote
+tally: the count per verdict and the items dropped for failed quotes. The meta line above the
+sections shows the matched quotes as a badge. When the quote check dropped items, it adds a line
+with a ⊘ glyph, for example "2 items left out: their quotes were not found".
+
+While the state is `pending`, the tab reads the notes again every 10 s. It stops once the state
+changes. The `will_not_extract` state stops it too: no run will come.
+
+## States
+
+`standing_notes` in `lifefs-extraction` picks the run that stands for the meeting. It first looks
+for the newest complete run that read a transcript whose sha256 equals the current transcript's.
+Each run stores that sha256 itself, so a rerun that replaced its revision's transcript does not
+make it current. A failed re-run after that run does not hide it. When no such run exists, the
+newest run of the current transcript decides. When no run read the current transcript, the
+newest complete run of any transcript stands as `outdated`. A failed or empty run of an older
+transcript says nothing about the current one, so it never decides the state.
+
+| State | When | The tab shows |
+|---|---|---|
+| `pending` | No run read the current transcript and no run left notes, and settings name a model | A wait message |
+| `will_not_extract` | As `pending`, but the transcript is too short (`call_too_short`) or settings name no model (`extraction_off`) | Why no notes come |
+| `ready` | A complete run of a transcript equal to the current one | Every section with its chips |
+| `outdated` | No complete run read the current transcript and no run of it failed, but a complete run of an older transcript exists; or the run used a prompt version this build does not know | Every section, no chips |
+| `empty` | The newest run of the current transcript found no spoken line | No notes |
+| `partial` | The newest run of the current transcript failed: truncated, a runner failure or a rejected reply | The failure |
+
+A partial state names its failure with one of 11 codes, such as `truncated`, `rate_limit` or
+`timeout`. The codes come from one closed `FailureCode` enum in `lifefs-extraction`.
+
+The server compares transcripts by sha256, never by revision number. The extract step reuses a
+complete run of an equal transcript and saves no new row. So the newest run can name an older
+revision and still match the current transcript byte for byte.
+
+## Citations
+
+The extraction numbers the transcript segments from 1 and cites each item by segment id. The
+Transcript tab numbers the same segments from 0 as `seq`. So a chip points at
+`seq = segment id - 1`, and starts at the segment's start in ms.
+
+That mapping holds only for the transcript the run read, and only for prompt `notes-1`, which
+numbers segments from 1. The server checks the transcript by sha256 and the prompt version with a
+closed match. When the current transcript differs, or the version is unknown, the state is
+`outdated` and every item has an empty `cites` list.
+
+A chip click opens the Transcript tab on that line, with a `CiteTarget` of the line's `seq` and
+its `startMs`. The transcript centres the line and flashes it, and the player plays from its
+start. While a stem plays on its own clock, a chip opens the whole call at the line instead, and
+the new page centres and flashes it there.
+
+## The vault note
+
+The render note step still writes the markdown note to the notes folder after each run. Obsidian
+and other tools read that file, so it keeps its format. The typed sections never read it. The
+note is a render: it holds the text of each item but loses the segment ids, the verdicts and the
+run's state. The sections read the stored run it renders from instead. The app reads the vault
+note in one place only: the read-only disclosure under Your notes.
+
+The note also carries Your notes, in its `your-notes` section (decision 108). So the export, note
+search and the Ask and MCP read tools, which all read the vault note, get the owner's text too.
+
+## Your notes
+
+Your notes is the owner's own text for a meeting. The model never writes it.
+
+- `GET /meetings/{meeting_id}/owner-notes` returns `blank` or the newest `written` revision.
+  The pane shows a written revision's time as "Saved 25 Nov, 14:03 IST".
+- `POST /meetings/{meeting_id}/owner-notes` saves `markdown` with the `expected_revision` the
+  editor read. A blank note sends `0`. Only the main window's token may save. An agent token
+  gets 403, because the table keeps no writer and the text is the owner's.
+
+The `owner_notes` table keeps one append-only row per save. Revisions count from 1 and the newest
+wins. A blank markdown row is a saved, cleared note. The meeting purge deletes its rows in a step
+of its own, apart from the derived rows.
+
+A save queues the meeting's render note job again in the same transaction, as a title change
+does. The render reads the newest revision and writes it under a "Your notes" heading. A blank
+revision leaves the section empty. Every `%` in a run of two or more gets a backslash in front.
+So an unpaired `%%` cannot open an Obsidian comment, and a line cannot read as a section marker
+and end the section. Indents stay as written.
+
+A note correction (`POST /meetings/{meeting_id}/note/edits`) may not change the `your-notes`
+section: it gets 409 as a change to the note's shape. The owner edits Your notes in the app only.
+A correction's old text counts only where the note format lets a correction change it. The same
+words in Your notes do not count, so the owner's text never makes a correction ambiguous or
+stale.
+
+The insert takes the next revision only while the newest one is still the expected revision. Of
+two editors that read the same revision, one saves and the other gets 409: "Your notes are at
+revision N. Read them again, then save." A save over 100000 characters, or equal to the newest
+revision, gets 422. An unknown meeting gets 404.
+
+The reply also counts the owner's corrections to the vault note (`user_edit`), from before typed
+notes. Agent edits are not counted. A render replays each correction as a new revision, but the
+count reads the stored corrections, so each one counts once. When the count is above 0, a closed
+disclosure reads "Vault note, with your N earlier edits". Opened, it shows the vault note as it is
+now, read-only, through `GET /meetings/{meeting_id}/note`. That note holds the model's text as
+well as the owner's edits.
+
+## Known limits
+
+- A partial extraction shows its failure, but the pane has no Retry action for it yet.
+- The pending state does not name the pipeline stage the meeting is in.
+- Edits made to the old vault note show read-only, inside the whole vault note. They do not move
+  into Your notes.
+- A citation of a line on a transcript page the app has not read yet seeks the player but does
+  not scroll to the line or flash it. The transcript's follow then scrolls there once the page
+  loads. A citation made while the transcript is still loading behaves the same way.
+- An owner gets their colour only when the owner name equals a transcript speaker label.
+- A call too short for a note has no vault note, so its Your notes reach no export or search.
+- An edit to the `your-notes` section of the file on disk stops the next render with
+  `NoteEdited`, as an edit inside any section does.
+- An unclosed code fence in Your notes turns the rest of the note into code in Obsidian.

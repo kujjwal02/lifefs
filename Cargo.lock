@@ -2505,6 +2505,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "http-range-header"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9da4ef94fe6551507165b22e3685e13c3bb5fbcabb64d38615c80b44c85d2be"
+
+[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3432,6 +3438,7 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "strum",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -3512,6 +3519,9 @@ name = "lifefs-media-archive"
 version = "0.0.0"
 dependencies = [
  "backon",
+ "bytes",
+ "futures",
+ "http-range-header",
  "jiff",
  "lifefs-core",
  "oauth2",
@@ -3628,8 +3638,10 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "clap",
  "futures",
+ "getrandom 0.3.4",
  "governor",
  "jiff",
  "lifefs-agents",
@@ -3637,6 +3649,8 @@ dependencies = [
  "lifefs-core",
  "lifefs-device-token",
  "lifefs-embedded-postgres",
+ "lifefs-extraction",
+ "lifefs-media-archive",
  "lifefs-meetings",
  "lifefs-projector",
  "lifefs-server-config",
@@ -3648,12 +3662,14 @@ dependencies = [
  "lifefs-speakers",
  "lifefs-store",
  "lifefs-telemetry",
+ "percent-encoding",
  "reqwest 0.13.5",
  "rmcp",
  "schemars 1.2.3",
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",

@@ -73,6 +73,21 @@ export function istDate(utc: string): string {
   return date.format(new Date(utc));
 }
 
+const dayMonth = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+});
+
+/**
+ * "24 Nov, 11:48 IST", the IST day and clock. Two formats joined by hand, since engines differ
+ * on the joiner between date and time ("," or "at").
+ */
+export function istDayClock(utc: string): string {
+  const moment = new Date(utc);
+  return `${dayMonth.format(moment)}, ${clock.format(moment)} IST`;
+}
+
 /** Shows a path under the home folder with `~`, the way a Finder user reads it. */
 export function shortPath(path: string): string {
   return path.replace(/^\/Users\/[^/]+/, "~");

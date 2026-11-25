@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "lifefs",
-    "description": "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>`. A route lists the token scopes it accepts; `admin` opens every route, `agent_control` includes `agent_read`, and `main_window` opens the routes the desktop's main window calls.",
+    "description": "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>` but the Drive stream route, which takes a stream ticket in its `ticket` query. A route lists the token scopes it accepts; `admin` opens every bearer route, `agent_control` includes `agent_read`, and `main_window` opens the routes the desktop's main window calls.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -1404,6 +1404,70 @@
           },
           "503": {
             "description": "The database or the settings cannot be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/google/drive/stream-access": {
+      "get": {
+        "tags": ["google"],
+        "summary": "Whether the Google grant lets the app stream meeting-capture's Drive uploads.",
+        "operationId": "drive_stream_access",
+        "responses": {
+          "200": {
+            "description": "The stream access the Drive sign-in recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveStreamAccessReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The settings or the stored grant could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -3025,6 +3089,313 @@
         ]
       }
     },
+    "/meetings/{meeting_id}/media/{file}/stream": {
+      "get": {
+        "tags": ["media"],
+        "summary": "The bytes of one meeting file's Drive copy, the whole file or the asked range.",
+        "operationId": "stream_drive_media",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file's `relative_path`, with `/` sent as `%2F`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "description": "The ticket from `POST /meetings/{meeting_id}/media/{file}/ticket`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "206": {
+            "description": "The asked range, with Drive's Content-Range",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "401": {
+            "description": "No ticket, or one that is unknown, expired, for another file or for a deleted meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Google grant needs a new Drive sign-in, or Drive refused the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Drive no longer holds the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "HEAD: the route answers GET only"
+          },
+          "416": {
+            "description": "The range starts past the end of the file; Drive's Content-Range names its size"
+          },
+          "503": {
+            "description": "Google Drive, its token endpoint or the database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/meetings/{meeting_id}/media/{file}/ticket": {
+      "post": {
+        "tags": ["media"],
+        "summary": "A ticket that opens one meeting file's Drive copy for the stream route.",
+        "operationId": "issue_stream_ticket",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file's `relative_path`, with `/` sent as `%2F`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A ticket, or why Drive gives no bytes of the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTicketReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting, or its recording has no Drive copy of the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The Google OAuth client id or secret is not set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "meeting_id is not a UUID, or file is no relative path",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database, Google's token endpoint or Drive cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/media/{file}/ticket/renewal": {
+      "post": {
+        "tags": ["media"],
+        "summary": "Keeps a live ticket open for another ten minutes, so the stream URL stays the same.",
+        "operationId": "renew_stream_ticket",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file's `relative_path`, with `/` sent as `%2F`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StreamTicketRenewal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ticket's new end",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTicketRenewed"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The ticket is unknown, expired, or opens another file, or the meeting no longer holds the file: ask a new one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The path or body is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/meetings/{meeting_id}/note": {
       "get": {
         "tags": ["meetings"],
@@ -3181,6 +3552,292 @@
           },
           "422": {
             "description": "The body is invalid, or the edit would leave the note blank",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/notes": {
+      "get": {
+        "tags": ["meetings"],
+        "summary": "The meeting's extracted notes. Citations point at lines of the current transcript; notes\nmade from an older transcript come without them.",
+        "operationId": "get_meeting_notes",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The meeting's notes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The settings could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/owner-notes": {
+      "get": {
+        "tags": ["meetings"],
+        "summary": "The newest revision of the owner's notes on the meeting.",
+        "operationId": "get_owner_notes",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The owner's notes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerNotesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["meetings"],
+        "summary": "Stores the owner's notes as the next revision.",
+        "operationId": "save_owner_notes",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerNotesSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerNotesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another save landed first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is invalid, too long, or unchanged",
             "content": {
               "application/json": {
                 "schema": {
@@ -4836,6 +5493,28 @@
   },
   "components": {
     "schemas": {
+      "ActionItemView": {
+        "type": "object",
+        "required": ["task", "owner", "due", "cites"],
+        "properties": {
+          "cites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiteView"
+            }
+          },
+          "due": {
+            "type": ["string", "null"],
+            "description": "The deadline as spoken."
+          },
+          "owner": {
+            "type": ["string", "null"]
+          },
+          "task": {
+            "type": "string"
+          }
+        }
+      },
       "AgentHealthView": {
         "type": "object",
         "required": ["runner", "status", "checked_at"],
@@ -5630,6 +6309,29 @@
           }
         }
       },
+      "CaptionFixView": {
+        "type": "object",
+        "description": "Captioned words that look misheard, with what the speaker most likely said.",
+        "required": ["heard", "likely", "is_unsure", "cites"],
+        "properties": {
+          "cites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiteView"
+            }
+          },
+          "heard": {
+            "type": "string"
+          },
+          "is_unsure": {
+            "type": "boolean",
+            "description": "A guess from little evidence."
+          },
+          "likely": {
+            "type": "string"
+          }
+        }
+      },
       "ChatHistoryView": {
         "type": "object",
         "required": ["id", "turn", "steps"],
@@ -5805,6 +6507,36 @@
           }
         }
       },
+      "CiteVerdict": {
+        "type": "string",
+        "description": "Where the quote was found: the cited line, the line beside it, mostly in either, or\nelsewhere in the call.",
+        "enum": ["exact", "neighbour", "fuzzy", "moved"]
+      },
+      "CiteView": {
+        "type": "object",
+        "description": "One checked quote and the transcript line that holds it.",
+        "required": ["seq", "start_ms", "quote", "verdict"],
+        "properties": {
+          "quote": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The line's `seq` in `GET /meetings/{meeting_id}/transcript`.",
+            "minimum": 0
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The line's start from the start of the call.",
+            "minimum": 0
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/CiteVerdict"
+          }
+        }
+      },
       "ClaimRequest": {
         "type": "object",
         "required": ["occurrence_key", "stage", "stage_closes_at"],
@@ -5866,6 +6598,36 @@
           }
         ],
         "description": "Whether the caller holds the stage."
+      },
+      "CommitmentStrengthView": {
+        "type": "string",
+        "enum": ["committed", "hedged", "aspirational"]
+      },
+      "CommitmentView": {
+        "type": "object",
+        "description": "What the owner said they would do.",
+        "required": ["task", "recipient", "due", "strength", "cites"],
+        "properties": {
+          "cites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiteView"
+            }
+          },
+          "due": {
+            "type": ["string", "null"],
+            "description": "The deadline as spoken."
+          },
+          "recipient": {
+            "type": ["string", "null"]
+          },
+          "strength": {
+            "$ref": "#/components/schemas/CommitmentStrengthView"
+          },
+          "task": {
+            "type": "string"
+          }
+        }
       },
       "ConnectionName": {
         "type": "string",
@@ -5982,6 +6744,21 @@
           }
         }
       },
+      "DecisionView": {
+        "type": "object",
+        "required": ["decision", "cites"],
+        "properties": {
+          "cites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiteView"
+            }
+          },
+          "decision": {
+            "type": "string"
+          }
+        }
+      },
       "DeletedPersonView": {
         "type": "object",
         "required": ["voice", "released_speakers"],
@@ -6034,6 +6811,25 @@
         "type": "string",
         "description": "Why the stored Google grant cannot give a Drive token.",
         "enum": ["not_signed_in", "missing_scope", "revoked", "client_refused"]
+      },
+      "DriveStreamAccess": {
+        "type": "string",
+        "description": "Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the scopes\nthe Drive sign-in recorded.",
+        "enum": ["granted", "needs_sign_in"]
+      },
+      "DriveStreamAccessReply": {
+        "type": "object",
+        "required": ["access"],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/DriveStreamAccess"
+          }
+        }
+      },
+      "DriveStreamFailure": {
+        "type": "string",
+        "description": "Why Drive gives the server no bytes of a file.",
+        "enum": ["needs_sign_in", "not_found", "refused", "empty"]
       },
       "DriveTokenReply": {
         "oneOf": [
@@ -6362,9 +7158,29 @@
                 "enum": ["mac_and_drive"]
               }
             }
+          },
+          {
+            "type": "object",
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["drive_unreadable"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["mac_and_drive_unreadable"]
+              }
+            }
           }
         ],
-        "description": "Where one imported file is. `drive_url` opens the Drive copy in a browser."
+        "description": "Where one imported file is. `drive_url` opens the Drive copy in a browser. The `_unreadable`\nkinds name a Drive copy whose id mc recorded wrongly: Open in Drive is unavailable for it."
       },
       "ImportedRecordingView": {
         "type": "object",
@@ -6859,6 +7675,11 @@
         },
         "additionalProperties": false
       },
+      "NoExtractionReason": {
+        "type": "string",
+        "description": "Why no extraction run will come.",
+        "enum": ["call_too_short", "extraction_off"]
+      },
       "NoteEditRequest": {
         "type": "object",
         "required": ["expected_revision", "old_text", "new_text"],
@@ -6937,6 +7758,69 @@
           }
         }
       },
+      "NotesBody": {
+        "type": "object",
+        "required": [
+          "summary",
+          "my_commitments",
+          "action_items",
+          "decisions",
+          "open_questions",
+          "caption_fixes"
+        ],
+        "properties": {
+          "action_items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionItemView"
+            }
+          },
+          "caption_fixes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaptionFixView"
+            }
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecisionView"
+            }
+          },
+          "my_commitments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommitmentView"
+            }
+          },
+          "open_questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenQuestionView"
+            }
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      },
+      "NotesFailure": {
+        "type": "string",
+        "description": "Why the run gave no notes.",
+        "enum": [
+          "truncated",
+          "reply_rejected",
+          "not_installed",
+          "environment",
+          "sign_in",
+          "rate_limit",
+          "unavailable",
+          "exited",
+          "timeout",
+          "invalid_reply",
+          "rejected"
+        ]
+      },
       "NotesFolderChange": {
         "type": "object",
         "required": ["folder"],
@@ -6959,6 +7843,120 @@
           "folder": {
             "type": "string",
             "description": "The absolute folder notes go into; the default when none is set."
+          }
+        }
+      },
+      "NotesState": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "No extraction run yet. One is due, so a client polls.",
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["pending"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "No extraction run will come until the reason changes, so a client stops polling.",
+            "required": ["reason", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["will_not_extract"]
+              },
+              "reason": {
+                "$ref": "#/components/schemas/NoExtractionReason"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["made_at", "notes", "quotes", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["ready"]
+              },
+              "made_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "notes": {
+                "$ref": "#/components/schemas/NotesBody"
+              },
+              "quotes": {
+                "$ref": "#/components/schemas/QuoteTally"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Its citations are left out: their segment ids index an older transcript.",
+            "required": ["made_at", "notes", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["outdated"]
+              },
+              "made_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "notes": {
+                "$ref": "#/components/schemas/NotesBody"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The transcript has no spoken line, so no notes were made.",
+            "required": ["made_at", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["empty"]
+              },
+              "made_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The run gave no notes.",
+            "required": ["made_at", "failure", "kind"],
+            "properties": {
+              "failure": {
+                "$ref": "#/components/schemas/NotesFailure"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["partial"]
+              },
+              "made_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ],
+        "description": "`made_at` is when the extraction run was recorded."
+      },
+      "NotesView": {
+        "type": "object",
+        "required": ["meeting_id", "state"],
+        "properties": {
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/NotesState"
           }
         }
       },
@@ -6996,6 +7994,21 @@
         },
         "additionalProperties": false
       },
+      "OpenQuestionView": {
+        "type": "object",
+        "required": ["question", "cites"],
+        "properties": {
+          "cites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiteView"
+            }
+          },
+          "question": {
+            "type": "string"
+          }
+        }
+      },
       "OutcomeName": {
         "type": "string",
         "description": "What the OS did with the notification.",
@@ -7017,6 +8030,81 @@
           }
         },
         "additionalProperties": false
+      },
+      "OwnerNotesSaveRequest": {
+        "type": "object",
+        "required": ["expected_revision", "markdown"],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The revision the editor read. `0` when the notes were blank.",
+            "minimum": 0
+          },
+          "markdown": {
+            "type": "string",
+            "description": "The whole notes text. Empty clears the notes."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OwnerNotesState": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "No saved revision. A save sends `expected_revision: 0`.",
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["blank"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["revision", "markdown", "written_at", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["written"]
+              },
+              "markdown": {
+                "type": "string",
+                "description": "Empty when the owner cleared the notes."
+              },
+              "revision": {
+                "type": "integer",
+                "format": "int32",
+                "description": "From 1. Send it back as `expected_revision` with a save.",
+                "minimum": 0
+              },
+              "written_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "OwnerNotesView": {
+        "type": "object",
+        "required": ["meeting_id", "notes", "earlier_note_edit_count"],
+        "properties": {
+          "earlier_note_edit_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many corrections the owner made to the meeting's vault note (`user_edit`). Agent\nedits are not counted, and a correction a later render replays still counts once.",
+            "minimum": 0
+          },
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/OwnerNotesState"
+          }
+        }
       },
       "PersonView": {
         "type": "object",
@@ -7106,6 +8194,43 @@
               "other_drive_folder",
               "local_fault"
             ]
+          }
+        }
+      },
+      "QuoteTally": {
+        "type": "object",
+        "description": "Quotes per verdict over the accepted reply, failed ones included, and the items dropped\nbecause none of their quotes was found.",
+        "required": ["exact", "neighbour", "fuzzy", "moved", "failed", "dropped_item_count"],
+        "properties": {
+          "dropped_item_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "exact": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "fuzzy": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "moved": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "neighbour": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -7457,6 +8582,67 @@
         "type": "string",
         "description": "Why a stored correction did not apply to the newest render.",
         "enum": ["old_text_missing", "old_text_repeated", "breaks_note_shape"]
+      },
+      "StreamTicketRenewal": {
+        "type": "object",
+        "description": "The ticket to keep open.",
+        "required": ["ticket"],
+        "properties": {
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StreamTicketRenewed": {
+        "type": "object",
+        "required": ["expires_at"],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "StreamTicketReply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["ticket", "expires_at", "stream_path", "kind"],
+            "properties": {
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["granted"]
+              },
+              "stream_path": {
+                "type": "string",
+                "description": "The stream route's path, to append to the server's base URL. It holds no ticket."
+              },
+              "ticket": {
+                "type": "string",
+                "description": "Opens this one file until `expires_at`. Never logged. The player puts it in the\nstream URL's `ticket` query parameter."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["failure", "kind"],
+            "properties": {
+              "failure": {
+                "$ref": "#/components/schemas/DriveStreamFailure"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["unavailable"]
+              }
+            }
+          }
+        ],
+        "description": "A stream ticket, or why the file cannot stream. No `Debug`: one variant holds a ticket."
       },
       "TitleSourceView": {
         "type": "string",

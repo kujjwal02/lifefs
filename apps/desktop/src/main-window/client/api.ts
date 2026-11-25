@@ -10,7 +10,12 @@ import type {
   MeetingPage,
   MeetingSpeaker,
   Note,
+  NotesView,
+  OwnerNotesView,
   Person,
+  StreamTarget,
+  StreamTicket,
+  StreamTicketRenewal,
   TranscriptPage,
 } from "./schema";
 
@@ -44,15 +49,25 @@ export interface LibraryOperations {
     readonly params: { readonly meetingId: string };
     readonly output: null;
   };
+  /** The rendered note file, which holds the owner's edits made before typed notes. */
   readonly note: { readonly params: { readonly meetingId: string }; readonly output: Note };
-  readonly editNote: {
+  /** The typed notes the summary step wrote, with their citations. */
+  readonly meetingNotes: {
+    readonly params: { readonly meetingId: string };
+    readonly output: NotesView;
+  };
+  readonly ownerNotes: {
+    readonly params: { readonly meetingId: string };
+    readonly output: OwnerNotesView;
+  };
+  /** `expectedRevision` is the revision the draft started from, 0 when there was none. */
+  readonly saveOwnerNotes: {
     readonly params: {
       readonly meetingId: string;
       readonly expectedRevision: number;
-      readonly oldText: string;
-      readonly newText: string;
+      readonly markdown: string;
     };
-    readonly output: Note;
+    readonly output: OwnerNotesView;
   };
   readonly exportNote: {
     readonly params: { readonly meetingId: string };
@@ -63,6 +78,12 @@ export interface LibraryOperations {
   readonly importedRecording: {
     readonly params: { readonly meetingId: string };
     readonly output: ImportedRecording;
+  };
+  /** Leave to stream one recording file that only Drive keeps. */
+  readonly streamTicket: { readonly params: StreamTarget; readonly output: StreamTicket };
+  readonly renewStreamTicket: {
+    readonly params: StreamTarget & { readonly ticket: string };
+    readonly output: StreamTicketRenewal;
   };
   readonly people: { readonly params: null; readonly output: Person[] };
   readonly createPerson: { readonly params: { readonly name: string }; readonly output: Person };

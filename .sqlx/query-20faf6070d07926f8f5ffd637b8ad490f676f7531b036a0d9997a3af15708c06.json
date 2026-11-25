@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"edit_count!\" FROM note_corrections c\n               JOIN note_revisions r ON r.meeting_id = c.meeting_id AND r.revision = c.revision\n               WHERE c.meeting_id = $1 AND r.origin = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "edit_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "20faf6070d07926f8f5ffd637b8ad490f676f7531b036a0d9997a3af15708c06"
+}

@@ -46,7 +46,11 @@ pub async fn delete_meeting(
         .map_err(library_failure)?
         .ok_or_else(no_such_meeting)?;
     match deletion {
-        MeetingDeletion::Deleted => Ok(StatusCode::NO_CONTENT),
+        MeetingDeletion::Deleted => {
+            // A deleted meeting gets no stream: a player on it stops at its next range.
+            app.drive_stream.revoke_meeting(meeting);
+            Ok(StatusCode::NO_CONTENT)
+        }
         MeetingDeletion::RefusedLive => Err(ApiError::new(
             ErrorCode::Conflict,
             "The call is live. Stop it, then delete the meeting.",

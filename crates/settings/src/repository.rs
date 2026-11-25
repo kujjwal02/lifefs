@@ -34,7 +34,8 @@ pub trait SettingsRepository: Send + Sync {
 
     /// Writes the row when its revision still equals `expected`; `None` means no row exists yet.
     /// In the same transaction it deletes every secret of each kind in `dropped_secrets`,
-    /// whatever its subject. A stale write deletes nothing.
+    /// whatever its subject, and with a Drive refresh token the scopes its sign-in recorded. A
+    /// stale write deletes nothing.
     fn put_settings_row(
         &self,
         expected: Option<SettingsRevision>,

@@ -12,8 +12,8 @@ use std::time::Duration;
 use anyhow::Context as _;
 use clap::Parser;
 use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile};
-use lifefs_core::{InputRevision, MeetingId, Transcript};
-use lifefs_extraction::{CallContext, ExtractionOutcome};
+use lifefs_core::{InputRevision, MeetingId, Transcript, TranscriptSha256};
+use lifefs_extraction::{CallContext, ExtractionOutcome, TranscriptRead};
 use lifefs_store::Store;
 
 // mc gave one generation 20 minutes.
@@ -50,7 +50,15 @@ async fn main() -> anyhow::Result<()> {
     };
     let deadline = tokio::time::Instant::now() + DEADLINE;
     let run = lifefs_extraction::extract(&runner, &transcript, context, deadline).await;
-    let id = lifefs_extraction::save(&store, args.meeting, InputRevision::FIRST, &run).await?;
+    // Hashed as the transcribe step hashes the transcript it stores, so the run counts as made
+    // from the meeting's transcript only when the file holds that transcript.
+    let transcript_sha256 =
+        TranscriptSha256::of_json_text(&serde_json::to_value(&transcript)?.to_string());
+    let read = TranscriptRead {
+        input_revision: InputRevision::FIRST,
+        transcript_sha256,
+    };
+    let id = lifefs_extraction::save(&store, args.meeting, read, &run).await?;
     let mut out = std::io::stdout().lock();
     write!(
         out,

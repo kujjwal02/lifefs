@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use lifefs_core::MeetingId;
+use lifefs_core::{ClosedSet, MeetingId};
 use lifefs_extraction::{Extraction, QuoteVerdict, StoredExtraction, StoredOutcome};
 
 use crate::ist::ist_time;
@@ -41,10 +41,11 @@ impl RunCommand for CheckQuotes {
                 }
                 failed_count
             }
-            StoredOutcome::Partial { failure_code } => {
+            StoredOutcome::Partial { failure } => {
                 anyhow::bail!(
-                    "meeting {} has a partial extraction with no quotes ({failure_code})",
-                    self.meeting
+                    "meeting {} has a partial extraction with no quotes ({})",
+                    self.meeting,
+                    failure.as_str()
                 );
             }
             StoredOutcome::Empty => {

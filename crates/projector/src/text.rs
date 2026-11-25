@@ -2,6 +2,8 @@
 
 use sha2::{Digest as _, Sha256};
 
+use crate::splice;
+
 /// Makes what someone said one line of literal Markdown: it cannot open a heading, list, code
 /// block, comment, link, embed, tag, math or HTML in the note.
 pub(crate) fn inline_markdown(text: &str) -> String {
@@ -19,6 +21,35 @@ pub(crate) fn inline_markdown(text: &str) -> String {
         }
     }
     escaped
+}
+
+/// The owner's own Markdown as they wrote it, or `None` when it is blank. Every `%` in a run of
+/// two or more gets a backslash: an unpaired `%%` would open an Obsidian comment that hides the
+/// rest of the note, and a line the splice would read as a section marker starts with `%%`, so
+/// the owner's text can neither close its own section nor open another one. Indents stay.
+pub(crate) fn owner_markdown(markdown: &str) -> Option<String> {
+    let markdown = markdown.trim_end();
+    if markdown.trim_start().is_empty() {
+        return None;
+    }
+    let characters: Vec<char> = markdown.chars().collect();
+    let mut escaped = String::with_capacity(markdown.len());
+    for (index, &character) in characters.iter().enumerate() {
+        let is_percent =
+            |offset: Option<usize>| offset.and_then(|at| characters.get(at)) == Some(&'%');
+        if character == '%' && (is_percent(index.checked_sub(1)) || is_percent(Some(index + 1))) {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    debug_assert!(
+        !escaped.lines().any(|line| {
+            let marker = line.trim_start();
+            marker.starts_with(splice::BEGIN) || marker.starts_with(splice::END)
+        }),
+        "owner text kept a section marker"
+    );
+    Some(escaped)
 }
 
 /// `m:ss`, or `h:mm:ss` from one hour on. Whole seconds are enough to find a moment in a call.

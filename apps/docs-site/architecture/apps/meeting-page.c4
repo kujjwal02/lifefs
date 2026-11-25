@@ -1,0 +1,43 @@
+// The meeting page: its compact header, the now-playing pill, the player pinned in the Transcript
+// tab, and how they share the call's clock. The note pane and the Transcript tab live in
+// desktop.c4; this file adds the other parts of the page with `extend`, their edges and the view.
+
+model {
+  extend lifefs.desktop.main-window {
+    meeting-header = module 'Meeting header' {
+      technology 'React'
+      description 'Two lines above the tabs. The first holds the back button, the title, the now-playing pill and a menu with Export note and Delete. The second holds the IST start, the length in minutes and the people count; the names sit in its title. Export and delete outcomes show under it.'
+      summary 'Title, facts, pill, menu'
+    }
+    now-playing = module 'Now-playing pill' {
+      technology 'React, Motion'
+      description 'Shows in the header while the call plays or is paused and a tab other than Transcript is open. A Pause or Play button drives the call\'s Playback. The position clock opens the Transcript tab. Only the clock rerenders on a time update.'
+      summary 'Pause, play, back to Transcript'
+    }
+    transcript-player = module 'Transcript player' {
+      technology 'React, HTML media'
+      description 'The recording, pinned at the top of the Transcript tab above the transcript\'s own scroll box. Every tab stays mounted, so it keeps playing on the Note and Speakers tabs. It plays on the call\'s Playback; a stem plays on a Playback of its own, and the transcript then marks no segment.'
+      summary 'Plays the call on its Playback'
+    }
+  }
+
+  lifefs.desktop.main-window.meeting-header -> lifefs.desktop.main-window.now-playing 'shows it while the call is under way on another tab' { #runtime }
+  lifefs.desktop.main-window.now-playing -> lifefs.desktop.main-window.transcript-player 'pause and play through the call\'s Playback' { #runtime }
+  lifefs.desktop.main-window.now-playing -> lifefs.desktop.main-window.transcript-tab 'a clock press opens the tab' { #runtime }
+  lifefs.desktop.main-window.transcript-player -> lifefs.desktop.main-window.transcript-tab 'the call\'s position marks the current segment' { #runtime }
+  lifefs.desktop.main-window.transcript-tab -> lifefs.desktop.main-window.transcript-player 'a segment click, Enter or Space seeks the call\'s Playback' { #runtime }
+}
+
+views {
+  dynamic view meeting-page {
+    title 'Meeting page'
+    description 'How the parts of a meeting page share the call\'s clock. The player in the Transcript tab plays; the transcript marks and follows the current segment; the header\'s pill stands in for the player on the other tabs.'
+    owner -> lifefs.desktop.main-window.meeting-header 'opens a meeting'
+    lifefs.desktop.main-window.transcript-tab -> lifefs.desktop.main-window.transcript-player 'a segment click, Enter or Space seeks'
+    lifefs.desktop.main-window.transcript-player -> lifefs.desktop.main-window.transcript-tab 'the position marks and follows the current segment'
+    lifefs.desktop.main-window.note-pane -> lifefs.desktop.main-window.transcript-tab 'a chip opens the tab on its line'
+    lifefs.desktop.main-window.meeting-header -> lifefs.desktop.main-window.now-playing 'on another tab, while the call is under way'
+    lifefs.desktop.main-window.now-playing -> lifefs.desktop.main-window.transcript-player 'pause or play'
+    lifefs.desktop.main-window.now-playing -> lifefs.desktop.main-window.transcript-tab 'the clock opens the tab'
+  }
+}

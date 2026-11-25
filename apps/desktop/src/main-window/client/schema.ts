@@ -166,4 +166,53 @@ export interface ImportedRecording {
   /** The files on this Mac, in the app's calls folder under the meeting's call folder. */
   readonly on_mac: MediaManifest;
   readonly drive_copies: readonly DriveCopy[];
+  /** Drive copies whose id meeting-capture recorded wrongly: they cannot be streamed or opened. */
+  readonly unreadable_drive_copies: readonly MediaFile[];
 }
+
+// The notes read model and the owner's notes, as the server sends them.
+export type CiteView = Schemas["CiteView"];
+export type CiteVerdict = Schemas["CiteVerdict"];
+export type CommitmentView = Schemas["CommitmentView"];
+export type CommitmentStrength = Schemas["CommitmentStrengthView"];
+export type ActionItemView = Schemas["ActionItemView"];
+export type DecisionView = Schemas["DecisionView"];
+export type OpenQuestionView = Schemas["OpenQuestionView"];
+export type CaptionFixView = Schemas["CaptionFixView"];
+export type NotesBody = Schemas["NotesBody"];
+export type QuoteTally = Schemas["QuoteTally"];
+export type NotesFailure = Schemas["NotesFailure"];
+export type NotesState = Schemas["NotesState"];
+export type NotesView = Schemas["NotesView"];
+export type OwnerNotesState = Schemas["OwnerNotesState"];
+export type OwnerNotesView = Schemas["OwnerNotesView"];
+
+/** One file of a meeting's recording, by its path in the recording's manifest. */
+export interface StreamTarget {
+  readonly meetingId: string;
+  readonly relativePath: string;
+}
+
+/**
+ * Why a file cannot stream to this app: the server's reason from Drive, or `remote_server` when
+ * the server is not on this Mac. The window's CSP lets `<video src>` reach loopback http only, so
+ * a remote server's stream would be blocked; the app then asks no ticket.
+ */
+export type StreamFailure = Schemas["DriveStreamFailure"] | "remote_server";
+
+/** The server's leave to stream one Drive file for ten minutes, or why it gives none. */
+export type StreamTicket =
+  | {
+      readonly kind: "granted";
+      readonly ticket: string;
+      /** UTC RFC 3339. */
+      readonly expiresAt: string;
+      /** Absolute: the server base URL with the stream path, ready for `<video src>`. */
+      readonly url: string;
+    }
+  | { readonly kind: "unavailable"; readonly failure: StreamFailure };
+
+/** A renewal keeps the ticket, and so the URL. `gone`: it expired first, so ask a new one. */
+export type StreamTicketRenewal =
+  | { readonly kind: "renewed"; readonly expiresAt: string }
+  | { readonly kind: "gone" };

@@ -193,6 +193,7 @@ fn model(path: &Path, as_imported: bool) -> Result<NoteModel> {
         recording: None,
         transcription: TranscriptionSource::Captions,
         library_title: LibraryTitle::FromCapture,
+        owner_notes_markdown: String::new(),
     })
 }
 

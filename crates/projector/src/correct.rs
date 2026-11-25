@@ -3,24 +3,31 @@
 //! them too. The hashes then describe the corrected note, which the next render reads as
 //! lifefs's own.
 
-use crate::ownership::OwnershipUpdate;
+use crate::ownership::{OwnershipUpdate, SectionName};
 use crate::splice::{self, Piece};
 use crate::text::sha256_hex;
 
-/// Whether a text correction changed only text inside the note's marked sections: the
-/// frontmatter, the markers and the text between sections are as they were. A render takes those
-/// from the file on disk, so a correction there would be replayed onto itself on every render;
-/// a moved marker would make every later render refuse the note (decision 76).
+/// Whether a text correction changed only text inside the note's marked sections, Your notes
+/// left out: the frontmatter, the markers, the text between sections and the owner's notes are as
+/// they were. A render takes those from the file on disk, so a correction there would be replayed
+/// onto itself on every render; a moved marker would make every later render refuse the note
+/// (decision 76). The owner's notes come from their own saves, which a correction would
+/// contradict. The store counts a correction's old text only where this rule accepts the
+/// change, so the same words in Your notes never make a correction ambiguous.
 #[must_use]
 pub fn changes_only_section_text(before: &str, after: &str) -> bool {
+    let your_notes = SectionName::YourNotes.as_str();
     let outside = |note| {
         let (frontmatter, body) = splice::split_frontmatter(note);
         splice::pieces(body).map(|pieces| {
-            let kept: Vec<&str> = pieces
+            let kept: Vec<(&str, Option<&str>)> = pieces
                 .iter()
                 .map(|piece| match piece {
-                    Piece::Text(text) => *text,
-                    Piece::Section { name, .. } => *name,
+                    Piece::Text(text) => (*text, None),
+                    Piece::Section { name, content } if *name == your_notes => {
+                        (*name, Some(*content))
+                    }
+                    Piece::Section { name, .. } => (*name, None),
                 })
                 .collect();
             (frontmatter, kept)

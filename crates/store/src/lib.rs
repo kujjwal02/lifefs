@@ -27,6 +27,7 @@ mod meeting_titles;
 mod meetings;
 mod note_revisions;
 mod observations;
+mod owner_notes;
 mod projection_files;
 mod reader_state;
 mod reminder_deliveries;
@@ -61,10 +62,10 @@ pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use library::{
-    ContentErasure, DueMeetingPurge, ImportedFile, ImportedFileKind, ImportedMedia, ImportedPlace,
-    ImportedRecording, MediaGone, MeetingDeletion, MeetingDetail, MeetingListPage,
-    MeetingListQuery, MeetingMedia, MeetingPurge, MeetingPurgeStep, MeetingRestoreOutcome,
-    MeetingSummary, MeetingTitleSource, StepWait, StrayStemsErase,
+    ContentErasure, DueMeetingPurge, ImportedDriveCopy, ImportedFile, ImportedFileKind,
+    ImportedMedia, ImportedPlace, ImportedRecording, MediaGone, MeetingDeletion, MeetingDetail,
+    MeetingListPage, MeetingListQuery, MeetingMedia, MeetingPurge, MeetingPurgeStep,
+    MeetingRestoreOutcome, MeetingSummary, MeetingTitleSource, StepWait, StrayStemsErase,
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, ChainLink, ChainScope, ImportedNoteSource, InputObservation,
@@ -80,6 +81,9 @@ pub use note_revisions::{
     StaleCorrection, StaleReason, StoredCorrection, reapply_corrections,
 };
 pub use observations::{NewObservation, ObservationWrite};
+pub use owner_notes::{
+    MAX_OWNER_NOTES_CHARS, OwnerNotes, OwnerNotesFault, OwnerNotesSave, OwnerNotesSaveOutcome,
+};
 pub use projection_files::{NewProjectionFile, ProjectionFile};
 pub use reader_state::ObservationStats;
 pub use reminder_deliveries::{OpenCall, OpenCallPause, ReminderClaim, ReminderOutcome};

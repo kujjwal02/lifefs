@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT extractions.id, extractions.meeting_id, extractions.input_revision,\n                    extractions.prompt_version, extractions.runner, extractions.model,\n                    extractions.repair_turns, extractions.status, extractions.extraction,\n                    extractions.failure_code, extractions.recorded_at\n             FROM extractions\n             JOIN meeting_transcripts AS transcript\n               ON transcript.meeting_id = extractions.meeting_id\n              AND transcript.input_revision = extractions.input_revision\n             WHERE extractions.meeting_id = $1 AND extractions.status = 'complete'\n               AND transcript.transcript_sha256 = $2\n             ORDER BY extractions.id DESC LIMIT 1",
+  "query": "SELECT id, meeting_id, input_revision, prompt_version, runner, model, repair_turns,\n                    status, extraction, failure_code, recorded_at\n             FROM extractions WHERE meeting_id = $1 AND status = 'complete'\n             ORDER BY id DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -127,8 +127,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Bytea"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -145,5 +144,5 @@
       false
     ]
   },
-  "hash": "bb0d349221aaf7c9346dc53b6de2fc23d1ac7f9b1045d7fff707771c857f25bc"
+  "hash": "b1845ddca0591f0ea43a7e9f2a5c5da1ba1397f70d68db3211b30e098284c6cc"
 }

@@ -1,0 +1,68 @@
+# Meeting page
+
+A meeting page shows one meeting: a compact header, then the Transcript, Note and Speakers tabs.
+The recording plays in the Transcript tab. The transcript, the note's citations and the header's
+pill all move the same player.
+
+<ArchitectureView viewId="meeting-page" />
+
+## The header
+
+The header has two lines:
+
+- The back button, the title, the now-playing pill and a menu with Export note and Delete.
+- The IST start, the length in minutes and the people count. The names show on hover.
+
+The pill shows while the call plays or is paused and another tab is open. Its button pauses or
+plays the call. Its clock opens the Transcript tab. On the Transcript tab the player itself is in
+view, so the pill hides.
+
+## The player and the transcript
+
+The player is pinned at the top of the Transcript tab. The transcript scrolls in its own box under
+it. Every tab stays mounted, so the call keeps playing while the Note or Speakers tab is open.
+
+The page keeps one `Playback` for the call. The player plays on it, and the transcript marks the
+segment under its position. A stem link plays one stem on a `Playback` of its own. The transcript
+then marks no segment, and a segment click opens the whole call at that point.
+
+Back-to-back segments of one speaker form a turn, with the speaker and the turn's start above it.
+
+| Input | What it does |
+|---|---|
+| Click a segment | Plays from its start, after a short wait for a second click |
+| Double or triple click | Selects a word or line, and does not play |
+| Drag to select | Selects text, and does not play |
+| Enter or Space on a segment | Plays from its start |
+| ArrowUp, ArrowDown | Moves focus to the previous or next segment |
+| Home, End | Moves focus to the first or last segment |
+| An arrow, Home or End with Shift, Cmd, Ctrl or Alt | The system's own action, such as extending a selection |
+| Tab into the transcript | Lands on the last segment that started at or before the playhead |
+
+The transcript is one tab stop. While focus is in it, the stop is on the focused segment. When
+focus leaves, the stop moves back to the last segment that started at or before the playhead. In
+a silence between segments that is the one just spoken, and before the first segment it is the
+first. A segment with no words keeps its place for citations but is not a control.
+
+The marked segment is the one whose span holds the playhead, so a silence marks none and the follow
+stays where it was.
+
+The transcript follows the current segment. A wheel, a touch scroll, a scroll key or a scrollbar
+drag pauses the follow for 3 seconds.
+
+## Citations
+
+A citation chip in the Note tab opens the Transcript tab, centres and flashes the cited segment,
+and plays from it. An Ask citation or a link that names a line opens the page the same way, but
+the first opening only cues the player. While a stem plays, a chip opens the whole call at the
+cited segment and plays from it the same way. See [Meeting notes](/meeting-notes) for how a chip
+finds its segment.
+
+## Known limits
+
+- A citation of a segment on a transcript page the app has not read yet seeks but does not
+  scroll to the segment or flash it. The follow scrolls there once the page loads.
+- A single click waits 500 ms, the macOS default double-click interval, before it plays, so a
+  double click can select a word. The page cannot read the interval set in System Settings, so a
+  double click slower than 500 ms plays once, then selects.
+- A turn whose segments all have no words still shows its speaker and start.

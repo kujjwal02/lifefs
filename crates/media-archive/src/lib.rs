@@ -1,4 +1,5 @@
-//! The Google Drive archive of a finalized call folder: upload, verify, restore and erase.
+//! The Google Drive archive of a finalized call folder: upload, verify, restore and erase, and a
+//! ranged stream of one archived file for a player that seeks.
 //! Adapted from mc `crates/pipeline/src/drive.rs` and `archive/mod.rs` (F24), on the async HTTP
 //! client. Drive reports a SHA-256 for every file, so the check uses the manifest's checksum where
 //! mc compared MD5. Also the purge record a purged call folder keeps.
@@ -21,15 +22,19 @@ mod purge_record;
 mod receipt;
 mod restore;
 mod sessions;
+mod stream;
 mod upload;
 mod verify;
 
 pub use archive::archive_call;
-pub use drive::{AccessTokenSource, DriveClient, TokenRenewal};
+pub use drive::{
+    AccessTokenSource, ArchiveFolder, DriveClient, DriveReader, ReadOnly, TokenRenewal,
+};
 pub use erase::{ArchivedCopy, EraseTarget, Erased, ErasedMedia, erase_call_media};
 pub use error::{ArchiveError, ArchiveLogFields, DriveError};
 pub use lock::ArchiveLock;
 pub use purge_record::PurgeRecord;
 pub use receipt::{ArchiveReceipt, ArchivedFile};
 pub use restore::restore_call;
+pub use stream::{DriveMedia, MediaExtent, RequestedRange};
 pub use verify::{rebuild_receipt, verify_call};

@@ -24,7 +24,8 @@ pub use delete::{MeetingDeletion, MeetingRestoreOutcome};
 pub use due::{DueMeetingPurge, MeetingPurgeStep, StepWait};
 pub use erase::{ContentErasure, MediaGone, MeetingPurge};
 pub use imported_media::{
-    ImportedFile, ImportedFileKind, ImportedMedia, ImportedPlace, ImportedRecording,
+    ImportedDriveCopy, ImportedFile, ImportedFileKind, ImportedMedia, ImportedPlace,
+    ImportedRecording,
 };
 pub(crate) use late::{cover_moved_call_audio, cover_new_input};
 pub use stray_stems::StrayStemsErase;

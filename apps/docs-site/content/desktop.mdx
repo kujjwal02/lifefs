@@ -245,7 +245,7 @@ and it closes the palette.
 |---|---|
 | Today | The live call, today's meetings and the six days before, in IST. It reads pages until one holds an older meeting, and its day labels change at IST midnight. |
 | Meetings | Every meeting by IST day, title search, and delete. Delete hides the meeting; the purge 30 days later erases its transcript, note and recording (decision 65). |
-| A meeting | The player, then tabs for the transcript, the note as formatted markdown, and the speakers. Each tab scrolls on its own and keeps its scroll position across a switch. The transcript reads every page and follows the player until the owner scrolls. When the window leaves the tabs under 240 px, the whole page scrolls. |
+| A meeting | A two-line header (title, then IST time, length and people; export and delete sit in its menu), then tabs for the transcript, the note and the speakers. The player is pinned at the top of the Transcript tab and keeps playing on the other tabs; there a pill next to the title pauses or resumes it and opens the Transcript. The transcript groups back-to-back lines of one speaker into a turn. Each line is a segment: a click, Enter or Space plays from it, unless the click ends a text selection or starts a double click. The transcript is one tab stop: arrow keys move between segments, Home and End jump to the ends, and Tab lands on the last segment that started at or before the playhead. The segment under the playhead is marked. The Note tab shows the notes as typed sections, then Your notes (see [Meeting notes](/meeting-notes)). A citation chip in a note opens the Transcript at the cited line, centres and flashes it, and plays from there. Each tab scrolls on its own and keeps its scroll position across a switch. The transcript reads every page and follows the player until the owner scrolls. When the window leaves the tabs under 240 px, the whole page scrolls. See [Meeting page](/meeting-page). |
 | People | Add a person, search by name. The speakers panel can also add a person and assign the speaker in one step. |
 
 The player reads `local_files` from the call media as the fact (decision 70): files on disk or
@@ -298,8 +298,9 @@ window or quits, Keep editing keeps it open. A second close while the prompt sho
 The Ask turns stop only when the window does close. A new main window starts with no draft.
 
 The page has no log sink, so it reports its own failures through `report_webview_failure` with one
-closed kind: `cancel_refused`, `play_refused`, `screen_crashed` or `pending_view_unread`. Rust logs
-each as `error.kind=webview.<kind>`. No page text reaches the log.
+closed kind: `cancel_refused`, `play_refused`, `screen_crashed`, `pending_view_unread`,
+`stream_unavailable`, `stream_stopped` or `stream_renewal_failed`. Rust logs each as
+`error.kind=webview.<kind>`. No page text reaches the log.
 
 ## Server replies
 

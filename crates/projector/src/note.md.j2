@@ -46,6 +46,14 @@
 {% endif %}
 %% mc:end recording %%
 
+%% mc:begin your-notes %%
+{% if owner_notes %}
+## Your notes
+
+{{ owner_notes }}
+{% endif %}
+%% mc:end your-notes %%
+
 %% mc:begin summary %%
 {% if notes %}
 ## Summary

@@ -22,8 +22,19 @@ model {
       }
       main-window = module 'Main window' {
         technology 'React, TanStack Query'
-        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the main window token (decision 68). Closing it asks first while it holds an unsaved draft, then the shell stops its running Ask turns (decision 86). It reports page failures to Rust by closed kind for the log; a crash in one screen shows a fallback there and reports screen_crashed. The player says why the purge kept a call\'s files and opens Settings on Sources. For a meeting imported from meeting-capture it plays the files from the app\'s calls folder, or offers Open in Drive when only Drive has them.'
+        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the main window token (decision 68). Closing it asks first while it holds an unsaved draft, then the shell stops its running Ask turns (decision 86). It reports page failures to Rust by closed kind for the log; a crash in one screen shows a fallback there and reports screen_crashed. The player says why the purge kept a call\'s files and opens Settings on Sources. For a meeting imported from meeting-capture it plays the files from the app\'s calls folder. A recording that only Drive holds streams from Drive through the server with a stream ticket; when the Drive grant cannot stream it, the player offers Open in Drive or the restore notice.'
         summary 'Library, meeting, call and Ask'
+
+        note-pane = module 'Note pane' {
+          technology 'React, TanStack Query'
+          description 'The Note tab of the meeting page. It reads GET /meetings/{meeting_id}/notes and shows typed sections: summary, my commitments, action items, decisions, open questions and caption fixes. A ready item carries citation chips; a chip click opens the Transcript tab on the cited line. Pending, outdated, empty and partial notes each show their own state. The meta line names the items the quote check left out. Pending notes are read again every 10 s. Below them, Your notes is an editor over GET and POST /meetings/{meeting_id}/owner-notes with its IST save time. When the owner edited the vault note before typed notes, a closed disclosure shows that note read-only through GET /meetings/{meeting_id}/note.'
+          summary 'Typed sections, citation chips, Your notes'
+        }
+        transcript-tab = module 'Transcript tab' {
+          technology 'React'
+          description 'The transcript of the meeting page, under the player pinned at the top of the tab. Back-to-back segments of one speaker form a turn. A click, Enter or Space on a segment seeks the call\'s Playback; a click that ends a text selection, or a double click that selects a word, does not. The list is one tab stop: arrow keys move between segments, Home and End jump to the ends, and the stop rests on the current segment while focus is elsewhere. The segment under the playhead is marked, and the box follows it until the owner scrolls. A CiteTarget from the note pane, the segment seq and its start in ms, centres and flashes that segment.'
+          summary 'Speaker turns of seekable segments'
+        }
       }
       media-protocol = module 'Media protocol' {
         technology 'Tauri URI scheme'
@@ -193,6 +204,9 @@ model {
   lifefs.desktop.main-window -> lifefs.desktop.shell 'token, draft state, page failures, pending view' { #runtime }
   lifefs.desktop.settings-window -> lifefs.stt-local 'speech model state and install' { #runtime }
   lifefs.desktop.main-window -> lifefs.server 'reads the library, people and speakers; runs chat turns' { #runtime }
+  lifefs.desktop.main-window.note-pane -> lifefs.server.notes-read-model 'GET /meetings/{meeting_id}/notes' { #runtime }
+  lifefs.desktop.main-window.note-pane -> lifefs.server.owner-notes-routes 'GET and POST /meetings/{meeting_id}/owner-notes' { #runtime }
+  lifefs.desktop.main-window.note-pane -> lifefs.desktop.main-window.transcript-tab 'a chip click: the CiteTarget seq and start' { #runtime }
   lifefs.desktop.reminders -> lifefs.server 'GET /reminders/due, claim, outcome' { #runtime }
   lifefs.desktop.reminders -> lifefs.desktop-macos 'posts the reminder notification' { #runtime }
 }

@@ -13,7 +13,7 @@ use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouter};
 use utoipa_axum::routes;
 
-use crate::access::ApiRoute;
+use crate::access::{ApiRoute, DriveRoute, NotesRoute};
 use crate::agent_health::AgentHealthCache;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::call_port::CallStore;
@@ -25,7 +25,7 @@ use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
     source_pause, sources, stt_proxy,
 };
-use crate::routes::{export, meeting_writes, meetings, notes};
+use crate::routes::{export, meeting_notes, meeting_writes, meetings, notes, owner_notes};
 use crate::routes::{people, speakers};
 use crate::store_port::ServerStore;
 use lifefs_server_config::LogsConfig;
@@ -52,6 +52,7 @@ pub struct AppState {
     pub speaker_store: Store,
     pub backups: Arc<crate::routes::backups::ServerBackups>,
     pub drive_tokens: Arc<drive_token::DriveTokenLimit>,
+    pub drive_stream: Arc<crate::drive_stream::DriveStream>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -61,8 +62,9 @@ pub const BEARER_SCHEME: &str = "bearer";
 #[openapi(
     info(
         title = "lifefs",
-        description = "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>`. \
-            A route lists the token scopes it accepts; `admin` opens every route, \
+        description = "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>` \
+            but the Drive stream route, which takes a stream ticket in its `ticket` query. \
+            A route lists the token scopes it accepts; `admin` opens every bearer route, \
             `agent_control` includes `agent_read`, and `main_window` opens the routes the \
             desktop's main window calls."
     ),
@@ -89,7 +91,10 @@ impl Modify for BearerScheme {
 }
 
 /// One route in its own router, so its guard layer sees only its own `ApiRoute`.
-fn guarded(route: ApiRoute, handler: UtoipaMethodRouter<AppState>) -> OpenApiRouter<AppState> {
+pub(crate) fn guarded(
+    route: ApiRoute,
+    handler: UtoipaMethodRouter<AppState>,
+) -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(handler)
         .route_layer(middleware::from_fn_with_state(route, guard))
@@ -112,11 +117,11 @@ fn intake_routes() -> OpenApiRouter<AppState> {
                 .route_layer(middleware::from_fn_with_state(ApiRoute::SttDeepgram, guard)),
         )
         .merge(guarded(
-            ApiRoute::DriveToken,
+            ApiRoute::Drive(DriveRoute::Token),
             routes!(drive_token::drive_token),
         ))
         .merge(guarded(
-            ApiRoute::DriveConnection,
+            ApiRoute::Drive(DriveRoute::Connection),
             routes!(drive_token::drive_connection),
         ))
 }
@@ -283,6 +288,7 @@ fn media_routes() -> OpenApiRouter<AppState> {
             ApiRoute::MediaPurgeKept,
             routes!(crate::media::routes::media_purge_kept),
         ))
+        .merge(crate::drive_stream::routes())
 }
 
 fn backup_routes() -> OpenApiRouter<AppState> {
@@ -341,9 +347,14 @@ fn library_routes() -> OpenApiRouter<AppState> {
         ))
         .merge(guarded(ApiRoute::GetMeetingNote, routes!(notes::get_note)))
         .merge(guarded(
+            ApiRoute::Notes(NotesRoute::GetMeetingNotes),
+            routes!(meeting_notes::get_meeting_notes),
+        ))
+        .merge(guarded(
             ApiRoute::EditMeetingNote,
             routes!(notes::edit_note),
         ))
+        .merge(owner_notes::routes())
         .merge(guarded(
             ApiRoute::ExportMeetingNote,
             routes!(export::export_note),

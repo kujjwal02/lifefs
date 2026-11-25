@@ -3,6 +3,9 @@
 //! [`SourceConnection`] for the grant of one account, and every change goes through
 //! `lifefs_core::connection::step`, as `lifefs_source_sdk::moved` applies it. Like the source
 //! connections, it keeps no transition rows; the server logs each move.
+//!
+//! Beside it, the scopes each Drive sign-in granted, which the CLI records at sign-in: they say
+//! whether the grant can stream files lifefs did not upload.
 
 use lifefs_core::connection::step;
 use lifefs_core::{AuthProblem, SourceConnection, SourceConnectionEvent};
@@ -86,5 +89,37 @@ impl Store {
         .await?;
         transaction.commit().await?;
         Ok(Some(DriveConnectionWrite { before, after }))
+    }
+
+    /// Records the scopes Google granted at `account`'s Drive sign-in, in place of any earlier
+    /// sign-in's.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn record_drive_grant_scopes(&self, account: &str, scopes: &[String]) -> Result<()> {
+        sqlx::query!(
+            "INSERT INTO drive_grant_scopes (account, scopes) VALUES ($1, $2)
+             ON CONFLICT (account) DO UPDATE
+             SET scopes = EXCLUDED.scopes, signed_in_at = now()",
+            account,
+            scopes,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The scopes of `account`'s last Drive sign-in. `None` when no sign-in recorded them.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn drive_grant_scopes(&self, account: &str) -> Result<Option<Vec<String>>> {
+        let scopes = sqlx::query_scalar!(
+            "SELECT scopes FROM drive_grant_scopes WHERE account = $1",
+            account
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(scopes)
     }
 }

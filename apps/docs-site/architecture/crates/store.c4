@@ -42,6 +42,11 @@ model {
         description 'API tokens by SHA-256 with a set of scopes and a revoke time, issued with their device in one transaction, listed with their status and revoked once, and devices. The one settings row with a revision, so a stale write changes nothing. Secrets as ciphertext with a 24-byte nonce; lifefs-settings seals them.'
         summary 'Token hashes, settings, ciphertext'
       }
+      owner-notes = module 'Owner notes' {
+        technology 'SQL'
+        description 'owner_notes: the owner\'s own notes of a meeting, one append-only row per save, keyed by meeting and revision. Revisions count from 1 and the newest one wins. A blank row is a saved, cleared note. A save names the revision its editor read, and one insert takes the next revision only when the newest is still that one, so of two writers one wins and the other gets a revision conflict. A save over 100000 characters, or equal to the newest revision, is refused. A save queues the meeting\'s render note job again in its transaction, so the vault note carries the newest revision. The meeting purge deletes the rows in a step of its own.'
+        summary 'Your notes, one row per save'
+      }
     }
 
     postgres = tool 'Postgres' {
@@ -52,6 +57,7 @@ model {
   }
 
   lifefs.store -> lifefs.core 'uses ids, Job and step'
+  lifefs.store.owner-notes -> lifefs.store.meeting-pipeline 'a save queues render_note again' { #runtime }
   lifefs.store -> lifefs.device-token 'writes an issued token to its owner-only file'
   lifefs.store -> lifefs.settings 'implements SettingsRepository over the settings and secrets tables'
   lifefs.check -> lifefs.store 'clippy, cargo deny, sqlx offline cache' { #runtime }
