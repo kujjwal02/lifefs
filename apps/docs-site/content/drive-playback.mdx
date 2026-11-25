@@ -1,0 +1,85 @@
+# Drive playback
+
+The main window's player plays a recording that only Google Drive holds. Two kinds of meeting
+need it:
+
+- A call lifefs archived, whose files the media purge removed from the Mac.
+- A meeting imported from meeting-capture (mc), whose files mc's purge removed from the Mac.
+
+The server streams the file from Drive to the player. The Mac keeps no copy. Seeking and
+transcript sync use the same `Playback` as a local file. The player shows "Streaming from Drive"
+under the video.
+
+<ArchitectureView viewId="drive-playback" />
+
+## Routes
+
+| Route | Token | What it does |
+|---|---|---|
+| `POST /meetings/{meeting_id}/media/{file}/ticket` | main window | Finds the file on Drive, checks access, and issues a stream ticket |
+| `POST /meetings/{meeting_id}/media/{file}/ticket/renewal` | main window | Extends a live ticket, so the player's URL stays the same |
+| `GET /meetings/{meeting_id}/media/{file}/stream?ticket=...` | none: the ticket authorizes it | Streams the file from Drive with the browser's Range |
+| `GET /google/drive/stream-access` | device or main window | Says whether the Drive grant can stream, or `needs_sign_in` |
+
+## Finding the file
+
+The ticket route resolves the file's Drive id first.
+
+- For an archived call, it looks inside the call's Drive archive folder. It matches the file by
+  path, size and SHA-256 from the call's manifest.
+- For an imported meeting, it reads the Drive file id from the import's media index.
+
+## Stream tickets
+
+A `<video src>` cannot send a bearer token. A ticket in the URL authorizes the stream instead.
+
+- A ticket is 32 random bytes.
+- It is bound to one meeting and one file.
+- It is valid for 10 minutes. The player renews it before it ends.
+- The server holds tickets in memory only, in a capped table. It drops expired entries.
+- No ticket reaches a log. The request span logs the route template only.
+
+## Streaming
+
+The stream route forwards the browser's `Range` header to Drive `files.get?alt=media`. It answers
+206 with Drive's `Content-Range`, `Content-Length` and `Content-Type`. It streams the bytes and
+never buffers the whole file. Each seek costs one Drive round trip, about 200 to 400 ms.
+
+On a Drive 401, the server refreshes the access token once. A Drive 403 or 404 becomes a typed
+`DriveStreamFailure`:
+
+| Failure | When |
+|---|---|
+| `needs_sign_in` | The grant lacks `drive.readonly` for a meeting-capture upload |
+| `not_found` | Drive answers 404 |
+| `refused` | Drive answers 403 for another reason |
+
+## Scopes
+
+The Google Drive sign-in asks for `drive.file` and `drive.readonly` (decision 107). Each route
+narrows its own access token:
+
+- `POST /google/drive/token`, for the archive, gets `drive.file` only.
+- The stream route gets `drive.file` for a lifefs-archived file.
+- The stream route gets `drive.readonly` only for a meeting-capture upload. `drive.file` cannot read
+  files another OAuth client uploaded.
+
+A grant without `drive.readonly` is the state `needs_sign_in`. Settings shows it as "Drive needs a
+new sign-in". The player then falls back to Open in Drive for an imported meeting, or to the
+restore notice for an archived call.
+
+## The desktop side
+
+The Tauri CSP `media-src` allows the loopback server origins `http://127.0.0.1:*` and
+`http://localhost:*`. The player sets the stream URL as the video's source.
+
+## Known limits
+
+- A server reached over https at another host, through `LIFEFS_SERVER_URL`, is not in `media-src`.
+  There the player falls back to the Drive link.
+- Tickets live in server memory, so a server restart ends them. The player asks for a new one.
+- Only a file on the call's clock streams: the call video, or an archived call's mixed audio. A
+  link to one stem keeps the Drive notice, since the page gives a stem its own clock only when
+  the file is on the Mac.
+- The server keeps one Drive client per scope until the server stops. After the owner changes
+  the Drive account, the old token works until Drive refuses it, at most one hour.

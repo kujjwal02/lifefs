@@ -395,10 +395,11 @@ the call folder name and the file's path. lifefs never reads mc's data folder.
 - It skips a folder whose name already exists, so a second run clones only new folders.
 - It clones each folder under a `.partial-clone` name, then renames it.
 
-A recording only on Drive shows Open in Drive. When the call had no video, the page shows one
-button per stem. The desktop command `open_drive_copy` opens the link in the default browser. It
-opens only `https://drive.google.com` links. lifefs does not download or restore an imported
-recording from Drive.
+A recording only on Drive streams from Drive in the player (see [Drive playback](/drive-playback)).
+When the Drive grant cannot stream it, the page shows Open in Drive. When the call had no video,
+the page shows one button per stem. The desktop command `open_drive_copy` opens the link in the
+default browser. It opens only `https://drive.google.com` links. lifefs does not download or
+restore an imported recording from Drive.
 
 The index is frozen at import. Nothing moves an imported recording, so it has no lifecycle.
 
@@ -418,7 +419,8 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 - A desktop built before `stray_stems` fails to read the whole erase list. Later desktops skip an
   erase kind they do not know and run the rest.
 - Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
-  for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
+  for `drive.file` and `drive.readonly`, stores the Drive grant and sets `drive.account`. No screen
+  does it yet.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the
   meeting purge then waits for it. An erase also waits while the archive is off or Drive needs
   consent. Neither wait shows in the app yet.
