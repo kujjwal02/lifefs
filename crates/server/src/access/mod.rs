@@ -12,9 +12,11 @@ use lifefs_core::TokenScope;
 
 mod drive;
 mod notes;
+mod settings;
 
 pub use drive::DriveRoute;
 pub use notes::NotesRoute;
+pub use settings::SettingsRoute;
 
 /// Every route the server serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,9 +36,9 @@ pub enum ApiRoute {
     StopCall,
     SourceConnections,
     PutReaderState,
-    GetNotesSettings,
-    PutNotesSettings,
-    AgentsHealth,
+    /// The settings routes: the notes folder, the summary runner's health, the owner's
+    /// settings and the API keys.
+    Settings(SettingsRoute),
     PauseSource,
     ResumeSource,
     SttDeepgram,
@@ -133,9 +135,7 @@ impl ApiRoute {
             | Self::RecentCalls
             | Self::CallTransitions
             | Self::SourceConnections
-            | Self::GetNotesSettings
             | Self::DueReminders
-            | Self::AgentsHealth
             | Self::CallMedia
             | Self::ImportedRecording
             | Self::MediaPurgeKept
@@ -151,7 +151,8 @@ impl ApiRoute {
             | Self::ListBackups
             | Self::GetBackup => "GET",
             Self::Notes(route) => route.method(),
-            Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
+            Self::Settings(route) => route.method(),
+            Self::PutObservation | Self::PutReaderState => "PUT",
             Self::Drive(route) => route.method(),
             Self::RetryJob
             | Self::StopCall
@@ -201,8 +202,7 @@ impl ApiRoute {
             Self::StopCall => "/calls/{call_id}/stop",
             Self::SourceConnections => "/sources",
             Self::PutReaderState => "/sources/{source}/reader-state",
-            Self::GetNotesSettings | Self::PutNotesSettings => "/settings/notes",
-            Self::AgentsHealth => "/agents/health",
+            Self::Settings(route) => route.template(),
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
@@ -252,7 +252,6 @@ impl ApiRoute {
             | Self::RetryJob
             | Self::StopCall
             | Self::PutReaderState
-            | Self::PutNotesSettings
             | Self::PauseSource
             | Self::ResumeSource
             // Reminder text holds event titles, and a claim decides what the Mac shows.
@@ -299,6 +298,7 @@ impl ApiRoute {
             | Self::MeetingTranscript
             | Self::GetMeetingNote => LIBRARY_READER,
             Self::Notes(route) => route.accepts(),
+            Self::Settings(route) => route.accepts(),
             // The main window finds a media link's meeting by its folder, and the app checks the
             // link with its device token before it opens the window. Today in the main window
             // lists the live calls.
@@ -313,9 +313,7 @@ impl ApiRoute {
             | Self::SourceHealth
             | Self::RecentCalls
             | Self::CallTransitions
-            | Self::SourceConnections
-            | Self::GetNotesSettings
-            | Self::AgentsHealth => DEVICE_OR_READER,
+            | Self::SourceConnections => DEVICE_OR_READER,
             // A note edit or a title changes what every later reader sees: control agents, the
             // main window and admin.
             Self::EditMeetingNote | Self::RenameMeeting => LIBRARY_EDITOR,

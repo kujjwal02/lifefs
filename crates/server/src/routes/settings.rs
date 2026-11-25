@@ -45,7 +45,7 @@ fn notes_view(settings: &Settings) -> Result<NotesSettingsView, ApiError> {
     })
 }
 
-fn settings_failure(error: &SettingsError) -> ApiError {
+pub(crate) fn settings_failure(error: &SettingsError) -> ApiError {
     match error {
         SettingsError::Invalid { field, reason } => {
             ApiError::new(ErrorCode::InvalidParams, format!("{field}: {reason}"))

@@ -13,7 +13,7 @@ use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouter};
 use utoipa_axum::routes;
 
-use crate::access::{ApiRoute, DriveRoute, NotesRoute};
+use crate::access::{ApiRoute, DriveRoute, NotesRoute, SettingsRoute};
 use crate::agent_health::AgentHealthCache;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::call_port::CallStore;
@@ -25,7 +25,9 @@ use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
     source_pause, sources, stt_proxy,
 };
-use crate::routes::{export, meeting_notes, meeting_writes, meetings, notes, owner_notes};
+use crate::routes::{
+    export, meeting_notes, meeting_writes, meetings, notes, owner_notes, owner_settings,
+};
 use crate::routes::{people, speakers};
 use crate::store_port::ServerStore;
 use lifefs_server_config::LogsConfig;
@@ -179,17 +181,18 @@ fn source_routes() -> OpenApiRouter<AppState> {
 fn settings_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(guarded(
-            ApiRoute::GetNotesSettings,
+            ApiRoute::Settings(SettingsRoute::GetNotes),
             routes!(settings::get_notes),
         ))
         .merge(guarded(
-            ApiRoute::PutNotesSettings,
+            ApiRoute::Settings(SettingsRoute::PutNotes),
             routes!(settings::put_notes),
         ))
         .merge(guarded(
-            ApiRoute::AgentsHealth,
+            ApiRoute::Settings(SettingsRoute::AgentsHealth),
             routes!(settings::agents_health),
         ))
+        .merge(owner_settings::routes())
 }
 
 fn reminder_routes() -> OpenApiRouter<AppState> {

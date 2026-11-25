@@ -2,6 +2,7 @@
 //! with the loaded key, and runs the effects of a command that belong to settings.
 
 use crate::SettingsError;
+use crate::api_key::{ApiKey, SecretState};
 use crate::command::{SettingsCommand, SettingsEffect};
 use crate::document::Settings;
 use crate::import_merge::{self, SettingsImport};
@@ -94,6 +95,36 @@ impl<R: SettingsRepository> SettingsService<R> {
             .await
             .map_err(SettingsError::repository)?;
         Ok(WriteOutcome::Written)
+    }
+
+    /// Checks a typed or pasted API key with [`ApiKey::entry`] and stores it. The desktop's
+    /// Settings route and `lifefs secrets set` both store keys here.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Invalid` naming the key when the text is not a key, `SettingsError::Seal`
+    /// or `SettingsError::Repository`.
+    pub async fn set_api_key(
+        &self,
+        key: ApiKey,
+        text: &str,
+    ) -> Result<WriteOutcome, SettingsError> {
+        let value = key.entry(text)?;
+        self.put_secret(&key.slot(), &value).await
+    }
+
+    /// Whether `key` is stored and opens with this key file. The value never leaves.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Repository`.
+    pub async fn api_key_state(&self, key: ApiKey) -> Result<SecretState, SettingsError> {
+        match self.secret(&key.slot()).await {
+            Ok(Some(_)) => Ok(SecretState::Set),
+            Ok(None) => Ok(SecretState::NotSet),
+            Err(SettingsError::Open { .. }) => Ok(SecretState::Unreadable),
+            Err(error) => Err(error),
+        }
     }
 
     /// The import ledger's keyed digest of a secret. See [`SecretKey::import_ledger_digest`].

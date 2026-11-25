@@ -4,12 +4,14 @@
 //!   `deny_unknown_fields`, then `validate`, with errors that name the field and what it accepts.
 //! - `SettingsCommand` is every change a caller can ask for. Dropping a secret and queueing
 //!   extractions are commands of their own, never side effects of a save.
+//! - `ApiKey` names the keys the owner types in; callers learn only their `SecretState`.
 //! - Secrets are sealed with XChaCha20-Poly1305 under a key file of mode 0600 (decision 28).
 //! - `SettingsService` runs it all over a `SettingsRepository`, which the store implements.
 //! - `DesktopSettings` is the per-Mac file: the theme, the notifications, the call language and
 //!   the media retention.
 //! - `McSettings` reads meeting-capture's settings file for `lifefs import mc`.
 
+mod api_key;
 mod call_language;
 mod command;
 mod desktop;
@@ -26,6 +28,7 @@ mod validate;
 
 use std::path::PathBuf;
 
+pub use api_key::{ApiKey, SecretState};
 pub use call_language::CallLanguage;
 pub use command::SettingsCommand;
 pub use desktop::{Appearance, DesktopSettings};

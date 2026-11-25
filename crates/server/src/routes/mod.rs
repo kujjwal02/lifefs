@@ -1,6 +1,7 @@
 //! One module per route. Handlers validate their input once, call the store, and shape the
 //! reply; authorization already happened in [`crate::guard`].
 
+pub mod api_keys;
 pub mod ask;
 pub mod backups;
 pub mod calls;
@@ -18,6 +19,7 @@ pub mod meetings;
 pub mod notes;
 pub mod observations;
 pub mod owner_notes;
+pub mod owner_settings;
 pub mod people;
 pub mod reminders;
 pub mod search;
