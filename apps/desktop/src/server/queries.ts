@@ -24,7 +24,7 @@ export function useServerApi(): ServerApi {
 /** How often an open window rereads the server. The menu bar icon polls on its own. */
 const REFRESH_MS = 5_000;
 
-const keys = {
+export const keys = {
   liveCalls: ["calls", "live"],
   sourcesHealth: ["sources", "health"],
   notesSettings: ["settings", "notes"],

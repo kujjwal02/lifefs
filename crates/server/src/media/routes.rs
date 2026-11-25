@@ -4,8 +4,6 @@
 //! erase (decision 87). `GET /media/purge-kept`: the records whose files the desktop kept, for
 //! the Settings list (decision 79).
 
-use std::collections::HashMap;
-
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
@@ -367,26 +365,7 @@ pub async fn media_purge_kept(
     if !purge_enabled(&app).await? {
         return Ok(Json(Vec::new()));
     }
-    let records = app.media.media_purge_kept().await.map_err(call_failure)?;
-    let call_ids: Vec<CallId> = records.iter().map(|record| record.call_id).collect();
-    let mut titles: HashMap<CallId, String> = app
-        .media
-        .call_titles(&call_ids)
-        .await
-        .map_err(call_failure)?
-        .into_iter()
-        .collect();
-    let views = records
-        .into_iter()
-        .map(|record| {
-            let title = titles.remove(&record.call_id);
-            CallMediaView {
-                title,
-                ..CallMediaView::from(record)
-            }
-        })
-        .collect();
-    Ok(Json(views))
+    Ok(Json(super::kept_list::titled_kept(&app).await?))
 }
 
 async fn purge_enabled(app: &AppState) -> Result<bool, ApiError> {

@@ -4,6 +4,7 @@
 import type { SettingsPane } from "../gen/bindings";
 import { settingsPanes } from "../shell/route";
 import { useAccountsStatuses } from "./accounts-pane";
+import { useStorageStatuses } from "./drive-copy-rows";
 import { useGeneralStatuses } from "./general-pane";
 import { useNotesStatuses } from "./notes-pane";
 import { useRecordingStatuses } from "./recording-pane";
@@ -16,7 +17,7 @@ function usePaneStatuses(): Readonly<Record<SettingsPane, readonly RowStatus[]>>
     accounts: useAccountsStatuses(),
     recording: useRecordingStatuses(),
     notes: useNotesStatuses(),
-    storage: [],
+    storage: useStorageStatuses(),
     general: useGeneralStatuses(),
     advanced: [],
   };

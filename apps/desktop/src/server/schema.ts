@@ -40,3 +40,17 @@ export type KeptRecording = Extract<Schemas["CallMediaView"], { local_files: "ke
 
 /** One call's media record, as the server lists it. */
 export type CallMediaView = Schemas["CallMediaView"];
+
+/** The owner's settings the Notes, Storage and General panes edit. */
+export type OwnerSettings = Schemas["OwnerSettingsView"];
+
+/** One owner setting change, as `PATCH /settings` takes it. */
+export type SettingChange = Schemas["SettingChange"];
+
+/** Whether each stored API key is set. The reply never holds a key. */
+export type ApiKeys = Schemas["ApiKeysView"];
+
+/** The keys the server stores, by the name its routes take. */
+export type ApiKeyName = keyof ApiKeys;
+
+export type ApiKeyState = Schemas["ApiKeyState"];

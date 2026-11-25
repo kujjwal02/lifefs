@@ -71,9 +71,13 @@ Recording, Notes, Storage, General, Advanced and Setup; Cmd+1 to Cmd+7 pick them
 | Recording | Speech recognition and speaker detection: install and its progress | The models folder in the data folder |
 | Recording | Call language | `settings.json`, `call_language` |
 | Notes | Notes folder, with the fixed file name `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` | The server settings, `notes.folder` |
-| Notes | AI for summaries: the runner's health and Check | The server, `GET /agents/health` |
+| Notes | AI for notes: Off or Claude Code | The server, `GET /settings` and `PATCH /settings` (`llm`) |
+| Notes | Claude Code: the runner's health and Check, shown while Claude Code is chosen | The server, `GET /agents/health` |
+| Notes | Deepgram key: set, not set or unreadable, with Save and Remove | The server, `GET /settings/api-keys`, `PUT` and `DELETE /settings/api-keys/transcription_api_key` |
+| Storage | Copy recordings to Google Drive, and Remove recordings from this Mac after the copy | The server, `PATCH /settings` (`media_archive_enabled`, `media_purge_enabled`) |
 | Storage | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
-| Storage | Kept on this Mac: the calls the last purge kept, each with its reason, and Try again | The server, `GET /media/purge-kept` |
+| Storage | Kept on this Mac: the calls the last purge kept, each with its title or call key, IST time and reason, and Try again | The server, `GET /media/purge-kept` |
+| General | Your name and Time zone | The server, `PATCH /settings` (`my_name`, `time_zone`) |
 | General | Appearance, Open at login, Notify when a note is ready, Remind me when a calendar event starts, with the Notifications permission under it | `settings.json`; a macOS login item; macOS |
 | Advanced | The server the app uses: its own server with its address, folder and secrets key, or the URL in `LIFEFS_SERVER_URL`. Read only | `server_in_use`, chosen at launch |
 | Setup | The heading only | Nothing yet |
@@ -98,6 +102,23 @@ each: build the CLI once, then `lifefs sources sign-in <grant>` with the app's r
 For the app's own server the command reads the database port and password from the server folder
 when it runs. The AI row shows how to install Claude Code and sign in with `claude`. A pane that
 holds a Needs you row shows a dot in the nav.
+
+The Notes pane's AI select offers Off and Claude Code, because Claude Code is the only provider
+with a runner. With the select on Off, the row is Needs you with "Notes get a transcript only".
+The Deepgram row is Needs you when the call language sends speech to Deepgram (Hindi, Several
+languages, or a language the installed model does not cover) and no key is saved, or when the
+saved key is unreadable. Otherwise a missing key reads Not set up: a Mac-transcribed language
+needs Deepgram only for speech the Mac could not transcribe. The key text goes from the input to
+the server in one request. It is never a React state value or a query variable, the input clears
+once the server has it, and no reply or row shows it again. A refused save keeps the typed text
+in the input so the owner can fix it.
+
+The Drive copy switch is Needs you when no account keeps recordings, whether the server just
+refused to turn it on (409) or the account went away after: its button opens Accounts. The Remove
+switch says the Mac deletes a call's files once the retention days have passed and Drive holds a
+checked copy. Your name and Time zone save when the field loses focus or Enter is pressed. The
+time zone field offers the zones `Intl.supportedValuesOf("timeZone")` lists; an empty field
+clears the setting, and the placeholder shows the server's default, Asia/Kolkata.
 
 Permissions are read through the capture helper with `permission_rows`, which never prompts, and
 again when the window regains focus. Input Monitoring and Calendar are read but no feature uses

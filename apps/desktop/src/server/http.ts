@@ -2,6 +2,7 @@
 import { ServerFailure, type ServerApi } from "./api";
 import type { InspectorCall } from "./inspector-schema";
 import type { CallMediaView, DriveStreamAccess, KeptRecording, LiveCall } from "./schema";
+import { settingsHttp } from "./settings-http";
 import { lifefsClient, replyOf } from "./transport";
 
 /** Calls in the inspector's list: every live call, then the most recent ended ones. */
@@ -108,6 +109,7 @@ export function httpServerApi(): ServerApi {
       replyOf((await lifefsClient()).GET("/settings/notes", { signal: signal ?? null })),
     setNotesFolder: async ({ folder }) =>
       replyOf((await lifefsClient()).PUT("/settings/notes", { body: { folder } })),
+    ...settingsHttp(),
     agentHealth: async (_params, signal) =>
       replyOf((await lifefsClient()).GET("/agents/health", { signal: signal ?? null })),
     inspectorCalls: (_params, signal) => inspectorCalls(signal ?? null),

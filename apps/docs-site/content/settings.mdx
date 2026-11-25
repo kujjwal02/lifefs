@@ -77,6 +77,10 @@ agent and no main window token opens these routes.
 | `PUT /settings/api-keys/{api_key}` | Stores `{ "value" }` through `set_api_key`. The reply holds the states only |
 | `DELETE /settings/api-keys/{api_key}` | Runs `ClearApiKey` |
 
+The desktop Notes, Storage and General panes call these routes. The Notes pane offers Off and
+Claude Code only, since no other provider has a runner. The Deepgram key input is read when the
+request is sent and is never held as state.
+
 The route answers with a fixed sentence when a body does not parse, so a key never comes back in
 an error. The telemetry registry has no field for a key.
 

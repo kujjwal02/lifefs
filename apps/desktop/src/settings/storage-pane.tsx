@@ -1,13 +1,15 @@
-// How long call recordings stay on this Mac (decision 84), and the calls the last removal check
+// Where call recordings go after a call, how long they stay on this Mac (decision 84), and the calls the last removal check
 // kept here, with why and a way to check again (decision 79).
-import { Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
+import { AsyncView, Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { istStamp } from "../format";
 import { keptReasonText } from "../media-kept";
 import { failureMessage } from "../server/api";
-import { useKeptRecordings, useRetryPurge } from "../server/queries";
+import { filledState, useKeptRecordings, useRetryPurge } from "../server/queries";
 import type { KeptRecording } from "../server/schema";
+import { useOwnerSettings } from "../server/settings-queries";
+import { DriveCopyRows } from "./drive-copy-rows";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
@@ -83,9 +85,10 @@ function KeptRow({ kept }: { readonly kept: KeptRecording }) {
   return (
     <SettingRow
       title={
-        <span className="font-mono text-caption">
-          {kept.call_key}
-          <span className="tabular-nums"> · {istStamp(kept.media_at)}</span>
+        // A call with no stored title shows its key, the only name it has.
+        <span className={kept.title === undefined ? "font-mono text-caption" : undefined}>
+          {kept.title ?? kept.call_key}
+          <span className="tabular-nums text-caption text-muted"> · {istStamp(kept.media_at)}</span>
         </span>
       }
       subtitle={
@@ -155,12 +158,22 @@ function useClearedLanding(keptCount: number) {
 
 export function StoragePane() {
   const kept = useKeptRecordings();
+  const owner = useOwnerSettings();
   const keptCount = kept.data?.length ?? 0;
   const { cleared, isCleared } = useClearedLanding(keptCount);
   return (
     <div className="flex flex-col gap-4">
-      <PaneHeading title="Storage">How long call recordings stay on this Mac.</PaneHeading>
+      <PaneHeading title="Storage">
+        Where call recordings go, and how long they stay on this Mac.
+      </PaneHeading>
       <SettingList label="Call recordings">
+        <AsyncView
+          state={filledState(owner)}
+          loadingLabel="Loading the recording settings"
+          loading={<Skeleton className="m-3 h-16 rounded-md" />}
+        >
+          {(settings) => <DriveCopyRows owner={settings} />}
+        </AsyncView>
         <RetentionRow />
       </SettingList>
       {kept.data !== undefined && keptCount > 0 ? <KeptList kept={kept.data} /> : null}
