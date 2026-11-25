@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SET CONSTRAINTS google_accounts_match_position_key DEFERRED",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "f9d4f297b81b456cc5bc37dd4ae859e34a4859da972c5d77e410766a662685dd"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_recordings_keeper (id, email)\n                     SELECT 1, email FROM google_accounts WHERE lower(email) = lower($1)\n                     ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, chosen_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1434bb05d28d1a80b44f77b9f98d8d206561b6e98cbe261c92d4c19de1247269"
+}

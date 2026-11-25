@@ -30,6 +30,20 @@ impl Store {
             .collect()
     }
 
+    /// The Drive connection of `email`. `None` when no Drive token was asked for it yet.
+    ///
+    /// # Errors
+    /// [`crate::Error::Json`] for a stored state that does not parse, or [`crate::Error::Database`].
+    pub async fn google_drive_connection(&self, email: &str) -> Result<Option<SourceConnection>> {
+        let stored = sqlx::query_scalar!(
+            "SELECT state FROM google_drive_connections WHERE email = $1",
+            email,
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(stored.map(serde_json::from_value).transpose()?)
+    }
+
     /// Applies `event` to the Drive connection of `email`. A first event starts from "not signed
     /// in". An event that start does not take, such as a network fault, says nothing about the
     /// grant, so nothing is written and the reply is `None`. An event a stored state does not

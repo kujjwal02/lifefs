@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_recordings_keeper (id, email) VALUES (1, $1)\n                 ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "656bd70fb54043953b0303a3fa5c852f4dc230e2aa537467054c83b89846025a"
+}

@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT account, state FROM drive_connection WHERE id = 1 FOR UPDATE",
+  "query": "SELECT email, state FROM google_drive_connections",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "account",
+        "name": "email",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "drive_connection",
-            "name": "account"
+            "table": "google_drive_connections",
+            "name": "email"
           }
         }
       },
@@ -20,7 +20,7 @@
         "type_info": "Jsonb",
         "origin": {
           "Table": {
-            "table": "drive_connection",
+            "table": "google_drive_connections",
             "name": "state"
           }
         }
@@ -30,9 +30,9 @@
       "Left": []
     },
     "nullable": [
-      true,
+      false,
       false
     ]
   },
-  "hash": "3d86acfccba7f47a1c327e7a2ed9128cb4dfe9c33106d5f9e5e475b61e33638b"
+  "hash": "e5c21942e0eab0bf8bcd66d242fb3b0d4dde3fa8c64386731ecdecdfde17b649"
 }

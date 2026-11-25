@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM drive_grant_scopes",
+  "query": "DELETE FROM google_recordings_keeper",
   "describe": {
     "columns": [],
     "parameters": {
@@ -8,5 +8,5 @@
     },
     "nullable": []
   },
-  "hash": "3999f268a8a3255ab27f27729a04c4b1627ec53355f664ce1aa5f60dd656336d"
+  "hash": "23f456b227f3fd3f9d1cf2f05c77882f7c47bf2ea16554e1b0263c84dab8c517"
 }

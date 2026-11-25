@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_accounts (email, calendar_use, drive_playback_use, match_position)\n             SELECT listed.email,\n                    'on',\n                    CASE WHEN listed.email = $2 THEN 'on' ELSE 'off' END,\n                    (SELECT COALESCE(max(match_position), 0) FROM google_accounts) + listed.position\n             FROM unnest($1::text[]) WITH ORDINALITY AS listed (email, position)\n             ON CONFLICT ((lower(email))) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2eddcfa85d79fc9f8a96fa0637c21b5af171c976c7eb6c05767f656119448636"
+}

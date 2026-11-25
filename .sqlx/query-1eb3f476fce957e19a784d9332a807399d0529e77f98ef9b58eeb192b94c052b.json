@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM google_account_grants WHERE email = $1 AND token_kind = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1eb3f476fce957e19a784d9332a807399d0529e77f98ef9b58eeb192b94c052b"
+}
