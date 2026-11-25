@@ -591,6 +591,12 @@
           "markdownDescription": "Enables the reveal_extension_folder command without any pre-configured scope."
         },
         {
+          "description": "Enables the server_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-server-choice",
+          "markdownDescription": "Enables the server_choice command without any pre-configured scope."
+        },
+        {
           "description": "Enables the server_connection command without any pre-configured scope.",
           "type": "string",
           "const": "allow-server-connection",
@@ -643,6 +649,12 @@
           "type": "string",
           "const": "allow-set-remind-calendar-events",
           "markdownDescription": "Enables the set_remind_calendar_events command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_server_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-server-choice",
+          "markdownDescription": "Enables the set_server_choice command without any pre-configured scope."
         },
         {
           "description": "Enables the setup_facts command without any pre-configured scope.",
@@ -771,6 +783,12 @@
           "markdownDescription": "Denies the reveal_extension_folder command without any pre-configured scope."
         },
         {
+          "description": "Denies the server_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-server-choice",
+          "markdownDescription": "Denies the server_choice command without any pre-configured scope."
+        },
+        {
           "description": "Denies the server_connection command without any pre-configured scope.",
           "type": "string",
           "const": "deny-server-connection",
@@ -823,6 +841,12 @@
           "type": "string",
           "const": "deny-set-remind-calendar-events",
           "markdownDescription": "Denies the set_remind_calendar_events command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_server_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-server-choice",
+          "markdownDescription": "Denies the set_server_choice command without any pre-configured scope."
         },
         {
           "description": "Denies the setup_facts command without any pre-configured scope.",

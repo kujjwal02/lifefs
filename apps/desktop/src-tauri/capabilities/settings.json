@@ -28,6 +28,8 @@
     "allow-extension-status",
     "allow-extension-install-route",
     "allow-reveal-extension-folder",
-    "allow-setup-facts"
+    "allow-setup-facts",
+    "allow-server-choice",
+    "allow-set-server-choice"
   ]
 }

@@ -44,6 +44,8 @@ const COMMANDS: &[&str] = &[
     "extension_install_route",
     "reveal_extension_folder",
     "setup_facts",
+    "server_choice",
+    "set_server_choice",
 ];
 
 /// The server's API description, which `just check` keeps equal to what the server's routes

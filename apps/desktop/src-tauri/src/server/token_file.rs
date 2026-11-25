@@ -1,4 +1,5 @@
-//! Where this Mac keeps its two server tokens, and the app's read of them. The device token opens
+//! Where this Mac keeps its two server tokens, and the app's read of them: owner-only files, or
+//! the Keychain for a remote server chosen in Settings. The device token opens
 //! the routes of the menu, the background tasks, Settings and the inspector; the main window token
 //! opens the main window's routes (decision 68). The read itself is `lifefs-device-token`'s, the
 //! same the job host uses; this module adds the paths and the log line for a token the app cannot
@@ -38,20 +39,60 @@ impl TokenFile {
     }
 }
 
-/// One token as read when the client was made, with its file.
+/// Where a server's two tokens are kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenStore {
+    /// Owner-only files in a folder. `None` when no folder could be found; the app then reads
+    /// no token.
+    Folder(Option<PathBuf>),
+    /// The Keychain, for a remote server chosen in Settings.
+    Keychain,
+}
+
+/// Where one token was read from.
+#[derive(Debug, Clone)]
+pub(super) enum TokenPlace {
+    File(PathBuf),
+    NoFolder,
+    Keychain,
+}
+
+/// One token as read when the client was made, with its place.
 #[derive(Debug, Clone)]
 pub(super) struct ReadToken {
-    pub(super) path: Option<PathBuf>,
+    pub(super) place: TokenPlace,
     pub(super) token: Result<DeviceToken, DeviceTokenProblem>,
 }
 
 impl ReadToken {
-    /// Reads `file` in `folder`. No folder: no token, and no path.
-    pub(super) fn read(file: TokenFile, folder: Option<&Path>) -> Self {
-        let path = folder.map(|folder| folder.join(file.file_name()));
-        Self {
-            token: read_token(file, path.as_deref()),
-            path,
+    /// Reads `file` from `store`. No folder: no token.
+    pub(super) fn read(file: TokenFile, store: &TokenStore) -> Self {
+        match store {
+            TokenStore::Folder(Some(folder)) => {
+                let path = folder.join(file.file_name());
+                Self {
+                    token: read_token(file, &path),
+                    place: TokenPlace::File(path),
+                }
+            }
+            TokenStore::Folder(None) => Self {
+                token: Err(DeviceTokenProblem::Missing),
+                place: TokenPlace::NoFolder,
+            },
+            TokenStore::Keychain => Self {
+                token: super::keychain::read(file),
+                place: TokenPlace::Keychain,
+            },
+        }
+    }
+
+    /// Where the token is, as the user writes it, for a message: `~` stands for the home
+    /// folder.
+    pub(super) fn shown_place(&self, file: TokenFile) -> String {
+        match &self.place {
+            TokenPlace::File(path) => shown_path(path),
+            TokenPlace::NoFolder => file.file_name().to_owned(),
+            TokenPlace::Keychain => super::keychain::shown_place(file),
         }
     }
 }
@@ -79,13 +120,7 @@ pub fn external_token_dir() -> Option<PathBuf> {
     }
 }
 
-/// `path` as the user writes it, for a message: `~` stands for the home folder. With no path,
-/// the file name alone.
-#[must_use]
-pub fn shown_path(file: TokenFile, path: Option<&Path>) -> String {
-    let Some(path) = path else {
-        return file.file_name().to_owned();
-    };
+fn shown_path(path: &Path) -> String {
     let home = directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf());
     match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
         Some(inside_home) => format!("~/{}", inside_home.display()),
@@ -95,10 +130,7 @@ pub fn shown_path(file: TokenFile, path: Option<&Path>) -> String {
 
 /// Reads the token at `path`. A problem other than a missing file is logged, as only the log
 /// tells an unreadable file from an absent one.
-fn read_token(file: TokenFile, path: Option<&Path>) -> Result<DeviceToken, DeviceTokenProblem> {
-    let Some(path) = path else {
-        return Err(DeviceTokenProblem::Missing);
-    };
+fn read_token(file: TokenFile, path: &Path) -> Result<DeviceToken, DeviceTokenProblem> {
     let read = DeviceTokenFile::at(path.to_path_buf()).read();
     if let Err(problem) = &read {
         log_problem(file, *problem);

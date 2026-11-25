@@ -53,7 +53,6 @@ use std::time::Duration;
 use jiff::Timestamp;
 use lifefs_core::{DriveFileId, PurgeKept};
 use lifefs_desktop_jobs::{ArchiveCheck, DesktopJobQueue, delete_job_records};
-use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{ArchiveLock, PurgeRecord};
 use lifefs_outbox::Outbox;
 use lifefs_settings::{DesktopSettings, MediaRetention};
@@ -294,17 +293,14 @@ async fn purge_due(
 }
 
 fn purge_gate(server: &ServerClient, queue_file: &Path) -> Option<PurgeGate> {
-    let Some(token_path) = server.token_path() else {
+    let Some(device_token) = server.device_token_source() else {
         crate::log::debug(
             "media_purge.no_token_path",
-            "no home folder, so no media purge",
+            "no token folder or Keychain token, so no media purge",
         );
         return None;
     };
-    let archive = ArchiveCheck::new(
-        server.base_url().as_str(),
-        DeviceTokenFile::at(token_path.to_path_buf()),
-    );
+    let archive = ArchiveCheck::new(server.base_url().as_str(), device_token);
     let queue = DesktopJobQueue::open(queue_file);
     match (archive, queue) {
         (Ok(archive), Ok(queue)) => Some(PurgeGate {
