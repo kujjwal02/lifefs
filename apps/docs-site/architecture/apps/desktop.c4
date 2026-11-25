@@ -12,12 +12,12 @@ model {
 
       tray = module 'Menu bar menu' {
         technology 'Rust, Tauri menu (NSMenu)'
-        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, with Stop recording under a live call, Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes Meet or Slack huddles and opens Settings on the pane of any other source, without the meeting-capture import; Pause all sources; Settings, Inspector, an update when ready, and Quit. While the app\'s own server starts, restarts or failed to start, a failed read names that state, such as Starting the lifefs server…, instead of Server unreachable. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
+        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, with Stop recording under a live call, Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes Meet or Slack huddles and opens Settings at the row of any other source, without the meeting-capture import; Pause all sources; Settings, Inspector, an update when ready, and Quit. While the app\'s own server starts, restarts or failed to start, a failed read names that state, such as Starting the lifefs server…, instead of Server unreachable. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
         summary 'Native menu from one state'
       }
       settings-window = module 'Settings window' {
         technology 'React, TanStack Query'
-        description 'One pane per question the owner asks (decision 109): Accounts, Recording, Notes, Storage, General, Advanced and Setup, picked with Cmd+1 to Cmd+7. Every row with a state shows one RowStatus word: On, Needs you, Off, Not set up or Working. A Needs you row says why and carries its fix, and its pane shows a dot in the nav. The menu bar menu, notifications and a second launch open it on a named pane.'
+        description 'One pane per question the owner asks (decision 109): Setup, Accounts, Recording, Notes, Storage, General and Advanced, picked with Cmd+1 to Cmd+7 in nav order. Setup moves to the bottom once every required step is done, derived on each read. Every row with a state shows one RowStatus word: On, Needs you, Off, Not set up or Working. A Needs you row says why and carries its fix, and its pane shows a dot in the nav. The menu bar menu, notifications, Setup and a launch with --settings open it on a pane, or at a SettingsRow that scrolls into view and flashes once.'
         summary 'Seven panes, one status set'
 
         row-status = module 'Row status' {
@@ -32,7 +32,7 @@ model {
         }
         recording-pane = module 'Recording pane' {
           technology 'React'
-          description 'Meet extension, Slack huddle captions and Call audio, each with its status, pause switch and the macOS permissions it needs under it: Grant on a first ask, Open System Settings after a refusal. Below them the speech and speaker model sets with their install, and the call language with the route of the next call.'
+          description 'Meet extension, Slack huddle captions and Call audio, each with its status, pause switch and the macOS permissions it needs under it: Grant on a first ask, Open System Settings after a refusal. Under Meet, the Chrome extension: connected with browser and version, stale, never seen or a version mismatch, with the steps to load it unpacked and Show in Finder. Below them the speech and speaker model sets with their install, and the call language with the route of the next call.'
           summary 'Sources, permissions, models, language'
         }
         notes-pane = module 'Notes pane' {
@@ -52,13 +52,13 @@ model {
         }
         advanced-pane = module 'Advanced pane' {
           technology 'React'
-          description 'The server the app chose at launch, read only: its own server with its address, folder and secrets key, or the URL in LIFEFS_SERVER_URL.'
-          summary 'Server in use'
+          description 'The server the app chose at launch, read only: its own server with its address, folder and secrets key, the remote server chosen here, or the URL in LIFEFS_SERVER_URL. Then the server choice for the next launch: This Mac, or Remote with the address and both tokens in password fields that clear after each save, and when the saved choice takes effect. Open logs folder.'
+          summary 'Server in use and choice, logs'
         }
         setup-pane = module 'Setup pane' {
           technology 'React'
-          description 'The Set up lifefs heading. The readiness checklist fills it.'
-          summary 'Set up lifefs'
+          description 'The readiness checklist, derived on each read with no stored done mark: hear calls, speech recognition, Google and the AI for notes are required; the Chrome extension and Slack huddle captions are optional. Each step shows a status, one sentence on why and one button that opens the row whose own control fixes it. The heading counts the required steps done. Call jobs that wait on the owner show with Try again.'
+          summary 'Readiness checklist'
         }
       }
       main-window = module 'Main window' {
@@ -309,7 +309,7 @@ views {
     lifefs.desktop.job-host -> lifefs.desktop-jobs 'read the queue every 10 s'
     lifefs.desktop.job-host -> lifefs.desktop-macos 'one notification per job and alert'
     lifefs.desktop.job-host -> lifefs.desktop-jobs 'keep the announced owner alerts in owner_alerts'
-    owner -> lifefs.desktop.settings-window 'clicks it; Settings opens on Recording'
+    owner -> lifefs.desktop.settings-window 'clicks it; Settings opens on Setup'
     owner -> lifefs.desktop.main-window 'opens the call\'s meeting'
     lifefs.desktop.main-window -> lifefs.desktop-jobs 'Try again requeues the job'
   }

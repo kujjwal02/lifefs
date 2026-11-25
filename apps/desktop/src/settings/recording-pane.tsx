@@ -1,13 +1,16 @@
 // What lifefs records: Meet in Chrome, Slack huddles and call audio, each with the macOS
 // permissions it needs under it, then the models and language that turn call audio into text.
+import { Fragment } from "react";
 import { failureMessage } from "../server/api";
 import { useSourcesHealth } from "../server/queries";
 import type { SourceHealth } from "../server/schema";
 import { sourceName, sourcePurpose } from "../sources";
 import { CallLanguageSetting } from "./call-language";
+import { ExtensionRow, useExtensionStatuses } from "./extension-row";
 import { ModelSetSetting, useModelStatuses } from "./model-sets";
 import { type PermissionNeed, PermissionNeeds, permissionStatuses } from "./permission-rows";
 import { usePermissionRows } from "./permissions-query";
+import { RowAnchor } from "./row-anchor";
 import { type RowStatus, sourceStatus } from "./row-status";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 import { healthOf, SourceSwitch } from "./source-switch";
@@ -43,10 +46,12 @@ export function useRecordingStatuses(): RowStatus[] {
   const sources = useSourcesHealth().data ?? [];
   const permissions = usePermissionRows().data;
   const models = useModelStatuses();
+  const extension = useExtensionStatuses();
   return [
     ...sources.filter(isRecorded).map((health) => sourceStatus(health.connection)),
     ...permissionStatuses(permissions, recordedSources.flatMap(needsOf)),
     ...models,
+    ...extension,
   ];
 }
 
@@ -81,7 +86,17 @@ export function RecordingPane() {
       <div className="flex flex-col gap-2">
         <SettingList label="Recorded sources">
           {recordedSources.map((source) => (
-            <SourceRow key={source} source={source} health={healthOf(sources.data, source)} />
+            <Fragment key={source}>
+              <RowAnchor row={source}>
+                <SourceRow source={source} health={healthOf(sources.data, source)} />
+              </RowAnchor>
+              {/* The extension is how Meet reaches the app, so its row sits under Meet's. */}
+              {source === "meet" ? (
+                <RowAnchor row="chrome-extension">
+                  <ExtensionRow />
+                </RowAnchor>
+              ) : null}
+            </Fragment>
           ))}
         </SettingList>
         <SettingError
@@ -95,7 +110,9 @@ export function RecordingPane() {
       <PaneHeading title="Transcription" className="mt-2">
         Turns call audio into text on this Mac.
       </PaneHeading>
-      <ModelSetSetting set="speech" purpose="Writes the transcript." />
+      <RowAnchor row="speech-model">
+        <ModelSetSetting set="speech" purpose="Writes the transcript." />
+      </RowAnchor>
       <ModelSetSetting set="speakers" purpose="Optional. Tells the speakers of a call apart." />
       <CallLanguageSetting />
     </div>

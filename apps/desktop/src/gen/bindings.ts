@@ -35,6 +35,8 @@ export const commands = {
 	/**  Turns the login item (a `LaunchAgent`) on or off and returns the state macOS now reports. */
 	setOpenAtLogin: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_open_at_login", { isOn }, options),
 	openSettings: (pane: SettingsPane, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings", { pane }, options),
+	/**  Opens Settings at a row, on the pane that holds it. Setup's steps link to their fixes here. */
+	openSettingsRow: (row: SettingsRow, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings_row", { row }, options),
 	/**
 	 *  The view the main window was asked to show while it had no listener. The page calls this when
 	 *  it mounts and on each `ShowMainView`.

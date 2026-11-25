@@ -5,7 +5,7 @@ model {
   extend lifefs.desktop {
     setup-facts = module 'Setup facts' {
       technology 'Rust, Tauri commands'
-      description 'setup_facts returns the facts of this Mac the Setup checklist needs and the server cannot know: the microphone, system audio and accessibility answers as the Permissions rows read them, the speech model install state and the extension status. Nothing stores an onboarding mark. At each launch, when the microphone or system audio is denied or not asked yet, or the speech model is not installed, the app opens Settings on Setup. An unknown answer counts as done, because macOS gives no system audio answer to read until a capture meets one.'
+      description 'setup_facts returns the facts of this Mac the Setup checklist needs and the server cannot know: the microphone, system audio and accessibility answers as the Permissions rows read them, the speech model install state and the extension status. setup_server_facts reads the server\'s side with the device token for both Settings and the main window: the chosen AI from GET /settings, its runner from GET /agents/health and Google from GET /sources/health; a failed read is returned as unread with a reason. Nothing stores an onboarding mark. At each launch with no --settings flag, when the microphone or system audio is denied or not asked yet, or the speech model is not installed, the app opens Settings on Setup. An unknown answer counts as done, because macOS gives no system audio answer to read until a capture meets one.'
       summary 'Local facts for Setup'
     }
     extension-status = module 'Extension status' {
@@ -20,9 +20,13 @@ model {
     }
   }
 
-  lifefs.desktop.settings-window -> lifefs.desktop.setup-facts 'setup_facts' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.desktop.extension-status 'extension_status, extension_install_route' { #runtime }
-  lifefs.desktop.settings-window -> lifefs.desktop.server-choice 'server_choice, set_server_choice' { #runtime }
+  lifefs.desktop.settings-window.setup-pane -> lifefs.desktop.setup-facts 'setup_facts, setup_server_facts' { #runtime }
+  lifefs.desktop.main-window -> lifefs.desktop.setup-facts 'setup_facts, setup_server_facts, for the empty Today' { #runtime }
+  lifefs.desktop.setup-facts -> lifefs.server 'GET /settings, /agents/health, /sources/health' { #runtime }
+  lifefs.desktop.settings-window.setup-pane -> lifefs.desktop.shell 'open_settings_row' { #runtime }
+  lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.shell 'reveal_logs_folder' { #runtime }
+  lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.extension-status 'extension_status, extension_install_route, reveal_extension_folder' { #runtime }
+  lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.server-choice 'server_choice, set_server_choice' { #runtime }
   lifefs.desktop.setup-facts -> lifefs.permissions 'reads the microphone, system audio and accessibility answers' { #runtime }
   lifefs.desktop.setup-facts -> lifefs.stt-local 'speech model state on disk' { #runtime }
   lifefs.desktop.setup-facts -> lifefs.desktop.extension-status 'the extension status' { #runtime }
@@ -36,7 +40,7 @@ views {
     title 'Setup facts and server choice'
     description 'What the Setup checklist and the Advanced pane read from this Mac, and where each fact comes from.'
     include lifefs.desktop.setup-facts, lifefs.desktop.extension-status, lifefs.desktop.server-choice,
-      lifefs.desktop.settings-window, lifefs.desktop.job-host, lifefs.permissions, lifefs.stt-local,
+      lifefs.desktop.settings-window, lifefs.desktop.main-window, lifefs.desktop.job-host, lifefs.server, lifefs.permissions, lifefs.stt-local,
       lifefs.outbox.extension-hellos, lifefs.settings.desktop-settings, lifefs.device-token
     autoLayout LeftRight
   }

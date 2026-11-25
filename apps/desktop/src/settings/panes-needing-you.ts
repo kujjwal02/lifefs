@@ -8,11 +8,12 @@ import { useGeneralStatuses } from "./general-pane";
 import { useNotesStatuses } from "./notes-pane";
 import { useRecordingStatuses } from "./recording-pane";
 import { hasNeedsYou, type RowStatus } from "./row-status";
+import { useSetupStatuses } from "./setup-pane";
 
 /** Each pane's row statuses. A pane with no status rows lists none. */
 function usePaneStatuses(): Readonly<Record<SettingsPane, readonly RowStatus[]>> {
   return {
-    setup: [],
+    setup: useSetupStatuses(),
     accounts: useAccountsStatuses(),
     recording: useRecordingStatuses(),
     notes: useNotesStatuses(),
