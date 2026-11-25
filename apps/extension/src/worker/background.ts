@@ -16,6 +16,10 @@ import { hasWork, refreshLooks, serially, TabPorts, type WorkerContext } from ".
 import { BOOK_KEY, readBook } from "./worker-storage";
 
 const RECONNECT_ALARM = "lifefs-meet-reconnect";
+// The desktop calls the extension stale after 35 minutes without a hello or an open port, so a
+// check-in every 15 minutes leaves room for one late alarm.
+const CHECK_IN_ALARM = "lifefs-meet-check-in";
+const CHECK_IN_EVERY_MINUTES = 15;
 // The isolated-world content script, as scripts/build.ts names it.
 const CONTENT_SCRIPT_FILE = "content.js";
 
@@ -159,11 +163,14 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     });
   }
   if (alarm.name === RECONNECT_ALARM) void native.ensure();
+  if (alarm.name === CHECK_IN_ALARM) void native.checkIn();
 });
 
 // An update or reload orphans the content scripts in open Meet tabs. Inject fresh ones; they
 // resume the tab's session from sessionStorage. The old page hook keeps running.
 chrome.runtime.onInstalled.addListener((details) => {
+  // A fresh install shows as connected in the desktop's Settings without waiting for an alarm.
+  void native.checkIn();
   if (details.reason !== "update") return;
   void chrome.tabs.query({ url: MEET_TABS }).then((meetTabs) => {
     for (const tab of meetTabs) {
@@ -204,9 +211,17 @@ async function holdSessionsOfMissingTabs(isBrowserStart: boolean): Promise<void>
 
 chrome.runtime.onStartup.addListener(() => {
   serially(() => holdSessionsOfMissingTabs(true));
+  void native.checkIn();
 });
 
+// Created only when missing: the worker restarts often, and a fresh create restarts the period.
+async function keepCheckInAlarm(): Promise<void> {
+  if (await chrome.alarms.get(CHECK_IN_ALARM)) return;
+  await chrome.alarms.create(CHECK_IN_ALARM, { periodInMinutes: CHECK_IN_EVERY_MINUTES });
+}
+
 void chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 0.5 });
+void keepCheckInAlarm();
 serially(() => holdSessionsOfMissingTabs(false));
 serially(refreshLooks);
 tabVideo.reconcile();

@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use crate::OutboxError;
 
-const MIGRATIONS: [&str; 8] = [
+const MIGRATIONS: [&str; 9] = [
     "
 CREATE TABLE outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -142,6 +142,17 @@ CREATE TABLE click_requests (
     presses            INTEGER NOT NULL DEFAULT 0,
     last_pressed_at_ms INTEGER,
     CHECK ((presses = 0) = (last_pressed_at_ms IS NULL))
+);
+",
+    // The last hello the extension sent through the host, so the app can tell whether the
+    // extension reaches it. One row: the latest hello from any browser wins.
+    "
+CREATE TABLE extension_hellos (
+    id                INTEGER PRIMARY KEY CHECK (id = 1),
+    extension_version TEXT,
+    browser           TEXT,
+    protocol          INTEGER NOT NULL,
+    seen_at_ms        INTEGER NOT NULL
 );
 ",
 ];

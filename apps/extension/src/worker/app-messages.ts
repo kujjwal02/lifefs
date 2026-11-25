@@ -103,6 +103,8 @@ function onWelcome(context: WorkerContext, message: Extract<AppMessage, { type: 
   if (message.settings) void chrome.storage.local.set({ [SETTINGS_KEY]: message.settings });
   serially(() => noteFolderVersion(message.folder_version));
   serially(() => resendUnacked(context));
+  // A check-in opens the port with no work; it closes once the host has the hello.
+  serially(() => closeIfIdle(context));
   context.native.send({ type: "get_appearance" });
   // A restarted app has no health for the calls; each tab resends its own.
   context.tabs.tellAll({ type: "app_connected" });
