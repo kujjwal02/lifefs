@@ -4864,6 +4864,314 @@
         ]
       }
     },
+    "/settings": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "The settings the desktop Settings shows for notes, storage and the owner.",
+        "operationId": "get_owner_settings",
+        "responses": {
+          "200": {
+            "description": "The owner's settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerSettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["settings"],
+        "summary": "Changes one setting. Each change is one revision-checked write.",
+        "operationId": "change_owner_setting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The owner's settings after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerSettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The settings changed while saving, or the Drive copy switch has no account that keeps recordings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not a known change, or the value does not validate; the message names the field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/settings/api-keys": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "Whether each API key is set. Never the value.",
+        "operationId": "get_api_keys",
+        "responses": {
+          "200": {
+            "description": "Each key's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeysView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/settings/api-keys/{api_key}": {
+      "put": {
+        "tags": ["settings"],
+        "summary": "Stores a key, sealed with the server's secrets key. Replaces a stored one.",
+        "operationId": "set_api_key",
+        "parameters": [
+          {
+            "name": "api_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["transcription_api_key", "llm_api_key"]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Each key's state after the write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeysView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a known key name, or the key is blank, over 4096 bytes, or has whitespace inside",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["settings"],
+        "summary": "Deletes a stored key. Clearing a key that is not set succeeds.",
+        "operationId": "clear_api_key",
+        "parameters": [
+          {
+            "name": "api_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["transcription_api_key", "llm_api_key"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each key's state after the delete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeysView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The settings changed while deleting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a known key name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/settings/notes": {
       "get": {
         "tags": ["settings"],
@@ -5548,6 +5856,38 @@
             "description": "A sentence a client can show as is."
           }
         }
+      },
+      "ApiKeyEntry": {
+        "type": "object",
+        "description": "The key as typed or pasted. Surrounding whitespace is dropped.",
+        "required": ["value"],
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApiKeyState": {
+        "type": "string",
+        "enum": ["set", "not_set", "unreadable"]
+      },
+      "ApiKeysView": {
+        "type": "object",
+        "required": ["transcription_api_key", "llm_api_key"],
+        "properties": {
+          "llm_api_key": {
+            "$ref": "#/components/schemas/ApiKeyState"
+          },
+          "transcription_api_key": {
+            "$ref": "#/components/schemas/ApiKeyState"
+          }
+        }
+      },
+      "ArchiveAccount": {
+        "type": "string",
+        "description": "Whether an account keeps recordings in its Drive. `media.archive_enabled` needs one.",
+        "enum": ["chosen", "not_chosen"]
       },
       "AskEvent": {
         "oneOf": [
@@ -6599,6 +6939,11 @@
         ],
         "description": "Whether the caller holds the stage."
       },
+      "ClaudeCodeModel": {
+        "type": "string",
+        "description": "The Claude Code model aliases. Each follows the newest model of its family.",
+        "enum": ["opus", "sonnet", "haiku"]
+      },
       "CommitmentStrengthView": {
         "type": "string",
         "enum": ["committed", "hedged", "aspirational"]
@@ -7402,6 +7747,104 @@
           }
         }
       },
+      "LlmChoice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Notes carry only the transcript.",
+            "required": ["provider"],
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": ["off"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["provider"],
+            "properties": {
+              "model": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ClaudeCodeModel",
+                    "description": "Absent: `sonnet`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "enum": ["claude-code"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["provider"],
+            "properties": {
+              "model": {
+                "type": ["string", "null"],
+                "description": "Absent: the provider's default."
+              },
+              "provider": {
+                "type": "string",
+                "enum": ["anthropic"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["base_url", "model", "provider"],
+            "properties": {
+              "base_url": {
+                "type": "string",
+                "description": "An https URL, or http on localhost."
+              },
+              "model": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string",
+                "enum": ["openai-compatible"]
+              }
+            }
+          }
+        ],
+        "description": "The model that writes notes, one shape per provider."
+      },
+      "LlmProviderName": {
+        "type": "string",
+        "description": "The provider that writes notes, as `llm.provider` names it.",
+        "enum": ["claude-code", "anthropic", "openai-compatible"]
+      },
+      "LlmView": {
+        "type": "object",
+        "description": "The model that writes notes, as stored.",
+        "properties": {
+          "base_url": {
+            "type": ["string", "null"],
+            "description": "`openai-compatible` only."
+          },
+          "model": {
+            "type": ["string", "null"],
+            "description": "The provider's default when absent. For `claude-code` one of `opus`, `sonnet`, `haiku`;\nanother stored name makes the notes step say \"Needs you\"."
+          },
+          "provider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LlmProviderName",
+                "description": "Absent: notes carry only the transcript."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "LocalFilesView": {
         "oneOf": [
           {
@@ -8106,6 +8549,34 @@
           }
         }
       },
+      "OwnerSettingsView": {
+        "type": "object",
+        "required": ["llm", "media_archive_enabled", "media_purge_enabled", "archive_account"],
+        "properties": {
+          "archive_account": {
+            "$ref": "#/components/schemas/ArchiveAccount"
+          },
+          "llm": {
+            "$ref": "#/components/schemas/LlmView"
+          },
+          "media_archive_enabled": {
+            "type": "boolean",
+            "description": "Copies finished call media to the Drive of the account that keeps recordings."
+          },
+          "media_purge_enabled": {
+            "type": "boolean",
+            "description": "Lets the Mac delete a call's local media after its retention, once Drive holds a copy."
+          },
+          "my_name": {
+            "type": ["string", "null"],
+            "description": "The name that replaces the owner's speaker label in notes."
+          },
+          "time_zone": {
+            "type": ["string", "null"],
+            "description": "The IANA zone for note names and shown times. Absent: Asia/Kolkata."
+          }
+        }
+      },
       "PersonView": {
         "type": "object",
         "required": ["id", "display_name", "voice", "meeting_count"],
@@ -8438,6 +8909,80 @@
           }
         ],
         "description": "The server's log lines of the last 30 min, by where the server keeps its log."
+      },
+      "SettingChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Moving to another provider or base URL deletes the stored `llm_api_key`.",
+            "required": ["value", "field"],
+            "properties": {
+              "field": {
+                "type": "string",
+                "enum": ["llm"]
+              },
+              "value": {
+                "$ref": "#/components/schemas/LlmChoice",
+                "description": "Moving to another provider or base URL deletes the stored `llm_api_key`."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["value", "field"],
+            "properties": {
+              "field": {
+                "type": "string",
+                "enum": ["my_name"]
+              },
+              "value": {
+                "type": ["string", "null"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["value", "field"],
+            "properties": {
+              "field": {
+                "type": "string",
+                "enum": ["time_zone"]
+              },
+              "value": {
+                "type": ["string", "null"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Turning it on needs an account that keeps recordings.",
+            "required": ["value", "field"],
+            "properties": {
+              "field": {
+                "type": "string",
+                "enum": ["media_archive_enabled"]
+              },
+              "value": {
+                "type": "boolean",
+                "description": "Turning it on needs an account that keeps recordings."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["value", "field"],
+            "properties": {
+              "field": {
+                "type": "string",
+                "enum": ["media_purge_enabled"]
+              },
+              "value": {
+                "type": "boolean"
+              }
+            }
+          }
+        ],
+        "description": "One setting to change. `null` clears `my_name` and `time_zone`."
       },
       "SourceConnectionView": {
         "type": "object",

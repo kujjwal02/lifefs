@@ -54,6 +54,7 @@ impl ApiKeyName {
 #[derive(Debug, Clone, Copy, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct ApiKeyPath {
+    #[param(inline)]
     pub api_key: ApiKeyName,
 }
 

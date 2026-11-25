@@ -952,6 +952,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The settings the desktop Settings shows for notes, storage and the owner. */
+        get: operations["get_owner_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Changes one setting. Each change is one revision-checked write. */
+        patch: operations["change_owner_setting"];
+        trace?: never;
+    };
+    "/settings/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether each API key is set. Never the value. */
+        get: operations["get_api_keys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/api-keys/{api_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Stores a key, sealed with the server's secrets key. Replaces a stored one. */
+        put: operations["set_api_key"];
+        post?: never;
+        /** Deletes a stored key. Clearing a key that is not set succeeds. */
+        delete: operations["clear_api_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/notes": {
         parameters: {
             query?: never;
@@ -1101,6 +1154,21 @@ export interface components {
             /** @description A sentence a client can show as is. */
             message: string;
         };
+        /** @description The key as typed or pasted. Surrounding whitespace is dropped. */
+        ApiKeyEntry: {
+            value: string;
+        };
+        /** @enum {string} */
+        ApiKeyState: "set" | "not_set" | "unreadable";
+        ApiKeysView: {
+            llm_api_key: components["schemas"]["ApiKeyState"];
+            transcription_api_key: components["schemas"]["ApiKeyState"];
+        };
+        /**
+         * @description Whether an account keeps recordings in its Drive. `media.archive_enabled` needs one.
+         * @enum {string}
+         */
+        ArchiveAccount: "chosen" | "not_chosen";
         /** @description One SSE event of a turn. The SSE event name is [`AskEvent::name`]; the data is this as JSON. */
         AskEvent: {
             text: string;
@@ -1502,6 +1570,11 @@ export interface components {
             /** @enum {string} */
             claim: "band_closed";
         };
+        /**
+         * @description The Claude Code model aliases. Each follows the newest model of its family.
+         * @enum {string}
+         */
+        ClaudeCodeModel: "opus" | "sonnet" | "haiku";
         /** @enum {string} */
         CommitmentStrengthView: "committed" | "hedged" | "aspirational";
         /** @description What the owner said they would do. */
@@ -1822,6 +1895,42 @@ export interface components {
             meetings: components["schemas"]["JourneyMeetingView"][];
             observed: components["schemas"]["JourneySourceView"][];
         };
+        /** @description The model that writes notes, one shape per provider. */
+        LlmChoice: {
+            /** @enum {string} */
+            provider: "off";
+        } | {
+            model?: components["schemas"]["ClaudeCodeModel"] | null;
+            /** @enum {string} */
+            provider: "claude-code";
+        } | {
+            /** @description Absent: the provider's default. */
+            model?: string | null;
+            /** @enum {string} */
+            provider: "anthropic";
+        } | {
+            /** @description An https URL, or http on localhost. */
+            base_url: string;
+            model: string;
+            /** @enum {string} */
+            provider: "openai-compatible";
+        };
+        /**
+         * @description The provider that writes notes, as `llm.provider` names it.
+         * @enum {string}
+         */
+        LlmProviderName: "claude-code" | "anthropic" | "openai-compatible";
+        /** @description The model that writes notes, as stored. */
+        LlmView: {
+            /** @description `openai-compatible` only. */
+            base_url?: string | null;
+            /**
+             * @description The provider's default when absent. For `claude-code` one of `opus`, `sonnet`, `haiku`;
+             *     another stored name makes the notes step say "Needs you".
+             */
+            model?: string | null;
+            provider?: components["schemas"]["LlmProviderName"] | null;
+        };
         /** @description Whether the call's media files are on the Mac. */
         LocalFilesView: {
             /** @enum {string} */
@@ -2107,6 +2216,18 @@ export interface components {
             meeting_id: string;
             notes: components["schemas"]["OwnerNotesState"];
         };
+        OwnerSettingsView: {
+            archive_account: components["schemas"]["ArchiveAccount"];
+            llm: components["schemas"]["LlmView"];
+            /** @description Copies finished call media to the Drive of the account that keeps recordings. */
+            media_archive_enabled: boolean;
+            /** @description Lets the Mac delete a call's local media after its retention, once Drive holds a copy. */
+            media_purge_enabled: boolean;
+            /** @description The name that replaces the owner's speaker label in notes. */
+            my_name?: string | null;
+            /** @description The IANA zone for note names and shown times. Absent: Asia/Kolkata. */
+            time_zone?: string | null;
+        };
         PersonView: {
             display_name: string;
             /** Format: uuid */
@@ -2254,6 +2375,30 @@ export interface components {
         } | {
             /** @enum {string} */
             kept: "unreadable";
+        };
+        /** @description One setting to change. `null` clears `my_name` and `time_zone`. */
+        SettingChange: {
+            /** @enum {string} */
+            field: "llm";
+            /** @description Moving to another provider or base URL deletes the stored `llm_api_key`. */
+            value: components["schemas"]["LlmChoice"];
+        } | {
+            /** @enum {string} */
+            field: "my_name";
+            value: string | null;
+        } | {
+            /** @enum {string} */
+            field: "time_zone";
+            value: string | null;
+        } | {
+            /** @enum {string} */
+            field: "media_archive_enabled";
+            /** @description Turning it on needs an account that keeps recordings. */
+            value: boolean;
+        } | {
+            /** @enum {string} */
+            field: "media_purge_enabled";
+            value: boolean;
         };
         SourceConnectionView: {
             /** @description The account, such as a calendar's email; empty for a source with one connection. */
@@ -6281,6 +6426,253 @@ export interface operations {
             };
             /** @description The database cannot be reached */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_owner_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The owner's settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerSettingsView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_owner_setting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingChange"];
+            };
+        };
+        responses: {
+            /** @description The owner's settings after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerSettingsView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The settings changed while saving, or the Drive copy switch has no account that keeps recordings */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The body is not a known change, or the value does not validate; the message names the field */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_api_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each key's state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeysView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_api_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                api_key: "transcription_api_key" | "llm_api_key";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiKeyEntry"];
+            };
+        };
+        responses: {
+            /** @description Each key's state after the write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeysView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not a known key name, or the key is blank, over 4096 bytes, or has whitespace inside */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    clear_api_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                api_key: "transcription_api_key" | "llm_api_key";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each key's state after the delete */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeysView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The settings changed while deleting */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not a known key name */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
