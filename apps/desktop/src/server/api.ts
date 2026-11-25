@@ -12,6 +12,7 @@ import type {
 import type {
   AgentHealth,
   DriveConnection,
+  DriveStreamAccess,
   KeptRecording,
   LiveCall,
   NotesSettings,
@@ -35,6 +36,7 @@ export interface ServerOperations {
   };
   readonly agentHealth: { readonly params: null; readonly output: AgentHealth };
   readonly driveConnection: { readonly params: null; readonly output: DriveConnection };
+  readonly driveStreamAccess: { readonly params: null; readonly output: DriveStreamAccess };
   /** The calls due for purge whose files this Mac kept, oldest first. */
   readonly keptRecordings: { readonly params: null; readonly output: KeptRecording[] };
   /** Live and recent calls, the live ones first. */

@@ -21,8 +21,11 @@ use url::Url;
 use crate::oauth::OAuthClient;
 
 const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
-/// Only the files lifefs made: the call media archive. Drive holds nothing else lifefs reads.
+/// Only the files lifefs made: the call media archive.
 const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
+/// Read access to all of Drive, so the app can play recordings another app uploaded, such as
+/// meeting-capture's. `drive.file` cannot see files lifefs did not make.
+const DRIVE_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
 const IDENTITY_SCOPES: [&str; 2] = ["openid", "email"];
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
@@ -45,12 +48,24 @@ impl std::fmt::Debug for SignedIn {
 pub enum GoogleGrant {
     /// Read the calendar's events.
     Calendar,
-    /// Read and write the files lifefs made in Drive: the call media archive.
+    /// Read and write the files lifefs made in Drive (the call media archive), and read the rest
+    /// of Drive to play recordings stored there.
     Drive,
 }
 
 impl GoogleGrant {
-    const fn scope(self) -> &'static str {
+    /// Every scope the sign-in asks for, beside the identity scopes.
+    const fn scopes(self) -> &'static [&'static str] {
+        match self {
+            Self::Calendar => &[CALENDAR_SCOPE],
+            Self::Drive => &[DRIVE_FILE_SCOPE, DRIVE_READONLY_SCOPE],
+        }
+    }
+
+    /// The scope without which the sign-in fails. The owner may untick the others: without
+    /// `drive.readonly` the archive still works, and only playback from Drive asks for a new
+    /// sign-in.
+    const fn required_scope(self) -> &'static str {
         match self {
             Self::Calendar => CALENDAR_SCOPE,
             Self::Drive => DRIVE_FILE_SCOPE,
@@ -112,7 +127,10 @@ pub async fn sign_in(
     let oauth = client.oauth.clone().set_redirect_uri(redirect_url);
 
     let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
-    let scopes = std::iter::once(grant.scope())
+    let scopes = grant
+        .scopes()
+        .iter()
+        .copied()
         .chain(IDENTITY_SCOPES)
         .map(|scope| Scope::new(scope.to_owned()));
     let (auth_url, state) = oauth
@@ -133,9 +151,11 @@ pub async fn sign_in(
         .await
         .map_err(|error| SignInError::TokenRequest(error.to_string()))?;
     // Google's consent screen lets the user untick the box and still sign in.
-    let is_granted = token
-        .scopes()
-        .is_some_and(|scopes| scopes.iter().any(|scope| scope.as_str() == grant.scope()));
+    let is_granted = token.scopes().is_some_and(|scopes| {
+        scopes
+            .iter()
+            .any(|scope| scope.as_str() == grant.required_scope())
+    });
     if !is_granted {
         return Err(SignInError::NotGranted(grant));
     }

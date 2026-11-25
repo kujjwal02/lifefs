@@ -1,14 +1,15 @@
-// Where call recordings go after a call: how long they stay on this Mac (decision 84), whether
-// the server can copy them to Google Drive (decision 77), and the calls the last removal check
-// kept here, with why and a way to check again (decision 79).
-import { Badge, type BadgeTone, Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
+// Where call recordings go after a call: how long they stay on this Mac (decision 84), the
+// Google Drive rows, and the calls the last removal check kept here, with why and a way to check
+// again (decision 79).
+import { Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { istStamp } from "../format";
 import { keptReasonText } from "../media-kept";
 import { failureMessage } from "../server/api";
-import { useDriveConnection, useKeptRecordings, useRetryPurge } from "../server/queries";
-import type { AuthProblem, DriveConnection, KeptRecording } from "../server/schema";
+import { useKeptRecordings, useRetryPurge } from "../server/queries";
+import type { KeptRecording } from "../server/schema";
+import { DriveRow, DriveStreamRow } from "./drive-rows";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { SettingError, SettingList, SettingRow } from "./rows";
 
@@ -84,89 +85,6 @@ function RetentionRowInApp() {
           <RetentionControl preferences={preferences.data} />
         )
       }
-    />
-  );
-}
-
-function driveProblemText(problem: AuthProblem): string {
-  switch (problem) {
-    case "not_signed_in":
-      return "No Google account is signed in on the server.";
-    case "revoked":
-      return "Google access for lifefs was removed.";
-    case "missing_scope":
-      return "The Google sign-in does not allow Drive.";
-    case "client_refused":
-      return "Google refused the server's sign-in client.";
-  }
-}
-
-/** No lifefs screen or command signs in with the Drive scope yet. */
-const reconnectText = "No lifefs screen or command can sign in to Drive again yet.";
-
-function driveView(reply: DriveConnection): {
-  readonly tone: BadgeTone;
-  readonly word: string;
-  readonly text: ReactNode;
-} {
-  if (reply.drive === "not_checked") {
-    return {
-      tone: "neutral",
-      word: "Not checked",
-      text: "lifefs checks Google Drive when it first copies a call.",
-    };
-  }
-  const account = reply.account ?? null;
-  const who = account === null ? "" : `${account} · `;
-  const { connection } = reply;
-  switch (connection.state) {
-    case "healthy":
-      return { tone: "success", word: "Connected", text: `${who}Calls are copied after they end.` };
-    case "needs_auth":
-      return {
-        tone: "warning",
-        word: "Sign in needed",
-        text: (
-          <>
-            {who}
-            {driveProblemText(connection.problem)} {reconnectText}
-          </>
-        ),
-      };
-    case "degraded":
-      return {
-        tone: "warning",
-        word: "Degraded",
-        text: `${who}Copies to Drive failed ${String(connection.failures)} times since ${istStamp(connection.since)}. lifefs tries again on its own.`,
-      };
-    case "paused":
-      return { tone: "neutral", word: "Paused", text: `${who}Copies to Drive are paused.` };
-  }
-}
-
-function DriveRow() {
-  const drive = useDriveConnection();
-  if (drive.data === undefined) {
-    return (
-      <SettingRow
-        title="Google Drive"
-        subtitle={
-          drive.isError ? (
-            <span className="whitespace-normal">{failureMessage(drive.error)}</span>
-          ) : (
-            <Skeleton className="mt-1 h-3 w-48" />
-          )
-        }
-      />
-    );
-  }
-  const view = driveView(drive.data);
-  return (
-    <SettingRow
-      title="Google Drive"
-      // The row truncates subtitles; how to reconnect has to stay whole.
-      subtitle={<span className="whitespace-normal">{view.text}</span>}
-      control={<Badge tone={view.tone}>{view.word}</Badge>}
     />
   );
 }
@@ -254,6 +172,7 @@ export function RecordingsRows() {
       <SettingList label="Call recordings">
         <RetentionRow />
         <DriveRow />
+        <DriveStreamRow />
       </SettingList>
       {kept.data !== undefined && keptCount > 0 ? <KeptList kept={kept.data} /> : null}
       {isCleared ? (
