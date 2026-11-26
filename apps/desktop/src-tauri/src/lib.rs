@@ -21,6 +21,7 @@ mod google_links;
 pub mod host_mode;
 mod huddle;
 mod job_host;
+mod job_retry;
 mod job_watch;
 mod jobs;
 mod live_calls;
@@ -307,6 +308,7 @@ fn setup(
     notifications::reminders::start(&handle);
     tauri::async_runtime::spawn(server_watch::run(handle.clone()));
     tauri::async_runtime::spawn(live_calls::run(handle.clone()));
+    call_stop::owed_stops::start(&handle);
     start_drainer(&handle);
     jobs::start(&handle);
     permission_rows::start(&handle);

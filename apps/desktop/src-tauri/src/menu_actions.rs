@@ -5,10 +5,10 @@
 use tauri::AppHandle;
 use tracing::{Instrument as _, Span};
 
+use crate::tray;
 use crate::tray::model::TrayAction;
-use crate::tray::{self, Rebuild};
 use crate::windows::{self, MainTarget, SettingsPane};
-use crate::{call_stop, pause_menu, server_watch, updater, uploads};
+use crate::{call_stop, job_retry, pause_menu, server_watch, updater, uploads};
 
 /// Runs `action`. Server and outbox work goes to the async runtime: this runs on the main thread,
 /// which a menu rebuild waits for.
@@ -16,14 +16,12 @@ pub fn run(app: &AppHandle, action: TrayAction) {
     let span = span_of(&action);
     let _entered = span.enter();
     match action {
-        TrayAction::StopCall(target) => spawn(app, span.clone(), move |app| async move {
-            if call_stop::stop(&app, &target).await == call_stop::Stopped::Ended {
-                tray::update(&app, Rebuild::WhenChanged, |state| {
-                    state.mark_stopped(target.call_id.clone());
-                });
-            }
-            server_watch::refresh(&app).await;
-        }),
+        TrayAction::StopCall { target, title } => {
+            spawn(app, span.clone(), move |app| async move {
+                call_stop::stop(&app, &target, title).await;
+                server_watch::refresh(&app).await;
+            });
+        }
         TrayAction::Reconnect => spawn(app, span.clone(), move |app| async move {
             server_watch::reconnect(&app).await;
         }),
@@ -35,6 +33,9 @@ pub fn run(app: &AppHandle, action: TrayAction) {
                 );
             }
             server_watch::refresh(&app).await;
+        }),
+        TrayAction::RetryFailedJobs => spawn(app, span.clone(), move |app| async move {
+            job_retry::retry_failed(&app).await;
         }),
         TrayAction::OpenMain => windows::open_main(app, MainTarget::Today),
         TrayAction::OpenMeeting(meeting_id) => windows::open_main(
@@ -76,9 +77,10 @@ where
 )]
 fn span_of(action: &TrayAction) -> Span {
     match action {
-        TrayAction::StopCall(_) => tracing::info_span!("tray.stop_call"),
+        TrayAction::StopCall { .. } => tracing::info_span!("tray.stop_call"),
         TrayAction::Reconnect => tracing::info_span!("tray.reconnect"),
         TrayAction::RetryUploads => tracing::info_span!("tray.retry_uploads"),
+        TrayAction::RetryFailedJobs => tracing::info_span!("tray.retry_failed_jobs"),
         TrayAction::OpenMain => tracing::info_span!("tray.open_main"),
         TrayAction::OpenMeeting(_) => tracing::info_span!("tray.open_meeting"),
         TrayAction::OpenNotesFolder => tracing::info_span!("tray.open_notes_folder"),
