@@ -181,11 +181,11 @@ that already has accounts keeps them as they are.
 - `lifefs secrets set google.client_id` runs in its own process, so a running server keeps its
   cached Drive access tokens until they expire, up to an hour. A waiting sign-in on the old client
   cannot store its token. Restart the server to drop the cached tokens at once.
-- lifefs knows meeting-capture shares a grant only from the import, `--import-account` and the
-  migration. An account meeting-capture signed in to later, on the same client, is not recorded,
-  and a client change or Remove revokes its grant. The migration recorded every token stored
-  before it as shared, including some a lifefs sign-in stored, so those grants stay at Google on
-  a client change until the owner revokes them at `myaccount.google.com/connections`.
+- lifefs runs independently of meeting-capture. It protects only the grants the import,
+  `--import-account` and the migration recorded, and never tracks a later meeting-capture
+  sign-in. The migration recorded every token stored before it as shared, including some a
+  lifefs sign-in stored, so those grants stay at Google on a client change until the owner
+  revokes them at `myaccount.google.com/connections`.
 - The loopback listener runs on the server's host. A sign-in from the app works only when the
   server runs on the same Mac as the browser.
 - A meeting-capture import stores meeting-capture's own refresh tokens, on the same OAuth client.
