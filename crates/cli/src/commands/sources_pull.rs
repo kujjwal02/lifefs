@@ -8,8 +8,8 @@ use std::process::ExitCode;
 use jiff::Timestamp;
 use lifefs_core::{ClosedSet as _, SourceConnectionEvent};
 use lifefs_google_accounts::GrantLookup;
+use lifefs_google_oauth::scopes::CALENDAR_EVENTS_READONLY;
 use lifefs_source_google_calendar::GoogleCalendar;
-use lifefs_source_google_calendar::scopes::CALENDAR_EVENTS_READONLY;
 use lifefs_source_sdk::Source as _;
 use lifefs_source_sdk::{ConnectionKey, PullReport, WriteCounts, pull_once, record};
 

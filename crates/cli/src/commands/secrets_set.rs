@@ -4,11 +4,11 @@
 use std::io::{IsTerminal as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::Context as _;
-use lifefs_settings::{
-    ApiKey, SecretKey, SecretSlot, SecretValue, SettingsCommand, SettingsService,
-};
+use lifefs_google_accounts::{ClientChange, GoogleAccounts, RevokeOutcome};
+use lifefs_settings::{ApiKey, SecretKey, SecretSlot, SecretValue, SettingsService};
 use lifefs_store::Store;
 
 use crate::registry::{Context, RunCommand};
@@ -32,7 +32,8 @@ pub(crate) struct SecretsSet {
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 enum CredentialName {
     /// The "Desktop app" OAuth client id, into settings `google.client_id`. A new id drops the
-    /// stored client secret and every Google refresh token, so set it first.
+    /// stored client secret and every Google refresh token, then revokes the tokens at Google, so
+    /// set it first.
     #[value(name = "google.client_id")]
     GoogleClientId,
     /// The OAuth client secret, sealed into the secrets table as `google_client_secret`.
@@ -50,12 +51,23 @@ impl RunCommand for SecretsSet {
         let mut out = std::io::stdout().lock();
         match self.name {
             CredentialName::GoogleClientId => {
-                settings
-                    .execute(SettingsCommand::ChangeGoogleClient {
-                        client_id: Some(value.expose().to_owned()),
-                    })
+                let accounts = GoogleAccounts::new(context.store().await?, Arc::new(settings));
+                let change = accounts
+                    .set_oauth_client_id(value.expose().to_owned())
                     .await?;
                 writeln!(out, "stored google.client_id in settings")?;
+                match change {
+                    ClientChange::SameClient => {}
+                    ClientChange::NewClient {
+                        revoke,
+                        dropped_token_count,
+                    } => writeln!(
+                        out,
+                        "dropped {dropped_token_count} Google refresh tokens of the old client; \
+                         revoke at Google: {}",
+                        revoke_words(revoke)
+                    )?,
+                }
             }
             CredentialName::GoogleClientSecret => {
                 let outcome = settings
@@ -71,6 +83,20 @@ impl RunCommand for SecretsSet {
             }
         }
         Ok(ExitCode::SUCCESS)
+    }
+}
+
+const fn revoke_words(outcome: RevokeOutcome) -> &'static str {
+    match outcome {
+        RevokeOutcome::NoToken => "no token was stored",
+        RevokeOutcome::AlreadyInvalid => "Google no longer knew them",
+        RevokeOutcome::ClientNotSet => {
+            "not asked, no old client secret was stored; revoke at myaccount.google.com/connections"
+        }
+        RevokeOutcome::GoogleFailed => {
+            "Google failed or could not be reached; revoke at myaccount.google.com/connections"
+        }
+        RevokeOutcome::Revoked => "revoked",
     }
 }
 

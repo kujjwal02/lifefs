@@ -1,36 +1,11 @@
 # Google Calendar source
 
-`crates/sources/google-calendar` (package `lifefs-source-google-calendar`) signs Google accounts
-in, stores their calendar events as observations, and matches a call to its event. Matching reads
-the store only, never Google (decision 13).
+`crates/sources/google-calendar` (package `lifefs-source-google-calendar`) stores the calendar
+events of signed-in Google accounts as observations, and matches a call to its event. Matching
+reads the store only, never Google (decision 13). The OAuth client, the scopes and the sign-in
+live in [Google OAuth](/google-oauth).
 
 <ArchitectureView viewId="source-google-calendar" />
-
-## Sign-in
-
-The OAuth client is a Google Cloud "Desktop app" client. Its id is the setting
-`google.client_id`. Its secret is the sealed secret `google_client_secret`. The app stores both
-through `PUT /google/oauth-client`. `lifefs secrets set` stores them too, from stdin only.
-
-This crate holds the one Google sign-in. Calendar, Drive playback and the recordings keeper all
-use it. [Google accounts](/google-accounts) decides which uses a sign-in asks for and stores the
-result.
-
-`start_sign_in` binds a listener on `127.0.0.1` on a free port and makes the consent URL.
-`PendingSignIn::finish` waits up to 5 minutes for the redirect, trades the code for tokens and
-reads the account's email. A redirect with the wrong state gets 404 and the wait goes on. The
-server runs the two apart, so the app gets the URL at once. `sign_in` runs both for the CLI.
-
-A `SignInRequest` names the scope groups to ask (`Calendar`, `Drive`) and an optional login hint.
-The sign-in asks those scopes plus `openid` and `email`, with `include_granted_scopes=true`. The
-new refresh token thus holds every scope the account granted this client. With a hint the URL
-sends `prompt=consent`, else `prompt=select_account consent`. A grant without some asked scope
-still signs in: the owner may untick a box, and the use then needs a sign-in.
-
-`OAuthClient::revoke` revokes a refresh token at Google when the owner removes an account. Google
-ends the whole grant of that account and client.
-
-The consent screen must be "In production". In "Testing", Google ends refresh tokens after 7 days.
 
 ## Events as observations
 

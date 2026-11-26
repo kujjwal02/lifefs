@@ -1,8 +1,8 @@
 //! Revoking deleted refresh tokens at Google, after the delete commits: a token is gone from
 //! lifefs whatever Google answers, and a failed revoke is reported so the owner can finish it.
 
+use lifefs_google_oauth::{OAuthClient, Revocation, RevokeError};
 use lifefs_settings::SecretValue;
-use lifefs_source_google_calendar::{Revocation, RevokeError};
 use lifefs_store::google_accounts::SealedGoogleToken;
 
 use crate::AccountsError;
@@ -36,13 +36,29 @@ impl GoogleAccounts {
         &self,
         tokens: &[SealedGoogleToken],
     ) -> Result<RevokeOutcome, AccountsError> {
+        self.revoke_tokens_with(None, tokens).await
+    }
+
+    /// As [`Self::revoke_tokens`], with `issuer`, the client the tokens were issued to, when
+    /// the caller read it before a write that dropped it. Absent: the stored client.
+    ///
+    /// # Errors
+    /// As [`Self::revoke_tokens`].
+    pub(crate) async fn revoke_tokens_with(
+        &self,
+        issuer: Option<OAuthClient>,
+        tokens: &[SealedGoogleToken],
+    ) -> Result<RevokeOutcome, AccountsError> {
         if tokens.is_empty() {
             return Ok(RevokeOutcome::NoToken);
         }
-        let client = match self.oauth_client().await {
-            Ok(client) => client,
-            Err(AccountsError::ClientNotSet) => return Ok(RevokeOutcome::ClientNotSet),
-            Err(error) => return Err(error),
+        let client = match issuer {
+            Some(client) => client,
+            None => match self.oauth_client().await {
+                Ok(client) => client,
+                Err(AccountsError::ClientNotSet) => return Ok(RevokeOutcome::ClientNotSet),
+                Err(error) => return Err(error),
+            },
         };
         let opened = tokens
             .iter()

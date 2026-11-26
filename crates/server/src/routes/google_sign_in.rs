@@ -11,8 +11,8 @@ use lifefs_core::GoogleUse;
 use lifefs_google_accounts::sign_in_flow::{RefusalReason, SignInState};
 use lifefs_google_accounts::uses::grant_of;
 use lifefs_google_accounts::{ClientChange, OAuthClientState};
+use lifefs_google_oauth::SignInRequest;
 use lifefs_settings::SecretValue;
-use lifefs_source_google_calendar::SignInRequest;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -129,7 +129,7 @@ pub async fn put_oauth_client(
         .map_err(accounts_failure)?;
     Ok(Json(match change {
         ClientChange::SameClient => OAuthClientChangeView::SameClient,
-        ClientChange::NewClient { revoke } => {
+        ClientChange::NewClient { revoke, .. } => {
             // Every token is gone: a waiting sign-in on the old client and every cached Drive
             // access token stop too.
             app.sign_ins.stop();

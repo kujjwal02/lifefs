@@ -1,7 +1,7 @@
 //! The lifecycle of one sign-in the app starts: waiting for Google's redirect, then signed in,
 //! refused or expired. One enum and a pure [`step`].
 
-use lifefs_source_google_calendar::SignInError;
+use lifefs_google_oauth::SignInError;
 
 /// Why a sign-in ended without an account. No variant carries Google's text, a code or a token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,7 +151,7 @@ pub(crate) fn step(state: &SignInState, event: SignInEvent) -> Result<SignInStat
     Ok(next)
 }
 
-/// The event a failed [`lifefs_source_google_calendar::PendingSignIn::finish`] gives.
+/// The event a failed [`lifefs_google_oauth::PendingSignIn::finish`] gives.
 #[must_use]
 pub(crate) fn failure_event(error: &SignInError) -> SignInEvent {
     let reason = match error {

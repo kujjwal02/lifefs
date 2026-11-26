@@ -14,10 +14,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lifefs_core::{AuthProblem, GoogleEmail};
 use lifefs_google_accounts::{AccountsError, GoogleAccounts, GrantLookup};
+use lifefs_google_oauth::scopes::{DRIVE_FILE, DRIVE_READONLY};
+use lifefs_google_oauth::{NarrowedAccessToken, OAuthClient};
 use lifefs_media_archive::{AccessTokenSource, DriveError, DriveReader, TokenRenewal};
 use lifefs_settings::SecretValue;
-use lifefs_source_google_calendar::scopes::{DRIVE_FILE, DRIVE_READONLY};
-use lifefs_source_google_calendar::{NarrowedAccessToken, OAuthClient};
 use lifefs_source_sdk::SourceError;
 
 use crate::api_error::{ApiError, ErrorCode};

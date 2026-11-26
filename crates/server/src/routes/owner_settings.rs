@@ -30,27 +30,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         ))
 }
 
-/// The provider that writes notes, as `llm.provider` stores it. A settings import can store
-/// `anthropic` or `openai-compatible`; the routes here cannot choose them.
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum LlmProviderName {
-    /// A signed-in Claude Code. The only provider with a runner today.
-    ClaudeCode,
-    /// Imported from mc. No runner: notes fail with "Needs you" until Claude Code is chosen.
-    Anthropic,
-    /// Imported from mc. No runner: notes fail with "Needs you" until Claude Code is chosen.
-    OpenaiCompatible,
-}
-
-const fn provider_name(provider: LlmProvider) -> LlmProviderName {
-    match provider {
-        LlmProvider::ClaudeCode => LlmProviderName::ClaudeCode,
-        LlmProvider::Anthropic => LlmProviderName::Anthropic,
-        LlmProvider::OpenaiCompatible => LlmProviderName::OpenaiCompatible,
-    }
-}
-
 /// The Claude Code model aliases. Each follows the newest model of its family.
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema, strum::VariantNames)]
 #[serde(rename_all = "snake_case")]
@@ -75,7 +54,7 @@ impl ClaudeCodeModel {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LlmView {
     /// Absent: notes carry only the transcript.
-    pub provider: Option<LlmProviderName>,
+    pub provider: Option<LlmProvider>,
     /// The provider's default when absent. For `claude-code` one of `opus`, `sonnet`, `haiku`;
     /// another stored name makes the notes step say "Needs you".
     pub model: Option<String>,
@@ -151,7 +130,7 @@ fn closed_inputs() -> [ClosedInput; 3] {
 fn owner_view(settings: &Settings) -> OwnerSettingsView {
     OwnerSettingsView {
         llm: LlmView {
-            provider: settings.llm.provider.map(provider_name),
+            provider: settings.llm.provider,
             model: settings.llm.model.clone(),
             base_url: settings.llm.base_url.clone(),
         },

@@ -3,9 +3,9 @@
 
 use jiff::Timestamp;
 use lifefs_core::{DriveCopy, GoogleEmail, GoogleUse, UseSwitch};
+use lifefs_google_oauth::scopes::CALENDAR_EVENTS_READONLY;
+use lifefs_google_oauth::{GoogleGrant, SignedIn};
 use lifefs_settings::{SecretSlot, SecretValue};
-use lifefs_source_google_calendar::scopes::CALENDAR_EVENTS_READONLY;
-use lifefs_source_google_calendar::{GoogleGrant, SignedIn};
 use lifefs_store::google_accounts::{
     AccountArrival, AuthorizedConnection, MatchOrderWrite, SignInRecord, SignInWrite,
 };

@@ -46,6 +46,7 @@ crates/
   store/           Postgres access with sqlx, migrations, the jobs table
   embedded-postgres/ the desktop app's own Postgres 17 with pgvector, started by the server
   source-sdk/      the Source trait, Observation builder, cursor and backoff types
+  google-oauth/    the Google OAuth client, scopes, PKCE loopback sign-in and revoke; not a source
   sources/
     gmail/         Gmail API, history id cursor
     outlook/       Microsoft Graph mail and calendar, delta links

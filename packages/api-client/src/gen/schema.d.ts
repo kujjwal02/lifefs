@@ -1294,7 +1294,10 @@ export interface components {
             /** @description Zeroized when the request ends, so the key text does not stay in freed memory. */
             value: string;
         };
-        /** @enum {string} */
+        /**
+         * @description Whether a one-per-server secret is stored. Never carries the value.
+         * @enum {string}
+         */
         ApiKeyState: "set" | "not_set" | "unreadable";
         ApiKeysView: {
             transcription_api_key: components["schemas"]["ApiKeyState"];
@@ -2083,11 +2086,11 @@ export interface components {
             provider: "claude-code";
         };
         /**
-         * @description The provider that writes notes, as `llm.provider` stores it. A settings import can store
-         *     `anthropic` or `openai-compatible`; the routes here cannot choose them.
+         * @description The provider that writes notes, as `llm.provider` stores it. Claude Code is the only one with
+         *     a runner; a settings import can store the other two.
          * @enum {string}
          */
-        LlmProviderName: "claude-code" | "anthropic" | "openai-compatible";
+        LlmProviderName: "anthropic" | "openai-compatible" | "claude-code";
         /** @description The model that writes notes, as stored. */
         LlmView: {
             /** @description Set only by an imported `openai-compatible` provider. */

@@ -2,8 +2,8 @@
 //! Pure: no store, no Google request.
 
 use lifefs_core::{AuthProblem, GoogleUse, SourceConnection, UseSwitch};
-use lifefs_source_google_calendar::GoogleGrant;
-use lifefs_source_google_calendar::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
+use lifefs_google_oauth::GoogleGrant;
+use lifefs_google_oauth::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
 use lifefs_store::google_accounts::GoogleAccount;
 
 /// The scope the account that keeps recordings needs: the archive uploads with it.

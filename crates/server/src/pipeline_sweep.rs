@@ -10,10 +10,11 @@ use std::time::Duration;
 use jiff::Timestamp;
 use lifefs_core::{PullFault, SourceConnectionEvent};
 use lifefs_google_accounts::{GoogleAccounts, GrantLookup};
+use lifefs_google_oauth::OAuthClient;
+use lifefs_google_oauth::scopes::CALENDAR_EVENTS_READONLY;
 use lifefs_meetings::{MeetingPipeline, generate_title};
 use lifefs_settings::{SecretValue, SettingsService};
-use lifefs_source_google_calendar::scopes::CALENDAR_EVENTS_READONLY;
-use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
+use lifefs_source_google_calendar::GoogleCalendar;
 use lifefs_source_sdk::Source as _;
 use lifefs_source_sdk::{
     Backlog, ConnectionKey, PullReport, SourceRepository as _, pull_once, record,

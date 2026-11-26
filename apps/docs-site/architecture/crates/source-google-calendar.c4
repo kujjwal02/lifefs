@@ -2,19 +2,14 @@ model {
   extend lifefs {
     source-google-calendar = module 'source-google-calendar' {
       #crate
-      technology 'Rust, oauth2, axum'
-      description 'Google Calendar as a source, and the Google sign-in every use shares. Sign-in through the browser with PKCE and a loopback redirect served by axum; the caller seals the refresh token into the secrets table. Each account with Calendar on is one Source that lists its primary calendar from 30 days back to 7 days ahead and stores every event version as one observation. A refused refresh token is NeedsAuth. Matching is a pure function over stored events.'
-      summary 'Google sign-in, events, calendar match'
+      technology 'Rust, Calendar API v3'
+      description 'Google Calendar as a source. Each account with Calendar on is one Source that lists its primary calendar from 30 days back to 7 days ahead and stores every event version as one observation. A refused refresh token is NeedsAuth. Matching is a pure function over stored events.'
+      summary 'Events, calendar match'
       metadata { cargo 'lifefs-source-google-calendar' }
 
-      oauth = module 'OAuth' {
-        technology 'oauth2'
-        description 'The Desktop app OAuth client, sign-in with PKCE and a loopback redirect on 127.0.0.1, the refresh-token exchange and revoke. start_sign_in binds the listener and makes the consent URL with include_granted_scopes, so one refresh token holds every scope the account granted; PendingSignIn::finish waits up to 5 min for the redirect. sign_in runs both for the CLI. A SignInRequest names the scope groups (Calendar, Drive) and an optional login hint. invalid_grant gives NeedsAuth Revoked; a dropped network gives a Network fault. The scopes module names each Google scope once; a sign-in and an imported refresh token report the scopes Google granted. The pull narrows its access token to calendar.events.readonly.'
-        summary 'PKCE, loopback, refresh, revoke'
-      }
       events = module 'Event pull' {
         technology 'Calendar API v3'
-        description 'events.list with singleEvents and showDeleted, 250 per page, at most 20 pages. external_id is <account>/<event id>@<updated>, so an edit is a new observation; stream_key is <account>/<event id>.'
+        description 'The pull narrows its access token to calendar.events.readonly through google-oauth. events.list with singleEvents and showDeleted, 250 per page, at most 20 pages. external_id is <account>/<event id>@<updated>, so an edit is a new observation; stream_key is <account>/<event id>.'
         summary 'Event versions as observations'
       }
       matching = module 'Calendar match' {
@@ -27,8 +22,11 @@ model {
 
   lifefs.source-google-calendar -> lifefs.source-sdk 'implements Source'
   lifefs.source-google-calendar -> lifefs.core 'reads Platform, Transcript and ObservationId'
+  lifefs.source-google-calendar -> lifefs.google-oauth 'a token narrowed to calendar.events.readonly, the HTTP client'
+  lifefs.source-google-calendar.events -> lifefs.google-oauth.client 'narrowed_access_token per pull' { #runtime }
   // The CLI's outgoing edges to the source crates live here, beside the commands they serve.
-  lifefs.cli -> lifefs.source-google-calendar 'signs in, checks an imported token and pulls through'
+  lifefs.cli -> lifefs.source-google-calendar 'pulls through'
+  lifefs.cli -> lifefs.google-oauth 'signs in and checks an imported token through'
   lifefs.cli -> lifefs.source-sdk 'runs pull_once and lists connections through'
   lifefs.check -> lifefs.source-google-calendar 'clippy, cargo deny' { #runtime }
   lifefs.source-google-calendar.matching -> lifefs.source-google-calendar.events 'reads the observations of' { #runtime }
@@ -37,8 +35,8 @@ model {
 views {
   view source-google-calendar of lifefs.source-google-calendar {
     title 'Google Calendar source'
-    description 'Sign-in, the event pull and the pure calendar match.'
-    include *, lifefs.source-sdk, lifefs.core
+    description 'The event pull and the pure calendar match.'
+    include *, lifefs.source-sdk, lifefs.core, lifefs.google-oauth
     autoLayout LeftRight
   }
 }

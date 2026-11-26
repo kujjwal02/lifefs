@@ -21,10 +21,8 @@ use anyhow::Context as _;
 use lifefs_core::GoogleUse;
 use lifefs_google_accounts::uses::use_of;
 use lifefs_google_accounts::{AccountsError, GoogleAccounts};
-use lifefs_source_google_calendar::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
-use lifefs_source_google_calendar::{
-    GoogleGrant, OAuthClient, SignInRequest, SignedIn, account_of, sign_in,
-};
+use lifefs_google_oauth::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
+use lifefs_google_oauth::{GoogleGrant, OAuthClient, SignInRequest, SignedIn, account_of, sign_in};
 use lifefs_store::google_accounts::AccountArrival;
 
 use crate::commands::secrets_set::{read_stdin_value, settings_service};

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use jiff::Timestamp;
 use lifefs_core::GoogleUse;
-use lifefs_source_google_calendar::{SIGN_IN_TIMEOUT, SignInRequest, start_sign_in};
+use lifefs_google_oauth::{SIGN_IN_TIMEOUT, SignInRequest, start_sign_in};
 use tokio::sync::oneshot;
 use url::Url;
 use uuid::Uuid;

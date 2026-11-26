@@ -1,6 +1,6 @@
 # OAuth scopes
 
-Every Google scope lifefs asks for. `crates/sources/google-calendar/src/scopes.rs` names each one
+Every Google scope lifefs asks for. `crates/google-oauth/src/scopes.rs` names each one
 once. A new scope gets a row here in the change that adds it.
 
 | Scope | Use that needs it | What it enables | Routes that narrow a token to it | Google verification cost |

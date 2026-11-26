@@ -122,8 +122,9 @@ no value for it. It writes only when a field was filled, and the merged settings
 
 - Losing the key file makes every stored secret unreadable. The error names the kind and says the
   key file is not the one that sealed it. Signing in or entering a key again replaces the row.
-- Changing the Google client deletes the old tokens without revoking them at Google. They stop
-  working when Google expires them.
+- Changing the Google client revokes the dropped tokens at Google after the change commits. When
+  Google cannot be reached or refuses, or no client secret opens to ask with, a token stays valid
+  at Google until the owner revokes lifefs at `myaccount.google.com/connections`.
 - The import cannot tell a default the owner chose from one never touched, so it fills both from
   mc. It runs once, onto a fresh lifefs, where no default was chosen yet.
 - No route or command edits `llm.glossary`, `llm.effort`, `llm.claude_config_dir`,

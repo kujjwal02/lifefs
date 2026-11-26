@@ -14,6 +14,7 @@ axum = { workspace = true }
 clap = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../../crates/core" }
+lifefs-google-oauth = { path = "../../crates/google-oauth" }
 lifefs-huddle-captions = { path = "../../crates/huddle-captions" }
 lifefs-meetings = { path = "../../crates/pipelines/meetings" }
 lifefs-native-host = { path = "../../crates/native-host" }
