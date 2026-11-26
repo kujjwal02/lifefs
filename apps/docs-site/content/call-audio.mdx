@@ -146,7 +146,7 @@ not recording" (`capture.system_audio_missing`), once per call. While the stem's
 denied or restricted, or the helper reports the mic unavailable, the missing stretch does not run:
 those have their own notification. It starts once they clear. A stem the writer stopped on a disk
 error has no file either, so the text names access and free disk space. A click opens Settings on
-the Permissions pane.
+Recording.
 
 Silent call audio and failed video also post once per call. Their click opens the menu bar menu. A
 lost stream, a helper error, a missing mic, a stem with no file and both stems silent also ask
@@ -214,11 +214,11 @@ waits on the settings file, Try again first writes the file from the app's setti
 running jobs show their step and the time of the last change in IST. A done job whose speakers were
 skipped because the speaker models did not read shows what to do and no Try again: the host runs it
 again once the models read. When a job starts to wait for the owner, or ends with that skip, the app
-sends one notification per job and alert, and a click opens Settings on Recording, which holds the
-models. The notification text comes from `owner_alert_text`, and the job list gets the same text as
-`instruction`. The queue file keeps the announced alerts in `owner_alerts`, so an app start does not
-announce one again. A notification that does not reach the system is not stored, so the next app
-start sends it.
+sends one notification per job and alert, and a click opens Settings on Setup, which lists the job
+with its fix. The notification text comes from `owner_alert_text`, and the job list gets the same
+text as `instruction`. The queue file keeps the announced alerts in `owner_alerts`, so an app start
+does not announce one again. A notification that does not reach the system is not stored, so the
+next app start sends it.
 
 The desktop setting `call_language` names the language of this Mac's calls. The Settings Recording
 pane sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins

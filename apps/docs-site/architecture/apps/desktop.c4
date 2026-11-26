@@ -17,12 +17,12 @@ model {
       }
       settings-window = module 'Settings window' {
         technology 'React, TanStack Query'
-        description 'One pane per question the owner asks (decision 109): Setup, Accounts, Recording, Notes, Storage, General and Advanced, picked with Cmd+1 to Cmd+7 in nav order. Setup moves to the bottom once every required step is done, derived on each read. Every row with a state shows one RowStatus word: On, Needs you, Off, Not set up or Working. A Needs you row says why and carries its fix, and its pane shows a dot in the nav. The menu bar menu, notifications, Setup and a launch with --settings open it on a pane, or at a SettingsRow that scrolls into view and flashes once.'
+        description 'One pane per question the owner asks (decision 109): Setup, Accounts, Recording, Notes, Storage, General and Advanced, picked with Cmd+1 to Cmd+7 in a fixed order. Setup moves to the bottom once every required step is done, derived on each read. Every row with a state shows one RowStatus word: On, Needs you, Off, Not set up or Working. A Needs you row says why and carries its fix, and its pane shows a dot in the nav. The menu bar menu, Setup and a launch with --settings open it on a pane, or at a SettingsRow that scrolls into view and flashes once.'
         summary 'Seven panes, one status set'
 
         row-status = module 'Row status' {
           technology 'TypeScript'
-          description 'The closed RowStatus set and the one mapping to it from each health type: source connection, Drive connection, Drive playback, AI runner, macOS permission and model set install. Each pane lists its rows\' statuses from it, and the nav dots read the same lists.'
+          description 'The closed RowStatus set and the one mapping to it from each health type: source connection, Drive connection, Drive playback, AI runner, AI choice, API key, Drive copy, Chrome extension, macOS permission (Needs you only when a feature that is on needs it) and model set install. Setup steps take their status from the same functions. Each pane lists its rows\' statuses from it, and the nav dots read the same lists.'
           summary 'One status vocabulary'
         }
         accounts-pane = module 'Accounts pane' {
@@ -37,17 +37,17 @@ model {
         }
         notes-pane = module 'Notes pane' {
           technology 'React'
-          description 'The notes folder and its fixed file names, and the AI runner that writes summaries, with Check and, when it is missing or signed out, the steps that install Claude Code and sign in.'
+          description 'The notes folder and its fixed file names; the AI for notes select (Off or Claude Code); the AI runner that writes summaries, with Check and, when it is missing or signed out, the steps that install Claude Code and sign in; and the Deepgram key, which goes to the server in one request and is never held in React state.'
           summary 'Notes folder and AI runner'
         }
         storage-pane = module 'Storage pane' {
           technology 'React'
-          description 'The days a recording stays on this Mac, and the calls the last media purge kept, each with its reason, and Try again.'
+          description 'The Drive copy and Remove switches, with Open Accounts when no account keeps recordings; the days a recording stays on this Mac; and the calls the last media purge kept, each with its reason, and Try again.'
           summary 'Retention and kept recordings'
         }
         general-pane = module 'General pane' {
           technology 'React'
-          description 'Appearance, open at login, note notifications and calendar reminders, with the Notifications permission under them.'
+          description 'Your name and Time zone; appearance, open at login, note notifications and calendar reminders, with the Notifications permission under both switches.'
           summary 'Per-Mac preferences'
         }
         advanced-pane = module 'Advanced pane' {
@@ -57,7 +57,7 @@ model {
         }
         setup-pane = module 'Setup pane' {
           technology 'React'
-          description 'The readiness checklist, derived on each read with no stored done mark: hear calls, speech recognition, Google and the AI for notes are required; the Chrome extension and Slack huddle captions are optional. Each step shows a status, one sentence on why and one button that opens the row whose own control fixes it. The heading counts the required steps done. Call jobs that wait on the owner show with Try again.'
+          description 'The readiness checklist, derived on each read with no stored done mark: hear calls, speech recognition, Google and the AI for notes are required; the Chrome extension and Slack huddle captions are optional. Each step shows a status, one sentence on why and one button that opens the row whose own control fixes it. The heading counts the required steps done. Call jobs that wait on the owner show with the button that fixes them: Try again, or the Settings row that holds the cause.'
           summary 'Readiness checklist'
         }
       }
@@ -232,6 +232,12 @@ model {
   lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
   lifefs.desktop.settings-window.notes-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
   lifefs.desktop.settings-window.general-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
+  lifefs.desktop.settings-window.storage-pane -> lifefs.desktop.settings-window.row-status 'maps the Drive copy to status' { #runtime }
+  lifefs.desktop.settings-window.setup-pane -> lifefs.desktop.settings-window.row-status 'takes each step\'s status from the row mappings' { #runtime }
+  lifefs.desktop.settings-window.notes-pane -> lifefs.server 'GET and PATCH /settings (AI for notes), GET /settings/api-keys, PUT and DELETE the transcription key' { #runtime }
+  lifefs.desktop.settings-window.storage-pane -> lifefs.server 'GET and PATCH /settings (Drive copy, Remove)' { #runtime }
+  lifefs.desktop.settings-window.general-pane -> lifefs.server 'GET and PATCH /settings (my_name, time_zone)' { #runtime }
+  lifefs.desktop.settings-window.setup-pane -> lifefs.desktop-jobs 'list_call_jobs, requeue_call_job' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.server 'PUT /observations' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.outbox 'claims and marks rows' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.server 'GET /health after an unexplained failure' { #runtime }

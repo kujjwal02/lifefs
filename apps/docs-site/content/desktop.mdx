@@ -60,9 +60,9 @@ Reads never overlap, so an older read never replaces a newer one.
 <ArchitectureView viewId="settings-window" />
 
 Settings has one pane per question the owner asks (decision 109). The nav lists Setup, Accounts,
-Recording, Notes, Storage, General and Advanced; Cmd+1 to Cmd+7 pick them in nav order. Once every
-required Setup step is done, Setup moves to the bottom of the nav. The order is derived on each
-read, so a revoked grant brings Setup back to the top.
+Recording, Notes, Storage, General and Advanced; Cmd+1 to Cmd+7 pick them in that fixed order,
+whatever the nav shows. Once every required Setup step is done, Setup moves to the bottom of the
+nav. The order is derived on each read, so a revoked grant brings Setup back to the top.
 
 | Pane | Rows | Read from or stored in |
 |---|---|---|
@@ -97,16 +97,22 @@ that maps each health type to it:
 | Drive connection | healthy, degraded (with a caption) | needs_auth | paused | not_checked | |
 | Drive playback | granted | needs_sign_in | | | |
 | AI runner | ready | signed_out, missing, failing | | | checking |
-| macOS permission | granted | denied | | not_determined, unknown | |
+| macOS permission | granted; unknown system audio | denied, when a feature that is on needs it | denied, for an optional one (Screen Recording, Accessibility) | not_determined; unknown, except system audio | |
 | Model set | installed | failed | | not_installed | installing |
+| AI for notes | Claude Code | Off, or a provider with no runner | | | |
+| API key | set | unreadable, or not set while the call language needs it | | not set otherwise | |
+| Drive copy | switch on with an account that keeps recordings | switch on or refused with no such account | switch off | | |
+| Chrome extension | connected | version_mismatch | stale | never_seen | |
+| Setup step | the status of the row it opens, from the same mapping | | | | |
 
-A Needs you row says why in one sentence and carries its fix. A refused permission offers Open
-System Settings; an unasked one offers Grant, which may show the macOS prompt. Google Calendar,
-Google Drive and Drive playback show the Terminal steps that sign in again, with a Copy button
-each: build the CLI once, then `lifefs sources sign-in <grant>` with the app's real secrets key.
-For the app's own server the command reads the database port and password from the server folder
-when it runs. The AI row shows how to install Claude Code and sign in with `claude`. A pane that
-holds a Needs you row shows a dot in the nav.
+A Needs you row says why in one sentence and carries its fix. A refusal the user can live with reads
+Off, so no badge or nav dot stays that cannot clear. A refused permission offers Open System
+Settings; an unasked one offers Grant, which may show the macOS prompt. Google Calendar, Google
+Drive and Drive playback show the Terminal steps that sign in again, with a Copy button each: build
+the CLI once, then `lifefs sources sign-in <grant>` with the app's real secrets key. For the app's
+own server the command reads the database port and password from the server folder when it runs. The
+AI row shows how to install Claude Code and sign in with `claude`. A pane that holds a Needs you row
+shows a dot in the nav.
 
 The Notes pane's AI select offers Off and Claude Code, because Claude Code is the only provider
 with a runner. With the select on Off, the row is Needs you with "Notes get a transcript only".
@@ -165,20 +171,20 @@ window's token cannot read those routes, so both windows ask the app and derive 
 checklist. A failed read leaves the Google and AI steps unread, with the reason. While a required
 step is open, an empty Today in the main window says how many are done and offers Open Setup.
 
-The menu bar menu, notifications and Setup open Settings at a row: `ShowSettingsPane` carries the
+The menu bar menu and Setup open Settings at a row: `ShowSettingsPane` carries the
 pane and an optional `SettingsRow` (`call-audio`, `meet`, `slack-huddle`, `speech-model`,
 `chrome-extension`, `google`, `notes-ai`, `server`), and a new window gets `&row=` in its URL. A
 source row in the menu opens its own row; a refused Screen Recording opens Call audio. A call job
-notification opens Setup.
+notification opens Setup, and a missing-permission notice opens Recording.
 
 ### Setup facts and server choice
 
-`setup_facts` returns what the Setup checklist needs from this Mac: the microphone, system audio
-and accessibility answers from the permission reader, the speech model's install state and the
-extension status. It never prompts, and no "setup done" mark is stored. At each launch, when the
-microphone or system audio is denied or not asked yet, or the speech model is not installed, the
-app opens Settings on Setup. An `unknown` answer counts as done, because macOS gives no system
-audio answer until a capture meets one.
+`setup_facts` returns what the Setup checklist needs from this Mac: the microphone, system audio and
+accessibility answers from the permission reader, the speech model's install state and the extension
+status. It never prompts, and no "setup done" mark is stored. At each launch, when the microphone or
+system audio is denied or not asked yet, or the speech model is not installed, the app opens
+Settings on Setup. An `unknown` system audio answer counts as done, because macOS gives no system
+audio answer until a capture meets one. An `unknown` microphone answer does not.
 
 `extension_status` reads the native host's last hello: `never_seen`, `connected` with the
 version and browser, `stale` after 35 min, or `version_mismatch` when the hello spoke another
@@ -207,8 +213,8 @@ When a note is written or its summary fails, the app posts a macOS notification.
 main window on that meeting. Clicks route only from the signed app bundle; a `cargo tauri dev` run
 shows the notification without click routing. A calendar reminder carries its own click target and
 opens the menu bar menu. A capture notice, such as a silent call, opens the menu bar menu too. A
-missing-permission notice opens Settings on Recording, and a call job that waits for the owner does
-too. One failed reminder does not stop the others in the same poll, and a failed outcome report is
+missing-permission notice opens Settings on Recording, and a call job that waits for the owner opens
+Setup. One failed reminder does not stop the others in the same poll, and a failed outcome report is
 sent once more.
 
 ### Calendar reminders
@@ -497,6 +503,9 @@ by hand to remove every note.
 - Settings reads the Drive connection and the kept recordings with the device token. The server
   grants those routes to the main window and admin scopes only, so the rows show a refusal until
   it grants the device scope too.
+- Google sign-in and the Chrome extension need the lifefs source folder and a terminal: sign-in
+  builds the CLI with `cargo install`, and the extension builds with `bun run build`. They stay
+  that way until in-app sign-in and a packaged extension ship.
 - A remote server needs a CLI step for each token. No pairing in the app issues them.
 - A new server choice takes effect at the next launch. Settings has no restart button.
 - A debug build is signed ad hoc, so macOS asks again for Keychain access after each rebuild.
