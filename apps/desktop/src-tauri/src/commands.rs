@@ -235,6 +235,14 @@ pub fn open_settings_row(app: AppHandle, row: SettingsRow) {
     windows::open_settings(&app, row);
 }
 
+/// Opens the main window on a view, or brings it forward. Setup's call rows open their meeting
+/// page here.
+#[tauri::command]
+#[specta::specta]
+pub fn open_main_view(app: AppHandle, target: MainTarget) {
+    windows::open_main(&app, target);
+}
+
 /// The view the main window was asked to show while it had no listener. The page calls this when
 /// it mounts and on each `ShowMainView`.
 #[tauri::command]

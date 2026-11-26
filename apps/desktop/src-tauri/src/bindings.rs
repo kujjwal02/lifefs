@@ -26,6 +26,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::set_open_at_login,
             commands::open_settings,
             commands::open_settings_row,
+            commands::open_main_view,
             commands::take_pending_main_view,
             commands::choose_notes_folder,
             bundle::write_debug_bundle,

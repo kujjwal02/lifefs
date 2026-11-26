@@ -32,14 +32,14 @@ function populatedAccounts(): GoogleAccount[] {
       calendar: { health: "connection", status: { state: "healthy", since: minutesAgo(600) } },
       drive_playback: { health: "not_checked" },
       calendar_synced_at: minutesAgo(4),
-      granted_scopes: [CALENDAR, DRIVE_FILE, DRIVE_READONLY],
+      can_keep_recordings: true,
     },
     {
       email: "you@home.example",
       calendar: { health: "needs_sign_in", problem: "revoked" },
       drive_playback: { health: "off" },
       calendar_synced_at: minutesAgo(60 * 26),
-      granted_scopes: [CALENDAR],
+      can_keep_recordings: false,
     },
   ];
 }
@@ -49,7 +49,7 @@ function signedIn(email: string): GoogleAccount {
     email,
     calendar: { health: "not_checked" },
     drive_playback: { health: "not_checked" },
-    granted_scopes: [CALENDAR, DRIVE_FILE, DRIVE_READONLY],
+    can_keep_recordings: true,
   };
 }
 
@@ -121,11 +121,7 @@ function accountHandlers(world: GoogleWorld): Omit<GoogleHandlers, keyof SignInH
     }),
     setAccountUse: ({ email, use, turn }) => {
       const account = find(world, email);
-      if (
-        turn === "on" &&
-        use === "drive_playback" &&
-        !account.granted_scopes.includes(DRIVE_READONLY)
-      ) {
+      if (turn === "on" && use === "drive_playback" && !account.can_keep_recordings) {
         return { outcome: "needs_sign_in", email, uses: [use], scopes_only: [] };
       }
       const health =
@@ -152,7 +148,7 @@ function accountHandlers(world: GoogleWorld): Omit<GoogleHandlers, keyof SignInH
       return { revoke: "revoked", drive_copy: world.driveCopy };
     },
     setDriveCopy: (chosen) => {
-      if (chosen.copy === "on" && !find(world, chosen.keeper).granted_scopes.includes(DRIVE_FILE)) {
+      if (chosen.copy === "on" && !find(world, chosen.keeper).can_keep_recordings) {
         return {
           outcome: "needs_sign_in",
           email: chosen.keeper,

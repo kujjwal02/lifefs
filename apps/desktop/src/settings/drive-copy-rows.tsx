@@ -19,9 +19,6 @@ export function useStorageStatuses(): RowStatus[] {
   return copy === undefined ? [] : [driveCopyStatus(copy)];
 }
 
-/** The scope a keeper's grant needs to write recordings to its Drive. */
-const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
-
 /** The select's value for the copy off. An email always holds an "@", so none is this. */
 const COPY_OFF = "off";
 
@@ -44,9 +41,7 @@ function copyChoice(value: string): DriveCopyChoice {
 function copyOptions(listed: GoogleAccounts): SelectOption<string>[] {
   const current = copyValue(listed.drive_copy);
   const allowed = listed.accounts
-    .filter(
-      (account) => account.granted_scopes.includes(DRIVE_FILE_SCOPE) || account.email === current,
-    )
+    .filter((account) => account.can_keep_recordings || account.email === current)
     .map((account) => ({ value: account.email, label: account.email }));
   return [{ value: COPY_OFF, label: "Off" }, ...allowed];
 }

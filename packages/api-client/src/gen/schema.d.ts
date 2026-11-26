@@ -1932,10 +1932,10 @@ export interface components {
              * @description When a calendar pull for the account last finished. Absent before the first one.
              */
             calendar_synced_at?: string | null;
+            /** @description Whether the account can be chosen for the Drive copy: a grant allows writing to its Drive. */
+            can_keep_recordings: boolean;
             drive_playback: components["schemas"]["UseHealthView"];
             email: string;
-            /** @description Every scope the account's stored grants hold. */
-            granted_scopes: string[];
         };
         GoogleAccountsView: {
             /** @description In calendar match order: on an equal match the first names the call. */

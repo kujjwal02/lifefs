@@ -12,7 +12,10 @@ import { oauthClientStatus } from "./row-status";
 import { SettingError } from "./rows";
 import { StatusBadge } from "./status-badge";
 
-/** Every Google OAuth client id ends with this. */
+/**
+ * Every Google OAuth client id ends with this. The server holds the same rule and is the
+ * authority; this copy only spares a round trip for a wrong paste.
+ */
 const CLIENT_ID_SUFFIX = ".apps.googleusercontent.com";
 
 function inputText(input: HTMLInputElement | null): string {

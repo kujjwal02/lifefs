@@ -54,7 +54,7 @@ function AccountList({
             signIn={signIn}
             onChangeClient={onChangeClient}
             onRemove={() => {
-              remove.mutate({ email: account.email, keptRecordings: isKeeper(account.email) });
+              remove.mutate({ email: account.email, copyBefore: copy });
             }}
           />
         );
@@ -73,7 +73,8 @@ function AccountList({
               {removedText(
                 remove.variables.email,
                 remove.data.revoke,
-                remove.variables.keptRecordings,
+                remove.variables.copyBefore,
+                remove.data.drive_copy,
               )}
             </p>
           ) : (

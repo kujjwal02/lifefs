@@ -2,6 +2,7 @@
 import { istDayClock } from "../format";
 import type {
   AuthProblem,
+  DriveCopyChoice,
   GoogleAccount,
   GoogleUse,
   RevokeOutcome,
@@ -98,10 +99,17 @@ export function accountSummary(account: GoogleAccount, isKeeper: boolean): strin
   return parts.filter((part) => part !== null).join(" · ");
 }
 
-export function removedText(email: string, revoke: RevokeOutcome, keptRecordings: boolean): string {
-  const kept = keptRecordings
-    ? " It kept recordings, so the copy to Drive is off and new recordings stay on this Mac. Choose another account in Storage."
-    : "";
+/** `copyBefore` and `copyAfter` are the Drive copy around the removal, from the list and the reply. */
+export function removedText(
+  email: string,
+  revoke: RevokeOutcome,
+  copyBefore: DriveCopyChoice,
+  copyAfter: DriveCopyChoice,
+): string {
+  const kept =
+    copyBefore.copy === "on" && copyAfter.copy === "off"
+      ? " It kept recordings, so the copy to Drive is off and new recordings stay on this Mac. Choose another account in Storage."
+      : "";
   switch (revoke) {
     case "revoked":
       return `Removed ${email}. Google access is revoked.${kept}`;
