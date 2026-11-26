@@ -181,6 +181,8 @@ function check(): void {
   if (port.isConnected && nowMs - lastPingMs >= KEEPALIVE_MS) {
     lastPingMs = nowMs;
     port.post({ type: "ping" });
+    const sessionId = tracker.session?.sessionId;
+    if (sessionId !== undefined) tracker.captionLook.post(sessionId);
   }
   tracker.check(nowMs);
 }

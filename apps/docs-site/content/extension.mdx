@@ -16,7 +16,7 @@ TypeScript.
 | Page hook | The Meet page's own world | Wraps `RTCPeerConnection` data channels and `fetch`, decodes caption, chat and roster frames, and posts readings to the content script |
 | Content script | The extension's isolated world | Detects the call, picks the caption source, reads captions from the DOM when the channels fail, and numbers each event |
 | Service worker | The extension | Runs the session lifecycle, keeps the event queue, and holds the native port |
-| Popup | The toolbar | Shows the call, the desktop app link and the unsent lines. Has Stop, Resume and a debug report |
+| Popup | The toolbar | Shows the call, its start time, last caption time, caption source, tab video and last problems, the desktop app link and the unsent lines. Has Stop, Resume and a debug report |
 
 The page hook and the content script talk through DOM events named `lifefs-meet:*`. The page
 hook guard is `__lifefsMeetHookInstalled`, so meeting-capture's extension in the same Chrome
@@ -178,6 +178,33 @@ session stores the newest id it applied (`stopRequestId`), and a request with th
 one changes nothing, so a stop the next host sends again after a closed port never stops a session
 the user resumed in the popup since. After the worker stores the book, it answers `stop_applied`
 with the id, and the host then forgets the request. A declined session ignores Stop.
+
+## Toolbar badge and popup rows
+
+Each tab posts its caption look to the worker when it changes and with each keepalive: `flowing`,
+`waiting`, or a problem. A problem is a call where the captions notice showed or was dismissed
+(`no_captions`, or `captions_refused` when Meet refuses captions), or where caption frames fail to
+decode with no reader left (`frames_failing`). The worker keeps the looks in session storage.
+
+| Badge | Tab state |
+|---|---|
+| none, live icon | The call captures and captions flow |
+| `…` | The call captures and no caption came yet |
+| `!` | The call captures and has a caption problem |
+| `REC!` | The same, while the tab's video records |
+| `VID` | The tab video waits for a click |
+| `OFF` | The desktop app is not reachable, or speaks another protocol version |
+
+The popup shows the call's start as an IST clock time, the age of the last caption line, the
+caption source, the tab video state and the last 5 problems since the call began: the tab's
+caption problems and the worker's faults, each with its IST time. No caption text reaches the popup.
+
+## Settings and self-reload
+
+The host's `welcome` and `settings` frames carry `hide_captions`. The worker stores it and each
+tab hides or shows Meet's caption box by it. `welcome` also names the version of the extension
+folder on disk. When that differs from the running manifest's version, the worker reloads the
+extension once no call is open, and once per folder version.
 
 ## Theme and debug report
 

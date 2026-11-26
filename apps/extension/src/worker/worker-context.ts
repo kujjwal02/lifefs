@@ -6,7 +6,8 @@ import type { WorkerToTab } from "../shared/tab-messages";
 import type { NativeConnection } from "./native-port";
 import { hasOpenSessions } from "./session-book";
 import { readBook, unackedCounts } from "./worker-storage";
-import { needsClickTabId } from "../tab-video/capture-driver";
+import { needsClickTabId, recordingTabId } from "../tab-video/capture-driver";
+import { readCaptionLooks } from "./caption-looks";
 import { showLooks } from "./toolbar";
 
 // Every storage change and native send runs on this chain, so seq order holds on the wire.
@@ -71,5 +72,9 @@ async function readLink(): Promise<LinkStatus | undefined> {
 }
 
 export async function refreshLooks(): Promise<void> {
-  await showLooks(await readBook(), await readLink(), await needsClickTabId());
+  await showLooks(await readBook(), await readLink(), {
+    clickTabId: await needsClickTabId(),
+    recordingTabId: await recordingTabId(),
+    captionLooks: await readCaptionLooks(),
+  });
 }

@@ -80,7 +80,7 @@ function Popup() {
         </span>
         <h1 className="text-title font-semibold">lifefs</h1>
       </header>
-      <CallSection tab={view.tab} nowMs={nowMs} />
+      <CallSection tab={view.tab} video={view.video} errors={view.errors} nowMs={nowMs} />
       <DesktopSection
         link={view.link}
         unackedLines={view.unackedLines}

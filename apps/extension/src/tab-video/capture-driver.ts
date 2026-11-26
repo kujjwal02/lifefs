@@ -1,7 +1,7 @@
 // Runs the capture lifecycle (capture-rules.ts) against Chrome: stores each state, carries out its
 // effects on the offscreen document, and feeds the answers back in. Every task runs on one chain,
 // so two steps never interleave.
-import { readSessionValue } from "../shared/worker-state";
+import { readSessionValue, VIDEO_CAPTURE_KEY } from "../shared/worker-state";
 import type { TabVideoHost, VideoMessage } from "./app-forward";
 import {
   type CaptureEffect,
@@ -17,7 +17,7 @@ import { closeOffscreen, offscreenStatus, startOffscreen, stopOffscreen } from "
 import { wantedTab } from "./wanted-tab";
 
 /** The chrome.storage.session key of the capture state. The toolbar follows its changes. */
-export const VIDEO_CAPTURE_KEY = "video_capture";
+export { VIDEO_CAPTURE_KEY };
 
 /** What every capture step shares. */
 export interface CaptureDriver {
@@ -51,6 +51,12 @@ async function readCapture(): Promise<TabCapture> {
 export async function needsClickTabId(): Promise<number | undefined> {
   const capture = await readCapture();
   return capture.kind === "needs_click" ? capture.target.tabId : undefined;
+}
+
+/** The tab whose video records now, if one does. */
+export async function recordingTabId(): Promise<number | undefined> {
+  const capture = await readCapture();
+  return capture.kind === "recording" ? capture.target.tabId : undefined;
 }
 
 async function start(target: CaptureTarget): Promise<CaptureEvent> {

@@ -15,6 +15,7 @@ import {
 import { type CallExit, type Click, type ExitFact, inCall, stepExit } from "./call-exit";
 import type { ReadSource } from "../gen/ReadSource";
 import { SESSION_HEARTBEAT_MS } from "../gen/SessionHeartbeat";
+import { CaptionLookRelay } from "./caption-look";
 import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsNoticeView } from "./captions-notice-view";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
@@ -43,6 +44,7 @@ export class CallTracker {
   readonly controlReader = new CaptionsControlReader();
   readonly presser: CaptionsPresser;
   readonly domCaptions: DomCaptions;
+  readonly captionLook: CaptionLookRelay;
   readonly #notice = new CaptionsNoticeView(() => this.follow({ kind: "notice_dismissed" }));
   readonly #port: WorkerPort;
   call: TabCall = { kind: "idle" };
@@ -61,6 +63,7 @@ export class CallTracker {
 
   constructor(port: WorkerPort, telemetry: HeldTelemetry) {
     this.#port = port;
+    this.captionLook = new CaptionLookRelay(port);
     this.presser = new CaptionsPresser(telemetry);
     this.domCaptions = new DomCaptions(
       (reading) => {
@@ -213,6 +216,7 @@ export class CallTracker {
       this.follow({ kind: "captions_requested", atMs: nowMs });
     }
     this.#roster.readDomIfDue(nowMs, session.pageStartedMs);
+    this.captionLook.follow(session.sessionId, this.captionSource, nowMs);
     this.reportHealth();
     if (nowMs - this.#lastHeartbeatMs >= SESSION_HEARTBEAT_MS) {
       this.#lastHeartbeatMs = nowMs;
@@ -253,6 +257,7 @@ export class CallTracker {
     this.controlReader.forget();
     this.#roster.beginCall();
     this.follow({ kind: "call_began", atMs: session.pageStartedMs });
+    this.captionLook.begin(session.sessionId);
     // The hook may have opened its channels before the page showed the call controls.
     postToPage({ t: "listen" });
   }
