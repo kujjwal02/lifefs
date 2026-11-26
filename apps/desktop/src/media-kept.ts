@@ -28,5 +28,7 @@ export function keptReasonText(reason: PurgeKeptReason): string {
       return "The call folder's archive record names another Google Drive folder.";
     case "local_fault":
       return "This Mac could not read its job queue or the call's archive record.";
+    case "unsafe_fragment_path":
+      return "A video fragment folder holds a link or a folder, so lifefs deleted nothing.";
   }
 }
