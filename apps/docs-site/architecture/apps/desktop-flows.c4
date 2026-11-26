@@ -51,6 +51,21 @@ views {
     lifefs.desktop.drive-copy -> lifefs.browser 'open the drive.google.com link'
   }
 
+  dynamic view google-sign-in {
+    title 'Sign in a Google account'
+    description 'The app starts a sign-in on the server, opens Google in the browser and polls until the redirect lands on the server\'s own loopback listener. A 404 from the poll ends the sign-in with Try again. The OAuth client must be set first.'
+    owner -> lifefs.desktop.settings-window.accounts-pane 'Add account, Sign in again or a use switch that needs a grant'
+    lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'server_choice: sign-in buttons stay off for a server on another machine'
+    lifefs.desktop.settings-window.accounts-pane -> lifefs.server.google-routes 'POST /google/sign-ins: the id and the consent URL'
+    lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'open_google_consent'
+    lifefs.desktop.shell -> lifefs.browser 'opens Google\'s consent page'
+    owner -> lifefs.browser 'approves the scopes'
+    lifefs.browser -> lifefs.google-accounts.sign-ins 'redirect to the server\'s loopback listener with the code'
+    lifefs.google-accounts.sign-ins -> lifefs.google-accounts.writes 'record_sign_in: seal the token, store the account'
+    lifefs.desktop.settings-window.accounts-pane -> lifefs.server.google-routes 'GET /google/sign-ins/{id} every 1.5 s, also while the window is hidden, until signed_in, refused, expired or a 404'
+    lifefs.desktop.settings-window.accounts-pane -> lifefs.server.google-routes 'signed_in: reread GET /google/accounts'
+  }
+
   dynamic view user-stop {
     title 'User Stop'
     description 'The menu Stop of a live call (decision 104). The server ends the call and the call its sessions are in now, and stores no content said after the Stop. The Mac cuts the audio at the press, and the video at the fragment before it, before it stops the capture, so no media after the Stop leaves the Mac. A Stop from another client takes the same Mac path from the capture driver\'s live read, at the server\'s stop time.'
