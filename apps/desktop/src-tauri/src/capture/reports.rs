@@ -1,5 +1,5 @@
-//! What each report of the capture supervisor does: a stopped call's folder gets its job, a
-//! failed call gives up, and a problem the user can act on becomes a notification.
+//! What each report of the capture supervisor does: a stopped call's folder gets its job, and a
+//! problem the user can act on, or its end, becomes a notification.
 
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
@@ -63,7 +63,12 @@ impl CaptureDriver {
                 self.enqueue_ended_call(call_key, folder);
             }
             CaptureReport::StoppedEmpty { .. } => log_capture_ended_empty(),
-            CaptureReport::Failed { call_key } => self.refuse_failed_call(&call_key),
+            CaptureReport::AudioDown { call_key, .. } => {
+                self.notify(&call_key, CaptureNotice::AudioDown);
+            }
+            CaptureReport::AudioBack { call_key } => {
+                self.notify(&call_key, CaptureNotice::AudioBack);
+            }
             CaptureReport::BothStemsSilent { call_key } => {
                 self.notify(&call_key, CaptureNotice::BothStemsSilent);
             }
@@ -130,35 +135,6 @@ impl CaptureDriver {
             return;
         }
         self.enqueue(call_key, folder);
-    }
-
-    /// Marks the call given up, then stops its capture. The stop's report queues its folder.
-    fn refuse_failed_call(&self, call_key: &CallKey) {
-        crate::log::error(
-            "capture.failed",
-            "call audio capture failed after its restarts; the call has captions only",
-        );
-        match &mut *self.driven.lock().unwrap_or_else(PoisonError::into_inner) {
-            Driven::Driving(driving) => {
-                let current = driving
-                    .calls
-                    .insert(call_key.clone(), CallAudio::GaveUp)
-                    .unwrap_or(CallAudio::Absent);
-                driving.release(call_key);
-                if current != CallAudio::GaveUp {
-                    super::log_transition(current, CallAudio::GaveUp);
-                }
-            }
-            Driven::Closing | Driven::Closed => {}
-        }
-        // Frees the call key in the supervisor. The lock is not held: a stop can
-        // take 12 s, and a pause of another call must not wait for it.
-        if self.supervisor.stop(call_key).is_err() {
-            crate::log::warn(
-                "capture.stop_after_failure_failed",
-                "could not stop a failed call's capture",
-            );
-        }
     }
 }
 

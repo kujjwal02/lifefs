@@ -97,8 +97,7 @@ impl CaptureDriver {
             CallAudio::Absent
             | CallAudio::Held
             | CallAudio::StartDue { .. }
-            | CallAudio::ResumeDue { .. }
-            | CallAudio::GaveUp => return Err(VideoSkip::AudioNotRecording),
+            | CallAudio::ResumeDue { .. } => return Err(VideoSkip::AudioNotRecording),
         }
         let log_id = || self.call_log_key.log_id(call_key.as_str());
         if !video_permission::allows_video(&self.app, &self.video_permission, log_id) {

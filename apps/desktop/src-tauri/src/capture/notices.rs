@@ -16,6 +16,10 @@ pub(super) enum CaptureNotice {
     PermissionMissing(PermissionService),
     MicUnavailable,
     VideoFailed,
+    /// The quick restarts did not bring the call's audio back. Restarts go on.
+    AudioDown,
+    /// The call's audio has recorded steadily again after an `AudioDown`.
+    AudioBack,
     /// A resume is not in the call folder, and the job queue keeps it for the call's job.
     ResumeNotNoted,
     /// A resume is neither in the call folder nor in the job queue.
@@ -25,7 +29,9 @@ pub(super) enum CaptureNotice {
 }
 
 impl CaptureNotice {
-    /// The `error.kind` of the line logged with the notice.
+    /// The code of the line logged with the notice: its `error.kind` for a problem, its
+    /// `notice.kind` for a recovery. The audio outage codes are the supervisor's event names, so
+    /// one outage has one spelling in the log.
     const fn kind(self) -> &'static str {
         match self {
             Self::BothStemsSilent => "capture.both_stems_silent",
@@ -35,6 +41,8 @@ impl CaptureNotice {
             Self::PermissionMissing(_) => "capture.permission_missing",
             Self::MicUnavailable => "capture.mic_unavailable",
             Self::VideoFailed => "capture.video_failed",
+            Self::AudioDown => "capture.audio.down",
+            Self::AudioBack => "capture.audio.back",
             Self::ResumeNotNoted => "capture.resume_not_noted",
             Self::ResumeNotKept => "capture.resume_not_kept",
             Self::StopNotKept => "capture.stop_not_kept",
@@ -53,6 +61,8 @@ impl CaptureNotice {
             | Self::SystemAudioSilent
             | Self::MicUnavailable
             | Self::VideoFailed
+            | Self::AudioDown
+            | Self::AudioBack
             | Self::ResumeNotNoted
             | Self::ResumeNotKept
             | Self::StopNotKept => notifications::CAPTURE_ALERT_ID,
@@ -92,6 +102,8 @@ impl CaptureNotice {
                 "Call video stopped",
                 "lifefs could not keep recording the call window. Audio recording goes on.",
             ),
+            Self::AudioDown => return audio_down_alert(self.click_target()),
+            Self::AudioBack => ("Call audio back", "lifefs records the call's audio again."),
             Self::ResumeNotNoted => (
                 "Resume not saved with the call",
                 "Recording goes on, but lifefs could not save the resume in the call folder. \
@@ -114,6 +126,19 @@ impl CaptureNotice {
             body: body.to_owned(),
             click_target: self.click_target().to_owned(),
         }
+    }
+}
+
+/// The restart interval comes from the supervisor, so the text cannot drift from the restarts.
+fn audio_down_alert(click_target: &str) -> NoteAlert {
+    let retry_s = lifefs_capture_supervisor::AUDIO_LATE_DELAY.as_secs();
+    NoteAlert {
+        title: "Call audio stopped".to_owned(),
+        body: format!(
+            "lifefs lost the call's audio and could not get it back. It tries again every \
+             {retry_s} seconds and when a device connects. Captions still record."
+        ),
+        click_target: click_target.to_owned(),
     }
 }
 
@@ -162,13 +187,15 @@ fn log_notice(notice: CaptureNotice, log_id: &str) {
         | CaptureNotice::SystemAudioMissing
         | CaptureNotice::MicUnavailable
         | CaptureNotice::VideoFailed
+        | CaptureNotice::AudioDown
         | CaptureNotice::ResumeNotNoted
         | CaptureNotice::ResumeNotKept
         | CaptureNotice::StopNotKept => log_capture_problem(notice.kind(), log_id),
+        CaptureNotice::AudioBack => log_capture_recovered(notice.kind(), log_id),
     }
 }
 
-// The two log calls live apart because each `tracing` macro counts toward `log_notice`'s
+// The log calls live apart because each `tracing` macro counts toward `log_notice`'s
 // complexity limit.
 fn log_permission_missing(kind: &str, service: PermissionService, log_id: &str) {
     tracing::warn!(
@@ -184,5 +211,14 @@ fn log_capture_problem(kind: &str, log_id: &str) {
         error.kind = kind,
         call.id = log_id,
         "a capture problem reached the user"
+    );
+}
+
+// The recovery's own event line comes from the supervisor; this line says the user was told.
+fn log_capture_recovered(kind: &str, log_id: &str) {
+    tracing::info!(
+        notice.kind = kind,
+        call.id = log_id,
+        "a capture recovery reached the user"
     );
 }

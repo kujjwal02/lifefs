@@ -34,9 +34,6 @@ pub(super) enum CallAudio {
         retry_at: Timestamp,
         refusals: u8,
     },
-    /// The helper failed after the supervisor's own restarts. The call's audio stays off until
-    /// the call ends.
-    GaveUp,
 }
 
 /// What the app asks of the supervisor.
@@ -73,13 +70,11 @@ impl CallAudio {
             (Self::Recording | Self::Held | Self::ResumeDue { .. }, CaptureWish::Ended) => {
                 (Self::Absent, Some(CaptureOrder::Stop))
             }
-            (Self::StartDue { .. } | Self::GaveUp, CaptureWish::Ended) => (Self::Absent, None),
+            (Self::StartDue { .. }, CaptureWish::Ended) => (Self::Absent, None),
             (Self::Absent, CaptureWish::Hold | CaptureWish::Ended)
             | (Self::Recording | Self::ResumeDue { .. }, CaptureWish::Record)
             | (Self::Held, CaptureWish::Hold)
-            | (Self::StartDue { .. } | Self::GaveUp, CaptureWish::Record | CaptureWish::Hold) => {
-                (self, None)
-            }
+            | (Self::StartDue { .. }, CaptureWish::Record | CaptureWish::Hold) => (self, None),
         }
     }
 
@@ -89,9 +84,7 @@ impl CallAudio {
     pub(super) fn start_refused(self, now: Timestamp) -> Self {
         let refusals = match self {
             Self::StartDue { refusals, .. } => refusals.saturating_add(1),
-            Self::Absent | Self::Recording | Self::Held | Self::ResumeDue { .. } | Self::GaveUp => {
-                1
-            }
+            Self::Absent | Self::Recording | Self::Held | Self::ResumeDue { .. } => 1,
         };
         Self::StartDue {
             retry_at: retry_at(now, refusals),
@@ -105,7 +98,7 @@ impl CallAudio {
     pub(super) fn resume_refused(self, now: Timestamp) -> Self {
         let refusals = match self {
             Self::ResumeDue { refusals, .. } => refusals.saturating_add(1),
-            Self::Absent | Self::Recording | Self::Held | Self::StartDue { .. } | Self::GaveUp => 1,
+            Self::Absent | Self::Recording | Self::Held | Self::StartDue { .. } => 1,
         };
         Self::ResumeDue {
             retry_at: retry_at(now, refusals),
@@ -118,7 +111,7 @@ impl CallAudio {
     pub(super) const fn holds_capture(self) -> bool {
         match self {
             Self::Recording | Self::Held | Self::ResumeDue { .. } => true,
-            Self::Absent | Self::StartDue { .. } | Self::GaveUp => false,
+            Self::Absent | Self::StartDue { .. } => false,
         }
     }
 
@@ -130,7 +123,6 @@ impl CallAudio {
             Self::Held => "held",
             Self::StartDue { .. } => "start_due",
             Self::ResumeDue { .. } => "resume_due",
-            Self::GaveUp => "gave_up",
         }
     }
 }

@@ -7,7 +7,7 @@ use capture_protocol::WindowHint;
 use super::watch::VideoLiveness;
 use super::{VideoRetry, VideoTrack, VideoTrackEvent, video_step};
 use crate::helper::Helper;
-use crate::restart_backoff::{Restart, RestartBackoff};
+use crate::restart_backoff::{RestartBackoff, VideoRestart};
 
 /// Why a live video process ended without a close.
 #[derive(Debug, Clone, Copy)]
@@ -147,9 +147,11 @@ impl VideoRun {
     ) -> (VideoRetry, Instant) {
         match failure {
             VideoFailure::Final => (VideoRetry::GiveUp, now),
-            VideoFailure::Restartable => match self.backoff.note_failure(now) {
-                Restart::After { delay, attempt } => (VideoRetry::After { attempt }, now + delay),
-                Restart::GiveUp => (VideoRetry::GiveUp, now),
+            VideoFailure::Restartable => match self.backoff.note_video_failure(now) {
+                VideoRestart::After { delay, attempt } => {
+                    (VideoRetry::After { attempt }, now + delay)
+                }
+                VideoRestart::GiveUp => (VideoRetry::GiveUp, now),
             },
         }
     }
