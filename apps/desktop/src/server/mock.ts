@@ -96,7 +96,7 @@ function changedOwner(owner: OwnerSettings, change: SettingChange): OwnerSetting
       return {
         ...owner,
         time_zone: change.value,
-        time_zone_in_effect: change.value ?? "Asia/Kolkata",
+        time_zone_in_effect: change.value ?? owner.default_time_zone,
       };
     case "media_purge_enabled":
       return { ...owner, media_purge_enabled: change.value };
@@ -112,6 +112,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
     llm: { provider: null },
     media_purge_enabled: false,
     time_zone_in_effect: "Asia/Kolkata",
+    default_time_zone: "Asia/Kolkata",
   };
   let keys: ApiKeys = { transcription_api_key: "not_set" };
   return {

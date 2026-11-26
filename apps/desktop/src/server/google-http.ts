@@ -25,8 +25,8 @@ export function googleHttp(): GoogleOperations {
       const body = { client_id: clientId, client_secret: clientSecret };
       return replyOf((await lifefsClient()).PUT("/google/oauth-client", { body }));
     },
-    startSignIn: async ({ uses, loginHint }) => {
-      const body = { uses: [...uses], login_hint: loginHint };
+    startSignIn: async ({ uses, scopesOnly, loginHint }) => {
+      const body = { uses: [...uses], scopes_only: [...scopesOnly], login_hint: loginHint };
       return replyOf((await lifefsClient()).POST("/google/sign-ins", { body }));
     },
     signInState: async ({ signInId }, signal) => {

@@ -67,7 +67,11 @@ export interface ServerOperations {
     readonly output: OAuthClientChange;
   };
   readonly startSignIn: {
-    readonly params: { readonly uses: readonly GoogleUse[]; readonly loginHint: string | null };
+    readonly params: {
+      readonly uses: readonly GoogleUse[];
+      readonly scopesOnly: readonly GoogleUse[];
+      readonly loginHint: string | null;
+    };
     readonly output: StartedSignIn;
   };
   readonly signInState: {

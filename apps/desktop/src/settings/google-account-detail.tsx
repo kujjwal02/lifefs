@@ -65,7 +65,11 @@ function UseRow({
               onSuccess: (reply) => {
                 // The grant lacks the use's scope: Google adds it to the same account.
                 if (reply.outcome === "needs_sign_in" && signIn.canSignIn.kind === "yes") {
-                  signIn.begin({ target: { kind: "account", email }, uses: reply.uses });
+                  signIn.begin({
+                    target: { kind: "account", email },
+                    uses: reply.uses,
+                    scopesOnly: reply.scopes_only,
+                  });
                 }
               },
             },

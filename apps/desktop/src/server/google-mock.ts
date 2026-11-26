@@ -95,6 +95,7 @@ function signInHandlers(world: GoogleWorld): SignInHandlers {
       return {
         sign_in_id: crypto.randomUUID(),
         consent_url: "https://accounts.google.com/o/oauth2/v2/auth?mock=1",
+        expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
       };
     },
     signInState: (): SignInState => {

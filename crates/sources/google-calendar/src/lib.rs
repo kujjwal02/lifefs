@@ -28,7 +28,7 @@ pub use meet_code::MeetCode;
 pub use oauth::{NarrowedAccessToken, OAuthClient, OAuthClientError};
 pub use revoke::{Revocation, RevokeError};
 pub use sign_in::{
-    GoogleGrant, GrantOwner, PendingSignIn, SignInError, SignInRequest, SignedIn, account_of,
-    sign_in, start_sign_in,
+    GoogleGrant, GrantOwner, PendingSignIn, SIGN_IN_TIMEOUT, SignInError, SignInRequest, SignedIn,
+    account_of, sign_in, start_sign_in,
 };
 pub use source::{CalendarCursor, GoogleCalendar};

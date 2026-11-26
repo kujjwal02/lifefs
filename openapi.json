@@ -9398,8 +9398,12 @@
       },
       "OwnerSettingsView": {
         "type": "object",
-        "required": ["llm", "time_zone_in_effect", "media_purge_enabled"],
+        "required": ["llm", "time_zone_in_effect", "default_time_zone", "media_purge_enabled"],
         "properties": {
+          "default_time_zone": {
+            "type": "string",
+            "description": "The zone notes use while `time_zone` is absent. The field shows it as the fallback."
+          },
           "llm": {
             "$ref": "#/components/schemas/LlmView"
           },
@@ -10083,11 +10087,16 @@
       },
       "StartedSignInView": {
         "type": "object",
-        "required": ["sign_in_id", "consent_url"],
+        "required": ["sign_in_id", "consent_url", "expires_at"],
         "properties": {
           "consent_url": {
             "type": "string",
             "description": "Google's consent page. The app opens it in the browser."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the server stops waiting for Google's page, in UTC."
           },
           "sign_in_id": {
             "type": "string",

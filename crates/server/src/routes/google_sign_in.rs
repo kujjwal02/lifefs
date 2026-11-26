@@ -6,6 +6,7 @@
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
+use jiff::Timestamp;
 use lifefs_core::GoogleUse;
 use lifefs_google_accounts::sign_in_flow::{RefusalReason, SignInState};
 use lifefs_google_accounts::uses::grant_of;
@@ -161,6 +162,8 @@ pub struct StartedSignInView {
     pub sign_in_id: Uuid,
     /// Google's consent page. The app opens it in the browser.
     pub consent_url: String,
+    /// When the server stops waiting for Google's page, in UTC.
+    pub expires_at: Timestamp,
 }
 
 /// Starts a sign-in. A sign-in still waiting stops.
@@ -194,6 +197,7 @@ pub async fn start_sign_in(
     Ok(Json(StartedSignInView {
         sign_in_id: started.id,
         consent_url: started.consent_url.to_string(),
+        expires_at: started.expires_at,
     }))
 }
 

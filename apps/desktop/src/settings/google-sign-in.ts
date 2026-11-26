@@ -53,6 +53,8 @@ export type SignInTarget =
 
 export interface SignInRequest {
   readonly target: SignInTarget;
+  /** Uses whose permission the sign-in asks for without switching the use on. */
+  readonly scopesOnly: readonly GoogleUse[];
   readonly uses: readonly GoogleUse[];
 }
 
@@ -63,7 +65,8 @@ export type SignInStage =
   | { readonly stage: "idle" }
   | { readonly stage: "starting" }
   | { readonly stage: "start_failed"; readonly message: string }
-  | { readonly stage: "waiting" }
+  /** `expiresAt` is when the server stops waiting for Google's page, in UTC. */
+  | { readonly stage: "waiting"; readonly expiresAt: string }
   | { readonly stage: "signed_in"; readonly email: string }
   | { readonly stage: "refused"; readonly reason: RefusalReason }
   | { readonly stage: "expired" }
@@ -75,7 +78,7 @@ type Start =
   | { readonly status: "idle" }
   | { readonly status: "pending" }
   | { readonly status: "error"; readonly error: unknown }
-  | { readonly status: "success" };
+  | { readonly status: "success"; readonly expiresAt: string };
 
 type Poll =
   | { readonly status: "pending" }
@@ -94,9 +97,10 @@ function signInStage(start: Start, poll: Poll): SignInStage {
     case "success":
       break;
   }
+  const { expiresAt } = start;
   switch (poll.status) {
     case "pending":
-      return { stage: "waiting" };
+      return { stage: "waiting", expiresAt };
     case "error":
       return poll.error instanceof ServerFailure && poll.error.kind === "not_found"
         ? { stage: "superseded" }
@@ -107,7 +111,7 @@ function signInStage(start: Start, poll: Poll): SignInStage {
   const { reply } = poll;
   switch (reply.state) {
     case "waiting":
-      return { stage: "waiting" };
+      return { stage: "waiting", expiresAt };
     case "signed_in":
       return { stage: "signed_in", email: reply.email };
     case "refused":
@@ -138,8 +142,16 @@ function pollOf(
   return { status: "pending" };
 }
 
-function startOf(status: "idle" | "pending" | "error" | "success", error: unknown): Start {
-  return status === "error" ? { status, error } : { status };
+function startOf(
+  status: "idle" | "pending" | "error" | "success",
+  error: unknown,
+  started: StartedSignIn | undefined,
+): Start {
+  if (status === "error") return { status, error };
+  if (status === "success" && started !== undefined) {
+    return { status, expiresAt: started.expires_at };
+  }
+  return { status: status === "success" ? "pending" : status };
 }
 
 /** Outside the app there is no browser to open; the mock flow goes on without it. */
@@ -157,6 +169,7 @@ export function useGoogleSignIn() {
     mutationFn: (request: SignInRequest) =>
       api.startSignIn({
         uses: request.uses,
+        scopesOnly: request.scopesOnly,
         loginHint: request.target.kind === "account" ? request.target.email : null,
       }),
     onSuccess: (started) => {
@@ -183,7 +196,7 @@ export function useGoogleSignIn() {
     },
   });
   const stage = signInStage(
-    startOf(start.status, start.error),
+    startOf(start.status, start.error, start.data),
     pollOf(poll.status, poll.data, poll.error),
   );
   const isSignedIn = stage.stage === "signed_in";

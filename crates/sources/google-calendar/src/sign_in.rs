@@ -25,7 +25,8 @@ use crate::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
 
 const IDENTITY_SCOPES: [&str; 2] = ["openid", "email"];
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
-const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
+/// How long the listener waits for Google's redirect.
+pub const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// A finished sign-in. The caller stores the refresh token as a secret. `Debug` hides it.
 pub struct SignedIn {

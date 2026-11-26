@@ -81,6 +81,7 @@ function FixButton({
         signIn.begin({
           target: { kind: "account", email: account.email },
           uses: usesNeedingSignIn(account),
+          scopesOnly: [],
         });
       }}
     >

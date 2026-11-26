@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use lifefs_agents::ClaudeModel;
-use lifefs_settings::{FieldChange, LlmProvider, Settings, SettingsCommand};
+use lifefs_settings::{DEFAULT_TIME_ZONE, FieldChange, LlmProvider, Settings, SettingsCommand};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -92,6 +92,8 @@ pub struct OwnerSettingsView {
     pub time_zone: Option<String>,
     /// The IANA zone notes use now: `time_zone`, else the server's default.
     pub time_zone_in_effect: String,
+    /// The zone notes use while `time_zone` is absent. The field shows it as the fallback.
+    pub default_time_zone: String,
     /// Lets the Mac delete a call's local media after its retention, once Drive holds a copy.
     /// Applies only while the Drive copy is on; off, no file is deleted whatever this says.
     pub media_purge_enabled: bool,
@@ -156,6 +158,7 @@ fn owner_view(settings: &Settings) -> OwnerSettingsView {
         my_name: settings.my_name.clone(),
         time_zone: settings.time_zone.clone(),
         time_zone_in_effect: settings.time_zone_in_effect().to_owned(),
+        default_time_zone: DEFAULT_TIME_ZONE.to_owned(),
         media_purge_enabled: settings.media.purge_enabled,
     }
 }

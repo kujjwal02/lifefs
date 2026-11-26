@@ -1,6 +1,7 @@
 // Where a Google sign-in stands, in words, under the row that started it. A failed sign-in
 // always offers Try again, which repeats the same request.
 import { Button } from "@lifefs/ui";
+import { istClock } from "../format";
 import type { RefusalReason } from "../server/schema";
 import {
   type GoogleSignIn,
@@ -35,13 +36,13 @@ function stageText(stage: Exclude<SignInStage, { stage: "idle" }>): string {
     case "starting":
       return "Starting the sign-in…";
     case "waiting":
-      return "Finish signing in on Google's page in your browser. lifefs waits up to 5 minutes.";
+      return `Finish signing in on Google's page in your browser. lifefs waits until ${istClock(stage.expiresAt)}.`;
     case "signed_in":
       return `Signed in as ${stage.email}.`;
     case "refused":
       return refusalText(stage.reason);
     case "expired":
-      return "No answer came from Google's page within 5 minutes, so the sign-in stopped.";
+      return "No answer came from Google's page before the wait ended, so the sign-in stopped.";
     case "superseded":
       return "The server no longer knows this sign-in. Start it again.";
     case "start_failed":

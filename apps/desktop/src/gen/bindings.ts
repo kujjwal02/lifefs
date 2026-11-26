@@ -526,8 +526,8 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
 { status: "token_file_exposed"; base_url: string; path: string };
 
 /**
- *  The server the app talks to, for the Settings Advanced pane and the sign-in steps that name
- *  the secrets key. Paths are whole, so a copied command works from any folder.
+ *  The server the app talks to, for the Settings Advanced pane. Paths are whole, so a copied
+ *  command works from any folder.
  */
 export type ServerInUse = 
 /**  The app's own server, started with the app. */

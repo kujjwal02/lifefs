@@ -5,8 +5,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use jiff::Timestamp;
 use lifefs_core::GoogleUse;
-use lifefs_source_google_calendar::{SignInRequest, start_sign_in};
+use lifefs_source_google_calendar::{SIGN_IN_TIMEOUT, SignInRequest, start_sign_in};
 use tokio::sync::oneshot;
 use url::Url;
 use uuid::Uuid;
@@ -20,6 +21,23 @@ use crate::sign_in_flow::{RefusalReason, SignInEvent, SignInState, failure_event
 pub struct StartedSignIn {
     pub id: Uuid,
     pub consent_url: Url,
+    /// When the wait for Google's redirect ends.
+    pub expires_at: Timestamp,
+}
+
+impl StartedSignIn {
+    /// A sign-in whose listener is bound, so its wait for Google starts now and lasts
+    /// `SIGN_IN_TIMEOUT`.
+    fn waiting(id: Uuid, consent_url: Url) -> Result<Self, AccountsError> {
+        let expires_at = Timestamp::now()
+            .checked_add(SIGN_IN_TIMEOUT)
+            .map_err(|_error| AccountsError::Listen)?;
+        Ok(Self {
+            id,
+            consent_url,
+            expires_at,
+        })
+    }
 }
 
 struct CurrentSignIn {
@@ -103,7 +121,7 @@ impl SignIns {
         });
         drop(current);
         log_moved("none", SignInState::Waiting.name());
-        Ok(StartedSignIn { id, consent_url })
+        StartedSignIn::waiting(id, consent_url)
     }
 
     /// Stops the open sign-in while it waits for Google's redirect, as an OAuth client change

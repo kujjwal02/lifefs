@@ -107,8 +107,8 @@ impl ServerSource {
     }
 }
 
-/// The server the app talks to, for the Settings Advanced pane and the sign-in steps that name
-/// the secrets key. Paths are whole, so a copied command works from any folder.
+/// The server the app talks to, for the Settings Advanced pane. Paths are whole, so a copied
+/// command works from any folder.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ServerInUse {

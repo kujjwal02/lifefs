@@ -2419,6 +2419,8 @@ export interface components {
             notes: components["schemas"]["OwnerNotesState"];
         };
         OwnerSettingsView: {
+            /** @description The zone notes use while `time_zone` is absent. The field shows it as the fallback. */
+            default_time_zone: string;
             llm: components["schemas"]["LlmView"];
             /**
              * @description Lets the Mac delete a call's local media after its retention, once Drive holds a copy.
@@ -2735,6 +2737,11 @@ export interface components {
         StartedSignInView: {
             /** @description Google's consent page. The app opens it in the browser. */
             consent_url: string;
+            /**
+             * Format: date-time
+             * @description When the server stops waiting for Google's page, in UTC.
+             */
+            expires_at: string;
             /** Format: uuid */
             sign_in_id: string;
         };

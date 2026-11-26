@@ -36,7 +36,7 @@ export function AddAccountRow({
           disabled={isElsewhere || isOtherBusy}
           isPending={isStarting && !isOtherBusy}
           onClick={() => {
-            signIn.begin({ target: { kind: "new" }, uses: allUses });
+            signIn.begin({ target: { kind: "new" }, uses: allUses, scopesOnly: [] });
           }}
         >
           {hasAccounts ? "Add another" : "Add account"}
