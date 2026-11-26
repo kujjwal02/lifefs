@@ -31,11 +31,12 @@ pub enum ExtensionMessage {
         #[serde(default)]
         #[ts(type = "Array<string> | undefined")]
         sessions: Vec<String>,
-        /// The browser the extension runs in, for the app's Settings. Older extensions leave
-        /// it out.
+        /// The browser's name as the extension sends it, for the app's Settings. Older
+        /// extensions leave it out. It stays text here so a name this host lacks never fails the
+        /// hello; `note_hello` maps it to an `ExtensionBrowser`.
         #[serde(default)]
         #[ts(optional)]
-        browser: Option<ExtensionBrowser>,
+        browser: Option<String>,
     },
     /// One call event. `seq` counts the session's events, so `<session_id>:<seq>` is unique.
     Event {
@@ -77,8 +78,7 @@ impl ExtensionMessage {
 }
 
 /// The Chromium browser the extension runs in, from its user agent brands. A brand this list
-/// lacks, such as Arc or Vivaldi, is `chromium`. A new name here is a protocol change: a host
-/// that cannot decode it skips the whole hello.
+/// lacks, such as Arc or Vivaldi, is `chromium`, whether the extension or this host maps it.
 #[derive(
     Debug,
     Clone,

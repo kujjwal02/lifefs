@@ -46,10 +46,11 @@ pub fn requested_pane(arguments: &[String]) -> Option<SettingsPane> {
     let flag = arguments
         .iter()
         .position(|argument| argument == "--settings")?;
-    let pane = match arguments
+    // A following flag is not a pane name.
+    let name = arguments
         .get(flag + 1)
-        .map(|name| SettingsPane::named(name))
-    {
+        .filter(|argument| !argument.starts_with("--"));
+    let pane = match name.map(|name| SettingsPane::named(name)) {
         Some(Some(pane)) => pane,
         None => SettingsPane::General,
         Some(None) => {

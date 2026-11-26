@@ -184,13 +184,15 @@ pub async fn permission_rows(app: AppHandle) -> Result<Vec<PermissionRow>, Comma
     rows(&app, &permissions).await
 }
 
-/// The rows as the pane shows them, for a reader that must not fail: none when the reader did
-/// not start or macOS did not answer. `answer_in` reads a missing row as `Unknown`.
-pub async fn rows_or_none(app: &AppHandle) -> Vec<PermissionRow> {
-    let Ok(permissions) = held(app) else {
-        return Vec::new();
-    };
-    rows(app, &permissions).await.unwrap_or_default()
+/// The rows as the pane shows them, for a background reader. Setup and the launch check treat a
+/// failure as "not ready", never as an answer, so the error stays an error.
+///
+/// # Errors
+///
+/// A `CommandError` when the reader did not start or macOS did not answer.
+pub async fn read_rows(app: &AppHandle) -> Result<Vec<PermissionRow>, CommandError> {
+    let permissions = held(app)?;
+    rows(app, &permissions).await
 }
 
 #[must_use]

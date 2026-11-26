@@ -11,7 +11,7 @@ pub fn route(app: &tauri::AppHandle) {
                     crate::tray::open_menu(&app);
                 }
                 super::Click::PermissionSettings => {
-                    crate::windows::open_settings(&app, crate::windows::SettingsPane::Recording);
+                    crate::windows::open_settings(&app, crate::windows::SettingsRow::CallAudio);
                 }
                 // Setup lists every job that needs the owner, with its fix.
                 super::Click::CallJobSettings => {

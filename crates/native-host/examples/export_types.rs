@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use lifefs_native_host::message::{
-    Appearance, ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason,
+    Appearance, ExtensionBrowser, ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason,
 };
 use ts_rs::{Config, TS as _};
 
@@ -23,6 +23,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ExtensionMessage::export_all(&config)?;
     HostMessage::export_all(&config)?;
     Appearance::export_all(&config)?;
+    // The hello carries the name as text, so the worker's own mapping needs its own export.
+    ExtensionBrowser::export_all(&config)?;
     RejectionReason::export_all(&config)?;
     std::fs::write(
         folder.join(PROTOCOL_FILE),

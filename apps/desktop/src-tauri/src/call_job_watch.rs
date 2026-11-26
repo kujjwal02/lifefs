@@ -1,9 +1,8 @@
 //! Tells the owner when a call job starts to wait on them: a missing device token, a server
 //! with no Deepgram key, an unreadable settings file, or a language that needs the multilingual
 //! model. It also tells them when a job finished without speakers because the speaker models
-//! did not read. One notification per alert, once per job and alert, and a click opens Settings
-//! on the Recording pane, which holds the models most alerts ask for; the job's row and its Try
-//! again are on the call's meeting page. The announced alerts are kept
+//! did not read. One notification per alert, once per job and alert, and a click opens Setup,
+//! which lists the job and its Try again. The announced alerts are kept
 //! in the queue file, so an app start does not announce one again.
 
 use std::collections::BTreeSet;

@@ -18,7 +18,7 @@ use crate::device_pauses::DeviceSource;
 use crate::main_view_ids::MeetingId;
 use crate::server_replies::ConnectionName;
 use crate::uploads::UploadsStatus;
-use crate::windows::{SettingsPane, SettingsPlace, SettingsRow};
+use crate::windows::{SettingsPlace, SettingsRow};
 
 pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
@@ -283,7 +283,10 @@ fn source_entries(
     own_server: OwnServerShown,
 ) -> Vec<MenuEntry> {
     // The Mac owns the pause of Meet and huddles; the server never holds it.
+    // The meeting-capture import has no Settings row and no menu row. The server logs and
+    // reports its health; the owner runs that import from the CLI.
     let row = |source: SourceKind, server: Option<ConnectionName>| {
+        let settings_row = settings_row_of(source)?;
         let health = if paused_here.contains(&source) {
             SourceRowHealth::Paused
         } else {
@@ -296,29 +299,37 @@ fn source_entries(
                 }
             }
         };
-        source_entry(source, health)
+        Some(source_entry(source, settings_row, health))
     };
     let notice = match sources {
-        Feed::Read(listed) if listed.is_empty() => {
-            return vec![MenuEntry::Status(text::NO_SOURCES.to_owned())];
-        }
         Feed::Read(listed) => {
-            return listed
+            let shown: Vec<MenuEntry> = listed
                 .iter()
-                .filter(|(source, _)| settings_row_of(*source).is_some())
-                .map(|(source, connection)| row(*source, Some(*connection)))
+                .filter_map(|(source, connection)| row(*source, Some(*connection)))
                 .collect();
+            if shown.is_empty() {
+                return vec![MenuEntry::Status(text::NO_SOURCES.to_owned())];
+            }
+            return shown;
         }
         Feed::Loading => text::LOADING.to_owned(),
         Feed::Failed(failure) => text::failure_text(*failure, own_server),
     };
     // Without the server, the sources this Mac can pause still show and still switch.
     std::iter::once(MenuEntry::Status(notice))
-        .chain(DeviceSource::ALL.map(|source| row(source.kind(), None)))
+        .chain(
+            DeviceSource::ALL
+                .into_iter()
+                .filter_map(|source| row(source.kind(), None)),
+        )
         .collect()
 }
 
-fn source_entry(source: SourceKind, health: SourceRowHealth) -> MenuEntry {
+fn source_entry(
+    source: SourceKind,
+    settings_row: SettingsRow,
+    health: SourceRowHealth,
+) -> MenuEntry {
     let suffix = match health {
         SourceRowHealth::Healthy | SourceRowHealth::Unknown => "",
         SourceRowHealth::Paused => text::SOURCE_PAUSED,
@@ -326,10 +337,7 @@ fn source_entry(source: SourceKind, health: SourceRowHealth) -> MenuEntry {
     };
     let is_switchable = DeviceSource::of(source).is_some();
     let action = match (is_switchable, health) {
-        (false, _) => TrayAction::OpenSettingsAt(settings_row_of(source).map_or(
-            SettingsPlace::Pane(SettingsPane::General),
-            SettingsPlace::Row,
-        )),
+        (false, _) => TrayAction::OpenSettingsAt(SettingsPlace::Row(settings_row)),
         (true, SourceRowHealth::Paused) => TrayAction::SwitchSource {
             source,
             to: SwitchTo::Resume,
