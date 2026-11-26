@@ -17,7 +17,7 @@ function Page({ route, backends }: { readonly route: Route; readonly backends: B
   useAppearance("main");
   switch (route.window) {
     case "settings":
-      return <SettingsWindow initialPane={route.pane} />;
+      return <SettingsWindow initialPane={route.pane} initialRow={route.row} />;
     case "inspector":
       return <InspectorWindow initialJobId={route.jobId} />;
     case "main":

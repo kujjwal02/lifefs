@@ -52,7 +52,7 @@ pub fn run(app: &AppHandle, action: TrayAction) {
                 pause_menu::switch_source(&app, source, to).await;
             });
         }
-        TrayAction::OpenSettingsPane(pane) => windows::open_settings(app, pane),
+        TrayAction::OpenSettingsAt(place) => windows::open_settings(app, place),
         TrayAction::SwitchAll(to) => spawn(app, span.clone(), move |app| async move {
             pause_menu::switch_all(&app, to).await;
         }),
@@ -83,7 +83,7 @@ fn span_of(action: &TrayAction) -> Span {
         TrayAction::OpenMeeting(_) => tracing::info_span!("tray.open_meeting"),
         TrayAction::OpenNotesFolder => tracing::info_span!("tray.open_notes_folder"),
         TrayAction::SwitchSource { .. } => tracing::info_span!("tray.switch_source"),
-        TrayAction::OpenSettingsPane(_) => tracing::info_span!("tray.open_settings_pane"),
+        TrayAction::OpenSettingsAt(_) => tracing::info_span!("tray.open_settings_pane"),
         TrayAction::SwitchAll(_) => tracing::info_span!("tray.switch_all"),
         TrayAction::OpenSettings => tracing::info_span!("tray.open_settings"),
         TrayAction::OpenInspector => tracing::info_span!("tray.open_inspector"),

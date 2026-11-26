@@ -32,6 +32,9 @@
     "allow-reveal-extension-folder",
     "allow-setup-facts",
     "allow-server-choice",
-    "allow-set-server-choice"
+    "allow-set-server-choice",
+    "allow-setup-server-facts",
+    "allow-reveal-logs-folder",
+    "allow-open-settings-row"
   ]
 }

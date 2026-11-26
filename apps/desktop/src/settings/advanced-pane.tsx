@@ -1,9 +1,12 @@
-// The server the app uses, as it chose at launch.
-import { Skeleton } from "@lifefs/ui";
+// The server the app uses, as it chose at launch; the choice for the next launch; the logs.
+import { Button, Skeleton } from "@lifefs/ui";
+import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
-import type { ServerInUse } from "../gen/bindings";
+import { commands, type ServerInUse } from "../gen/bindings";
 import { failureMessage } from "../server/api";
+import { RowAnchor } from "./row-anchor";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
+import { ServerChoiceSetting } from "./server-choice";
 import { useServerInUse } from "./server-in-use";
 
 function ServerRows({ server }: { readonly server: ServerInUse }) {
@@ -74,12 +77,46 @@ function ServerSetting() {
   return <ServerRows server={server.data} />;
 }
 
+function LogsRow() {
+  const reveal = useMutation({ mutationFn: () => commands.revealLogsFolder() });
+  return (
+    <SettingRow
+      title="Logs"
+      subtitle="One file a day. They hold ids and states, never call content."
+      control={
+        <Button
+          size="sm"
+          disabled={!isTauri()}
+          isPending={reveal.isPending}
+          onClick={() => {
+            reveal.mutate();
+          }}
+        >
+          Open logs folder
+        </Button>
+      }
+      detail={reveal.isError ? <SettingError message={failureMessage(reveal.error)} /> : undefined}
+    />
+  );
+}
+
 export function AdvancedPane() {
   return (
     <div className="flex flex-col gap-4">
-      <PaneHeading title="Advanced">The server this app uses.</PaneHeading>
-      <SettingList label="Server">
-        <ServerSetting />
+      <PaneHeading title="Advanced">The server this app uses, and its logs.</PaneHeading>
+      <RowAnchor row="server">
+        <SettingList label="Server in use">
+          <ServerSetting />
+        </SettingList>
+      </RowAnchor>
+      <PaneHeading title="Server choice" className="mt-2">
+        lifefs picks its server when it starts.
+      </PaneHeading>
+      <SettingList label="Server choice">
+        <ServerChoiceSetting />
+      </SettingList>
+      <SettingList label="Logs">
+        <LogsRow />
       </SettingList>
     </div>
   );

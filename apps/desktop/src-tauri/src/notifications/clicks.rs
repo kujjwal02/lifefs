@@ -10,8 +10,12 @@ pub fn route(app: &tauri::AppHandle) {
                 super::Click::Update | super::Click::Reminder | super::Click::Capture => {
                     crate::tray::open_menu(&app);
                 }
-                super::Click::PermissionSettings | super::Click::CallJobSettings => {
+                super::Click::PermissionSettings => {
                     crate::windows::open_settings(&app, crate::windows::SettingsPane::Recording);
+                }
+                // Setup lists every job that needs the owner, with its fix.
+                super::Click::CallJobSettings => {
+                    crate::windows::open_settings(&app, crate::windows::SettingsPane::Setup);
                 }
                 super::Click::Note { meeting_id } => open_meeting(&app, meeting_id),
                 super::Click::Job { job_id } => {

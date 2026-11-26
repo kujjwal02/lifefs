@@ -7,7 +7,9 @@ and secrets through it. It writes no SQL: the store implements its `SettingsRepo
 <ArchitectureView viewId="settings" />
 
 The desktop app's Settings window, its panes and its status words are on the
-[Desktop app](/desktop#settings) page.
+[Desktop app](/desktop#settings) page. Its Setup checklist reads the chosen AI from
+`GET /settings` through the app's `setup_server_facts`; see
+[The Setup checklist](/desktop#the-setup-checklist).
 
 ## The settings document
 

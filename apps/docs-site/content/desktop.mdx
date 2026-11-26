@@ -59,8 +59,10 @@ Reads never overlap, so an older read never replaces a newer one.
 
 <ArchitectureView viewId="settings-window" />
 
-Settings has one pane per question the owner asks (decision 109). The nav lists Accounts,
-Recording, Notes, Storage, General, Advanced and Setup; Cmd+1 to Cmd+7 pick them in that order.
+Settings has one pane per question the owner asks (decision 109). The nav lists Setup, Accounts,
+Recording, Notes, Storage, General and Advanced; Cmd+1 to Cmd+7 pick them in nav order. Once every
+required Setup step is done, Setup moves to the bottom of the nav. The order is derived on each
+read, so a revoked grant brings Setup back to the top.
 
 | Pane | Rows | Read from or stored in |
 |---|---|---|
@@ -68,6 +70,7 @@ Recording, Notes, Storage, General, Advanced and Setup; Cmd+1 to Cmd+7 pick them
 | Accounts | Google Drive: the server's Drive connection and its account | The server, `GET /google/drive/connection` |
 | Accounts | Drive playback: whether the Drive grant can play recordings stored only on Drive | The server, `GET /google/drive/stream-access` |
 | Recording | Meet extension, Slack huddle captions and Call audio: status and pause switch, each with the macOS permissions it needs under it | The outbox on this Mac for Meet and Slack huddles; the server for call audio; macOS for permissions |
+| Recording | Chrome extension: Connected with its browser and version, Off when stale, Not set up when never seen, Needs you on a version mismatch. When never seen or mismatched, the steps to load it unpacked and Show in Finder, or the `bun run build` command when it is not built | `extension_status`, `extension_install_route` |
 | Recording | Speech recognition and speaker detection: install and its progress | The models folder in the data folder |
 | Recording | Call language | `settings.json`, `call_language` |
 | Notes | Notes folder, with the fixed file name `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` | The server settings, `notes.folder` |
@@ -79,8 +82,10 @@ Recording, Notes, Storage, General, Advanced and Setup; Cmd+1 to Cmd+7 pick them
 | Storage | Kept on this Mac: the calls the last purge kept, each with its title or call key, IST time and reason, and Try again | The server, `GET /media/purge-kept` |
 | General | Your name and Time zone | The server, `PATCH /settings` (`my_name`, `time_zone`) |
 | General | Appearance, Open at login, Notify when a note is ready, Remind me when a calendar event starts, with the Notifications permission under it | `settings.json`; a macOS login item; macOS |
-| Advanced | The server the app uses: its own server with its address, folder and secrets key, or the URL in `LIFEFS_SERVER_URL`. Read only | `server_in_use`, chosen at launch |
-| Setup | The heading only | Nothing yet |
+| Advanced | The server in use: its own server with its address, folder and secrets key, the remote server chosen in Settings, or the URL in `LIFEFS_SERVER_URL`. Read only | `server_in_use`, chosen at launch |
+| Advanced | Server choice: This Mac or Remote, with the address and both tokens in password fields that clear after each save. The saved choice and when it takes effect | `server_choice`, `set_server_choice` |
+| Advanced | Logs: Open logs folder | `reveal_logs_folder` |
+| Setup | The readiness checklist: four required steps, two optional ones and the call jobs that need the owner | `setup_facts`, `setup_server_facts`, `list_call_jobs` |
 
 Every row with a state shows one word from one closed set, `RowStatus` in
 `settings/row-status.ts`: On, Needs you, Off, Not set up or Working. That file is the one place
@@ -133,6 +138,38 @@ as the number is a setting of each Mac.
 
 A meeting's page shows its call's transcription job on this Mac above the tabs: the step it is on,
 or what the owner must do with Try again. The job matches the meeting by its call folder.
+
+### The Setup checklist
+
+Setup derives every step from live state on each read, in `src/setup/steps.ts`. Nothing stores
+that a step is done, so a revoked grant opens its step again.
+
+| Step | Required | Done when | Its button opens |
+|---|---|---|---|
+| Let lifefs hear calls | Yes | The microphone and system audio are granted or `unknown` | Recording, Call audio |
+| Download speech recognition | Yes | The speech model set is installed | Recording, speech recognition |
+| Connect Google | Yes | The server lists Google Calendar and it does not need a sign-in | Accounts, Google Calendar |
+| Choose the AI that writes notes | Yes | `llm.provider` is `claude-code` and the runner is ready | Notes, AI |
+| Add the Chrome extension | No | The extension is connected | Recording, Chrome extension |
+| Slack huddle captions | No | Accessibility is granted | Recording, Slack huddle captions |
+
+An open step shows its status, one sentence on why, and one button. The button calls
+`open_settings_row`, which switches to the pane that holds the row; the row scrolls into view and
+flashes once. Setup never copies a fix. The heading says how many of the four required steps are
+done, and that lifefs records calls once the first two are. A call job that waits on the owner
+shows under the required steps with the Try again its meeting page offers.
+
+`setup_server_facts` reads the server's side with the device token: `GET /settings` for the
+chosen AI, `GET /agents/health` for its runner, and `GET /sources/health` for Google. The main
+window's token cannot read those routes, so both windows ask the app and derive the same
+checklist. A failed read leaves the Google and AI steps unread, with the reason. While a required
+step is open, an empty Today in the main window says how many are done and offers Open Setup.
+
+The menu bar menu, notifications and Setup open Settings at a row: `ShowSettingsPane` carries the
+pane and an optional `SettingsRow` (`call-audio`, `meet`, `slack-huddle`, `speech-model`,
+`chrome-extension`, `google`, `notes-ai`, `server`), and a new window gets `&row=` in its URL. A
+source row in the menu opens its own row; a refused Screen Recording opens Call audio. A call job
+notification opens Setup.
 
 ### Setup facts and server choice
 
@@ -395,16 +432,16 @@ added to `COMMANDS` in `src-tauri/build.rs` and granted to the windows that call
 
 The app and host mode share one folder: `~/Library/Application Support/app.lifefs.desktop`
 (`app.lifefs.dev.desktop` for a debug build, or `LIFEFS_DATA_DIR`). It holds `settings.json`,
-`outbox.sqlite` and `server/`, the app's own server and its Postgres. The host and the huddle
-reader write rows and the drainer sends them. Logs go to
-`logs/`: `desktop-<date>.jsonl` for the app and `native-host-<date>.jsonl` for host mode.
+`outbox.sqlite` and `server/`, the app's own server and its Postgres. The host and the huddle reader
+write rows and the drainer sends them. Logs go to `logs/`, which Settings, Advanced, opens in
+Finder: `desktop-<date>.jsonl` for the app and `native-host-<date>.jsonl` for host mode.
 
 ## Launch modes
 
 | Launch | What runs |
 |---|---|
 | No arguments | The menu bar app. A second launch opens the main window in the first |
-| `--settings <pane>`, where `<pane>` is `setup`, `accounts`, `recording`, `notes`, `storage`, `general` or `advanced` | In a running app, opens Settings on that pane. No pane opens General; an unknown one opens General and logs a warning |
+| `--settings <pane>`, where `<pane>` is `setup`, `accounts`, `recording`, `notes`, `storage`, `general` or `advanced` | Opens Settings on that pane, at the first launch and in a running app. No pane opens General; an unknown one opens General and logs a warning. At the first launch it replaces the launch check that opens Setup |
 | A `chrome-extension://` origin | The native messaging host (`lifefs-native-host`), in the app's data folder |
 | `write-bindings <path>` | Writes the TypeScript command bindings and exits |
 | `write-native-manifest <chrome user data dir>` | Writes the native host manifest for this binary into that Chrome profile and exits. `just dev` uses it |
@@ -415,7 +452,8 @@ reader write rows and the drainer sends them. Logs go to
 1. Open lifefs. The menu bar icon appears; the app has no Dock icon.
 2. The app starts its own server. The first row says `Starting the lifefs server…` while the
    server sets up its database and issues both tokens.
-3. Choose Settings… in the menu and pick the notes folder.
+3. When the microphone, system audio or the speech model is not ready, Settings opens on Setup.
+   Follow its steps; each button opens the row that holds the fix.
 
 To reach a server the app does not run, issue both tokens on that server with
 `lifefs tokens issue`. Then pick the remote server in Settings with its URL and both tokens, and

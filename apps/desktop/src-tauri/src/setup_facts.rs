@@ -7,6 +7,7 @@
 #![allow(clippy::needless_pass_by_value)]
 
 pub mod extension_status;
+pub mod server_facts;
 
 use serde::Serialize;
 use tauri::AppHandle;

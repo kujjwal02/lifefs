@@ -1,9 +1,9 @@
 // Which page a window shows. The Rust side opens every window on `index.html?window=<label>`.
-import type { SettingsPane } from "../gen/bindings";
+import type { SettingsPane, SettingsRow } from "../gen/bindings";
 import { type MainView, mainViewFrom } from "../main-window/view";
 
 export type Route =
-  | { readonly window: "settings"; readonly pane: SettingsPane }
+  | { readonly window: "settings"; readonly pane: SettingsPane; readonly row: SettingsRow | null }
   | { readonly window: "inspector"; readonly jobId: string | null }
   | { readonly window: "main"; readonly view: MainView };
 
@@ -17,6 +17,17 @@ export const settingsPanes: readonly SettingsPane[] = [
   "general",
   "advanced",
 ];
+/** Every row the app opens Settings at, as the Rust `SettingsRow` names them. */
+const settingsRows: readonly SettingsRow[] = [
+  "call-audio",
+  "meet",
+  "slack-huddle",
+  "speech-model",
+  "chrome-extension",
+  "google",
+  "notes-ai",
+  "server",
+];
 const windows: readonly Route["window"][] = ["settings", "inspector", "main"];
 
 function paneFrom(params: URLSearchParams): SettingsPane {
@@ -26,6 +37,17 @@ function paneFrom(params: URLSearchParams): SettingsPane {
     throw new Error(`pane: "${requested}" is not one of ${settingsPanes.join(", ")}`);
   }
   return pane;
+}
+
+/** The row to scroll to. No `row` shows the pane's top. */
+function rowFrom(params: URLSearchParams): SettingsRow | null {
+  const requested = params.get("row");
+  if (requested === null) return null;
+  const row = settingsRows.find((known) => known === requested);
+  if (row === undefined) {
+    throw new Error(`row: "${requested}" is not one of ${settingsRows.join(", ")}`);
+  }
+  return row;
 }
 
 /** Reads the route from the query string. An unknown window fails loudly. */
@@ -38,7 +60,7 @@ export function routeFrom(query: string): Route {
   }
   switch (window) {
     case "settings":
-      return { window: "settings", pane: paneFrom(params) };
+      return { window: "settings", pane: paneFrom(params), row: rowFrom(params) };
     case "inspector":
       return { window: "inspector", jobId: params.get("job") };
     case "main":

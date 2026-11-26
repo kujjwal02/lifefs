@@ -543,6 +543,12 @@
           "markdownDescription": "Enables the open_settings command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_settings_row command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-settings-row",
+          "markdownDescription": "Enables the open_settings_row command without any pre-configured scope."
+        },
+        {
           "description": "Enables the paused_device_sources command without any pre-configured scope.",
           "type": "string",
           "const": "allow-paused-device-sources",
@@ -589,6 +595,12 @@
           "type": "string",
           "const": "allow-reveal-extension-folder",
           "markdownDescription": "Enables the reveal_extension_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the reveal_logs_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-reveal-logs-folder",
+          "markdownDescription": "Enables the reveal_logs_folder command without any pre-configured scope."
         },
         {
           "description": "Enables the server_choice command without any pre-configured scope.",
@@ -669,6 +681,12 @@
           "markdownDescription": "Enables the setup_facts command without any pre-configured scope."
         },
         {
+          "description": "Enables the setup_server_facts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-setup-server-facts",
+          "markdownDescription": "Enables the setup_server_facts command without any pre-configured scope."
+        },
+        {
           "description": "Enables the take_pending_main_view command without any pre-configured scope.",
           "type": "string",
           "const": "allow-take-pending-main-view",
@@ -741,6 +759,12 @@
           "markdownDescription": "Denies the open_settings command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_settings_row command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-settings-row",
+          "markdownDescription": "Denies the open_settings_row command without any pre-configured scope."
+        },
+        {
           "description": "Denies the paused_device_sources command without any pre-configured scope.",
           "type": "string",
           "const": "deny-paused-device-sources",
@@ -787,6 +811,12 @@
           "type": "string",
           "const": "deny-reveal-extension-folder",
           "markdownDescription": "Denies the reveal_extension_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the reveal_logs_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-reveal-logs-folder",
+          "markdownDescription": "Denies the reveal_logs_folder command without any pre-configured scope."
         },
         {
           "description": "Denies the server_choice command without any pre-configured scope.",
@@ -865,6 +895,12 @@
           "type": "string",
           "const": "deny-setup-facts",
           "markdownDescription": "Denies the setup_facts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the setup_server_facts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-setup-server-facts",
+          "markdownDescription": "Denies the setup_server_facts command without any pre-configured scope."
         },
         {
           "description": "Denies the take_pending_main_view command without any pre-configured scope.",

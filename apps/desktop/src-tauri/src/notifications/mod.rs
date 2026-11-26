@@ -57,7 +57,7 @@ pub enum Click {
     Update,
     /// A calendar reminder: the menu bar menu, whose first row shows the live call or its absence.
     Reminder,
-    /// Settings, on the Recording pane, which holds the speech models.
+    /// Settings, on Setup, which lists each call job that needs the owner.
     CallJobSettings,
     /// A capture notice: the menu bar menu, whose first row shows the live call.
     Capture,

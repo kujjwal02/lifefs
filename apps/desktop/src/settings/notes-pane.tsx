@@ -11,6 +11,7 @@ import { useChangeSetting, useOwnerSettings } from "../server/settings-queries";
 import { DeepgramKeyRow, useDeepgramStatus } from "./deepgram-key";
 import { type FixStep, FixSteps } from "./fix-steps";
 import { agentStatus, type RowStatus } from "./row-status";
+import { RowAnchor } from "./row-anchor";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
 /** What the notes step runs: no AI, Claude Code, or a provider the server stores but cannot run. */
@@ -222,7 +223,9 @@ export function NotesPane() {
       </PaneHeading>
       <SettingList label="Notes">
         <FolderRow />
-        <AiChoiceRow />
+        <RowAnchor row="notes-ai">
+          <AiChoiceRow />
+        </RowAnchor>
         {isClaudeCode ? <AgentRow /> : null}
         <DeepgramKeyRow />
       </SettingList>
