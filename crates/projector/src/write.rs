@@ -152,7 +152,8 @@ fn path_for(
 /// Renders the note and fits it to the file on disk. A new note gets a path under `notes_folder`
 /// named from its start time and title. An existing one keeps the path in `ownership`. Text the
 /// user added outside the markers survives. An edit inside a marked section is refused under
-/// `EditPolicy::Keep`. `correct` then rewrites the fitted note, such as the store's replay of
+/// `EditPolicy::Keep`; `EditPolicy::Overwrite` replaces a note lifefs wrote with the render,
+/// edits inside and outside the sections included. `correct` then rewrites the fitted note, such as the store's replay of
 /// the editors' corrections; it returns its input to change nothing.
 ///
 /// # Errors
@@ -293,15 +294,17 @@ fn fit(
         return whole_note(rendered.to_owned(), None);
     };
     let on_disk_sha256 = sha256_hex(on_disk.as_bytes());
-    match edit_policy {
-        EditPolicy::Overwrite => return whole_note(rendered.to_owned(), Some(on_disk_sha256)),
-        EditPolicy::Keep => {}
-    }
     let known = &ownership.known_note_sha256s;
+    // Before the policy: the owner's choice discards their edits to a lifefs note, never a file
+    // lifefs did not write, such as a note meeting-capture left at the same path (decision 101).
     if known.is_empty() {
         return Err(note_edited(
             "a note that lifefs did not write is already at this path".to_owned(),
         ));
+    }
+    match edit_policy {
+        EditPolicy::Overwrite => return whole_note(rendered.to_owned(), Some(on_disk_sha256)),
+        EditPolicy::Keep => {}
     }
     let rendered_sections =
         splice::section_sha256s(rendered).map_err(ProjectorError::TemplateMarkers)?;

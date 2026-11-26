@@ -4,7 +4,7 @@
 //! `RenderNote` writes the markdown note. A step that succeeds queues the next one on the same input revision.
 //!
 //! [`MeetingPipeline::run_step`] is the server worker's entry; [`MeetingPipeline::reprocess`] is
-//! the CLI's. Both read the store only through `lifefs-store` and the note folder only through
+//! the CLI's, and the only one that takes the owner's [`EditPolicy`]. Both read the store only through `lifefs-store` and the note folder only through
 //! the projector.
 
 mod calendar;
@@ -32,6 +32,7 @@ use lifefs_store::{
 
 pub use extract::ExtractionUse;
 pub use fault::StepFault;
+pub use lifefs_projector::EditPolicy;
 pub use reprocess::{ReprocessError, ReprocessReport};
 pub use short_call::MIN_CAPTION_SEGMENTS;
 pub use title::generate_title;
@@ -174,6 +175,8 @@ impl MeetingPipeline {
                     meeting,
                     revision,
                     step_settings,
+                    // A job never discards the owner's edits; only their own reprocess does.
+                    EditPolicy::Keep,
                     lease,
                 )
                 .await?;

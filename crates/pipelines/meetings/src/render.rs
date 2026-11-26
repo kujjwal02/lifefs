@@ -39,6 +39,7 @@ pub(crate) async fn run<L: LeaseCheck>(
     meeting: MeetingId,
     revision: InputRevision,
     step_settings: &StepSettings,
+    edit_policy: EditPolicy,
     lease: &L,
 ) -> Result<RenderReport, StepFault> {
     if !step_settings.notes_folder.is_absolute() {
@@ -55,7 +56,14 @@ pub(crate) async fn run<L: LeaseCheck>(
         .note_corrections(meeting)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let plan = plan(store, &model, &corrections, &step_settings.notes_folder).await?;
+    let plan = plan(
+        store,
+        &model,
+        &corrections,
+        &step_settings.notes_folder,
+        edit_policy,
+    )
+    .await?;
     let rendered_markdown = plan.uncorrected_contents().to_owned();
     let note_path = path_text(plan.note_path())?;
     if let Some(note_sha256) = plan.pending_note_sha256() {
@@ -93,12 +101,15 @@ pub(crate) async fn run<L: LeaseCheck>(
     Ok(report)
 }
 
-/// The projector's plan, with the editors' stored corrections replayed on the fresh note.
+/// The projector's plan, with the editors' stored corrections replayed on the fresh note. The
+/// replay runs under both edit policies: `Overwrite` discards what the owner typed into the file,
+/// not the corrections the store keeps (decision 76).
 async fn plan(
     store: &Store,
     model: &NoteModel,
     corrections: &[StoredCorrection],
     notes_folder: &std::path::Path,
+    edit_policy: EditPolicy,
 ) -> Result<NotePlan, StepFault> {
     let ownership = ownership(store, model.meeting_id, notes_folder).await?;
     let correct = |note: &str| reapply_corrections(note, corrections, &changes_only_section_text);
@@ -107,7 +118,7 @@ async fn plan(
         model,
         &ownership,
         WriteScope::WholeNote,
-        EditPolicy::Keep,
+        edit_policy,
         Timestamp::now(),
         &correct,
     )

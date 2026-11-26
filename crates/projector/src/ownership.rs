@@ -43,7 +43,9 @@ pub enum OwnershipUpdate {
 pub enum EditPolicy {
     /// Refuse with `NoteEdited` and leave the note as it is.
     Keep,
-    /// Replace the note with the fresh render. The user chose to discard their edits.
+    /// Replace the note with the fresh render. The user chose to discard their edits to the
+    /// file. The caller's `correct` still runs on the render, so corrections the store keeps
+    /// survive (decision 76). A file lifefs did not write is still refused.
     Overwrite,
 }
 

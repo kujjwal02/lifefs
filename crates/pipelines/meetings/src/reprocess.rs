@@ -7,7 +7,7 @@ use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, StepTarget, Store}
 
 use crate::extract::{self, ExtractionUse};
 use crate::fault::StepFault;
-use crate::{LeaseCheck, LeaseLost, MeetingPipeline, StepSettings, render};
+use crate::{EditPolicy, LeaseCheck, LeaseLost, MeetingPipeline, StepSettings, render};
 
 /// What a reprocess did.
 #[derive(Debug, Clone)]
@@ -94,7 +94,9 @@ async fn take_hold(
 
 impl MeetingPipeline {
     /// Runs extraction and render again for `meeting`. A failed extraction still writes a
-    /// partial note, as the job would (decision 18).
+    /// partial note, as the job would (decision 18). `EditPolicy::Overwrite` replaces the note
+    /// file with the render where `Keep` refuses an edited section; the stored corrections are
+    /// replayed under both (decision 76).
     ///
     /// # Errors
     /// [`ReprocessError::NoTranscript`] when the current revision has no stored transcript,
@@ -105,6 +107,7 @@ impl MeetingPipeline {
         &self,
         meeting: MeetingId,
         step_settings: &StepSettings,
+        edit_policy: EditPolicy,
     ) -> Result<ReprocessReport, ReprocessError> {
         let pending_count = self.store.pending_job_count(meeting).await?;
         if pending_count > 0 {
@@ -128,6 +131,7 @@ impl MeetingPipeline {
             meeting,
             revision,
             step_settings,
+            edit_policy,
             &HeldMeeting,
         )
         .await;
