@@ -115,6 +115,8 @@ impl LlmProvider {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::EnumString)]
+#[strum(serialize_all = "kebab-case")]
 pub enum Effort {
     Low,
     Medium,

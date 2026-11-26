@@ -13,7 +13,9 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use tokio::time::Instant;
 
-pub use claude_code::{ClaudeCode, ClaudeModel, ClaudeProfile, UnknownClaudeModel};
+pub use claude_code::{
+    ClaudeBinary, ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile, UnknownClaudeModel,
+};
 pub use failure::{AgentFailure, EnvironmentFailure, Failure};
 pub use health::{HealthOutcome, RunnerHealth, check};
 

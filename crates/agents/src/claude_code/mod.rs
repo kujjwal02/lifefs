@@ -99,11 +99,59 @@ impl ClaudeProfile {
     }
 }
 
+/// How hard the model thinks before it replies, as `claude --effort` takes it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ClaudeEffort {
+    /// Claude Code's own default for the model: no `--effort` flag.
+    #[default]
+    Default,
+    Low,
+    Medium,
+    High,
+}
+
+/// The one mapping from `llm.effort` to the flag: every Claude Code runner the settings start
+/// takes its effort through it.
+impl From<Option<lifefs_settings::Effort>> for ClaudeEffort {
+    fn from(effort: Option<lifefs_settings::Effort>) -> Self {
+        match effort {
+            None => Self::Default,
+            Some(lifefs_settings::Effort::Low) => Self::Low,
+            Some(lifefs_settings::Effort::Medium) => Self::Medium,
+            Some(lifefs_settings::Effort::High) => Self::High,
+        }
+    }
+}
+
+impl ClaudeEffort {
+    /// The level `claude --effort` takes. `None` leaves the flag out.
+    const fn flag_value(self) -> Option<&'static str> {
+        match self {
+            Self::Default => None,
+            Self::Low => Some("low"),
+            Self::Medium => Some("medium"),
+            Self::High => Some("high"),
+        }
+    }
+}
+
+/// Which `claude` binary a run starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub enum ClaudeBinary {
+    /// The first `claude` in the login `PATH`, then in the standard install folders.
+    #[default]
+    FromLoginPath,
+    /// This file, for an install outside those folders.
+    At(PathBuf),
+}
+
 /// Runs calls through the `claude` CLI with the login shell's environment.
 #[derive(Debug)]
 pub struct ClaudeCode {
     model: ClaudeModel,
     profile: ClaudeProfile,
+    effort: ClaudeEffort,
+    binary: ClaudeBinary,
     environment: EnvironmentCell,
 }
 
@@ -113,7 +161,35 @@ impl ClaudeCode {
         Self {
             model,
             profile,
+            effort: ClaudeEffort::default(),
+            binary: ClaudeBinary::default(),
             environment: EnvironmentCell::new(),
+        }
+    }
+
+    /// The same runner with `--effort` set from `effort`.
+    #[must_use]
+    pub fn with_effort(mut self, effort: ClaudeEffort) -> Self {
+        self.effort = effort;
+        self
+    }
+
+    /// The same runner, started from `binary`.
+    #[must_use]
+    pub fn with_binary(mut self, binary: ClaudeBinary) -> Self {
+        self.binary = binary;
+        self
+    }
+
+    /// The binary to start. A configured file that is gone is `NotInstalled`, never a silent
+    /// fall back to another install with another sign-in.
+    fn binary_path(&self, environment: &LoginEnvironment) -> Result<PathBuf, Failure> {
+        match &self.binary {
+            ClaudeBinary::FromLoginPath => {
+                environment::locate(environment, "claude").ok_or(Failure::NotInstalled)
+            }
+            ClaudeBinary::At(path) if path.is_file() => Ok(path.clone()),
+            ClaudeBinary::At(_) => Err(Failure::NotInstalled),
         }
     }
 
@@ -124,8 +200,7 @@ impl ClaudeCode {
         system: &str,
         schema: &str,
     ) -> Result<Command, Failure> {
-        let binary = environment::locate(environment, "claude").ok_or(Failure::NotInstalled)?;
-        let mut command = Command::new(binary);
+        let mut command = Command::new(self.binary_path(environment)?);
         environment.apply(&mut command);
         for name in ROUTING_ENV_VARS {
             command.env_remove(name);
@@ -145,6 +220,9 @@ impl ClaudeCode {
             .args(["--system-prompt", system])
             .args(["--json-schema", schema])
             .current_dir(work_dir);
+        if let Some(level) = self.effort.flag_value() {
+            command.args(["--effort", level]);
+        }
         Ok(command)
     }
 
