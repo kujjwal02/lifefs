@@ -1,5 +1,5 @@
-//! One call folder's job: repair, speech-to-text, finalize, diarise, then the archive when it is
-//! on. The archive waits while a capture records a call on this Mac, so an upload never competes
+//! One call folder's job: repair, speech-to-text, finalize, diarise, the archive when it is on,
+//! then the spoken-language check when the transcribe step left it pending. The archive waits while a capture records a call on this Mac, so an upload never competes
 //! with a live call for the uplink.
 //!
 //! Each step leaves a record in the call folder (`transcript-record.json`,
@@ -36,7 +36,9 @@ use crate::job::{ArchiveRun, DesktopJobEvent, DesktopJobId, JobStep, Unfinished}
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
 use crate::stems::{CaptureSpan, capture_span};
-use crate::transcribe::{CallEngines, transcribe_call};
+use crate::transcribe::{
+    CallEngines, LanguageCheck, check_spoken_language_again, language_check, transcribe_call,
+};
 
 /// What a job runs with: the host's engines and stores.
 pub(crate) struct JobContext<'host> {
@@ -102,7 +104,8 @@ impl From<DesktopJobError> for FailedRun {
 /// Stop is not cut. Otherwise the first failure in step order, after
 /// every step that could run has run. `Speech` carries the provider's failure, which decides
 /// whether the job is tried again. A failure of the archive step is returned only when every
-/// earlier step succeeded, and says so, which lets the archive sweep queue the job again.
+/// earlier step succeeded, and says so, which lets the archive sweep queue the job again. A
+/// failure of the spoken-language check, which runs last, says so too; the sweep leaves it.
 pub(crate) fn run_call_job(
     job: &ClaimedJob,
     context: &JobContext<'_>,
@@ -149,21 +152,24 @@ pub(crate) fn run_call_job(
         .and_then(|()| ready_to_read())
         .and_then(|()| diarize_call(job, speaker_models, context.outbox, &capture));
     log_failed_step(job.job_id, JobStep::Diarize.as_str(), &diarized);
-    let archived = archive_if_finalized(
-        job,
-        context,
-        &held,
-        &progress,
-        finalized.as_ref().ok(),
-        &capture,
-    );
-    log_failed_step(job.job_id, JobStep::Archive.as_str(), &archived);
+    // A call that did not finalize has no manifest to archive; it keeps the finalize failure.
+    let archived = finalized.map(|manifest| {
+        let archived = archive_finalized(job, context, &held, &progress, &manifest, &capture);
+        log_failed_step(job.job_id, JobStep::Archive.as_str(), &archived);
+        archived
+    });
+    // Last, so no earlier step waits on Deepgram.
+    let rechecked = spoken_language_if_pending(job, context, &held, &progress, &engines);
     let window_count = transcribed?;
-    finalized?;
+    let archived = archived?;
     let speaker_step = diarized?;
     let archive = archived.map_err(|error| FailedRun {
         error,
         unfinished: Unfinished::ArchiveOnly,
+    })?;
+    rechecked.map_err(|error| FailedRun {
+        error,
+        unfinished: Unfinished::SpokenLanguageOnly,
     })?;
     log_window_count(job.job_id, window_count);
     Ok(FinishedRun {
@@ -174,18 +180,14 @@ pub(crate) fn run_call_job(
 
 /// The archive step of a finalized call. It needs the manifest alone, so a call with no
 /// speakers is still archived.
-fn archive_if_finalized(
+fn archive_finalized(
     job: &ClaimedJob,
     context: &JobContext<'_>,
     held: &HeldFolder,
     progress: &JobProgress<'_>,
-    manifest: Option<&MediaManifest>,
+    manifest: &MediaManifest,
     capture: &CaptureSpan,
 ) -> Result<ArchiveRun, DesktopJobError> {
-    // Nothing to archive. The run returns the finalize failure, so this value is never read.
-    let Some(manifest) = manifest else {
-        return Ok(ArchiveRun::Ran);
-    };
     progress.started(JobStep::Archive)?;
     ready_to_read(job, context.queue, held)?;
     archive_finalized_call(
@@ -196,6 +198,26 @@ fn archive_if_finalized(
         context.outbox,
         capture,
     )
+}
+
+/// The `SpokenLanguage` step of a call whose transcribe step left the check pending.
+fn spoken_language_if_pending(
+    job: &ClaimedJob,
+    context: &JobContext<'_>,
+    held: &HeldFolder,
+    progress: &JobProgress<'_>,
+    engines: &CallEngines<'_>,
+) -> Result<(), DesktopJobError> {
+    match language_check(&job.folder)? {
+        LanguageCheck::Settled => return Ok(()),
+        LanguageCheck::Pending => {}
+    }
+    let checked = progress
+        .started(JobStep::SpokenLanguage)
+        .and_then(|()| ready_to_read(job, context.queue, held))
+        .and_then(|()| check_spoken_language_again(job, engines, context.outbox));
+    log_failed_step(job.job_id, JobStep::SpokenLanguage.as_str(), &checked);
+    checked
 }
 
 /// Moves the Stops and resumes the app kept in the queue into the folder, then repairs it and

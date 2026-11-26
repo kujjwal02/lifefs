@@ -152,8 +152,8 @@ impl ClosedSet for LegacyFailureKind {
 /// The mc step whose finish marks `kind` done.
 const fn finished_by(kind: JobKind) -> LegacyStep {
     match kind {
-        // mc had no echo pass; `MC_STEPS` leaves it out of an import.
-        JobKind::Transcribe | JobKind::EchoPass => LegacyStep::Transcribed,
+        // mc had no echo pass or caption check job; `MC_STEPS` leaves them out of an import.
+        JobKind::Transcribe | JobKind::EchoPass | JobKind::CaptionCheck => LegacyStep::Transcribed,
         JobKind::MatchCalendar => LegacyStep::Matched,
         JobKind::Extract => LegacyStep::Extracted,
         JobKind::RenderNote => LegacyStep::Written,
@@ -312,6 +312,7 @@ fn failed_row_state(
             | JobKind::MatchCalendar
             | JobKind::RenderNote
             | JobKind::EchoPass
+            | JobKind::CaptionCheck
                 if facts.is_done(kind) =>
             {
                 (Job::Succeeded, none)
@@ -319,7 +320,8 @@ fn failed_row_state(
             JobKind::Transcribe
             | JobKind::MatchCalendar
             | JobKind::RenderNote
-            | JobKind::EchoPass => (Job::Queued, none),
+            | JobKind::EchoPass
+            | JobKind::CaptionCheck => (Job::Queued, none),
         });
     }
     if facts.finished == LegacyStep::Written {
@@ -368,6 +370,7 @@ fn healthy_row_state(
         | JobKind::Extract
         | JobKind::RenderNote
         | JobKind::EchoPass
+        | JobKind::CaptionCheck
             if facts.is_done(kind) =>
         {
             (Job::Succeeded, none)
@@ -376,6 +379,7 @@ fn healthy_row_state(
         | JobKind::MatchCalendar
         | JobKind::Extract
         | JobKind::RenderNote
-        | JobKind::EchoPass => (Job::Queued, none),
+        | JobKind::EchoPass
+        | JobKind::CaptionCheck => (Job::Queued, none),
     })
 }

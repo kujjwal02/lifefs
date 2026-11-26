@@ -108,17 +108,20 @@ pub(super) fn after_failed(
     }
 }
 
-/// Whether the archive sweep queues a job that failed with `failure` again. Only the archive
-/// step asks for Drive consent, so that failure is swept in a row older than `unfinished` too.
-/// A Drive that was out of reach or full, and a sign-in that was missing, may be right an hour
-/// later. A local fault, such as a stem that differs from its manifest, repeats on every run
-/// until the owner looks, so it waits for the owner's requeue.
+/// Whether the archive sweep queues a job that failed with `failure` again. A Drive that was
+/// out of reach or full may be right an hour later. A missing Drive consent is the copy
+/// check's: `DriveCopyReady` queues it once a sign-in gives consent. A local fault, such as a
+/// stem that differs from its manifest, repeats on every run until the owner looks, so it
+/// waits for the owner's requeue. A failed spoken-language check retries inside the job's 12
+/// runs, then waits for the owner's requeue.
 const fn is_swept(failure: JobFailure, unfinished: Unfinished) -> bool {
     match (failure, unfinished) {
-        (JobFailure::DriveNeedsConsent, Unfinished::ArchiveOnly | Unfinished::EarlierStep)
-        | (JobFailure::RetriesSpent | JobFailure::Refused, Unfinished::ArchiveOnly) => true,
+        (JobFailure::RetriesSpent | JobFailure::Refused, Unfinished::ArchiveOnly) => true,
         (
-            JobFailure::Local | JobFailure::ModelNotInstalled | JobFailure::ModelsUnreadable,
+            JobFailure::Local
+            | JobFailure::ModelNotInstalled
+            | JobFailure::ModelsUnreadable
+            | JobFailure::DriveNeedsConsent,
             Unfinished::ArchiveOnly,
         )
         | (
@@ -126,8 +129,9 @@ const fn is_swept(failure: JobFailure, unfinished: Unfinished) -> bool {
             | JobFailure::Refused
             | JobFailure::Local
             | JobFailure::ModelNotInstalled
-            | JobFailure::ModelsUnreadable,
-            Unfinished::EarlierStep,
+            | JobFailure::ModelsUnreadable
+            | JobFailure::DriveNeedsConsent,
+            Unfinished::EarlierStep | Unfinished::SpokenLanguageOnly,
         ) => false,
     }
 }

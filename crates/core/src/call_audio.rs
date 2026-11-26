@@ -106,6 +106,40 @@ impl ClosedSet for SttProvider {
     const FIELD: &'static str = "stt_provider";
 }
 
+/// Which language the engine of a window line heard it in (decision 120).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum HeardAs {
+    /// The call's set language, on the call's route. A line written before the field existed
+    /// reads as this.
+    #[default]
+    CallLanguage,
+    /// The Mac's spoken-language check found the window not English, so Deepgram heard it in
+    /// `multi`. Such a line has its own id, beside the window's `call_language` line.
+    NotEnglish,
+}
+
+impl ClosedSet for HeardAs {
+    const FIELD: &'static str = "heard_as";
+}
+
+impl HeardAs {
+    /// Whether the line was heard in the call's language. A line so heard leaves the field
+    /// out of its JSON, so it keeps the bytes and the id an older build sent.
+    #[must_use]
+    pub const fn is_call_language(&self) -> bool {
+        match self {
+            Self::CallLanguage => true,
+            Self::NotEnglish => false,
+        }
+    }
+}
+
 /// One word with its times, counted in milliseconds from the window's `window_started_at`.
 /// `Debug` prints the times and the word's length, never the word, so a `?line` of a
 /// [`CallAudioLine`] in a log holds no transcript.
@@ -168,6 +202,8 @@ pub enum CallAudioLine {
         /// when absent, so such a line keeps its bytes and its id.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         audio: Option<WindowAudio>,
+        #[serde(default, skip_serializing_if = "HeardAs::is_call_language")]
+        heard_as: HeardAs,
     },
     /// Every window of both stems is written.
     TranscriptsComplete { call_key: CallKey, at: Timestamp },
@@ -292,11 +328,9 @@ impl CallAudioLine {
                 call_key,
                 stem,
                 window_started_at,
+                heard_as,
                 ..
-            } => format!(
-                "{call_key}:transcript_window:{stem}:{}",
-                window_started_at.as_millisecond()
-            ),
+            } => window_id(call_key, *stem, *window_started_at, *heard_as),
             Self::TranscriptsComplete { call_key, at } => {
                 format!("{call_key}:transcripts_complete:-:{}", at.as_millisecond())
             }
@@ -335,6 +369,21 @@ impl CallAudioLine {
                 reported_at,
             } => report_id(call_key, "media_erased", *at, *reported_at),
         }
+    }
+}
+
+/// A `TranscriptWindow` line's id. A `not_english` line has its own id, beside the window's
+/// `call_language` line, which keeps the id an older build sent.
+fn window_id(
+    call_key: &CallKey,
+    stem: Stem,
+    window_started_at: Timestamp,
+    heard_as: HeardAs,
+) -> String {
+    let at_ms = window_started_at.as_millisecond();
+    match heard_as {
+        HeardAs::CallLanguage => format!("{call_key}:transcript_window:{stem}:{at_ms}"),
+        HeardAs::NotEnglish => format!("{call_key}:transcript_window:{stem}:{at_ms}:not_english"),
     }
 }
 

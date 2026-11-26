@@ -12,6 +12,7 @@ pub mod backup_runs;
 pub mod call_audio;
 pub mod call_media;
 mod calls;
+mod caption_verdicts;
 mod chats;
 mod clock;
 mod debug_bundle;
@@ -52,6 +53,7 @@ pub use access::{
 pub use calls::{
     CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress, RecentCall,
 };
+pub use caption_verdicts::{CaptionVerdictKey, CaptionVerdictWrite, NewCaptionVerdict};
 pub use chats::{
     ChatDeletion, ChatListScope, ChatOwner, ChatStep, ChatStepKind, ChatSummary, ChatTurnChange,
     EndedTurn, NewChatStep,
@@ -69,13 +71,13 @@ pub use library::{
     MeetingRestoreOutcome, MeetingSummary, MeetingTitleSource, StepWait, StrayStemsErase,
 };
 pub use meeting_pipeline::{
-    Advance, CalendarMatchRecord, ChainLink, ChainScope, ImportedNoteSource, InputObservation,
-    InputOrigin, MeetingHold, NewNoteWrite, NewTranscript, NoMatchReason, NoteState, NoteStatus,
+    Advance, CalendarMatchRecord, ChainLink, ImportedNoteSource, InputObservation, InputOrigin,
+    MeetingHold, NewNoteWrite, NewTranscript, NoMatchReason, NoteState, NoteStatus,
     NoteWriteOutcome, Resubmit, RetryChange, StepTarget, StoredNoteProjection, StoredTranscript,
     Submission, TranscriptVerdict, UnreadableProbe, WhenDone,
 };
 pub use meeting_titles::{GeneratedTitleOutcome, MeetingTitle, TitleFailure, UserTitleOutcome};
-pub use meetings::NewMeeting;
+pub use meetings::{NewMeeting, SpeechMark};
 pub use note_revisions::{
     CorrectionFault, KeepsNoteShape, MAX_CORRECTION_TEXT_CHARS, NoteCorrection,
     NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin, RenderedNote, RenderedNoteOutcome,

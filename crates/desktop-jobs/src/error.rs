@@ -38,6 +38,9 @@ pub enum DesktopJobError {
     },
     #[error("speech-to-text failed: {0}")]
     Speech(#[from] lifefs_stt::SttError),
+    /// The clip plan came from the call's own windows, so a piece outside them is a code fault.
+    #[error("the spoken-language clip plan names a piece outside window {window}")]
+    ClipPieceOutsideWindow { window: u32 },
     #[error("the local speech model could not be loaded: {detail}")]
     LoadModel { detail: String },
     /// The call's route needs Parakeet, and only the voice detector is installed.
@@ -148,6 +151,7 @@ impl DesktopJobError {
             Self::ReadFile { .. } => "read_file",
             Self::WriteFile { .. } => "write_file",
             Self::Speech(error) => error.kind(),
+            Self::ClipPieceOutsideWindow { .. } => "clip_piece_outside_window",
             Self::LoadModel { .. } => "load_model",
             Self::SpeechModelNotInstalled => "speech_model_not_installed",
             Self::ReplyCache(error) => match error {

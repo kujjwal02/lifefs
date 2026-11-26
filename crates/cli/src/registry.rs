@@ -9,7 +9,7 @@ use lifefs_store::Store;
 use crate::commands::{
     agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, mcp, media_replay,
     meetings, note_export, observations_stats, reprocess, retry, search, secrets_init_key,
-    secrets_set, sources, tokens_issue, tokens_list, tokens_revoke,
+    secrets_set, sources, tokens_issue, tokens_list, tokens_revoke, transcribe,
 };
 use crate::config::CliConfig;
 
@@ -81,6 +81,8 @@ command_registry! {
         CheckQuotes(check_quotes::CheckQuotes),
         /// Run extraction and render again for a meeting; an unchanged note writes 0 bytes.
         Reprocess(reprocess::Reprocess),
+        /// Use speech-to-text in every window of one meeting's call.
+        Transcribe(transcribe::Transcribe),
         /// Create the key file that seals stored secrets, and store the Google OAuth client.
         #[command(subcommand)]
         Secrets(SecretsCommand),

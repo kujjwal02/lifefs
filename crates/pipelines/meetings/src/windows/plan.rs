@@ -3,12 +3,13 @@
 //! model's garbled or other-language verdict) sends every window except those with dense
 //! captions. From mc `transcribe/windows.rs`. Speech is measured, as in mc, by
 //! the voice detector the desktop ran over the window's audio. A window with a line from a
-//! desktop that did not send that measure falls back to the time its speech words cover.
+//! desktop that did not send that measure falls back to the time its speech words cover. A
+//! window the Mac heard as not English always takes its speech lines (decision 120).
 
 use lifefs_core::Transcript;
 
 use super::checks;
-use super::{AudioMeasure, CallSpan, SpeechReason, SpeechWindow, SpokenWord};
+use super::{AudioMeasure, CallSpan, SpeechReason, SpeechWindow, SpokenWord, WindowHearing};
 
 /// Fewer caption words than this per minute of speech means the captions dropped speech.
 /// Calls with working captions measured 42 to 216.
@@ -55,9 +56,15 @@ pub(super) fn plan(
                 .map(|line| line.split_whitespace().count())
                 .sum();
             let voiced_min = voiced_minutes(window);
+            let speech = match window.hearing {
+                // Meet writes dense garbled English over Hinglish, so no caption check keeps
+                // a window the Mac heard as not English (decision 120).
+                WindowHearing::NotEnglish => Some(SpeechReason::NonEnglishSpeech),
+                WindowHearing::CallLanguage => decide(caption_words, voiced_min, &lines, call_flag),
+            };
             WindowPlan {
                 span: window.span,
-                speech: decide(caption_words, voiced_min, &lines, call_flag),
+                speech,
             }
         })
         .collect()
@@ -95,7 +102,8 @@ fn decide(
             SpeechReason::Failed
             | SpeechReason::Sparse
             | SpeechReason::OtherLanguage
-            | SpeechReason::Garbled,
+            | SpeechReason::Garbled
+            | SpeechReason::NonEnglishSpeech,
         )
         | None => {}
     }

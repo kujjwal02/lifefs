@@ -189,3 +189,35 @@ pub struct ChatMessage {
     pub sender: String,
     pub text: String,
 }
+
+/// The caption check's reading of a sample of a call's captions (decision 122). The model
+/// answers with it, the store keeps it, and the transcribe merge reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[derive(EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum CaptionVerdict {
+    /// Sensible English speech, with the usual fillers and small recognition errors.
+    Coherent,
+    /// Many lines are English words that make no sense together.
+    Garbled,
+    /// Most lines are in a language other than English.
+    OtherLanguage,
+}
+
+impl ClosedSet for CaptionVerdict {
+    const FIELD: &'static str = "caption_verdict";
+}
+
+impl CaptionVerdict {
+    /// Whether the transcript merge reads this verdict differently from no verdict: `garbled`
+    /// and `other_language` send windows to speech, `coherent` keeps the captions as they are.
+    #[must_use]
+    pub const fn changes_merge(self) -> bool {
+        match self {
+            Self::Garbled | Self::OtherLanguage => true,
+            Self::Coherent => false,
+        }
+    }
+}

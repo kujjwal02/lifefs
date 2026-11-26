@@ -1,17 +1,16 @@
-//! The meeting pipeline (mc F15, mrec 2.4): four steps over a meeting's stored input, one per
-//! `JobKind`. `Transcribe` parses the input's observations, `MatchCalendar` finds the event
-//! behind the call, `Extract` writes the notes through the configured `AgentRunner`, and
-//! `RenderNote` writes the markdown note. A step that succeeds queues the next one on the same input revision.
+//! The meeting pipeline (mc F15, mrec 2.4): one step per `JobKind` over a meeting's stored input.
+//! `Transcribe` parses the input's observations, `MatchCalendar` finds the event behind the
+//! call, `Extract` writes the notes through the configured `AgentRunner`, and `RenderNote` writes
+//! the markdown note. Beside that chain, `CaptionCheck` asks the model whether the captions make
+//! sense and `EchoPass` judges which mic lines repeat remote speech. A step that ends queues the
+//! kinds that start after it ([`JobKind::starts_after`]) on the same input revision.
 //!
 //! [`MeetingPipeline::run_step`] is the server worker's entry; [`MeetingPipeline::reprocess`] is
 //! the CLI's, and the only one that takes the owner's [`EditPolicy`]. Both read the store only through `lifefs-store` and the note folder only through
 //! the projector.
 
 mod calendar;
-#[expect(
-    dead_code,
-    reason = "the caption check job calls the model and the gate once JobKind::CaptionCheck and the caption verdict rows exist"
-)]
+mod caption_check;
 mod coherence;
 mod echo;
 mod extract;
@@ -29,11 +28,13 @@ mod windows;
 use std::future::Future;
 use std::path::PathBuf;
 
-use lifefs_core::{InputRevision, JobKind, JobState, MeetingId, PipelineVersion};
-use lifefs_settings::Settings;
-use lifefs_store::{
-    Advance, ChainLink, ChainScope, StepTarget, Store, TranscriptVerdict, WhenDone,
+use lifefs_core::{
+    ChainScope, InputRevision, JobKind, JobState, MeetingId, PipelineVersion, VariantArray as _,
 };
+use lifefs_settings::Settings;
+use lifefs_store::{Advance, ChainLink, StepTarget, Store, WhenDone};
+
+use crate::transcribe::Transcribed;
 
 pub use extract::{ExtractionUse, claude_effort};
 pub use fault::StepFault;
@@ -156,8 +157,12 @@ impl MeetingPipeline {
                 }
                 self.advance(meeting, JobKind::MatchCalendar, revision, WhenDone::Leave)
                     .await?;
-                // Beside the chain: the note does not wait for the judgement (decision 90).
-                self.advance(meeting, JobKind::EchoPass, revision, WhenDone::Leave)
+                // Beside the chain: the note waits for neither judgement (decisions 90, 122).
+                self.advance(meeting, JobKind::CaptionCheck, revision, WhenDone::Leave)
+                    .await?;
+            }
+            JobKind::CaptionCheck => {
+                self.run_caption_check(meeting, revision, &step_settings.settings)
                     .await?;
             }
             JobKind::EchoPass => {
@@ -166,7 +171,7 @@ impl MeetingPipeline {
             }
             JobKind::MatchCalendar => {
                 calendar::run(&self.store, meeting, revision).await?;
-                self.advance(meeting, JobKind::Extract, revision, WhenDone::Leave)
+                self.queue_after(meeting, kind, revision, WhenDone::Leave)
                     .await?;
             }
             JobKind::Extract => {
@@ -190,6 +195,31 @@ impl MeetingPipeline {
         Ok(StepOutcome::Done)
     }
 
+    /// Runs the caption check, then queues the echo pass on the same revision. A verdict that
+    /// opened a new revision queues none: that revision's transcribe step starts its own checks.
+    /// A failed check queues nothing: the echo pass starts after the verdict (decision 122), and
+    /// `repair_chains` queues it once the check has failed for good.
+    async fn run_caption_check(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+        settings: &Settings,
+    ) -> Result<(), StepFault> {
+        let outcome = caption_check::run(
+            &self.store,
+            meeting,
+            revision,
+            settings,
+            &self.pipeline_version,
+        )
+        .await?;
+        if outcome.changes_merge() {
+            return Ok(());
+        }
+        self.queue_after(meeting, JobKind::CaptionCheck, revision, WhenDone::Leave)
+            .await
+    }
+
     async fn run_extract(
         &self,
         meeting: MeetingId,
@@ -199,15 +229,17 @@ impl MeetingPipeline {
         match extract::run(&self.store, meeting, revision, settings).await {
             // A newer summary must reach a note that an earlier failure already wrote.
             Ok(extraction_use) => {
-                self.advance(meeting, JobKind::RenderNote, revision, WhenDone::Rerun)
+                self.queue_after(meeting, JobKind::Extract, revision, WhenDone::Rerun)
                     .await?;
                 self.title_after_extract(extraction_use, meeting, revision, settings)
                     .await;
                 Ok(())
             }
             Err(fault) => {
-                // The extraction fault picks the retry schedule, so a store fault here is
-                // only logged: `repair_chains` queues the render later.
+                // Ahead of `starts_after` on purpose: the partial note is written while the
+                // extraction retries (decision 18). The extraction fault picks the retry
+                // schedule, so a store fault here is only logged: `repair_chains` queues the
+                // render later.
                 if self
                     .advance(meeting, JobKind::RenderNote, revision, WhenDone::Leave)
                     .await
@@ -243,36 +275,19 @@ impl MeetingPipeline {
     /// # Errors
     /// [`lifefs_store::Error`] when a read or write fails.
     pub async fn repair_chains(&self, limit: u32) -> Result<u64, lifefs_store::Error> {
-        let links = [
-            ChainLink {
-                step: JobKind::Transcribe,
-                step_states: &[JobState::Succeeded],
-                next: JobKind::MatchCalendar,
-                scope: ChainScope::EveryMeeting,
-            },
-            ChainLink {
-                step: JobKind::Transcribe,
-                step_states: &[JobState::Succeeded],
-                next: JobKind::EchoPass,
-                scope: ChainScope::MergedCallAudio,
-            },
-            ChainLink {
-                step: JobKind::MatchCalendar,
-                step_states: &[JobState::Succeeded],
-                next: JobKind::Extract,
-                scope: ChainScope::EveryMeeting,
-            },
-            ChainLink {
-                step: JobKind::Extract,
-                step_states: &[JobState::Succeeded, JobState::Failed],
-                next: JobKind::RenderNote,
-                scope: ChainScope::EveryMeeting,
-            },
-        ];
+        let links = JobKind::VARIANTS.iter().filter_map(|&next| {
+            let (step, step_states) = next.starts_after()?;
+            Some(ChainLink {
+                step,
+                step_states,
+                next,
+                scope: next.scope(),
+            })
+        });
         let mut moved = 0;
-        for link in &links {
+        for link in links {
             let next = link.next;
-            for (meeting, revision) in self.store.broken_chains(link, limit).await? {
+            for (meeting, revision) in self.store.broken_chains(&link, limit).await? {
                 let advance = self
                     .store
                     .advance(meeting, next, revision, WhenDone::Leave)
@@ -284,6 +299,35 @@ impl MeetingPipeline {
             }
         }
         Ok(moved)
+    }
+
+    /// Queues the kinds that `done`'s success starts on `revision`. A step after the transcribe
+    /// runs only on the meetings its own scope holds, so that scope holds for what it starts.
+    async fn queue_after(
+        &self,
+        meeting: MeetingId,
+        done: JobKind,
+        revision: InputRevision,
+        when_done: WhenDone,
+    ) -> Result<(), StepFault> {
+        self.queue_successors(meeting, done, revision, done.scope(), when_done)
+            .await
+    }
+
+    /// Queues the kinds that `done`'s success starts on `revision` (`JobKind::started_by`), for
+    /// a revision that holds `held`.
+    async fn queue_successors(
+        &self,
+        meeting: MeetingId,
+        done: JobKind,
+        revision: InputRevision,
+        held: ChainScope,
+        when_done: WhenDone,
+    ) -> Result<(), StepFault> {
+        for next in JobKind::started_by(done, JobState::Succeeded, held) {
+            self.advance(meeting, next, revision, when_done).await?;
+        }
+        Ok(())
     }
 
     async fn advance(

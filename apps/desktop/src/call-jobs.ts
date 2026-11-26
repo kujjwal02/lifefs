@@ -49,6 +49,8 @@ function stepText(step: CallJobStep): string {
       return "Telling the speakers apart";
     case "archive":
       return "Copying to Google Drive";
+    case "spoken_language":
+      return "Checking the spoken language";
   }
 }
 

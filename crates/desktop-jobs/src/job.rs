@@ -110,6 +110,9 @@ pub enum Unfinished {
     /// Every step before the archive left its record and the archive failed, so a run that
     /// follows only archives.
     ArchiveOnly,
+    /// Every step through the archive left its record and the spoken-language check, which
+    /// runs last, failed. A run that follows only checks again.
+    SpokenLanguageOnly,
 }
 
 /// What the archive step of a done job did.
@@ -150,6 +153,9 @@ pub enum JobStep {
     Finalize,
     Diarize,
     Archive,
+    /// The spoken-language check again, after its request failed in the transcribe step, and
+    /// Deepgram in `multi` for each window it finds not English (decision 120).
+    SpokenLanguage,
 }
 
 impl JobStep {
@@ -162,6 +168,7 @@ impl JobStep {
             Self::Finalize => "finalize",
             Self::Diarize => "diarize",
             Self::Archive => "archive",
+            Self::SpokenLanguage => "spoken_language",
         }
     }
 }

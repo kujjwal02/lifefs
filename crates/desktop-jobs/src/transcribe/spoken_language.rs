@@ -4,28 +4,33 @@
 //! `multi`; every other window stays on the Mac's model, so its audio never leaves the Mac. From
 //! mc `transcribe/requests.rs` (`language_check`, 20 % share), per window instead of per call.
 //!
-//! The verdicts are pinned in the call folder, so a resumed run spends no second check. A
-//! failed request is no failure of the transcribe step: every window is then heard on the Mac,
+//! The verdicts are pinned in the call folder with the speech spans the detector found, so a
+//! resumed run spends no second check and the `multi` hearing runs no second detector pass. The
+//! clip audio of every request is written down before it goes out (`SPEND_FILE_NAME`): once a
+//! call's requests spent `BUDGET_MS`, the check is refused and every window settles as English.
+//! A failed request is no failure of the transcribe step: every window is then heard on the Mac,
 //! and a later step checks again.
+//!
+//! A call with more than 15 speech windows gets 15 sampled. An unsampled window is not English
+//! only when its sampled neighbours on both sides are ([`neighbour_verdict`]).
 
 mod clip_plan;
+mod request;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use lifefs_settings::CallLanguage;
-use lifefs_stt::{
-    DEEPGRAM_MULTI_LANGUAGE, DeepgramProxy, ReplyCache, ReplyCacheKey, SpeechToText as _, SttError,
-    read_tagged_words,
-};
+use lifefs_stt::{DeepgramProxy, SpeechSpan, SttError, read_tagged_words};
 use lifefs_stt_local::SpeechDetector;
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
 use crate::language::{CallSpeech, SpeechRoute};
 use crate::stems::StemWindow;
-use crate::step_record::{REPLY_FOLDER_NAME, save_record, saved_record};
-use clip_plan::{ClipPiece, StemSpeech};
+use crate::step_record::{save_record, saved_record};
+use clip_plan::StemSpeech;
+use request::{Requested, joined, requested_reply, whole_ms, window_at};
 
 /// The pinned verdicts of one call.
 const SPOKEN_LANGUAGE_FILE_NAME: &str = "spoken-language.json";
@@ -58,10 +63,12 @@ pub(crate) enum Evidence {
         non_english_words: u32,
     },
     /// No clip of its own in a call with more speech windows than the budget clips; the
-    /// nearest clipped windows decided.
+    /// nearest clipped window on each side decided (see [`neighbour_verdict`]).
     Neighbours,
     /// Too little speech to check.
     NoSpeech,
+    /// The call's requests spent the budget before this check ran; nothing is judged.
+    BudgetSpent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,9 +82,24 @@ pub(crate) struct WindowVerdict {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct SpokenLanguages {
     pub windows: Vec<WindowVerdict>,
+    /// The audio the check sent, gaps between pieces included.
+    #[serde(default)]
+    pub clip_ms: u64,
+    /// What the detector marked as speech in each stem window, so the `multi` hearing of a
+    /// window does not run the detector again. Empty in a record written before it was pinned.
+    #[serde(default)]
+    speech: Vec<StemSpeech>,
 }
 
 impl SpokenLanguages {
+    /// The speech the detector found in `window`, or `None` for a record that did not pin it.
+    pub(crate) fn speech_of(&self, window: &StemWindow) -> Option<Vec<SpeechSpan>> {
+        self.speech
+            .iter()
+            .find(|stem| stem.window == window.window && stem.stem == window.stem)
+            .map(|stem| stem.spans.clone())
+    }
+
     /// The verdict of `window`; a window the check did not list had no speech.
     pub(crate) fn of(&self, window: u32) -> WindowLanguage {
         self.windows
@@ -100,6 +122,11 @@ pub(crate) enum Detection {
     /// not on the Mac.
     NotApplicable,
     Heard(SpokenLanguages),
+    /// The call's earlier requests spent the budget, so this one was not sent. Every window is
+    /// pinned as English.
+    BudgetSpent {
+        spent_clip_ms: u64,
+    },
     /// Deepgram gave no reply. Every window is heard on the Mac this run.
     Failed(SttError),
 }
@@ -148,30 +175,31 @@ pub(crate) fn detected(
     if let Some(pinned) = saved_record::<SpokenLanguages>(folder, SPOKEN_LANGUAGE_FILE_NAME)? {
         return Ok(Detection::Heard(pinned));
     }
-    let mut stem_speech = Vec::new();
-    let mut samples_of = BTreeMap::new();
-    for window in windows {
-        let samples = lifefs_stt::ogg_opus::read_stem_samples(
-            &window.wav_path,
-            window.start_sample,
-            window.sample_count,
-        )?;
-        stem_speech.push(StemSpeech {
-            window: window.window,
-            stem: window.stem,
-            spans: detector.speech_spans(&samples)?,
-        });
-        samples_of.insert((window.window, stem_key(window.stem)), samples);
-    }
+    let stem_speech = speech_of_windows(windows, detector)?;
     let plan = clip_plan::plan(&stem_speech);
-    let mut tagged_by_window: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
+    // Every clipped window has an entry, so one with no word back is `Unheard`, not decided by
+    // its neighbours.
+    let mut tagged_by_window: BTreeMap<u32, (u32, u32)> = plan
+        .pieces
+        .iter()
+        .map(|piece| (piece.window, (0, 0)))
+        .collect();
+    let mut clip_ms = 0;
     if !plan.pieces.is_empty() {
-        let (audio, offsets) = joined(&plan.pieces, &samples_of);
-        let multi = deepgram.in_language(DEEPGRAM_MULTI_LANGUAGE);
-        let reply = match tagged_reply(&multi, folder, &audio) {
-            Ok(reply) => reply,
-            Err(DesktopJobError::Speech(error)) => return Ok(Detection::Failed(error)),
-            Err(error) => return Err(error),
+        let (audio, offsets) = joined(&plan.pieces, windows)?;
+        clip_ms = u64::try_from(audio.len()).unwrap_or(u64::MAX) / SAMPLES_PER_MS;
+        let reply = match requested_reply(folder, deepgram, &audio, clip_ms)? {
+            Requested::Reply(reply) => reply,
+            Requested::Failed(error) => return Ok(Detection::Failed(error)),
+            Requested::BudgetSpent { spent_clip_ms } => {
+                let settled = SpokenLanguages {
+                    windows: english_verdicts(&plan.counted_windows),
+                    clip_ms: 0,
+                    speech: stem_speech,
+                };
+                save_record(folder, SPOKEN_LANGUAGE_FILE_NAME, &settled)?;
+                return Ok(Detection::BudgetSpent { spent_clip_ms });
+            }
         };
         for word in read_tagged_words(&reply)? {
             let mid_ms = whole_ms(f64::midpoint(word.start_s, word.end_s));
@@ -183,79 +211,65 @@ pub(crate) fn detected(
             counts.1 += u32::from(word.language != ENGLISH_TAG);
         }
     }
-    let languages = verdicts(&plan.counted_windows, &tagged_by_window);
+    let languages = SpokenLanguages {
+        windows: verdicts(&plan.counted_windows, &tagged_by_window),
+        clip_ms,
+        speech: stem_speech,
+    };
     save_record(folder, SPOKEN_LANGUAGE_FILE_NAME, &languages)?;
     Ok(Detection::Heard(languages))
 }
 
-/// A `BTreeMap` key for a stem.
-const fn stem_key(stem: stem_timing::Stem) -> u8 {
-    match stem {
-        stem_timing::Stem::Mic => 0,
-        stem_timing::Stem::Remote => 1,
-    }
-}
-
-/// Where one piece sits in the joined audio, in ms.
-struct PieceOffset {
-    window: u32,
-    from_ms: u64,
-    to_ms: u64,
-}
-
-/// The pieces' samples in order, each followed by `GAP_MS` of silence, and where each sits.
-fn joined(
-    pieces: &[ClipPiece],
-    samples_of: &BTreeMap<(u32, u8), Vec<i16>>,
-) -> (Vec<i16>, Vec<PieceOffset>) {
-    let mut audio = Vec::new();
-    let mut offsets = Vec::new();
-    let as_index = |ms: u64| usize::try_from(ms * SAMPLES_PER_MS).unwrap_or(usize::MAX);
-    for piece in pieces {
-        let Some(samples) = samples_of.get(&(piece.window, stem_key(piece.stem))) else {
-            continue;
-        };
-        let Some(piece_samples) = samples.get(as_index(piece.start_ms)..as_index(piece.end_ms))
-        else {
-            continue;
-        };
-        let from_ms = u64::try_from(audio.len()).unwrap_or(u64::MAX) / SAMPLES_PER_MS;
-        audio.extend_from_slice(piece_samples);
-        let to_ms = u64::try_from(audio.len()).unwrap_or(u64::MAX) / SAMPLES_PER_MS;
-        audio.resize(audio.len() + as_index(clip_plan::GAP_MS), 0);
-        offsets.push(PieceOffset {
-            window: piece.window,
-            from_ms,
-            to_ms,
-        });
-    }
-    (audio, offsets)
-}
-
-fn window_at(offsets: &[PieceOffset], ms: u64) -> Option<u32> {
-    offsets
+/// The detector's speech in every stem window. Each window's samples are dropped once read, so
+/// a long call never holds its stems in memory.
+fn speech_of_windows(
+    windows: &[StemWindow],
+    detector: &SpeechDetector,
+) -> Result<Vec<StemSpeech>, DesktopJobError> {
+    windows
         .iter()
-        .find(|offset| offset.from_ms <= ms && ms < offset.to_ms)
-        .map(|offset| offset.window)
+        .map(|window| {
+            let samples = lifefs_stt::ogg_opus::read_stem_samples(
+                &window.wav_path,
+                window.start_sample,
+                window.sample_count,
+            )?;
+            Ok(StemSpeech {
+                window: window.window,
+                stem: window.stem,
+                spans: detector.speech_spans(&samples)?,
+            })
+        })
+        .collect()
+}
+
+fn english_verdicts(counted_windows: &[u32]) -> Vec<WindowVerdict> {
+    counted_windows
+        .iter()
+        .map(|window| WindowVerdict {
+            window: *window,
+            language: WindowLanguage::English,
+            evidence: Evidence::BudgetSpent,
+        })
+        .collect()
 }
 
 /// The verdict of every counted window: its own clips, or its nearest clipped windows.
-fn verdicts(counted: &[u32], tagged_by_window: &BTreeMap<u32, (u32, u32)>) -> SpokenLanguages {
+fn verdicts(counted: &[u32], tagged_by_window: &BTreeMap<u32, (u32, u32)>) -> Vec<WindowVerdict> {
     let own: Vec<(u32, WindowVerdict)> = tagged_by_window
         .iter()
         .map(|(window, (tagged, non_english))| {
             (*window, clip_verdict(*window, *tagged, *non_english))
         })
         .collect();
-    let windows = counted
+    counted
         .iter()
         .map(|window| {
             own.iter()
                 .find(|(clipped, _)| clipped == window)
                 .map_or_else(|| neighbour_verdict(*window, &own), |(_, verdict)| *verdict)
         })
-        .collect();
-    SpokenLanguages { windows }
+        .collect()
 }
 
 fn clip_verdict(window: u32, tagged_words: u32, non_english_words: u32) -> WindowVerdict {
@@ -276,25 +290,25 @@ fn clip_verdict(window: u32, tagged_words: u32, non_english_words: u32) -> Windo
     }
 }
 
-/// `NotEnglish` when either nearest clipped window is, else `English`. A window with no clip
-/// and no clipped neighbour had no speech worth a clip.
+/// The verdict of a window the budget left without a clip. A call with more than 15 speech
+/// windows gets 15 sampled (`clip_plan`). An unsampled window is `NotEnglish` only when the
+/// nearest sampled window on each side is `NotEnglish`; otherwise it is heard in the call's
+/// language. One not-English neighbour is no evidence for a stretch it does not reach, and audio
+/// leaves the Mac only on evidence. A window with no sampled window on either side had no speech
+/// worth a clip.
 fn neighbour_verdict(window: u32, own: &[(u32, WindowVerdict)]) -> WindowVerdict {
     let before = own.iter().rev().find(|(clipped, _)| *clipped < window);
     let after = own.iter().find(|(clipped, _)| *clipped > window);
     let (language, evidence) = match (before, after) {
         (None, None) => (WindowLanguage::Unheard, Evidence::NoSpeech),
-        (Some((_, near)), None) | (None, Some((_, near))) => {
-            (heard_as(near.language), Evidence::Neighbours)
+        (Some((_, first)), Some((_, second)))
+            if first.language == WindowLanguage::NotEnglish
+                && second.language == WindowLanguage::NotEnglish =>
+        {
+            (WindowLanguage::NotEnglish, Evidence::Neighbours)
         }
-        (Some((_, first)), Some((_, second))) => {
-            let either_not_english =
-                [first.language, second.language].contains(&WindowLanguage::NotEnglish);
-            let language = if either_not_english {
-                WindowLanguage::NotEnglish
-            } else {
-                WindowLanguage::English
-            };
-            (language, Evidence::Neighbours)
+        (Some(_), Some(_) | None) | (None, Some(_)) => {
+            (WindowLanguage::English, Evidence::Neighbours)
         }
     };
     WindowVerdict {
@@ -302,44 +316,4 @@ fn neighbour_verdict(window: u32, own: &[(u32, WindowVerdict)]) -> WindowVerdict
         language,
         evidence,
     }
-}
-
-/// A neighbour's verdict as a window without clips takes it.
-const fn heard_as(language: WindowLanguage) -> WindowLanguage {
-    match language {
-        WindowLanguage::NotEnglish => WindowLanguage::NotEnglish,
-        WindowLanguage::English | WindowLanguage::Unheard => WindowLanguage::English,
-    }
-}
-
-/// The reply to `samples` in `multi`, from a saved reply when one answers the same request.
-fn tagged_reply(
-    multi: &DeepgramProxy,
-    folder: &Path,
-    samples: &[i16],
-) -> Result<serde_json::Value, DesktopJobError> {
-    let key = ReplyCacheKey::of(multi, samples);
-    let cache = ReplyCache::at(folder.join(REPLY_FOLDER_NAME));
-    if let Some(reply) = cache.saved(&key)?
-        && read_tagged_words(&reply).is_ok()
-    {
-        return Ok(reply);
-    }
-    let audio = multi.encode(samples)?;
-    let reply = multi.transcribe(&audio)?;
-    // A reply saved unread would pass for a cache hit and fail every later run.
-    read_tagged_words(&reply)?;
-    cache.save(&key, &reply)?;
-    Ok(reply)
-}
-
-fn whole_ms(seconds: f64) -> u64 {
-    let ms = (seconds * 1_000.0).round().max(0.0);
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to zero or more above; a call is far shorter than 2^64 ms"
-    )]
-    let whole_ms = ms as u64;
-    whole_ms
 }

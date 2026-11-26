@@ -2,7 +2,7 @@
 //! parses only the lines the ownership rule can give the call.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallId, ClosedSet, SourceKind};
+use lifefs_core::{CallAudioLine, CallId, ClosedSet, MeetingId, SourceKind};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -246,5 +246,45 @@ pub(crate) const fn said_at(line: &CallAudioLine) -> Timestamp {
 pub(crate) fn read_body(raw: &[u8]) -> Result<CallAudioLine> {
     serde_json::from_slice(raw).map_err(|_| Error::Corrupt {
         field: "call-audio observation body",
+    })
+}
+
+/// Whether a meeting's call recorded call audio, which the forced speech-to-text of decision
+/// 121 needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallAudioPresence {
+    /// The server stores no meeting with this id.
+    NoMeeting,
+    /// The meeting has no call: a chat, or a meeting from another source.
+    NoCall,
+    /// The call has no capture on this server: the Mac recorded no audio of it.
+    NoCapture,
+    Captured,
+}
+
+/// Whether `meeting`'s call has a `capture_started` line.
+///
+/// # Errors
+/// [`Error::Corrupt`] for a stored body that is no call audio line, or [`Error::Database`].
+pub async fn call_audio_presence(store: &Store, meeting: MeetingId) -> Result<CallAudioPresence> {
+    let mut connection = store.pool.acquire().await?;
+    let row = sqlx::query_scalar!(
+        r#"SELECT c.id AS "call?" FROM meetings m
+           LEFT JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key
+           WHERE m.id = $1"#,
+        meeting.as_uuid(),
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
+    let call = match row {
+        None => return Ok(CallAudioPresence::NoMeeting),
+        Some(None) => return Ok(CallAudioPresence::NoCall),
+        Some(Some(call)) => CallId::from_uuid(call),
+    };
+    let captures = lines_of_call(&mut connection, call, &[LineKind::CaptureStarted]).await?;
+    Ok(if captures.is_empty() {
+        CallAudioPresence::NoCapture
+    } else {
+        CallAudioPresence::Captured
     })
 }

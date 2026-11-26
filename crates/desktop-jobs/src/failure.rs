@@ -122,6 +122,7 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         | DesktopJobError::UnknownJob { .. }
         | DesktopJobError::WriteFile { .. }
         | DesktopJobError::LoadModel { .. }
+        | DesktopJobError::ClipPieceOutsideWindow { .. }
         | DesktopJobError::Diarize(_)
         | DesktopJobError::ArchiveRuntime(_)
         | DesktopJobError::LineJson(_)

@@ -65,7 +65,7 @@ const fn is_past_finalize(state: &ListedState) -> bool {
         ListedState::Readable(
             DesktopJob::Done { .. }
             | DesktopJob::Failed {
-                unfinished: Unfinished::ArchiveOnly,
+                unfinished: Unfinished::ArchiveOnly | Unfinished::LanguageCheck,
                 ..
             },
         ) => true,

@@ -69,7 +69,7 @@ use crate::voice_redaction::strip_redacted_in;
 use crate::{NewObservation, ObservationWrite, Result, Store, calls};
 use after_stop::without_words_after_stop;
 pub(crate) use lines::OwnedLine;
-pub use lines::transcript_lines;
+pub use lines::{CallAudioPresence, call_audio_presence, transcript_lines};
 use lines::{LineKind, lines_of_call};
 pub(crate) use lines::{read_body, said_at};
 pub(crate) use moves::{CallSpanChange, OwnJob, SpanBefore, after_call_span_change};
@@ -78,6 +78,7 @@ pub use naming::{
 };
 pub(crate) use naming::{NamingPin, naming_pin_in, naming_position, pin_confirmed_calls};
 pub(crate) use ownership::{CALL_SOURCES, Span, key_book};
+pub(crate) use rerun::resubmit_latest;
 pub use rerun::{TranscriptRerun, rerun_transcript_of_call, rerun_transcript_of_meeting};
 use rerun::{book_before_edge, rerun_after_put};
 

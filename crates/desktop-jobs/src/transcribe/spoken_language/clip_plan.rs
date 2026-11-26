@@ -4,6 +4,7 @@
 //! spans in, the pieces out.
 
 use lifefs_stt::SpeechSpan;
+use serde::{Deserialize, Serialize};
 use stem_timing::Stem;
 
 /// The audio the check may send for one call, silence between pieces included.
@@ -21,6 +22,7 @@ const MIN_STEM_CLIP_MS: u64 = 2_000;
 pub(super) const GAP_MS: u64 = 300;
 
 /// The detector's speech in one stem of one window, in ms from the window's first sample.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct StemSpeech {
     pub window: u32,
     pub stem: Stem,

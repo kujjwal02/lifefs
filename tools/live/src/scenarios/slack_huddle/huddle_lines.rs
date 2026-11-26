@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    CallAudioLine, CallKey, ClosedSet as _, SourceKind, Stem, SttProvider, TimedWord,
+    CallAudioLine, CallKey, ClosedSet as _, HeardAs, SourceKind, Stem, SttProvider, TimedWord,
 };
 use lifefs_huddle_captions::line::{HuddleEndCause, HuddleLine, SCHEMA};
 use lifefs_meetings::MIN_CAPTION_SEGMENTS;
@@ -122,6 +122,7 @@ impl Huddle {
             provider: SttProvider::Parakeet,
             words: words(texts),
             audio: None,
+            heard_as: HeardAs::CallLanguage,
         };
         Ok(vec![
             CallAudioLine::CaptureStarted {

@@ -1,11 +1,12 @@
 //! Queuing a call's transcribe step again when a stored line changes what it would merge: a
-//! new `transcripts_complete` line, a capture whose second edge moves lines between calls
-//! (`moves`), or changed speaker rows.
+//! new `transcripts_complete` line, a new window line heard as not English (decision 120), a
+//! capture whose second edge moves lines between calls (`moves`), or changed speaker rows.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallId, CallKey, MeetingId};
+use lifefs_core::{CallAudioLine, CallId, CallKey, HeardAs, MeetingId};
 use sqlx::PgConnection;
 
+use super::lines::{LineKind, lines_of_call};
 use super::moves::after_capture_edge;
 use super::ownership::KeyBook;
 use super::{key_book, owning_call_in, said_at};
@@ -16,8 +17,8 @@ use crate::{Error, ObservationWrite, Result, Store, calls};
 /// says, so a write that asked several calls reports the greatest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TranscriptRerun {
-    /// The line asks for none: it is not a new `transcripts_complete`, `diarization` or capture
-    /// edge line, or the capture edge moved no merged line.
+    /// The line asks for none: it is not a new `transcripts_complete`, `not_english` window,
+    /// `diarization` or capture edge line, or the capture edge moved no merged line.
     NotDue,
     /// No call of the key owns the capture yet. The lines join when the call opens.
     NoCall,
@@ -72,6 +73,16 @@ pub(super) async fn rerun_after_put(
         (ObservationWrite::Inserted(_), CallAudioLine::TranscriptsComplete { call_key, .. }, _) => {
             rerun_transcript(transaction, call_key, said_at(line)).await
         }
+        (
+            ObservationWrite::Inserted(_),
+            CallAudioLine::TranscriptWindow {
+                call_key,
+                heard_as: HeardAs::NotEnglish,
+                window_started_at,
+                ..
+            },
+            _,
+        ) => rerun_after_not_english(transaction, call_key, *window_started_at).await,
         // A diarization line queues nothing here: the rerun must read the speaker rows, which
         // the intake writes after this commit. The intake then calls
         // [`rerun_transcript_of_call`].
@@ -94,6 +105,33 @@ pub(super) async fn rerun_after_put(
             Ok(TranscriptRerun::NotDue)
         }
     }
+}
+
+/// Queues `transcribe` again for a new `not_english` window line only once its capture holds
+/// its `transcripts_complete` line. The Mac's spoken-language step sends these lines after the
+/// transcript closed; one that reaches the server ahead of its `transcripts_complete` line
+/// queues nothing, since that line's rerun reads it. The merge prefers them over the window's
+/// local words.
+async fn rerun_after_not_english(
+    connection: &mut PgConnection,
+    key: &CallKey,
+    window_started_at: Timestamp,
+) -> Result<TranscriptRerun> {
+    let book = key_book(connection, key.as_str()).await?;
+    let Some(call) = book.owning_call(window_started_at) else {
+        return Ok(TranscriptRerun::NoCall);
+    };
+    let Some(capture) = book.capture_started_near(window_started_at) else {
+        return Ok(TranscriptRerun::NotDue);
+    };
+    let is_closed = lines_of_call(connection, call, &[LineKind::TranscriptsComplete])
+        .await?
+        .iter()
+        .any(|owned| owned.capture_started_at == Some(capture));
+    if !is_closed {
+        return Ok(TranscriptRerun::NotDue);
+    }
+    rerun_transcript_in(connection, call).await
 }
 
 /// Queues `transcribe` again for the meeting of the call that owns a new `transcripts_complete`
@@ -157,8 +195,8 @@ pub async fn rerun_transcript_of_meeting(
 }
 
 /// Submits the meeting's latest input again as a new revision. `CallOpen` when the meeting has
-/// no input yet.
-async fn resubmit_latest(
+/// no input yet; a meeting with input gets `Queued` or `Held`.
+pub(crate) async fn resubmit_latest(
     connection: &mut PgConnection,
     meeting: MeetingId,
 ) -> Result<TranscriptRerun> {

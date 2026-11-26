@@ -24,3 +24,4 @@ pub(crate) mod sources_sign_in;
 pub(crate) mod tokens_issue;
 pub(crate) mod tokens_list;
 pub(crate) mod tokens_revoke;
+pub(crate) mod transcribe;

@@ -1,10 +1,11 @@
 //! The call-level flag of the window plan: the owner's forced mark (decision 121), then the free
 //! caption checks, then the model's stored verdict on the captions.
 
-use lifefs_core::Transcript;
+use lifefs_core::{CaptionVerdict, Transcript};
 
 use super::{SpeechReason, checks};
-use crate::coherence::{CaptionReading, CaptionVerdict};
+
+use crate::coherence::CaptionReading;
 
 /// Whether the owner marked the call for speech-to-text in every window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,10 +13,6 @@ pub(crate) enum TranscriptMode {
     /// Captions where the checks keep them, words elsewhere.
     Merge,
     /// The stored words in every window with speech, whatever the captions.
-    #[expect(
-        dead_code,
-        reason = "the transcribe step reads the owner's mark once the store keeps it"
-    )]
     ForcedSpeech,
 }
 
