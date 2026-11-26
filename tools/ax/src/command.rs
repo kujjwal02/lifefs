@@ -3,7 +3,9 @@
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::selector::{AppTarget, Root, Selector, TextField, TextMatch, TextRule};
+use crate::selector::{AppTarget, Root};
+#[cfg(target_os = "macos")]
+use crate::selector::{Selector, TextField, TextMatch, TextRule};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -68,6 +70,8 @@ pub enum Action {
     ShowMenu,
 }
 
+// The names serve the macOS walk only.
+#[cfg(target_os = "macos")]
 impl Action {
     #[must_use]
     pub const fn ax_name(self) -> &'static str {
@@ -117,6 +121,7 @@ pub struct Find {
     pub title_prefix: Option<String>,
 }
 
+#[cfg(target_os = "macos")]
 impl Find {
     /// # Errors
     /// No option was given.

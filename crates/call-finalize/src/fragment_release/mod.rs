@@ -356,14 +356,7 @@ fn log_step(next: &FragmentRelease) {
             bytes,
             unplaced_segments,
             ..
-        } => tracing::info!(
-            lifecycle.name = "video_fragments",
-            lifecycle.to = next.as_str(),
-            video.fragment_count = file_count,
-            media.fragment_bytes_freed = bytes,
-            media.unplaced_segment_count = unplaced_segments.len(),
-            "deleted the video fragments call.mp4 holds"
-        ),
+        } => log_released(next, *file_count, *bytes, unplaced_segments.len()),
         FragmentRelease::Kept { reason, .. } => tracing::warn!(
             lifecycle.name = "video_fragments",
             lifecycle.to = next.as_str(),
@@ -372,4 +365,17 @@ fn log_step(next: &FragmentRelease) {
         ),
         FragmentRelease::Held => {}
     }
+}
+
+// Each tracing field adds branches to the expansion, so one log line per function keeps
+// `log_step` readable.
+fn log_released(next: &FragmentRelease, file_count: u64, bytes: u64, unplaced_count: usize) {
+    tracing::info!(
+        lifecycle.name = "video_fragments",
+        lifecycle.to = next.as_str(),
+        video.fragment_count = file_count,
+        media.fragment_bytes_freed = bytes,
+        media.unplaced_segment_count = unplaced_count,
+        "deleted the video fragments call.mp4 holds"
+    );
 }

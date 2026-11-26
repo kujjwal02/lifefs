@@ -12,6 +12,8 @@ const MANIFEST_FILE_NAME: &str = "app.lifefs.host.json";
 
 /// A Chromium browser the app writes the host manifest for.
 pub struct ChromiumBrowser {
+    /// Only the macOS click presser reads it, to find the browser it presses into.
+    #[cfg(target_os = "macos")]
     pub bundle_id: &'static str,
     /// Its config folder under `~/Library/Application Support`.
     pub config_dir: &'static str,
@@ -20,26 +22,32 @@ pub struct ChromiumBrowser {
 /// The browsers that get the host manifest. The click presser presses only into these.
 pub const CHROMIUM_BROWSERS: [ChromiumBrowser; 6] = [
     ChromiumBrowser {
+        #[cfg(target_os = "macos")]
         bundle_id: "com.google.Chrome",
         config_dir: "Google/Chrome",
     },
     ChromiumBrowser {
+        #[cfg(target_os = "macos")]
         bundle_id: "com.google.Chrome.beta",
         config_dir: "Google/Chrome Beta",
     },
     ChromiumBrowser {
+        #[cfg(target_os = "macos")]
         bundle_id: "com.google.Chrome.canary",
         config_dir: "Google/Chrome Canary",
     },
     ChromiumBrowser {
+        #[cfg(target_os = "macos")]
         bundle_id: "org.chromium.Chromium",
         config_dir: "Chromium",
     },
     ChromiumBrowser {
+        #[cfg(target_os = "macos")]
         bundle_id: "com.brave.Browser",
         config_dir: "BraveSoftware/Brave-Browser",
     },
     ChromiumBrowser {
+        #[cfg(target_os = "macos")]
         bundle_id: "com.microsoft.edgemac",
         config_dir: "Microsoft Edge",
     },

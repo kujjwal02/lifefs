@@ -82,21 +82,46 @@ impl CallRun {
     /// choice, so no notice says the audio is back.
     pub(crate) fn note_moved(&self, from: CaptureProcess, to: CaptureProcess) {
         self.audio_state.write(CallAudioState::of(to));
-        match (long_outage_since(from), long_outage_since(to)) {
-            (None, Some(since)) => {
-                tracing::warn!("call audio is down after the quick restarts");
-                self.report(CaptureReport::AudioDown {
-                    call_key: self.call_key.clone(),
-                    since,
-                });
-            }
-            (Some(_), None) if to == CaptureProcess::Recording => {
-                tracing::info!("call audio records again after a long outage");
-                self.report(CaptureReport::AudioBack {
-                    call_key: self.call_key.clone(),
-                });
-            }
-            (Some(_) | None, None) | (Some(_), Some(_)) => {}
+        match OutageMove::of(from, to) {
+            OutageMove::Began { since } => self.report_down(since),
+            OutageMove::Ended => self.report_back(),
+            OutageMove::Unchanged => {}
+        }
+    }
+
+    // Each tracing call expands to several branches, so each report has its own function.
+    fn report_down(&self, since: Timestamp) {
+        tracing::warn!("call audio is down after the quick restarts");
+        self.report(CaptureReport::AudioDown {
+            call_key: self.call_key.clone(),
+            since,
+        });
+    }
+
+    fn report_back(&self) {
+        tracing::info!("call audio records again after a long outage");
+        self.report(CaptureReport::AudioBack {
+            call_key: self.call_key.clone(),
+        });
+    }
+}
+
+/// What one move did to a long outage, for its report.
+enum OutageMove {
+    Began {
+        since: Timestamp,
+    },
+    /// A sample ended it. A pause or a stop ends one with no report: the owner chose it.
+    Ended,
+    Unchanged,
+}
+
+impl OutageMove {
+    const fn of(from: CaptureProcess, to: CaptureProcess) -> Self {
+        match (long_outage_since(from), long_outage_since(to), to) {
+            (None, Some(since), _) => Self::Began { since },
+            (Some(_), None, CaptureProcess::Recording) => Self::Ended,
+            (Some(_) | None, None, _) | (Some(_), Some(_), _) => Self::Unchanged,
         }
     }
 }
