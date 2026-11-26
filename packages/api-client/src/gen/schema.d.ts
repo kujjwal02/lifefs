@@ -146,6 +146,8 @@ export interface paths {
          *     Stop's time). A second Stop keeps the first Stop's time and stops only each next call, started
          *     before the first Stop, that the first left running.
          *     The note follows from the jobs. A later session of the same meeting opens a new call.
+         *     A body's `stopped_at` is the press time: the call ends there, capped at the server's clock and
+         *     floored at the call's start. With no body, the Stop takes the server's time.
          */
         post: operations["stop_call"];
         delete?: never;
@@ -559,8 +561,11 @@ export interface paths {
          *     `retention_days` ago or longer as due for purge, then lists the records due whose delete the
          *     desktop has not reported, and the copies the desktop must erase. Marks nothing and lists no
          *     record while `media.purge_enabled` or the Drive copy is off, also for a record marked before
-         *     then: off means no file is deleted for the retention. A repeat with the same days marks nothing
-         *     new. It is a POST because the mark moves records.
+         *     then: off means no file is deleted for the retention. With `video_purge_without_drive_copy`
+         *     on, it also marks every `finalized` record with video whose retention has passed as due for a
+         *     video purge (decision 112) and lists those records; with it off, it moves such marks back to
+         *     `finalized`. A repeat with the same body marks nothing new. It is a POST because the mark
+         *     moves records.
          */
         post: operations["media_purge_due"];
         delete?: never;
@@ -1476,11 +1481,11 @@ export interface components {
             /** Format: date-time */
             at: string;
             /** @enum {string} */
-            event: "finalize_started" | "finalize_succeeded" | "finalize_failed" | "archive_verified" | "restored" | "purge_due" | "purge_kept" | "local_files_deleted" | "erase_requested" | "erased" | "archive_id_repaired";
+            event: "finalize_started" | "finalize_succeeded" | "finalize_failed" | "archive_verified" | "restored" | "purge_due" | "purge_kept" | "local_files_deleted" | "video_purge_due" | "video_purge_withdrawn" | "erase_requested" | "erased" | "archive_id_repaired";
             /** @enum {string} */
-            from: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
+            from: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "finalize_failed" | "erase_due" | "erased";
             /** @enum {string} */
-            to: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
+            to: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "finalize_failed" | "erase_due" | "erased";
         };
         CallMediaView: components["schemas"]["LocalFilesView"] & {
             /** Format: date-time */
@@ -1525,7 +1530,7 @@ export interface components {
              */
             restored_at?: string | null;
             /** @enum {string} */
-            state: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
+            state: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "finalize_failed" | "erase_due" | "erased";
             /**
              * @description The meeting's title, else the call's. Set by `GET /media/purge-kept` only, and absent
              *     when the call has none.
@@ -2131,6 +2136,11 @@ export interface components {
             /** @enum {string} */
             local_files: "deleted";
         } | {
+            /** Format: date-time */
+            deleted_at: string;
+            /** @enum {string} */
+            local_files: "video_deleted";
+        } | {
             /** @enum {string} */
             local_files: "erase_due";
             /** Format: date-time */
@@ -2151,7 +2161,7 @@ export interface components {
          *     files `GET /meetings/{meeting_id}/imported-recording` lists.
          * @enum {string}
          */
-        MediaStateView: "untracked" | "imported_on_mac" | "imported_on_drive" | "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
+        MediaStateView: "untracked" | "imported_on_mac" | "imported_on_drive" | "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "finalize_failed" | "erase_due" | "erased";
         MeetingDetailView: {
             attendees: string[];
             /**
@@ -2483,18 +2493,22 @@ export interface components {
              */
             erase: components["schemas"]["EraseOrder"][];
             /**
-             * @description The records the desktop may delete local files for, oldest first: state `purge_due` or
-             *     `purge_kept`, each with a verified Drive copy. Empty while `media.purge_enabled` is off.
+             * @description The records the desktop may delete local files for: state `purge_due` or `purge_kept`,
+             *     each with a verified Drive copy, oldest first, while `media.purge_enabled` is on; then
+             *     state `video_purge_due` or `video_purge_kept`, oldest first, while the desktop's video
+             *     purge switch is on (decision 112).
              */
             records: components["schemas"]["CallMediaView"][];
         };
-        /** @description `POST /media/purge-due` body: the desktop's retention setting. */
+        /** @description `POST /media/purge-due` body: the desktop's retention setting and its video purge switch. */
         PurgeDueRequest: {
             /**
              * Format: int32
              * @description The desktop's `media_retention_days`, from 1 to 3650 (decision 84).
              */
             retention_days: number;
+            /** @description The desktop's `media_video_purge_without_drive_copy` (decision 112). Absent reads as off. */
+            video_purge_without_drive_copy?: boolean;
         };
         /** @description Why the desktop kept the files of a record due for purge, and when it said so. */
         PurgeKeptView: {
@@ -2768,6 +2782,11 @@ export interface components {
             expires_at: string;
             /** Format: uuid */
             sign_in_id: string;
+        };
+        /** @description When the person pressed Stop. */
+        StopCallBody: {
+            /** Format: date-time */
+            stopped_at: string;
         };
         /** @description The ticket to keep open. */
         StreamTicketRenewal: {
@@ -3413,7 +3432,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description The press time, when the caller knows it */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StopCallBody"] | null;
+            };
+        };
         responses: {
             /** @description The stopped call, with every session the Stop ended */
             200: {
@@ -3451,7 +3475,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description call_id is not a UUID */
+            /** @description call_id is not a UUID, or the body is not a StopCallBody */
             422: {
                 headers: {
                     [name: string]: unknown;
