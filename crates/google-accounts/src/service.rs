@@ -7,8 +7,8 @@ use jiff::Timestamp;
 use lifefs_core::{
     DriveCopy, GoogleEmail, GoogleUse, GrantToken, SourceConnectionEvent, SourceKind, UseSwitch,
 };
+use lifefs_google_oauth::OAuthClient;
 use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
-use lifefs_source_google_calendar::OAuthClient;
 use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Store;
 use lifefs_store::google_accounts::{DriveConnectionWrite, GoogleAccount};

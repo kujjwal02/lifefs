@@ -124,6 +124,7 @@ model {
   lifefs.server -> lifefs.telemetry 'request and job spans'
   lifefs.server -> lifefs.store 'tokens, observations, search, leases'
   lifefs.server -> lifefs.source-google-calendar 'calendar pull in the sweep'
+  lifefs.server -> lifefs.google-oauth 'Drive tokens narrowed to one scope, the OAuth client for the sweep, sign-in requests'
   lifefs.server -> lifefs.source-sdk 'pull_once, stored connections for the Sources rows'
   lifefs.server -> lifefs.settings 'secrets key, settings for each step and pull'
   lifefs.server -> lifefs.google-accounts 'Google routes, Drive tokens per account, calendar accounts for the sweep'

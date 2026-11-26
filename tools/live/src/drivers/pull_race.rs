@@ -8,7 +8,8 @@ use axum::Router;
 use axum::routing::{get, post};
 use jiff::Timestamp;
 use lifefs_core::SourceConnectionEvent;
-use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
+use lifefs_google_oauth::OAuthClient;
+use lifefs_source_google_calendar::GoogleCalendar;
 use lifefs_source_sdk::{ConnectionKey, PullReport, SourceRepository as _, pull_once, record};
 use lifefs_store::Store;
 

@@ -13,7 +13,7 @@ use oauth2::{
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
-pub(crate) const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) type ConfiguredClient =
     BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointSet, EndpointSet>;
@@ -53,6 +53,13 @@ impl OAuthClient {
     #[must_use]
     pub fn client_id(&self) -> &str {
         self.oauth.client_id().as_str()
+    }
+
+    /// The HTTP client every Google call uses: no redirects, a 30 second timeout. The calendar
+    /// source reads events with it.
+    #[must_use]
+    pub const fn http(&self) -> &reqwest::Client {
+        &self.http
     }
 
     /// A client whose refresh requests go to `token_url`, for live runs against a local fake of

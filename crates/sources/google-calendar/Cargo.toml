@@ -1,6 +1,6 @@
 [package]
 name = "lifefs-source-google-calendar"
-description = "Google sign-in, calendar events as observations, and the pure calendar match"
+description = "Google Calendar events as observations, and the pure calendar match"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,20 +8,19 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-axum = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../../core" }
+lifefs-google-oauth = { path = "../../google-oauth" }
 lifefs-source-sdk = { path = "../../source-sdk" }
 oauth2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-subtle = { workspace = true }
-thiserror = { workspace = true }
-tokio = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

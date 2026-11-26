@@ -1,8 +1,8 @@
 //! Revoking deleted refresh tokens at Google, after the delete commits: a token is gone from
 //! lifefs whatever Google answers, and a failed revoke is reported so the owner can finish it.
 
+use lifefs_google_oauth::{Revocation, RevokeError};
 use lifefs_settings::SecretValue;
-use lifefs_source_google_calendar::{Revocation, RevokeError};
 use lifefs_store::google_accounts::SealedGoogleToken;
 
 use crate::AccountsError;

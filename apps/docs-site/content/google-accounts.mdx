@@ -59,8 +59,8 @@ still play.
 ## Sign-in
 
 A sign-in asks the scopes of every use it names, plus `openid` and `email`. It uses the
-authorization code flow with PKCE and a loopback redirect, from the
-[Google Calendar source](/source-google-calendar). The consent URL sets
+authorization code flow with PKCE and a loopback redirect, from
+[Google OAuth](/google-oauth). The consent URL sets
 `include_granted_scopes=true`, so the new refresh token holds every scope the account granted
 this client before.
 
