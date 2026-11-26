@@ -66,16 +66,28 @@ pub(crate) fn note_hello(
     outbox: &Outbox,
     protocol: u32,
     extension_version: Option<&str>,
-    browser: Option<ExtensionBrowser>,
+    browser: Option<&str>,
 ) -> SeenNote {
     let hello = ExtensionHello {
         extension_version: extension_version.map(str::to_owned),
-        browser: browser.map(|browser| <&'static str>::from(browser).to_owned()),
+        browser: browser.map(|name| <&'static str>::from(known_browser(name)).to_owned()),
         protocol,
         seen_at: Timestamp::now(),
     };
     log_failed(outbox.note_extension_hello(&hello));
     SeenNote::At(Instant::now())
+}
+
+/// The stored browser for a name from the extension. A name this host lacks, such as one a newer
+/// extension adds, is `chromium`: the field is for display, so it never costs the connection.
+fn known_browser(name: &str) -> ExtensionBrowser {
+    ExtensionBrowser::from_str(name).unwrap_or_else(|_| {
+        tracing::info!(
+            error.kind = "native_host.unknown_browser",
+            "the extension named a browser this host lacks; stored as chromium"
+        );
+        ExtensionBrowser::Chromium
+    })
 }
 
 /// Moves the last-seen time on once `SEEN_EVERY` has passed since the last note.

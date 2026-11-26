@@ -239,7 +239,12 @@ fn answer(
             sessions,
             browser,
         } => {
-            port.seen = note_hello(outbox, protocol, extension_version.as_deref(), browser);
+            port.seen = note_hello(
+                outbox,
+                protocol,
+                extension_version.as_deref(),
+                browser.as_deref(),
+            );
             port.greet(protocol, &sessions)
         }
         ExtensionMessage::GetAppearance => HostMessage::Appearance {

@@ -2,7 +2,6 @@
 
 /**
  * The Chromium browser the extension runs in, from its user agent brands. A brand this list
- * lacks, such as Arc or Vivaldi, is `chromium`. A new name here is a protocol change: a host
- * that cannot decode it skips the whole hello.
+ * lacks, such as Arc or Vivaldi, is `chromium`, whether the extension or this host maps it.
  */
 export type ExtensionBrowser = "chrome" | "edge" | "brave" | "chromium";
