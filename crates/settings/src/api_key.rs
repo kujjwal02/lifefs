@@ -8,14 +8,49 @@ use crate::secret::{SecretKind, SecretSlot, SecretValue};
 /// The longest key accepted. Provider keys are under 200 bytes.
 const MAX_KEY_BYTES: usize = 4096;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize, strum::VariantNames)]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+/// Each key's wire name is its strum name alone: serde parses through `EnumString`, and the
+/// `OpenAPI` enum and a refusal's options list `VariantNames`, so the names cannot drift apart.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Deserialize,
+    strum::EnumString,
+    strum::VariantNames,
+)]
+#[serde(try_from = "String")]
 pub enum ApiKey {
     /// Deepgram's key, for `transcription.provider` and the desktop's speech proxy.
-    #[serde(rename = "transcription_api_key")]
     #[strum(serialize = "transcription_api_key")]
     Transcription,
 }
+
+impl TryFrom<String> for ApiKey {
+    type Error = strum::ParseError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+#[cfg(feature = "utoipa")]
+impl utoipa::PartialSchema for ApiKey {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
+        utoipa::openapi::ObjectBuilder::new()
+            .schema_type(utoipa::openapi::schema::Type::String)
+            .enum_values(Some(
+                <Self as strum::VariantNames>::VARIANTS.iter().copied(),
+            ))
+            .build()
+            .into()
+    }
+}
+
+#[cfg(feature = "utoipa")]
+impl utoipa::ToSchema for ApiKey {}
 
 impl ApiKey {
     pub(crate) const fn slot(self) -> SecretSlot {
