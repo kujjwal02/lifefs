@@ -98,13 +98,6 @@ function changedOwner(owner: OwnerSettings, change: SettingChange): OwnerSetting
         time_zone: change.value,
         time_zone_in_effect: change.value ?? "Asia/Kolkata",
       };
-    case "media_archive_enabled":
-      if (change.value && owner.archive_account === "not_chosen") {
-        throw new Error(
-          "No Google account keeps recordings. Choose one in Settings, Storage, then turn this on.",
-        );
-      }
-      return { ...owner, media_archive_enabled: change.value };
     case "media_purge_enabled":
       return { ...owner, media_purge_enabled: change.value };
   }
@@ -117,10 +110,8 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
   let settings: NotesSettings = { folder: FOLDER, file_name: "YYYY/MM/yyyy-mm-dd-hhmm-<title>.md" };
   let owner: OwnerSettings = {
     llm: { provider: null },
-    media_archive_enabled: false,
     media_purge_enabled: false,
     time_zone_in_effect: "Asia/Kolkata",
-    archive_account: isPopulated ? "chosen" : "not_chosen",
   };
   let keys: ApiKeys = { transcription_api_key: "not_set" };
   return {
@@ -185,7 +176,7 @@ export function mockServerApi(scenario: Scenario): ServerApi {
     setAccountUse: (params, signal) => engine.call("setAccountUse", params, signal),
     setMatchOrder: (params, signal) => engine.call("setMatchOrder", params, signal),
     removeAccount: (params, signal) => engine.call("removeAccount", params, signal),
-    setRecordingsKeeper: (params, signal) => engine.call("setRecordingsKeeper", params, signal),
+    setDriveCopy: (params, signal) => engine.call("setDriveCopy", params, signal),
     keptRecordings: (params, signal) => engine.call("keptRecordings", params, signal),
     inspectorCalls: (params, signal) => engine.call("inspectorCalls", params, signal),
     callTransitions: (params, signal) => engine.call("callTransitions", params, signal),

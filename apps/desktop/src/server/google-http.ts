@@ -12,7 +12,7 @@ type GoogleOperations = Pick<
   | "setAccountUse"
   | "setMatchOrder"
   | "removeAccount"
-  | "setRecordingsKeeper"
+  | "setDriveCopy"
 >;
 
 export function googleHttp(): GoogleOperations {
@@ -56,7 +56,7 @@ export function googleHttp(): GoogleOperations {
       const params = { path: { email } };
       return replyOf((await lifefsClient()).DELETE("/google/accounts/{email}", { params }));
     },
-    setRecordingsKeeper: async (keeper) =>
-      replyOf((await lifefsClient()).PUT("/google/recordings-keeper", { body: keeper })),
+    setDriveCopy: async (copy) =>
+      replyOf((await lifefsClient()).PUT("/google/drive-copy", { body: copy })),
   };
 }

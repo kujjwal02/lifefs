@@ -19,7 +19,7 @@ import type {
   KeptRecording,
   OAuthClient,
   OAuthClientChange,
-  RecordingsKeeper,
+  DriveCopyChoice,
   RemovedAccount,
   SignInState,
   StartedSignIn,
@@ -87,8 +87,8 @@ export interface ServerOperations {
     readonly params: { readonly email: string };
     readonly output: RemovedAccount;
   };
-  readonly setRecordingsKeeper: {
-    readonly params: RecordingsKeeper;
+  readonly setDriveCopy: {
+    readonly params: DriveCopyChoice;
     readonly output: AccountChange;
   };
   /** The calls due for purge whose files this Mac kept, oldest first. */
