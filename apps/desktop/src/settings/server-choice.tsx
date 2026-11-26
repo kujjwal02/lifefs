@@ -1,9 +1,10 @@
 // Which server the app uses from its next launch: the one it runs on this Mac, or a remote one
-// with the two tokens it needs. Tokens go to the Keychain and never come back to this window.
+// with the two tokens it needs. Tokens are saved on this Mac in files only you can read and never
+// come back to this window.
 import { Button, Field, Input, Segmented, Skeleton } from "@lifefs/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
-import { type SyntheticEvent, useState } from "react";
+import { type SyntheticEvent, useRef, useState } from "react";
 import {
   type ChosenServer,
   commands,
@@ -13,25 +14,18 @@ import {
 import { failureMessage } from "../server/api";
 import type { RowStatus } from "./row-status";
 import { SettingError, SettingRow } from "./rows";
-
-const choiceKey = ["desktop", "server-choice"] as const;
+import { serverChoiceKey, useServerChoice } from "./server-choice-query";
 
 type ServerKind = ChosenServer["kind"];
 
-function useServerChoice() {
-  return useQuery({
-    queryKey: choiceKey,
-    queryFn: () => commands.serverChoice(),
-    enabled: isTauri(),
-  });
-}
-
-function useSaveServerChoice() {
+/** `readChoice` reads the form when the request goes out, so the typed tokens never sit in the
+ * mutation's variables or the mutation cache. */
+function useSaveServerChoice(readChoice: () => ServerChoiceInput) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (choice: ServerChoiceInput) => commands.setServerChoice(choice),
+    mutationFn: () => commands.setServerChoice(readChoice()),
     onSuccess: (view) => {
-      client.setQueryData(choiceKey, view);
+      client.setQueryData(serverChoiceKey, view);
     },
   });
 }
@@ -50,7 +44,7 @@ function takesEffectLine(view: ServerChoiceView): string {
   }
 }
 
-/** A stored remote choice whose tokens left the Keychain cannot connect. */
+/** A stored remote choice whose token files went missing cannot connect. */
 function choiceStatus(choice: ChosenServer): RowStatus {
   switch (choice.kind) {
     case "local":
@@ -66,8 +60,8 @@ function choiceSubtitle(choice: ChosenServer): string {
       return "The server on this Mac. It starts and stops with the app.";
     case "remote":
       return choice.tokens === "stored"
-        ? `${choice.url}. Its tokens are in the Keychain.`
-        : `${choice.url}. Its tokens are missing from the Keychain. Paste them again.`;
+        ? `${choice.url}. Its tokens are saved on this Mac in a file only you can read.`
+        : `${choice.url}. Its token files are missing. Paste the tokens again.`;
   }
 }
 
@@ -124,31 +118,31 @@ function fieldText(form: FormData, name: string): string {
 }
 
 function ChoiceForm({ view }: { readonly view: ServerChoiceView }) {
-  const save = useSaveServerChoice();
+  const form = useRef<HTMLFormElement>(null);
   const [kind, setKind] = useState<ServerKind>(view.choice.kind);
   const [url, setUrl] = useState(view.choice.kind === "remote" ? view.choice.url : "");
+  const save = useSaveServerChoice((): ServerChoiceInput => {
+    if (kind === "local" || form.current === null) return { kind: "local" };
+    const fields = new FormData(form.current);
+    return {
+      kind: "remote",
+      url: url.trim(),
+      device_token: fieldText(fields, "device_token"),
+      main_window_token: fieldText(fields, "main_window_token"),
+    };
+  });
   const onSubmit = (event: SyntheticEvent<HTMLFormElement, SubmitEvent>) => {
     event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    const choice: ServerChoiceInput =
-      kind === "local"
-        ? { kind: "local" }
-        : {
-            kind: "remote",
-            url: url.trim(),
-            device_token: fieldText(fields, "device_token"),
-            main_window_token: fieldText(fields, "main_window_token"),
-          };
-    save.mutate(choice, {
+    save.mutate(undefined, {
       onSettled: () => {
         // Typed tokens leave the page whether the save worked or not.
-        form.reset();
+        form.current?.reset();
       },
     });
   };
   return (
     <form
+      ref={form}
       onSubmit={onSubmit}
       className="flex flex-col gap-3 px-3 py-2.5"
       aria-label="Server choice"

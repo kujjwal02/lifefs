@@ -156,7 +156,6 @@ pub fn run() -> anyhow::Result<()> {
             source.address().clone(),
             server,
         ))
-        .manage(source.in_use())
         .manage(windows::PendingMainView::default())
         .manage(windows::MainDraft::default())
         .manage(purge_retry::PurgeWake::default())

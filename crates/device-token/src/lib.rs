@@ -3,8 +3,7 @@
 //! or debug output can show it.
 //!
 //! Each caller reads the file again before each use, so a device paired again while a process
-//! runs sends its new token. A token kept elsewhere, such as the macOS Keychain, reaches a
-//! process as text and becomes a `DeviceTokenSource::Given`.
+//! runs sends its new token.
 
 use std::fmt;
 use std::fs::File;
@@ -162,29 +161,6 @@ impl DeviceTokenFile {
         file.read_to_string(&mut text)
             .map_err(|_| DeviceTokenProblem::Unreadable)?;
         DeviceToken::parse(&text)
-    }
-}
-
-/// Where a process gets the device token for each request.
-#[derive(Debug, Clone)]
-pub enum DeviceTokenSource {
-    /// The owner-only file, read again before each use.
-    File(DeviceTokenFile),
-    /// A token handed over at start, which the process cannot read again.
-    Given(DeviceToken),
-}
-
-impl DeviceTokenSource {
-    /// The token for the next request.
-    ///
-    /// # Errors
-    ///
-    /// The file's `DeviceTokenProblem`; a given token never fails.
-    pub fn read(&self) -> Result<DeviceToken, DeviceTokenProblem> {
-        match self {
-            Self::File(file) => file.read(),
-            Self::Given(token) => Ok(token.clone()),
-        }
     }
 }
 

@@ -6,7 +6,7 @@ import type { ServerInUse } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { type FixStep, FixSteps } from "./fix-steps";
 import { SettingError } from "./rows";
-import { useServerInUse } from "./server-in-use";
+import { useServerChoice } from "./server-choice-query";
 
 /** What a sign-in grants: the calendar source, or the Drive archive and playback. */
 export type GoogleGrant = "google-calendar" | "google-drive";
@@ -66,7 +66,7 @@ function stepsFor(grant: GoogleGrant, server: ServerInUse): FixStep[] {
 
 /** The numbered steps that sign Google in again for `grant`. */
 export function GoogleSignInSteps({ grant }: { readonly grant: GoogleGrant }) {
-  const server = useServerInUse();
+  const choice = useServerChoice();
   if (!isTauri()) {
     return (
       <p className="text-caption text-muted">
@@ -74,7 +74,12 @@ export function GoogleSignInSteps({ grant }: { readonly grant: GoogleGrant }) {
       </p>
     );
   }
-  if (server.isError) return <SettingError message={failureMessage(server.error)} />;
-  if (server.data === undefined) return <Skeleton className="h-12 w-full rounded-sm" />;
-  return <FixSteps label={`Sign in to ${grantName(grant)}`} steps={stepsFor(grant, server.data)} />;
+  if (choice.isError) return <SettingError message={failureMessage(choice.error)} />;
+  if (choice.data === undefined) return <Skeleton className="h-12 w-full rounded-sm" />;
+  return (
+    <FixSteps
+      label={`Sign in to ${grantName(grant)}`}
+      steps={stepsFor(grant, choice.data.in_use)}
+    />
+  );
 }

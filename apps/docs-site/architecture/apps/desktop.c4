@@ -139,7 +139,7 @@ model {
       }
       job-host = module 'Job host keeper' {
         technology 'Rust, tokio'
-        description 'Spawns lifefs-jobs with the desktop settings file and the device token file, or a Keychain token on its stdin, starts it again when it exits, and at quit closes its stdin and kills it after 6 s if it has not exited. A host left by a crashed app sees its stdin close and exits; the new host waits for the queue lock. A notification names a server job that failed, and its click opens the inspector on the job. Every 10 s it reads the call job queue; a job that starts to wait for the owner, or ends with its speakers skipped because the speaker models did not read, sends one notification per alert, and its click opens Settings on Recording.'
+        description 'Spawns lifefs-jobs with the desktop settings file and the device token file, starts it again when it exits, and at quit closes its stdin and kills it after 6 s if it has not exited. A host left by a crashed app sees its stdin close and exits; the new host waits for the queue lock. A notification names a server job that failed, and its click opens the inspector on the job. Every 10 s it reads the call job queue; a job that starts to wait for the owner, or ends with its speakers skipped because the speaker models did not read, sends one notification per alert, and its click opens Settings on Recording.'
         summary 'Keeps lifefs-jobs running'
       }
       server-keeper = module 'Server keeper' {
@@ -226,8 +226,8 @@ model {
   lifefs.desktop.settings-window.accounts-pane -> lifefs.server 'reads the source health and the Drive connection, pauses Google Calendar' { #runtime }
   lifefs.desktop.settings-window.recording-pane -> lifefs.server 'reads the source health' { #runtime }
   lifefs.desktop.settings-window.storage-pane -> lifefs.server 'GET /media/purge-kept' { #runtime }
-  lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.shell 'server_in_use' { #runtime }
-  lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'server_in_use, for the secrets key in the sign-in steps' { #runtime }
+  lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.shell 'server_choice' { #runtime }
+  lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'server_choice, for the secrets key in the sign-in steps' { #runtime }
   lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
   lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
   lifefs.desktop.settings-window.notes-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }

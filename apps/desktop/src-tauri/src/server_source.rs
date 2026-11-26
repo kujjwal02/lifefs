@@ -1,5 +1,5 @@
 //! Which server the app talks to, chosen once at launch: a server named in `LIFEFS_SERVER_URL`,
-//! else the choice in the per-Mac settings: a remote server with its tokens in the Keychain, or
+//! else the choice in the per-Mac settings: a remote server with its tokens in the app's `remote-servers` folder, or
 //! the app's own `lifefs-server`, which `server_keeper` starts with the app and stops at quit.
 
 use std::env::VarError;
@@ -43,7 +43,7 @@ pub struct ExternalServer {
 pub enum ExternalNamer {
     /// `LIFEFS_SERVER_URL`, with the tokens in `LIFEFS_TOKEN_DIR` or `~/.config/lifefs`.
     Environment,
-    /// The server choice in Settings, with the tokens in the Keychain.
+    /// The server choice in Settings, with the tokens in the app's `remote-servers` folder.
     Settings,
 }
 
@@ -78,7 +78,7 @@ impl ServerSource {
                 Ok(Self::External(ExternalServer {
                     address: ServerAddress {
                         base_url: url.as_url().clone(),
-                        tokens: TokenStore::Keychain,
+                        tokens: TokenStore::Folder(Some(dirs.remote_server(url))),
                     },
                     named_by: ExternalNamer::Settings,
                 }))
@@ -149,14 +149,6 @@ impl ServerSource {
             },
         }
     }
-}
-
-/// Which server the app talks to, as chosen at launch.
-#[tauri::command]
-#[specta::specta]
-#[allow(clippy::needless_pass_by_value)]
-pub fn server_in_use(in_use: tauri::State<'_, ServerInUse>) -> ServerInUse {
-    in_use.inner().clone()
 }
 
 /// The files of pgvector that the bundle ships for the server's Postgres.

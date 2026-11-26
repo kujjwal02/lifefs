@@ -9,7 +9,7 @@ use lifefs_core::UPSTREAM_HEADER;
 use serde::Deserialize;
 use url::Url;
 
-use lifefs_device_token::DeviceTokenSource;
+use lifefs_device_token::DeviceTokenFile;
 
 use lifefs_device_token::DeviceTokenProblem;
 
@@ -47,7 +47,7 @@ pub struct DeepgramProxy {
     client: reqwest::blocking::Client,
     /// `<server>/stt/deepgram`.
     listen_url: Url,
-    device_token: DeviceTokenSource,
+    device_token: DeviceTokenFile,
     model: String,
     language: String,
 }
@@ -74,7 +74,7 @@ impl DeepgramProxy {
     /// built.
     pub fn new(
         server: Url,
-        device_token: DeviceTokenSource,
+        device_token: DeviceTokenFile,
         model: String,
         language: String,
     ) -> Result<Self, SttError> {

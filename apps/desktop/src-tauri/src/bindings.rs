@@ -9,8 +9,8 @@ use tauri_specta::{collect_commands, collect_events};
 
 use crate::{
     bundle, call_jobs, call_route, commands, drive_copy, local_models, logs_folder, media_purge,
-    pause_menu, permission_rows, purge_retry, server_choice, server_source, setup_facts, state,
-    webview_failures, windows,
+    pause_menu, permission_rows, purge_retry, server_choice, setup_facts, state, webview_failures,
+    windows,
 };
 
 pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
@@ -28,7 +28,6 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::open_settings_row,
             commands::take_pending_main_view,
             commands::choose_notes_folder,
-            server_source::server_in_use,
             bundle::write_debug_bundle,
             pause_menu::set_device_pause,
             pause_menu::paused_device_sources,

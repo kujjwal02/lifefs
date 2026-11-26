@@ -6,6 +6,7 @@
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallFolderName, CallKey, CaptureEnd};
 use lifefs_desktop_jobs::{ArchiveCheck, PurgeRefusal, RestoreRefusal};
+use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::ArchiveError;
 use tauri::{AppHandle, Manager as _};
 
@@ -38,11 +39,14 @@ pub async fn restore_call_media(
     let state = app.state::<DesktopState>();
     let folder = state.dirs().call_media().join(call_folder.as_str());
     let server = state.server();
-    let device_token = server
-        .device_token_source()
-        .ok_or_else(|| CommandError::new("This Mac holds no device token for the server."))?;
-    let archive = ArchiveCheck::new(server.base_url().as_str(), device_token)
-        .map_err(|_| CommandError::new("The server address in Settings is not a web address."))?;
+    let token_path = server
+        .token_path()
+        .ok_or_else(|| CommandError::new("This Mac holds no token folder for the server."))?;
+    let archive = ArchiveCheck::new(
+        server.base_url().as_str(),
+        DeviceTokenFile::at(token_path.to_path_buf()),
+    )
+    .map_err(|_| CommandError::new("The server address in Settings is not a web address."))?;
     if let Err(refusal) = archive.restore(&folder).await {
         crate::log::warn(refusal.kind(), "a call's media was not restored from Drive");
         return Err(CommandError::new(refusal_text(&refusal)));

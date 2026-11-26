@@ -1,6 +1,5 @@
-//! Where this Mac keeps its two server tokens, and the app's read of them: owner-only files, or
-//! the Keychain for a remote server chosen in Settings. The device token opens
-//! the routes of the menu, the background tasks, Settings and the inspector; the main window token
+//! Where this Mac keeps its two server tokens, and the app's read of them: owner-only files in a
+//! folder. The device token opens the routes of the menu, the background tasks, Settings and the inspector; the main window token
 //! opens the main window's routes (decision 68). The read itself is `lifefs-device-token`'s, the
 //! same the job host uses; this module adds the paths and the log line for a token the app cannot
 //! use.
@@ -24,7 +23,7 @@ const TOKEN_DIR_VARIABLE: &str = "LIFEFS_TOKEN_DIR";
 const DEFAULT_TOKEN_DIR: &str = ".config/lifefs";
 
 impl TokenFile {
-    const fn file_name(self) -> &'static str {
+    pub(super) const fn file_name(self) -> &'static str {
         match self {
             Self::Device => lifefs_device_token::DEVICE_TOKEN_FILE_NAME,
             Self::MainWindow => lifefs_device_token::MAIN_WINDOW_TOKEN_FILE_NAME,
@@ -45,8 +44,6 @@ pub enum TokenStore {
     /// Owner-only files in a folder. `None` when no folder could be found; the app then reads
     /// no token.
     Folder(Option<PathBuf>),
-    /// The Keychain, for a remote server chosen in Settings.
-    Keychain,
 }
 
 /// Where one token was read from.
@@ -54,7 +51,6 @@ pub enum TokenStore {
 pub(super) enum TokenPlace {
     File(PathBuf),
     NoFolder,
-    Keychain,
 }
 
 /// One token as read when the client was made, with its place.
@@ -79,10 +75,6 @@ impl ReadToken {
                 token: Err(DeviceTokenProblem::Missing),
                 place: TokenPlace::NoFolder,
             },
-            TokenStore::Keychain => Self {
-                token: super::keychain::read(file),
-                place: TokenPlace::Keychain,
-            },
         }
     }
 
@@ -92,7 +84,6 @@ impl ReadToken {
         match &self.place {
             TokenPlace::File(path) => shown_path(path),
             TokenPlace::NoFolder => file.file_name().to_owned(),
-            TokenPlace::Keychain => super::keychain::shown_place(file),
         }
     }
 }
