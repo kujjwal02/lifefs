@@ -9,6 +9,7 @@ import {
 } from "../shared/native-messages";
 import { MEET_ORIGIN, POPUP_PORT_NAME } from "../shared/names";
 import { type TabStatus, tabStatusSchema } from "../shared/tab-messages";
+import { tabCaptureSchema } from "../tab-video/capture-rules";
 import {
   APPEARANCE_KEY,
   ERROR_KINDS_KEY,
@@ -16,9 +17,13 @@ import {
   errorRecordsSchema,
   LINK_KEY,
   type PopupToWorker,
+  VIDEO_CAPTURE_KEY,
 } from "../shared/worker-state";
 
 const REFRESH_MS = 1000;
+
+/** What the tab video does for the popup's tab. */
+export type TabVideo = "starting" | "recording" | "needs_click" | "failed" | "off";
 
 export type TabView =
   | { readonly kind: "loading" }
@@ -33,6 +38,7 @@ export interface PopupView {
   readonly link: LinkStatus | undefined;
   readonly appearance: Appearance;
   readonly unackedLines: number;
+  readonly video: TabVideo;
   readonly errors: readonly ErrorRecord[];
   /** When this view was read; relative times count from it. */
   readonly readAtMs: number;
@@ -43,6 +49,7 @@ const initialView: PopupView = {
   link: undefined,
   appearance: "system",
   unackedLines: 0,
+  video: "off",
   errors: [],
   readAtMs: 0,
 };
@@ -61,6 +68,20 @@ async function readTab(): Promise<TabView> {
     : { kind: "no_answer", tabId };
 }
 
+function videoOf(stored: unknown, tab: TabView): TabVideo {
+  const capture = tabCaptureSchema.safeParse(stored);
+  if (!capture.success || tab.kind !== "meet") return "off";
+  switch (capture.data.kind) {
+    case "starting":
+    case "recording":
+    case "needs_click":
+    case "failed":
+      return capture.data.target.tabId === tab.tabId ? capture.data.kind : "off";
+    case "idle":
+      return "off";
+  }
+}
+
 async function countUnacked(sessionId: string): Promise<number> {
   const prefix = `q:${sessionId}:`;
   const keys = await chrome.storage.local.getKeys();
@@ -69,7 +90,12 @@ async function countUnacked(sessionId: string): Promise<number> {
 
 async function readView(): Promise<PopupView> {
   const tab = await readTab();
-  const stored = await chrome.storage.session.get([LINK_KEY, APPEARANCE_KEY, ERROR_KINDS_KEY]);
+  const stored = await chrome.storage.session.get([
+    LINK_KEY,
+    APPEARANCE_KEY,
+    ERROR_KINDS_KEY,
+    VIDEO_CAPTURE_KEY,
+  ]);
   const link = linkStatusSchema.safeParse(stored[LINK_KEY]);
   const appearance = appearanceSchema.safeParse(stored[APPEARANCE_KEY]);
   const errors = errorRecordsSchema.safeParse(stored[ERROR_KINDS_KEY]);
@@ -83,6 +109,7 @@ async function readView(): Promise<PopupView> {
         ? appearance.data
         : "system",
     unackedLines: isInCall ? await countUnacked(tab.status.session_id) : 0,
+    video: videoOf(stored[VIDEO_CAPTURE_KEY], tab),
     errors: errors.success ? errors.data : [],
     readAtMs: Date.now(),
   };

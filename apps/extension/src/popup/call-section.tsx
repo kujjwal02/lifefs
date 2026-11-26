@@ -1,17 +1,12 @@
-// The popup's call section and its line counts.
+// The popup's call section: its state, line counts, facts and last problems.
 import { LiveBadge } from "./live-badge";
 import { isRefused, type TabStatus } from "../shared/tab-messages";
-import type { TabView } from "./popup-state";
+import type { ErrorRecord } from "../shared/worker-state";
+import { CallFacts, LastProblems } from "./call-facts";
+import type { TabVideo, TabView } from "./popup-state";
+import { sinceLabel } from "./time-labels";
 
 type InCall = Extract<TabStatus, { kind: "in_call" }>;
-
-export function sinceLabel(fromMs: number, nowMs: number): string {
-  const seconds = Math.max(0, Math.round((nowMs - fromMs) / 1000));
-  if (seconds < 60) return `${String(seconds)} s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${String(minutes)} min`;
-  return `${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`;
-}
 
 function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: number }) {
   switch (call.capture) {
@@ -76,7 +71,14 @@ function Count({ label, value }: { readonly label: string; readonly value: numbe
   );
 }
 
-function CallDetails({ call, nowMs }: { readonly call: InCall; readonly nowMs: number }) {
+interface DetailsProps {
+  readonly call: InCall;
+  readonly video: TabVideo;
+  readonly errors: readonly ErrorRecord[];
+  readonly nowMs: number;
+}
+
+function CallDetails({ call, video, errors, nowMs }: DetailsProps) {
   return (
     <>
       <section className="flex flex-col gap-2" aria-label="Call">
@@ -85,17 +87,28 @@ function CallDetails({ call, nowMs }: { readonly call: InCall; readonly nowMs: n
         <CaptureLine call={call} nowMs={nowMs} />
       </section>
       {!isRefused(call.capture) && (
-        <dl className="grid grid-cols-3 gap-2" aria-label="Captured so far">
-          <Count label="Caption lines" value={call.caption_lines} />
-          <Count label="Chat" value={call.chat_lines} />
-          <Count label="People" value={call.people} />
-        </dl>
+        <>
+          <dl className="grid grid-cols-3 gap-2" aria-label="Captured so far">
+            <Count label="Caption lines" value={call.caption_lines} />
+            <Count label="Chat" value={call.chat_lines} />
+            <Count label="People" value={call.people} />
+          </dl>
+          <CallFacts call={call} video={video} nowMs={nowMs} />
+          <LastProblems call={call} errors={errors} />
+        </>
       )}
     </>
   );
 }
 
-export function CallSection({ tab, nowMs }: { readonly tab: TabView; readonly nowMs: number }) {
+interface SectionProps {
+  readonly tab: TabView;
+  readonly video: TabVideo;
+  readonly errors: readonly ErrorRecord[];
+  readonly nowMs: number;
+}
+
+export function CallSection({ tab, video, errors, nowMs }: SectionProps) {
   switch (tab.kind) {
     case "loading":
       return <p className="text-body text-muted">Reading this tab…</p>;
@@ -109,7 +122,7 @@ export function CallSection({ tab, nowMs }: { readonly tab: TabView; readonly no
       );
     case "meet":
       return tab.status.kind === "in_call" ? (
-        <CallDetails call={tab.status} nowMs={nowMs} />
+        <CallDetails call={tab.status} video={video} errors={errors} nowMs={nowMs} />
       ) : (
         <p className="text-body text-muted">
           No call in this tab yet. lifefs starts when you join.

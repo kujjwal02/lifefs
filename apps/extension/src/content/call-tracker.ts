@@ -3,7 +3,7 @@
 // stopped it sends no content (caption, chat, roster) but keeps its heartbeat, so the server keeps
 // the call open. A refused call sends nothing but its end, which the worker needs to close it.
 import { captionLine, chatLine, health, heartbeat } from "../shared/call-events";
-import type { Reading } from "../shared/page-messages";
+import type { MeetingConnection, Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
 import { type Capture, isRefused } from "../shared/tab-messages";
 import {
@@ -15,6 +15,7 @@ import {
 import { type CallExit, type Click, type ExitFact, inCall, stepExit } from "./call-exit";
 import type { ReadSource } from "../gen/ReadSource";
 import { SESSION_HEARTBEAT_MS } from "../gen/SessionHeartbeat";
+import { CaptionLookRelay } from "./caption-look";
 import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsNoticeView } from "./captions-notice-view";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
@@ -43,6 +44,7 @@ export class CallTracker {
   readonly controlReader = new CaptionsControlReader();
   readonly presser: CaptionsPresser;
   readonly domCaptions: DomCaptions;
+  readonly captionLook: CaptionLookRelay;
   readonly #notice = new CaptionsNoticeView(() => this.follow({ kind: "notice_dismissed" }));
   readonly #port: WorkerPort;
   call: TabCall = { kind: "idle" };
@@ -61,6 +63,7 @@ export class CallTracker {
 
   constructor(port: WorkerPort, telemetry: HeldTelemetry) {
     this.#port = port;
+    this.captionLook = new CaptionLookRelay(port);
     this.presser = new CaptionsPresser(telemetry);
     this.domCaptions = new DomCaptions(
       (reading) => {
@@ -93,6 +96,11 @@ export class CallTracker {
   /** Meet removed this person. A notice outside a call must not mark the next one. */
   noteSelfRemoved(): void {
     this.#followExit({ kind: "self_removed" });
+  }
+
+  /** What the page hook reads of the peer connection that carries the meeting. */
+  noteMeetingConnection(connection: MeetingConnection, nowMs: number): void {
+    this.#followExit({ kind: "meeting_connection", connection, nowMs });
   }
 
   noteClick(target: EventTarget | null): void {
@@ -208,6 +216,7 @@ export class CallTracker {
       this.follow({ kind: "captions_requested", atMs: nowMs });
     }
     this.#roster.readDomIfDue(nowMs, session.pageStartedMs);
+    this.captionLook.follow(session.sessionId, this.captionSource, nowMs);
     this.reportHealth();
     if (nowMs - this.#lastHeartbeatMs >= SESSION_HEARTBEAT_MS) {
       this.#lastHeartbeatMs = nowMs;
@@ -248,6 +257,7 @@ export class CallTracker {
     this.controlReader.forget();
     this.#roster.beginCall();
     this.follow({ kind: "call_began", atMs: session.pageStartedMs });
+    this.captionLook.begin(session.sessionId);
     // The hook may have opened its channels before the page showed the call controls.
     postToPage({ t: "listen" });
   }

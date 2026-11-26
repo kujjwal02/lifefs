@@ -1,7 +1,7 @@
 // The Meet page's peer connections as the hook sees them. It reads Meet's data channels, picks the
 // meeting's connection (the one that carries "collections"), and opens its own captions and
 // captions_v2 channels on it after Meet's own captions_v2. Meet then streams captions to them.
-import type { PageMessage, ReadLabel } from "../shared/page-messages";
+import type { MeetingConnection, PageMessage, ReadLabel } from "../shared/page-messages";
 import { readLabel } from "../shared/page-messages";
 import { CaptionTelemetry, type ChannelStats } from "./caption-telemetry";
 import type { MeetReader } from "./meet-reader";
@@ -20,6 +20,13 @@ interface SeenChannel {
   readonly isOwn: boolean;
   channel: RTCDataChannel | undefined;
 }
+
+/** The connection that carries the meeting, or how the hook lost the last one. */
+type Meeting =
+  | { readonly kind: "none" }
+  | { readonly kind: "live"; readonly connection: RTCPeerConnection }
+  | { readonly kind: "closed" }
+  | { readonly kind: "failed" };
 
 export interface NativeChannelCalls {
   readonly createDataChannel: RTCPeerConnection["createDataChannel"];
@@ -44,7 +51,7 @@ export class MeetConnections {
   readonly #withMeetChannel = new WeakSet<RTCPeerConnection>();
   readonly #withOwnChannels = new WeakSet<RTCPeerConnection>();
   readonly #seenChannels: SeenChannel[] = [];
-  #meetingConnection: RTCPeerConnection | undefined;
+  #meeting: Meeting = { kind: "none" };
   #adoptedAtMs = 0;
   #captionChannelsOpenedAtMs: number | undefined;
 
@@ -59,6 +66,10 @@ export class MeetConnections {
     this.telemetry = new CaptionTelemetry((channel) => this.#ownChannels.has(channel));
   }
 
+  get #meetingConnection(): RTCPeerConnection | undefined {
+    return this.#meeting.kind === "live" ? this.#meeting.connection : undefined;
+  }
+
   isOwn(channel: RTCDataChannel): boolean {
     return this.#ownChannels.has(channel);
   }
@@ -68,14 +79,29 @@ export class MeetConnections {
   }
 
   postHookState(): void {
-    // RTCPeerConnection.close() fires no connectionstatechange, so a closed connection's time
-    // is dropped here too.
-    const isClosed = this.#meetingConnection?.connectionState === "closed";
+    // RTCPeerConnection.close() fires no connectionstatechange, so the close is read here. The
+    // state change posts.
+    const connection = this.#meetingConnection;
+    if (connection?.connectionState === "closed") {
+      this.onConnectionState(connection);
+      return;
+    }
+    const meetingConnection: MeetingConnection = this.#meeting.kind;
     this.#post({
       t: "hook_state",
       installed: true,
-      caption_channels_opened_at: isClosed ? null : (this.#captionChannelsOpenedAtMs ?? null),
+      caption_channels_opened_at: this.#captionChannelsOpenedAtMs ?? null,
+      meeting_connection: meetingConnection,
     });
+  }
+
+  /**
+   * Reads the meeting connection's state. Meet's own `close()` fires no event, so the hook's
+   * timer asks once a second, and the content script hears of a call Meet left within that.
+   */
+  noteMeetingConnectionState(): void {
+    const connection = this.#meetingConnection;
+    if (connection) this.onConnectionState(connection);
   }
 
   onChannel(connection: RTCPeerConnection, channel: RTCDataChannel): void {
@@ -91,7 +117,7 @@ export class MeetConnections {
   onConnectionState(connection: RTCPeerConnection): void {
     const state = connection.connectionState;
     if ((state === "closed" || state === "failed") && this.#meetingConnection === connection) {
-      this.#meetingConnection = undefined;
+      this.#meeting = { kind: state };
       // A rejoin in this tab must wait for the new connection's channels.
       this.#captionChannelsOpenedAtMs = undefined;
       this.postHookState();
@@ -227,7 +253,7 @@ export class MeetConnections {
 
   #adopt(connection: RTCPeerConnection): void {
     if (this.#meetingConnection === connection) return;
-    this.#meetingConnection = connection;
+    this.#meeting = { kind: "live", connection };
     this.#adoptedAtMs = Date.now();
     this.#captionChannelsOpenedAtMs = undefined;
     this.postHookState();

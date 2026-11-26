@@ -65,6 +65,22 @@ export const callEventSchema = z.discriminatedUnion("kind", [
 
 const sessionId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 
+/**
+ * Why a call has no captions and lifefs cannot fix it. "no_captions": lifefs could not turn
+ * captions on (decision 92). "captions_refused": Meet refuses captions in this call.
+ * "frames_failing": caption frames arrive and do not decode.
+ */
+const captionProblemSchema = z.enum(["no_captions", "captions_refused", "frames_failing"]);
+export type CaptionProblem = z.infer<typeof captionProblemSchema>;
+
+/** What a tab's caption readers do, as the toolbar badge and the popup show it. */
+export const captionLookSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("flowing") }),
+  z.object({ kind: z.literal("waiting") }),
+  z.object({ kind: z.literal("problem"), problem: captionProblemSchema }),
+]);
+export type CaptionLook = z.infer<typeof captionLookSchema>;
+
 export const eventMessageSchema = z.object({
   type: z.literal("event"),
   session_id: sessionId,
@@ -104,6 +120,8 @@ export const tabToWorkerSchema = z.discriminatedUnion("type", [
     session_id: sessionId,
     snapshot: z.record(z.string(), z.unknown()),
   }),
+  // Posted when the look changes and with each keepalive. Never queued: the next one corrects it.
+  z.object({ type: z.literal("caption_look"), session_id: sessionId, look: captionLookSchema }),
 ]);
 export type TabToWorker = z.infer<typeof tabToWorkerSchema>;
 export type EventMessage = z.infer<typeof eventMessageSchema>;
@@ -175,6 +193,11 @@ export const tabStatusSchema = z.discriminatedUnion("kind", [
     started_ms: z.number(),
     capture: captureSchema,
     captions: captionStatusSchema,
+    caption_look: captionLookSchema,
+    /** When the tab last sent a caption line of this call. Null before the first one. */
+    last_caption_ms: z.number().nullable(),
+    /** The caption problems of this call since the page loaded, oldest first. No text. */
+    caption_problems: z.array(z.object({ at_ms: z.number(), problem: captionProblemSchema })),
     caption_lines: z.number(),
     chat_lines: z.number(),
     people: z.number(),

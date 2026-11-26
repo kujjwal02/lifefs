@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::caption_events::TelemetryFrame;
+use crate::settings::MeetSettings;
 use crate::video::{VideoFragmentFrame, VideoStateFrame};
 
 /// The port protocol both sides must share. The host and the extension refuse a peer on another
@@ -60,13 +62,17 @@ pub enum ExtensionMessage {
     VideoFragment(VideoFragmentFrame),
     /// The tab capture of a session changed state.
     VideoState(VideoStateFrame),
+    /// One second of a tab's caption channel counters and events. The host logs the events and
+    /// sends no answer: a lost second costs nothing.
+    Telemetry(TelemetryFrame),
 }
 
 impl ExtensionMessage {
-    /// The `type` values this enum decodes. Any other type comes from a newer extension or is for
-    /// the app, so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
+    /// The `type` values this enum decodes. Any other type comes from a newer extension, or is
+    /// debug material this Mac has no store for (`telemetry_frames`, `frame_failed`,
+    /// `page_snapshot`), so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
     /// variant is not possible here.
-    pub const TYPES: [&'static str; 7] = [
+    pub const TYPES: [&'static str; 8] = [
         "ping",
         "hello",
         "event",
@@ -74,6 +80,7 @@ impl ExtensionMessage {
         "stop_applied",
         "video_fragment",
         "video_state",
+        "telemetry",
     ];
 }
 
@@ -120,7 +127,16 @@ pub enum HostMessage {
     Welcome {
         protocol: u32,
         app_version: &'static str,
+        /// The version of the extension folder on disk. The extension reloads itself, once per
+        /// version and with no call open, when it runs another. `None` when the data folder
+        /// holds no extension.
+        folder_version: Option<String>,
         open_sessions: Vec<String>,
+        settings: MeetSettings,
+    },
+    /// The desktop settings the extension acts on changed while the port was open.
+    Settings {
+        settings: MeetSettings,
     },
     /// The event is in the outbox on disk. The extension may drop it. `seq` counts one session, so
     /// the extension matches on `(session_id, seq)`.

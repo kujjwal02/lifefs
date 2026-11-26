@@ -144,6 +144,7 @@ function onPageMessage(message: PageMessage): void {
         kind: "hook_state",
         channelsOpenedAtMs: message.caption_channels_opened_at,
       });
+      tracker.noteMeetingConnection(message.meeting_connection, Date.now());
       return;
     case "reading":
       tracker.onReading("channel", message.reading);
@@ -180,6 +181,8 @@ function check(): void {
   if (port.isConnected && nowMs - lastPingMs >= KEEPALIVE_MS) {
     lastPingMs = nowMs;
     port.post({ type: "ping" });
+    const sessionId = tracker.session?.sessionId;
+    if (sessionId !== undefined) tracker.captionLook.post(sessionId);
   }
   tracker.check(nowMs);
 }

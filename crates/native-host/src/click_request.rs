@@ -34,6 +34,10 @@ fn request_click(outbox: &Outbox, session_id: &str) -> Result<(), OutboxError> {
 
 /// Only the macOS desktop has a presser, so elsewhere a request would have no reader.
 #[cfg(not(target_os = "macos"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the macOS body writes to the outbox and can fail; both share one caller"
+)]
 fn request_click(_outbox: &Outbox, _session_id: &str) -> Result<(), OutboxError> {
     Ok(())
 }

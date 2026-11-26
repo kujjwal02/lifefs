@@ -7,9 +7,11 @@
 //! The host writes each call event into the outbox file and acks it only after the commit
 //! (decision 8). The drainer in the app uploads from there. The host needs no running app.
 
+mod caption_events;
 mod click_request;
 mod continuation;
 mod event;
+mod extension_folder;
 pub mod frames;
 mod gate;
 pub mod message;
@@ -24,6 +26,7 @@ use std::process::ExitCode;
 use directories::BaseDirs;
 use lifefs_outbox::Outbox;
 
+pub use extension_folder::EXTENSION_FOLDER;
 pub use presence::{ExtensionPresence, extension_presence};
 pub use serve::{HostError, serve};
 pub use settings::read_appearance;

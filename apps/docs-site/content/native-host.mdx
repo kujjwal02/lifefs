@@ -38,11 +38,12 @@ reads.
 | From the extension | Reply |
 |---|---|
 | `ping` | `pong` |
-| `hello` with the host's protocol version, and the browser when the extension knows it | `welcome` |
+| `hello` with the host's protocol version, and the browser when the extension knows it | `welcome` with `folder_version` and `settings` |
 | `hello` with another protocol version | `protocol_mismatch`, then the host ends |
 | `event` with `seq` and `session_id` | `ack` after the outbox commit, or `rejected` when the event can never be stored |
 | `get_appearance` | `appearance`: `system`, `light` or `dark`. `system` when the setting is missing |
 | `stop_applied` with `session_id` and `request_id` | none. The worker stored that stop, or had applied it before |
+| `telemetry` with a tab's caption channel counters and events | none. The host logs each event |
 | any other type | none |
 
 The host stores an event only on a port that said `hello` with its version. An event before it
@@ -127,6 +128,23 @@ manifest for, every profile that binds the command binds the same key, and that 
 or Control, which types no text in a window where it is not bound. Otherwise it logs the reason
 once per request (`click_press.*`) and leaves the extension's notification to ask the user. A
 profile that does not bind the command still gets the key down in its focused page.
+
+## Extension folder and settings
+
+`welcome` carries `folder_version`: the `version` in `extension/manifest.json` inside the data
+folder, or `null` when that file is missing. The extension reloads itself when it runs another
+version. `welcome` also carries `settings` with `hide_captions`, read from `meet_hide_captions` in
+`settings.json` and `true` when the key is missing. While a welcomed port is open the host reads
+the key once a second and sends a `settings` frame when it changed.
+
+## Caption events
+
+A `telemetry` frame holds one second of a tab's caption channel counters and the channel, press
+and captions control events since the last frame. The host logs each event under its `event.name`
+with the `meet.caption.*` fields. A page can forge a frame, so an event is logged only under one of
+10 known names, and each attribute only as a flag, a count or a code from a closed list. The host
+drops the counters, and skips `telemetry_frames`, `frame_failed` and `page_snapshot`: this Mac has
+no per-call debug folder to hold them.
 
 ## Logs
 

@@ -6,6 +6,8 @@ export const LINK_KEY = "link";
 export const APPEARANCE_KEY = "appearance";
 export const ERROR_KINDS_KEY = "error_kinds";
 export const DEBUG_MODE_KEY = "debugModeUntil";
+/** The worker's one tab video capture, as `tabCaptureSchema` reads it. */
+export const VIDEO_CAPTURE_KEY = "video_capture";
 
 /** The kinds of fault the debug report lists. A kind, a time and ids only: never text. */
 const errorKindSchema = z.enum([

@@ -70,6 +70,8 @@ export class TabSession {
   readonly #port: WorkerPort;
   readonly #captionKeys = new Set<string>();
   people = 0;
+  /** When this page last sent a caption line of the call. Null before the first one. */
+  lastCaptionMs: number | null = null;
 
   private constructor(session: StoredSession, port: WorkerPort) {
     this.#session = session;
@@ -157,6 +159,7 @@ export class TabSession {
   #count(event: CallEvent): void {
     switch (event.kind) {
       case "caption": {
+        this.lastCaptionMs = Date.now();
         const key = `${event.device_id}/${event.utterance_id}`;
         if (this.#captionKeys.has(key)) return;
         this.#captionKeys.add(key);
