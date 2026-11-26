@@ -338,7 +338,12 @@ export type CallJobStep =
 /**  Repairs what a dead capture left open. A row written before steps existed reads as this. */
 { name: "repair" } | 
 /**  Speech-to-text of `window` (from 0) out of `windows`. */
-{ name: "transcribe"; window: number; windows: number } | { name: "finalize" } | { name: "diarize" } | { name: "archive" };
+{ name: "transcribe"; window: number; windows: number } | { name: "finalize" } | { name: "diarize" } | { name: "archive" } | 
+/**
+ *  The spoken-language check again, after its request failed in the transcribe step, and
+ *  Deepgram in `multi` for each window it finds not English (decision 120).
+ */
+{ name: "spoken_language" };
 
 /**
  *  The 25 languages of Parakeet TDT 0.6B v3, then the languages only Deepgram takes. The serde
