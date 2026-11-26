@@ -7,7 +7,7 @@
 //! is a session whose start or judgement is older than the kept span (7 days), so an event the
 //! extension no longer knows the session of never takes a stored line's key.
 //!
-//! The user's Stop is separate: content captured after the desktop's Stop is refused by its
+//! The user's Stop is separate: content captured after the desktop's Stop press is refused by its
 //! capture time, since a line can wait in a tab or worker queue across a host outage.
 
 use lifefs_core::{CallAdmission, SourceKind};
@@ -107,18 +107,26 @@ fn log_continued() {
 /// Whether the user stopped the session in the desktop app at or before the event's capture,
 /// while the extension has not yet confirmed the stop. A tab that never heard the stop (a host
 /// outage) keeps capturing and resends those lines on the next port, so the tab gate alone
-/// cannot refuse them. A confirmed stop is forgotten, so a popup Resume records again.
+/// cannot refuse them. A confirmed stop is forgotten, so a popup Resume records again. Content
+/// captured between a Stop and the menu's Resume of it is refused for good, since such a tab
+/// sends it after the Resume (decision 104). Content with no capture time counts as stopped
+/// while a stop request waits, and for good once the session has a Stop-to-Resume stretch, since
+/// nothing places it outside the stretch.
 fn is_stopped_when_captured(
     outbox: &Outbox,
     session_id: &str,
     decoded: &DecodedEvent,
 ) -> Result<bool, OutboxError> {
-    let Some(stopped_at) = outbox.stop_requested_at(session_id)? else {
-        return Ok(false);
+    let Some(captured_at) = decoded.captured_at() else {
+        return Ok(outbox.stop_requested_at(session_id)?.is_some()
+            || outbox.has_stop_stretch(session_id)?);
     };
-    Ok(decoded
-        .captured_at()
-        .is_none_or(|captured_at| captured_at >= stopped_at))
+    if outbox.is_between_stop_and_resume(session_id, captured_at)? {
+        return Ok(true);
+    }
+    Ok(outbox
+        .stop_requested_at(session_id)?
+        .is_some_and(|stopped_at| captured_at >= stopped_at))
 }
 
 fn log_declined() {

@@ -16,8 +16,9 @@ use crate::video::{VideoFragmentFrame, VideoStateFrame};
 /// refuses every event of a declined session with `declined`; `call_status` and `titled` are
 /// gone. Version 7: a session whose `call_started` never reached the host is refused with
 /// `unjudged`, not `declined`. Version 8: the host sends `settings` and fills `welcome`'s
-/// `settings` and `folder_version`, and logs the tab's `telemetry` frames.
-pub const PROTOCOL_VERSION: u32 = 8;
+/// `settings` and `folder_version`, and logs the tab's `telemetry` frames. Version 9
+/// (decision 118): the menu's Resume, as `resume_session` and its answer `resume_applied`.
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]
@@ -58,6 +59,13 @@ pub enum ExtensionMessage {
         #[ts(type = "number")]
         request_id: i64,
     },
+    /// The worker stored a `resume_session`, or had already applied that request, or found the
+    /// session ended or not stopped. The host relays the Resume until this arrives.
+    ResumeApplied {
+        session_id: String,
+        #[ts(type = "number")]
+        request_id: i64,
+    },
     /// One fragment of the Meet tab's video. The host writes it into the call folder and sends
     /// no answer: a lost fragment costs two seconds of video.
     VideoFragment(VideoFragmentFrame),
@@ -73,12 +81,13 @@ impl ExtensionMessage {
     /// debug material this Mac has no store for (`telemetry_frames`, `frame_failed`,
     /// `page_snapshot`), so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
     /// variant is not possible here.
-    pub const TYPES: [&'static str; 8] = [
+    pub const TYPES: [&'static str; 9] = [
         "ping",
         "hello",
         "event",
         "get_appearance",
         "stop_applied",
+        "resume_applied",
         "video_fragment",
         "video_state",
         "telemetry",
@@ -166,6 +175,14 @@ pub enum HostMessage {
     /// that session once per `request_id` and answers `stop_applied` each time, so a stop sent
     /// again by a new host after a closed port never stops a session the user resumed since.
     StopSession {
+        session_id: String,
+        #[ts(type = "number")]
+        request_id: i64,
+    },
+    /// The user pressed Resume on a call the desktop stopped. The extension applies the popup's
+    /// Resume rules for that session once per `request_id` and answers `resume_applied`. The host
+    /// sends it only while no newer `stop_session` of the session waits.
+    ResumeSession {
         session_id: String,
         #[ts(type = "number")]
         request_id: i64,

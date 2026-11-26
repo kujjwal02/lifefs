@@ -248,13 +248,15 @@ if (Reflect.get(globalThis, CONTENT_GUARD) !== true) {
 }
 
 // A Stop or Resume of the user's own is an event; a refusal is not, since the host refuses every
-// event of the session.
+// event of the session. The worker sends "capturing" only for a Resume, and a desktop Resume can
+// reach a tab that never heard the Stop the server recorded, so a capturing tab says it resumed
+// too. A refused tab stays refused.
 function captureMarker(before: Capture, after: Capture, nowMs: number) {
   switch (after) {
     case "stopped":
       return recordingStopped(nowMs);
     case "capturing":
-      return before === "stopped" ? recordingResumed(nowMs) : null;
+      return isRefused(before) ? null : recordingResumed(nowMs);
     case "declined":
     case "unjudged":
       return null;

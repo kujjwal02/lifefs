@@ -74,6 +74,7 @@ export function onTabGone(outcome: Outcome, tabId: number, atMs: number) {
     lastSeq: session.lastSeq,
     recording: session.recording,
     stopRequestId: session.stopRequestId,
+    resumeRequestId: session.resumeRequestId,
   });
   schedulePendingEnds(outcome, atMs);
 }
@@ -134,6 +135,7 @@ export function onTabsMissing(outcome: Outcome, tabIds: readonly number[], nowMs
       lastSeq: session.lastSeq,
       recording: session.recording,
       stopRequestId: session.stopRequestId,
+      resumeRequestId: session.resumeRequestId,
     };
     outcome.book = withSession(outcome.book, sessionId, next);
   }

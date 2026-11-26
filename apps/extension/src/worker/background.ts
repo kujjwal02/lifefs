@@ -72,7 +72,7 @@ function connectTab(port: chrome.runtime.Port): void {
         return;
       case "caption_look":
         serially(async () => {
-          if (await noteCaptionLook(tabId, message.look)) await refreshLooks();
+          if (await noteCaptionLook(tabId, message.session_id, message.look)) await refreshLooks();
         });
         return;
       case "ping":

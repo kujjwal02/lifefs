@@ -2,7 +2,7 @@
 import { callEnded, type CallEndReason, type CallEvent } from "../shared/call-events";
 import { JUDGED_STARTS_SPAN_MS } from "../gen/JudgedStartsSpan";
 import { RESUME_WINDOW_MS } from "../shared/names";
-import type { Capture } from "../shared/tab-messages";
+import { type Capture, isRefused } from "../shared/tab-messages";
 import type { CapturingSession } from "../tab-video/wanted-tab";
 import type { ErrorKind } from "../shared/worker-state";
 
@@ -17,6 +17,10 @@ const MIN_ALARM_DELAY_MS = 1000;
 export type Recording =
   | { readonly kind: "capturing" }
   | { readonly kind: "stopped"; readonly stoppedAtMs: number }
+  /** The desktop's Resume of a stopped session came while its page was away (a reload). The page
+   * records again when it comes back, and its tab then says it resumed, so the server's stopped
+   * call opens again. */
+  | { readonly kind: "resuming" }
   /** The host refused the call at its start: Meet was paused then. It lasts the session's life. */
   | { readonly kind: "declined" }
   /** The host never saw the call's start, so it refuses the call. It lasts the session's life. */
@@ -24,6 +28,11 @@ export type Recording =
 
 /** The host's refusal of a whole session. */
 export type SessionRefusal = Extract<Recording["kind"], "declined" | "unjudged">;
+
+/** Whether the host refused the whole session, by the tab's rule. `resuming` is never refused. */
+export function isRefusedRecording(recording: Recording): boolean {
+  return recording.kind !== "resuming" && isRefused(recording.kind);
+}
 
 /** The tab of a session whose page went away. "lost" after a browser restart or crash. */
 type AwayTab = { readonly kind: "known"; readonly tabId: number } | { readonly kind: "lost" };
@@ -45,7 +54,8 @@ export type TabPage =
 /** Why an away session's page went: it unloaded (reload, navigation, close) or was lost (crash). */
 export type AwayCause = "unloaded" | "lost";
 
-/** An open session. `stopRequestId` is the newest desktop Stop request it applied, 0 for none. */
+/** An open session. `stopRequestId` and `resumeRequestId` are the newest desktop Stop and Resume
+ * requests it applied, 0 for none. */
 export type Session =
   | {
       readonly phase: "attached";
@@ -56,6 +66,7 @@ export type Session =
       readonly lastSeq: number;
       readonly recording: Recording;
       readonly stopRequestId: number;
+      readonly resumeRequestId: number;
     }
   | {
       readonly phase: "away";
@@ -65,6 +76,7 @@ export type Session =
       readonly lastSeq: number;
       readonly recording: Recording;
       readonly stopRequestId: number;
+      readonly resumeRequestId: number;
     }
   | {
       readonly phase: "ended";
@@ -228,6 +240,7 @@ export function attachTab(outcome: Outcome, tabId: number, sessionId: string, no
     lastSeq,
     recording: isKnownOpen ? known.recording : { kind: "capturing" },
     stopRequestId: isKnownOpen ? known.stopRequestId : 0,
+    resumeRequestId: isKnownOpen ? known.resumeRequestId : 0,
   });
   outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: false });
 }
