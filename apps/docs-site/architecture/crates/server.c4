@@ -74,7 +74,7 @@ model {
       }
       settings-routes = module 'Owner settings routes' {
         technology 'axum, utoipa'
-        description 'For the device or admin token only. GET /settings returns the note model, my_name, time_zone, the Drive copy and purge switches, and whether an account keeps recordings. PATCH /settings takes one closed SettingChange (llm, my_name, time_zone, media_archive_enabled, media_purge_enabled) and runs it as one settings command; turning on the Drive copy with no account that keeps recordings gets 409. GET /settings/api-keys reports set, not_set or unreadable per key. PUT and DELETE /settings/api-keys/{api_key} store or clear transcription_api_key and llm_api_key. No reply, error or log line carries a key.'
+        description 'For the device or admin token only. GET /settings returns the note model, my_name, time_zone, the Drive copy and purge switches, and whether an account keeps recordings. PATCH /settings takes one closed SettingChange (llm, my_name, time_zone, media_archive_enabled, media_purge_enabled) and runs it as one settings command; turning on the Drive copy with no account that keeps recordings gets 409. GET /settings/api-keys reports set, not_set or unreadable per key. PUT and DELETE /settings/api-keys/{api_key} store or clear transcription_api_key. No reply, error or log line carries a key.'
         summary 'Owner settings, write-only API keys'
       }
       owner-notes-routes = module 'Owner notes routes' {
@@ -143,7 +143,7 @@ model {
   lifefs.server.routes -> lifefs.server.notes-read-model 'GET /meetings/{meeting_id}/notes' { #runtime }
   lifefs.server.routes -> lifefs.server.owner-notes-routes 'GET and POST /meetings/{meeting_id}/owner-notes' { #runtime }
   lifefs.server.guard -> lifefs.server.settings-routes 'passes device-token requests' { #runtime }
-  lifefs.server.settings-routes -> lifefs.settings.settings-commands 'ChangeLlmEndpoint, SetField, ClearApiKey' { #runtime }
+  lifefs.server.settings-routes -> lifefs.settings.settings-commands 'ChangeLlmEndpoint, SetField' { #runtime }
   lifefs.server.settings-routes -> lifefs.settings.api-keys 'set_api_key, api_key_state' { #runtime }
   lifefs.server.notes-read-model -> lifefs.extraction.standing 'standing_notes through the library port' { #runtime }
   lifefs.server.owner-notes-routes -> lifefs.store.owner-notes 'newest revision, save with the expected revision, earlier note edit count, through the library port' { #runtime }

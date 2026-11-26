@@ -108,7 +108,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
     media_purge_enabled: false,
     archive_account: isPopulated ? "chosen" : "not_chosen",
   };
-  let keys: ApiKeys = { transcription_api_key: "not_set", llm_api_key: "not_set" };
+  let keys: ApiKeys = { transcription_api_key: "not_set" };
   return {
     liveCalls: () => calls,
     sourcesHealth: () => sources,

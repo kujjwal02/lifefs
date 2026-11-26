@@ -41,10 +41,6 @@ enum CredentialName {
     /// Deepgram's key, sealed as `transcription_api_key`. The desktop Settings sets it too.
     #[value(name = "transcription_api_key")]
     TranscriptionApiKey,
-    /// The key for `llm.provider` `anthropic` or `openai-compatible`, sealed as `llm_api_key`.
-    /// A later change of provider or base URL deletes it.
-    #[value(name = "llm_api_key")]
-    LlmApiKey,
 }
 
 impl RunCommand for SecretsSet {
@@ -72,10 +68,6 @@ impl RunCommand for SecretsSet {
                     .set_api_key(ApiKey::Transcription, value.expose())
                     .await?;
                 writeln!(out, "stored transcription_api_key ({outcome:?})")?;
-            }
-            CredentialName::LlmApiKey => {
-                let outcome = settings.set_api_key(ApiKey::Llm, value.expose()).await?;
-                writeln!(out, "stored llm_api_key ({outcome:?})")?;
             }
         }
         Ok(ExitCode::SUCCESS)

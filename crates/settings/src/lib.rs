@@ -45,7 +45,7 @@ pub use notes::{DEFAULT_NOTES_FOLDER, NoteFileName, NotesSettings};
 pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};
 pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
 pub use server_choice::{RemoteServerUrl, RemoteUrlProblem, ServerChoice};
-pub use service::{FollowUp, SettingsService, WriteOutcome};
+pub use service::{SettingsService, WriteOutcome};
 
 /// Every error names its input: a settings field, a key file path, or a secret kind. None carries
 /// a secret value or an account email.

@@ -83,6 +83,45 @@ impl IntoResponse for ApiError {
 /// quotes the value sent.
 #[must_use]
 pub(crate) fn path_refused(rejection: &PathRejection) -> ApiError {
+    path_refused_among(rejection, &[])
+}
+
+/// A closed input and what a refusal says about it. The valid values come from the type
+/// (`strum::VariantNames`), so they never drift from what serde accepts. The sentence never
+/// quotes the value sent.
+#[derive(Debug, Clone)]
+pub(crate) struct ClosedInput {
+    /// The parameter name, or the body field path such as `value.provider`.
+    name: &'static str,
+    expected: String,
+}
+
+impl ClosedInput {
+    /// An input that must be one of `options`.
+    pub(crate) fn one_of(name: &'static str, options: &[&str]) -> Self {
+        Self {
+            name,
+            expected: format!("must be one of: {}.", options.join(", ")),
+        }
+    }
+
+    /// An input whose refusal needs its own sentence, for a path serde reports for several
+    /// causes. `expected` continues "The body field `name` ...".
+    pub(crate) fn with_expected(name: &'static str, expected: String) -> Self {
+        Self { name, expected }
+    }
+
+    fn refusal(&self, part: &str) -> ApiError {
+        ApiError::new(
+            ErrorCode::InvalidParams,
+            format!("The {part} `{}` {}", self.name, self.expected),
+        )
+    }
+}
+
+/// [`path_refused`] that lists the valid values when the refused parameter is in `closed`.
+#[must_use]
+pub(crate) fn path_refused_among(rejection: &PathRejection, closed: &[ClosedInput]) -> ApiError {
     let key = match rejection {
         PathRejection::FailedToDeserializePathParams(failure) => match failure.kind() {
             ErrorKind::ParseErrorAtKey { key, .. }
@@ -99,6 +138,9 @@ pub(crate) fn path_refused(rejection: &PathRejection) -> ApiError {
         // Axum marks the rejection non_exhaustive, so a later variant lands here without a name.
         PathRejection::MissingPathParams(_) | _ => None,
     };
+    if let Some(known) = key.and_then(|key| closed.iter().find(|known| known.name == key)) {
+        return known.refusal("path parameter");
+    }
     let message = key.map_or_else(
         || "The path does not match this route.".to_owned(),
         |key| format!("The path parameter `{key}` is not of the documented type."),
@@ -118,9 +160,21 @@ pub(crate) fn query_refused(rejection: &QueryRejection) -> ApiError {
 /// quote the value sent, and a body can hold names or note text.
 #[must_use]
 pub(crate) fn body_refused(rejection: &JsonRejection) -> ApiError {
+    body_refused_among(rejection, &[])
+}
+
+/// [`body_refused`] that lists the valid values when the refused field is in `closed`.
+#[must_use]
+pub(crate) fn body_refused_among(rejection: &JsonRejection, closed: &[ClosedInput]) -> ApiError {
     match rejection {
         JsonRejection::JsonDataError(_) => {
             let field = field_path::<serde_json::Error>(rejection);
+            if let Some(known) = field
+                .as_deref()
+                .and_then(|field| closed.iter().find(|known| known.name == field))
+            {
+                return known.refusal("body field");
+            }
             field_refused(InputPart::Body, field.as_deref())
         }
         JsonRejection::JsonSyntaxError(_) => {

@@ -118,15 +118,6 @@ impl LlmProvider {
             Self::OpenaiCompatible => None,
         }
     }
-
-    /// Whether the provider sends the `llm_api_key` secret. Claude Code signs in on its own.
-    #[must_use]
-    pub const fn takes_api_key(self) -> bool {
-        match self {
-            Self::Anthropic | Self::OpenaiCompatible => true,
-            Self::ClaudeCode => false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

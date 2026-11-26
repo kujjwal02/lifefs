@@ -55,4 +55,10 @@ pub trait SettingsRepository: Send + Sync {
         slot: &SecretSlot,
         sealed: &SealedSecret,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+
+    /// Deletes every secret of `kind`, whatever its subject. No settings row is touched.
+    fn delete_secrets(
+        &self,
+        kind: SecretKind,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
 }

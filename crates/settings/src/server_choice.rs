@@ -41,15 +41,9 @@ impl RemoteServerUrl {
     pub fn parse(text: &str) -> Result<Self, RemoteUrlProblem> {
         let url =
             Url::parse(text.trim()).map_err(|error| RemoteUrlProblem::NotUrl(error.to_string()))?;
-        let is_loopback = match url.host() {
-            Some(url::Host::Domain(domain)) => domain == "localhost",
-            Some(url::Host::Ipv4(address)) => address.is_loopback(),
-            Some(url::Host::Ipv6(address)) => address.is_loopback(),
-            None => false,
-        };
         match url.scheme() {
             "https" => Ok(Self(url)),
-            "http" if is_loopback => Ok(Self(url)),
+            "http" if is_this_mac(&url) => Ok(Self(url)),
             "http" => Err(RemoteUrlProblem::PlainHttpToNetwork),
             other => Err(RemoteUrlProblem::Scheme(other.to_owned())),
         }
@@ -58,6 +52,18 @@ impl RemoteServerUrl {
     #[must_use]
     pub const fn as_url(&self) -> &Url {
         &self.0
+    }
+}
+
+/// Whether `url` names this Mac: `localhost` or a loopback address. The one rule for where a
+/// bearer token or an API key may travel in clear text.
+#[must_use]
+pub(crate) fn is_this_mac(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(domain)) => domain == "localhost",
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
     }
 }
 

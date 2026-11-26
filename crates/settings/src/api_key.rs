@@ -1,6 +1,6 @@
-//! The API keys the owner types in: the transcription key and the notes model key. Both are
-//! one-per-server secrets that the desktop Settings and `lifefs secrets set` write. Neither is
-//! ever read back to a caller; callers see only a [`SecretState`].
+//! The API keys the owner types in. Each is a one-per-server secret that the desktop Settings
+//! and `lifefs secrets set` write. None is ever read back to a caller; callers see only a
+//! [`SecretState`].
 
 use crate::SettingsError;
 use crate::secret::{SecretKind, SecretSlot, SecretValue};
@@ -12,22 +12,18 @@ const MAX_KEY_BYTES: usize = 4096;
 pub enum ApiKey {
     /// Deepgram's key, for `transcription.provider` and the desktop's speech proxy.
     Transcription,
-    /// The key for `llm.provider` `anthropic` or `openai-compatible`.
-    Llm,
 }
 
 impl ApiKey {
     pub(crate) const fn slot(self) -> SecretSlot {
         match self {
             Self::Transcription => SecretSlot::TranscriptionApiKey,
-            Self::Llm => SecretSlot::LlmApiKey,
         }
     }
 
     pub(crate) const fn kind(self) -> SecretKind {
         match self {
             Self::Transcription => SecretKind::TranscriptionApiKey,
-            Self::Llm => SecretKind::LlmApiKey,
         }
     }
 

@@ -14,7 +14,7 @@ use utoipa_axum::routes;
 
 use super::settings::settings_failure;
 use crate::access::{ApiRoute, SettingsRoute};
-use crate::api_error::{ApiError, body_refused};
+use crate::api_error::{ApiError, ClosedInput, body_refused_among};
 use crate::app::{AppState, guarded};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -29,15 +29,16 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         ))
 }
 
-/// The provider that writes notes, as `llm.provider` names it.
+/// The provider that writes notes, as `llm.provider` stores it. A settings import can store
+/// `anthropic` or `openai-compatible`; the routes here cannot choose them.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum LlmProviderName {
     /// A signed-in Claude Code. The only provider with a runner today.
     ClaudeCode,
-    /// The Anthropic API with `llm_api_key`. No runner yet: notes fail with "Needs you".
+    /// Imported from mc. No runner: notes fail with "Needs you" until Claude Code is chosen.
     Anthropic,
-    /// An `OpenAI` Chat Completions endpoint with `llm_api_key`. No runner yet.
+    /// Imported from mc. No runner: notes fail with "Needs you" until Claude Code is chosen.
     OpenaiCompatible,
 }
 
@@ -50,8 +51,9 @@ const fn provider_name(provider: LlmProvider) -> LlmProviderName {
 }
 
 /// The Claude Code model aliases. Each follows the newest model of its family.
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema, strum::VariantNames)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum ClaudeCodeModel {
     Opus,
     Sonnet,
@@ -76,7 +78,7 @@ pub struct LlmView {
     /// The provider's default when absent. For `claude-code` one of `opus`, `sonnet`, `haiku`;
     /// another stored name makes the notes step say "Needs you".
     pub model: Option<String>,
-    /// `openai-compatible` only.
+    /// Set only by an imported `openai-compatible` provider.
     pub base_url: Option<String>,
 }
 
@@ -109,9 +111,11 @@ pub struct OwnerSettingsView {
     pub archive_account: ArchiveAccountState,
 }
 
-/// The model that writes notes, one shape per provider.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+/// The model that writes notes. Claude Code is the only provider with a runner, so it is the
+/// only one a caller can choose.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema, strum::VariantNames)]
 #[serde(tag = "provider", rename_all = "kebab-case", deny_unknown_fields)]
+#[strum(serialize_all = "kebab-case")]
 pub enum LlmChoice {
     /// Notes carry only the transcript.
     Off,
@@ -119,33 +123,43 @@ pub enum LlmChoice {
         /// Absent: `sonnet`.
         model: Option<ClaudeCodeModel>,
     },
-    Anthropic {
-        /// Absent: the provider's default.
-        model: Option<String>,
-    },
-    OpenaiCompatible {
-        /// An https URL, or http on localhost.
-        base_url: String,
-        model: String,
-    },
 }
 
 /// One setting to change. `null` clears `my_name` and `time_zone`.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, ToSchema, strum::VariantNames)]
 #[serde(
     tag = "field",
     content = "value",
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[strum(serialize_all = "snake_case")]
 pub enum SettingChange {
-    /// Moving to another provider or base URL deletes the stored `llm_api_key`.
+    /// Moving to another provider or base URL deletes an imported `llm_api_key`.
     Llm(LlmChoice),
     MyName(Option<String>),
     TimeZone(Option<String>),
     /// Turning it on needs an account that keeps recordings.
     MediaArchiveEnabled(bool),
     MediaPurgeEnabled(bool),
+}
+
+/// The closed inputs of a [`SettingChange`]. serde reports a wrong `model` at `value`, since it
+/// reads a change's value from buffered text, so that path names every field of the value.
+fn closed_inputs() -> [ClosedInput; 3] {
+    use strum::VariantNames as _;
+    [
+        ClosedInput::one_of("field", SettingChange::VARIANTS),
+        ClosedInput::one_of("value.provider", LlmChoice::VARIANTS),
+        ClosedInput::with_expected(
+            "value",
+            format!(
+                "does not fit the field. For llm, `provider` must be one of: {} and `model` one of: {}.",
+                LlmChoice::VARIANTS.join(", "),
+                ClaudeCodeModel::VARIANTS.join(", ")
+            ),
+        ),
+    ]
 }
 
 fn owner_view(settings: &Settings) -> OwnerSettingsView {
@@ -170,12 +184,6 @@ fn llm_command(choice: LlmChoice) -> SettingsCommand {
             Some(LlmProvider::ClaudeCode),
             None,
             model.map(|model| model.alias().as_str().to_owned()),
-        ),
-        LlmChoice::Anthropic { model } => (Some(LlmProvider::Anthropic), None, model),
-        LlmChoice::OpenaiCompatible { base_url, model } => (
-            Some(LlmProvider::OpenaiCompatible),
-            Some(base_url),
-            Some(model),
         ),
     };
     SettingsCommand::ChangeLlmEndpoint {
@@ -222,7 +230,7 @@ pub async fn get_owner_settings(
     Ok(Json(owner_view(&settings)))
 }
 
-/// Changes one setting. Each change is one revision-checked write.
+/// Changes one setting. Each change is one revision-checked write that runs again on newer settings after a lost race.
 #[utoipa::path(
     patch,
     path = "/settings",
@@ -241,19 +249,16 @@ pub async fn change_owner_setting(
     State(app): State<AppState>,
     body: Result<Json<SettingChange>, JsonRejection>,
 ) -> Result<Json<OwnerSettingsView>, ApiError> {
-    let Json(change) = body.map_err(|rejection| body_refused(&rejection))?;
+    let Json(change) =
+        body.map_err(|rejection| body_refused_among(&rejection, &closed_inputs()))?;
     let changes_runner = matches!(change, SettingChange::Llm(_));
-    app.settings
+    let saved = app
+        .settings
         .execute(command(change))
         .await
         .map_err(|error| settings_failure(&error))?;
     if changes_runner {
         app.agent_health.reset();
     }
-    let saved = app
-        .settings
-        .settings()
-        .await
-        .map_err(|error| settings_failure(&error))?;
     Ok(Json(owner_view(&saved)))
 }
