@@ -108,13 +108,5 @@ async fn delete_secrets_of_kinds(
     )
     .execute(&mut **transaction)
     .await?;
-    // A grant row says which secret holds the account's token, so it goes with the token.
-    // `token_kind` takes only the refresh token kinds; other kinds match no row.
-    sqlx::query!(
-        "DELETE FROM google_account_grants WHERE token_kind = ANY($1::text[])",
-        &kind_names as &[&str],
-    )
-    .execute(&mut **transaction)
-    .await?;
     Ok(())
 }

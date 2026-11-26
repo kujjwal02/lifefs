@@ -190,6 +190,7 @@ fn archive_outcome(error: &ArchiveError) -> RunOutcome {
         | ArchiveError::LocalFileDiffers { .. }
         | ArchiveError::NoCallMedia
         | ArchiveError::ReceiptIncomplete
-        | ArchiveError::NotACallFolder => RunOutcome::ForGood(JobFailure::Local),
+        | ArchiveError::NotACallFolder
+        | ArchiveError::HolderUnknown => RunOutcome::ForGood(JobFailure::Local),
     }
 }

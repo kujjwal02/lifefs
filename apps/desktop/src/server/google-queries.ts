@@ -1,11 +1,11 @@
 // The Google accounts and OAuth client, through TanStack Query. A write rereads every view it
-// changes: the accounts list, the owner settings (a keeper change can turn the Drive copy off),
-// the sources and the Setup checklist.
+// changes: the accounts list (it holds the Drive copy, which removing the keeper turns off), the
+// owner settings, the sources and the Setup checklist.
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { setupKeys } from "../setup/query";
 import { keys as serverKeys, useServerApi } from "./queries";
 import { keys as settingsKeys } from "./settings-queries";
-import type { GoogleUse, RecordingsKeeper, UseSwitch } from "./schema";
+import type { DriveCopyChoice, GoogleUse, UseSwitch } from "./schema";
 
 const googleKeys = {
   accounts: ["google", "accounts"],
@@ -107,11 +107,11 @@ export function useRemoveAccount() {
   });
 }
 
-export function useSetRecordingsKeeper() {
+export function useSetDriveCopy() {
   const api = useServerApi();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (keeper: RecordingsKeeper) => api.setRecordingsKeeper(keeper),
+    mutationFn: (copy: DriveCopyChoice) => api.setDriveCopy(copy),
     onSettled: () => {
       rereadGoogleViews(client);
     },

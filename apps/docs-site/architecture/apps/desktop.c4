@@ -42,7 +42,7 @@ model {
         }
         storage-pane = module 'Storage pane' {
           technology 'React'
-          description 'Keep recordings in, a select over the accounts that granted Drive and None; the Drive copy and Remove switches, with a hint to that select when no account keeps recordings; the days a recording stays on this Mac; and the calls the last media purge kept, each with its reason, and Try again.'
+          description 'Copy recordings to Google Drive, a select over Off and the accounts that granted Drive, Needs you when the keeper\'s Drive needs a sign-in; the Remove switch, which works only while the copy is on; the days a recording stays on this Mac; and the calls the last media purge kept, each with its reason, and Try again.'
           summary 'Retention and kept recordings'
         }
         general-pane = module 'General pane' {
@@ -226,7 +226,7 @@ model {
   lifefs.desktop.settings-window.accounts-pane -> lifefs.server.google-routes 'the OAuth client, sign-ins, accounts, uses, match order, Remove' { #runtime }
   lifefs.desktop.settings-window.recording-pane -> lifefs.server 'reads the source health' { #runtime }
   lifefs.desktop.settings-window.storage-pane -> lifefs.server 'GET /media/purge-kept' { #runtime }
-  lifefs.desktop.settings-window.storage-pane -> lifefs.server.google-routes 'GET /google/accounts, PUT /google/recordings-keeper' { #runtime }
+  lifefs.desktop.settings-window.storage-pane -> lifefs.server.google-routes 'GET /google/accounts, PUT /google/drive-copy' { #runtime }
   lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.shell 'server_choice' { #runtime }
   lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'open_google_consent, open_google_cloud_credentials; server_choice, to turn every sign-in button off for a server on another machine' { #runtime }
   lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
@@ -236,7 +236,7 @@ model {
   lifefs.desktop.settings-window.storage-pane -> lifefs.desktop.settings-window.row-status 'maps the Drive copy to status' { #runtime }
   lifefs.desktop.settings-window.setup-pane -> lifefs.desktop.settings-window.row-status 'takes each step\'s status from the row mappings' { #runtime }
   lifefs.desktop.settings-window.notes-pane -> lifefs.server 'GET and PATCH /settings (AI for notes), GET /settings/api-keys, PUT and DELETE the transcription key' { #runtime }
-  lifefs.desktop.settings-window.storage-pane -> lifefs.server 'GET and PATCH /settings (Drive copy, Remove)' { #runtime }
+  lifefs.desktop.settings-window.storage-pane -> lifefs.server 'GET and PATCH /settings (Remove)' { #runtime }
   lifefs.desktop.settings-window.general-pane -> lifefs.server 'GET and PATCH /settings (my_name, time_zone)' { #runtime }
   lifefs.desktop.settings-window.setup-pane -> lifefs.desktop-jobs 'list_call_jobs, requeue_call_job' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.server 'PUT /observations' { #runtime }

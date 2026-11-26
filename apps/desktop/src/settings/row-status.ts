@@ -12,9 +12,9 @@ import type {
 import type {
   AgentHealth,
   ApiKeyState,
+  DriveCopy,
   GoogleAccount,
   OAuthClient,
-  OwnerSettings,
   SourceConnection,
   UseHealth,
 } from "../server/schema";
@@ -232,17 +232,14 @@ export function apiKeyStatus(state: ApiKeyState, isNeeded: boolean): RowStatus {
   }
 }
 
-/**
- * No account keeps recordings, and either the switch is on (the account went away after) or the
- * server just refused to turn it on.
- */
-export function archiveNeedsAccount(owner: OwnerSettings, isRefused: boolean): boolean {
-  return owner.archive_account === "not_chosen" && (owner.media_archive_enabled || isRefused);
-}
-
-export function archiveStatus(owner: OwnerSettings, isRefused: boolean): RowStatus {
-  if (archiveNeedsAccount(owner, isRefused)) return "needs_you";
-  return owner.media_archive_enabled ? "on" : "off";
+/** The copy is as healthy as the keeper's Drive grant and connection. */
+export function driveCopyStatus(copy: DriveCopy): RowStatus {
+  switch (copy.copy) {
+    case "off":
+      return "off";
+    case "on":
+      return googleUseStatus(copy.drive);
+  }
 }
 
 /** A Chrome that was closed for a while is not a fault, so a stale extension reads Off. */

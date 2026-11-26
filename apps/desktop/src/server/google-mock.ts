@@ -2,7 +2,7 @@
 // `waiting` twice, then signs a new account in, so the whole flow renders without Google.
 import { MockError, type MockHandlers } from "@lifefs/ui/mock";
 import type { ServerOperations } from "./api";
-import type { GoogleAccount, OAuthClient, RecordingsKeeper, SignInState } from "./schema";
+import type { DriveCopyChoice, GoogleAccount, OAuthClient, SignInState } from "./schema";
 
 type GoogleHandlers = Pick<
   MockHandlers<ServerOperations>,
@@ -14,7 +14,7 @@ type GoogleHandlers = Pick<
   | "setAccountUse"
   | "setMatchOrder"
   | "removeAccount"
-  | "setRecordingsKeeper"
+  | "setDriveCopy"
 >;
 
 const CALENDAR = "https://www.googleapis.com/auth/calendar.events.readonly";
@@ -60,7 +60,7 @@ function missing(email: string): MockError {
 /** The mock's Google world, shared by its handlers. */
 interface GoogleWorld {
   accounts: GoogleAccount[];
-  keeper: RecordingsKeeper;
+  driveCopy: DriveCopyChoice;
   client: OAuthClient;
   polls: number;
   hint: string | null;
@@ -84,7 +84,7 @@ function signInHandlers(world: GoogleWorld): SignInHandlers {
       if (clientSecret.trim() === "") throw new MockError("invalid", "client_secret: it is blank");
       const isSame = world.client.client !== "not_set" && world.client.client_id === clientId;
       world.client = { client: "set", client_id: clientId };
-      return { change: isSame ? "same_client" : "new_client" };
+      return isSame ? { change: "same_client" } : { change: "new_client", revoke: "revoked" };
     },
     startSignIn: ({ loginHint }) => {
       if (world.client.client !== "set") {
@@ -111,7 +111,13 @@ function signInHandlers(world: GoogleWorld): SignInHandlers {
 
 function accountHandlers(world: GoogleWorld): Omit<GoogleHandlers, keyof SignInHandlers> {
   return {
-    googleAccounts: () => ({ accounts: world.accounts, recordings_keeper: world.keeper }),
+    googleAccounts: () => ({
+      accounts: world.accounts,
+      drive_copy:
+        world.driveCopy.copy === "on"
+          ? { ...world.driveCopy, drive: { health: "not_checked" } }
+          : world.driveCopy,
+    }),
     setAccountUse: ({ email, use, turn }) => {
       const account = find(world, email);
       if (
@@ -119,7 +125,7 @@ function accountHandlers(world: GoogleWorld): Omit<GoogleHandlers, keyof SignInH
         use === "drive_playback" &&
         !account.granted_scopes.includes(DRIVE_READONLY)
       ) {
-        return { outcome: "needs_sign_in", email, uses: [use] };
+        return { outcome: "needs_sign_in", email, uses: [use], scopes_only: [] };
       }
       const health =
         turn === "on" ? ({ health: "not_checked" } as const) : ({ health: "off" } as const);
@@ -139,19 +145,21 @@ function accountHandlers(world: GoogleWorld): Omit<GoogleHandlers, keyof SignInH
     removeAccount: ({ email }) => {
       find(world, email);
       world.accounts = world.accounts.filter((listed) => listed.email !== email);
-      if (world.keeper.keeper === "account" && world.keeper.email === email) {
-        world.keeper = { keeper: "no_account" };
+      if (world.driveCopy.copy === "on" && world.driveCopy.keeper === email) {
+        world.driveCopy = { copy: "off" };
       }
-      return { revoke: "revoked", recordings_keeper: world.keeper };
+      return { revoke: "revoked", drive_copy: world.driveCopy };
     },
-    setRecordingsKeeper: (chosen) => {
-      if (
-        chosen.keeper === "account" &&
-        !find(world, chosen.email).granted_scopes.includes(DRIVE_FILE)
-      ) {
-        return { outcome: "needs_sign_in", email: chosen.email, uses: ["drive_playback"] };
+    setDriveCopy: (chosen) => {
+      if (chosen.copy === "on" && !find(world, chosen.keeper).granted_scopes.includes(DRIVE_FILE)) {
+        return {
+          outcome: "needs_sign_in",
+          email: chosen.keeper,
+          uses: [],
+          scopes_only: ["drive_playback"],
+        };
       }
-      world.keeper = chosen;
+      world.driveCopy = chosen;
       return { outcome: "changed" };
     },
   };
@@ -160,9 +168,7 @@ function accountHandlers(world: GoogleWorld): Omit<GoogleHandlers, keyof SignInH
 export function googleHandlers(isPopulated: boolean): GoogleHandlers {
   const world: GoogleWorld = {
     accounts: isPopulated ? populatedAccounts() : [],
-    keeper: isPopulated
-      ? { keeper: "account", email: "you@work.example" }
-      : { keeper: "no_account" },
+    driveCopy: isPopulated ? { copy: "on", keeper: "you@work.example" } : { copy: "off" },
     client: isPopulated
       ? { client: "set", client_id: "1234-example.apps.googleusercontent.com" }
       : { client: "not_set" },

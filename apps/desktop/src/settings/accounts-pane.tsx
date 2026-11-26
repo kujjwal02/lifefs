@@ -39,9 +39,9 @@ function AccountList({
 }) {
   const remove = useRemoveAccount();
   const emails = listed.accounts.map((account) => account.email);
-  const keeper = listed.recordings_keeper;
+  const copy = listed.drive_copy;
   const isKeeper = (email: string) =>
-    keeper.keeper === "account" && keeper.email.toLowerCase() === email.toLowerCase();
+    copy.copy === "on" && copy.keeper.toLowerCase() === email.toLowerCase();
   return (
     <>
       {listed.accounts.map((account) => {

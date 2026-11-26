@@ -124,7 +124,7 @@ pub async fn stream_drive_media(
         Ok(media) => media_reply(media),
         Err(error) => {
             readers
-                .note_refusal(&source.account, source.scope, &error)
+                .note_refusal(source.account.as_str(), source.scope, &error)
                 .await;
             log_stream_refused(&error);
             drive_refusal_reply(&error, source.scope)

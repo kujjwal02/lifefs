@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT state FROM google_drive_connections WHERE email = $1 FOR UPDATE",
+  "query": "SELECT state FROM google_drive_connections WHERE lower(email) = lower($1)",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "9fb56b8d690e490797a8702fa1bdc90d3ed6b755ad3ab3919bbf33159bcc182f"
+  "hash": "2c23d4ba872cab8af4a19268dbd8cfd226106b21980b2223916ac01ec643eaa3"
 }

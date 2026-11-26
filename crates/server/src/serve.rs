@@ -205,7 +205,7 @@ async fn serve(
         &config,
         &store,
         meetings,
-        &settings,
+        &app,
         &pipeline,
         &pipeline_version,
         &stop,
@@ -247,6 +247,7 @@ fn app_state(
         meetings.clone(),
         settings.clone(),
     ));
+    tokio::spawn(Arc::clone(&google).reconcile_at_start());
     Ok(AppState {
         store: store.clone(),
         jobs: store.clone(),
@@ -286,7 +287,7 @@ fn spawn_sweepers(
     config: &ServerConfig,
     store: &Arc<PostgresStore>,
     meetings: Store,
-    settings: &Arc<SettingsService<Store>>,
+    app: &AppState,
     pipeline: &MeetingPipeline,
     pipeline_version: &PipelineVersion,
     stop: &watch::Sender<bool>,
@@ -318,13 +319,10 @@ fn spawn_sweepers(
         tokio::spawn(
             PipelineSweep {
                 pipeline: pipeline.clone(),
-                google: Arc::new(lifefs_google_accounts::GoogleAccounts::new(
-                    meetings.clone(),
-                    settings.clone(),
-                )),
+                google: Arc::clone(&app.google),
                 store: meetings,
                 media: store.clone(),
-                settings: settings.clone(),
+                settings: Arc::clone(&app.settings),
                 interval: SWEEP_INTERVAL,
             }
             .run(stop.subscribe()),

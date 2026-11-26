@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM source_connections WHERE source_kind = $1 AND lower(account) = lower($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0aa1c164ed30bddd6c737243eb0587bdc9bbae03e8241c92c79168cc8bac85e1"
+}

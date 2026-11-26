@@ -1,16 +1,14 @@
 // Where call recordings go after a call, how long they stay on this Mac (decision 84), and the
 // calls the last removal check kept here, with why and a way to check again (decision 79).
-import { AsyncView, Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
+import { Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { istStamp } from "../format";
 import { keptReasonText } from "../media-kept";
 import { failureMessage } from "../server/api";
-import { filledState, useKeptRecordings, useRetryPurge } from "../server/queries";
+import { useKeptRecordings, useRetryPurge } from "../server/queries";
 import type { KeptRecording } from "../server/schema";
-import { useOwnerSettings } from "../server/settings-queries";
-import { DriveCopyRows } from "./drive-copy-rows";
-import { RecordingsKeeperRow } from "./recordings-keeper";
+import { DriveCopyRow, PurgeRow } from "./drive-copy-rows";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
@@ -159,7 +157,6 @@ function useClearedLanding(keptCount: number) {
 
 export function StoragePane() {
   const kept = useKeptRecordings();
-  const owner = useOwnerSettings();
   const keptCount = kept.data?.length ?? 0;
   const { cleared, isCleared } = useClearedLanding(keptCount);
   return (
@@ -168,14 +165,8 @@ export function StoragePane() {
         Where call recordings go, and how long they stay on this Mac.
       </PaneHeading>
       <SettingList label="Call recordings">
-        <RecordingsKeeperRow />
-        <AsyncView
-          state={filledState(owner)}
-          loadingLabel="Loading the recording settings"
-          loading={<Skeleton className="m-3 h-16 rounded-md" />}
-        >
-          {(settings) => <DriveCopyRows owner={settings} />}
-        </AsyncView>
+        <DriveCopyRow />
+        <PurgeRow />
         <RetentionRow />
       </SettingList>
       {kept.data !== undefined && keptCount > 0 ? <KeptList kept={kept.data} /> : null}

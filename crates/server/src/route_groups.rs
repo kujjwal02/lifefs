@@ -41,10 +41,6 @@ fn intake_routes() -> OpenApiRouter<AppState> {
             ApiRoute::Drive(DriveRoute::Token),
             routes!(drive_token::drive_token),
         ))
-        .merge(guarded(
-            ApiRoute::Drive(DriveRoute::Connection),
-            routes!(drive_token::drive_connection),
-        ))
 }
 
 fn job_routes() -> OpenApiRouter<AppState> {

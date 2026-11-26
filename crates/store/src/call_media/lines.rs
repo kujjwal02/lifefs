@@ -3,7 +3,7 @@
 use lifefs_core::call_media::step;
 use lifefs_core::{
     CallAudioLine, CallFolderName, CallId, CallKey, CallMedia, CallMediaEvent, CaptureEnd,
-    DriveFileId, MediaManifest,
+    DriveFileId, GoogleEmail, MediaManifest,
 };
 use sqlx::PgConnection;
 
@@ -45,6 +45,59 @@ pub(crate) async fn apply_media_line(
     line: &CallAudioLine,
 ) -> Result<MediaLineChange> {
     match line {
+        CallAudioLine::MediaFinalized { .. } | CallAudioLine::MediaFinalizeFailed { .. } => {
+            finalize_line_in(connection, line).await
+        }
+        CallAudioLine::MediaArchived {
+            call_key,
+            at,
+            drive_folder_id,
+            drive_account,
+        } => {
+            archive_in(
+                connection,
+                call_key,
+                *at,
+                drive_folder_id,
+                drive_account.as_ref(),
+            )
+            .await
+        }
+        CallAudioLine::MediaPurged {
+            call_key,
+            at,
+            reported_at,
+        } => local_files::confirm_purge_in(connection, call_key, *at, *reported_at).await,
+        CallAudioLine::MediaPurgeKept {
+            call_key,
+            at,
+            reported_at,
+            reason,
+        } => local_files::keep_in(connection, call_key, *at, *reported_at, *reason).await,
+        CallAudioLine::MediaRestored {
+            call_key,
+            at,
+            reported_at,
+        } => local_files::restore_in(connection, call_key, *at, *reported_at).await,
+        CallAudioLine::MediaErased {
+            call_key,
+            at,
+            reported_at,
+        } => erase::erased_in(connection, call_key, *at, *reported_at).await,
+        CallAudioLine::CaptureStarted { .. }
+        | CallAudioLine::CaptureEnded { .. }
+        | CallAudioLine::TranscriptWindow { .. }
+        | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::Diarization { .. } => Ok(MediaLineChange::NotDue),
+    }
+}
+
+/// A finalize line's change to its record.
+async fn finalize_line_in(
+    connection: &mut PgConnection,
+    line: &CallAudioLine,
+) -> Result<MediaLineChange> {
+    match line {
         CallAudioLine::MediaFinalized {
             call_key,
             at,
@@ -70,33 +123,12 @@ pub(crate) async fn apply_media_line(
             )
             .await
         }
-        CallAudioLine::MediaArchived {
-            call_key,
-            at,
-            drive_folder_id,
-        } => archive_in(connection, call_key, *at, drive_folder_id).await,
-        CallAudioLine::MediaPurged {
-            call_key,
-            at,
-            reported_at,
-        } => local_files::confirm_purge_in(connection, call_key, *at, *reported_at).await,
-        CallAudioLine::MediaPurgeKept {
-            call_key,
-            at,
-            reported_at,
-            reason,
-        } => local_files::keep_in(connection, call_key, *at, *reported_at, *reason).await,
-        CallAudioLine::MediaRestored {
-            call_key,
-            at,
-            reported_at,
-        } => local_files::restore_in(connection, call_key, *at, *reported_at).await,
-        CallAudioLine::MediaErased {
-            call_key,
-            at,
-            reported_at,
-        } => erase::erased_in(connection, call_key, *at, *reported_at).await,
-        CallAudioLine::CaptureStarted { .. }
+        CallAudioLine::MediaArchived { .. }
+        | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. }
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
@@ -209,13 +241,16 @@ async fn finalize_in(
 
 /// A record is `Archived` only with the Drive folder its receipt names. An id that is no Drive
 /// id is refused here and by the table's CHECK: the archive crate refuses to look it up, so
-/// such a record could never be verified, restored or erased.
+/// such a record could never be verified, restored or erased. The account the line names
+/// replaces the one the store migration assumed; a line from a desktop that sent none keeps it.
 async fn archive_in(
     connection: &mut PgConnection,
     key: &CallKey,
     at: CaptureEnd,
     drive_folder_id: &str,
+    drive_account: Option<&GoogleEmail>,
 ) -> Result<MediaLineChange> {
+    let drive_account = drive_account.map(GoogleEmail::as_str);
     let Ok(drive_folder_id) = DriveFileId::parse(drive_folder_id) else {
         return Ok(MediaLineChange::BadDriveFolderId);
     };
@@ -227,16 +262,20 @@ async fn archive_in(
         Err(refusal) => {
             // An archive that ended after the erase was asked still made a Drive copy, and the
             // desktop's erase must find it.
-            erase::note_drive_copy_in(connection, call, current, &drive_folder_id).await?;
+            erase::note_drive_copy_in(connection, call, current, &drive_folder_id, drive_account)
+                .await?;
             return Ok(MediaLineChange::Refused(refusal));
         }
     };
     sqlx::query!(
-        "UPDATE call_media SET state = $2, drive_folder_id = $3, archived_at = now()
+        "UPDATE call_media
+         SET state = $2, drive_folder_id = $3, drive_account = COALESCE($4, drive_account),
+             archived_at = now()
          WHERE call_id = $1",
         call.as_uuid(),
         <&'static str>::from(next),
         drive_folder_id.as_str(),
+        drive_account,
     )
     .execute(&mut *connection)
     .await?;

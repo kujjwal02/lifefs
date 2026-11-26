@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use lifefs_settings::{
-    SecretKey, SecretKind, SecretSlot, SecretValue, SettingsCommand, SettingsError,
+    FieldChange, SecretKey, SecretKind, SecretSlot, SecretValue, SettingsCommand, SettingsError,
     SettingsRepository, SettingsService,
 };
 use lifefs_store::Store;
@@ -33,10 +33,9 @@ async fn stale_save(store: &Store, key_path: &Path) -> anyhow::Result<()> {
     let service = SettingsService::new(store.clone(), new_key(key_path)?);
     let read_revision = store.settings_row().await?.map(|row| row.revision);
     say(&format!("revision before save: {read_revision:?}"))?;
-    let mut next = service.settings().await?;
-    next.my_name = Some(format!("live {}", Timestamp::now().as_millisecond()));
+    let name = format!("live {}", Timestamp::now().as_millisecond());
     service
-        .execute(SettingsCommand::Save(Box::new(next)))
+        .execute(SettingsCommand::SetField(FieldChange::MyName(Some(name))))
         .await?;
     let saved_revision = store.settings_row().await?.map(|row| row.revision);
     say(&format!("revision after save: {saved_revision:?}"))?;

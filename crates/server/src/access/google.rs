@@ -1,5 +1,5 @@
 //! The Google account rows of the route table: the OAuth client, the sign-in the app starts,
-//! and the accounts with their uses and the recordings keeper. Settings calls them with the
+//! and the accounts with their uses and the Drive copy. Settings calls them with the
 //! device token. Each write stores or drops a Google grant, so no agent opens any of them.
 
 use lifefs_core::TokenScope;
@@ -16,7 +16,7 @@ pub enum GoogleRoute {
     SetAccountUse,
     SetMatchOrder,
     RemoveAccount,
-    SetRecordingsKeeper,
+    SetDriveCopy,
 }
 
 impl GoogleRoute {
@@ -27,7 +27,7 @@ impl GoogleRoute {
             Self::PutOAuthClient
             | Self::SetAccountUse
             | Self::SetMatchOrder
-            | Self::SetRecordingsKeeper => "PUT",
+            | Self::SetDriveCopy => "PUT",
             Self::RemoveAccount => "DELETE",
         }
     }
@@ -41,7 +41,7 @@ impl GoogleRoute {
             Self::SetAccountUse => "/google/accounts/{email}/uses/{google_use}",
             Self::SetMatchOrder => "/google/accounts/match-order",
             Self::RemoveAccount => "/google/accounts/{email}",
-            Self::SetRecordingsKeeper => "/google/recordings-keeper",
+            Self::SetDriveCopy => "/google/drive-copy",
         }
     }
 
@@ -57,7 +57,7 @@ impl GoogleRoute {
             | Self::SetAccountUse
             | Self::SetMatchOrder
             | Self::RemoveAccount
-            | Self::SetRecordingsKeeper => &[TokenScope::Device],
+            | Self::SetDriveCopy => &[TokenScope::Device],
         }
     }
 }

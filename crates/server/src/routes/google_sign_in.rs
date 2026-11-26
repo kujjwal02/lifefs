@@ -15,9 +15,10 @@ use lifefs_source_google_calendar::SignInRequest;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::checked_key;
-use super::google_accounts::google_uses_schema;
+use super::google_accounts::{RevokeView, google_uses_schema};
 use super::google_routes::{accounts_failure, parse_use};
 use crate::api_error::{ApiError, ErrorCode, body_refused, path_refused};
 use crate::app::AppState;
@@ -42,7 +43,9 @@ pub enum OAuthClientView {
 pub struct OAuthClientInput {
     /// Ends in `.apps.googleusercontent.com`.
     pub client_id: String,
-    pub client_secret: String,
+    /// Zeroized when the request ends, so the secret does not stay in freed memory.
+    #[schema(value_type = String)]
+    pub client_secret: Zeroizing<String>,
 }
 
 /// What storing the client did to the signed-in accounts.
@@ -51,9 +54,13 @@ pub struct OAuthClientInput {
 pub enum OAuthClientChangeView {
     /// The same id: the secret was stored again, and every grant stays.
     SameClient,
-    /// Another id: every refresh token was dropped, because Google issued them to the old
-    /// client. The accounts, their uses and the keeper stay; each account signs in again.
-    NewClient,
+    /// Another id: every refresh token was dropped with its grant, because Google issued them
+    /// to the old client, then revoked at Google. The accounts, their uses and the Drive copy
+    /// stay; each account signs in again.
+    NewClient {
+        /// How the revoke of the dropped tokens went.
+        revoke: RevokeView,
+    },
 }
 
 /// The Google OAuth client the server signs in with.
@@ -113,7 +120,7 @@ pub async fn put_oauth_client(
             "client_secret must not be empty.",
         ));
     }
-    let secret = SecretValue::new(input.client_secret);
+    let secret = SecretValue::new(input.client_secret.to_string());
     let change = app
         .google
         .set_oauth_client(input.client_id, &secret)
@@ -121,12 +128,14 @@ pub async fn put_oauth_client(
         .map_err(accounts_failure)?;
     Ok(Json(match change {
         ClientChange::SameClient => OAuthClientChangeView::SameClient,
-        ClientChange::NewClient => {
+        ClientChange::NewClient { revoke } => {
             // Every token is gone: a waiting sign-in on the old client and every cached Drive
             // access token stop too.
             app.sign_ins.stop();
             app.drive_stream.forget_every_account();
-            OAuthClientChangeView::NewClient
+            OAuthClientChangeView::NewClient {
+                revoke: revoke.into(),
+            }
         }
     }))
 }
@@ -135,9 +144,14 @@ pub async fn put_oauth_client(
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SignInInput {
-    /// One or more of `calendar`, `drive_playback`. Each asked use is switched on.
+    /// Uses of `calendar`, `drive_playback`. Each asked use is switched on.
     #[schema(schema_with = google_uses_schema)]
     pub uses: Vec<String>,
+    /// Uses whose scopes the sign-in asks without switching them on, as a `needs_sign_in` reply
+    /// names them. `uses` and this together name one or more uses.
+    #[serde(default)]
+    #[schema(schema_with = google_uses_schema)]
+    pub scopes_only: Vec<String>,
     /// An email Google's account chooser opens on. Without it Google shows the chooser.
     pub login_hint: Option<String>,
 }
@@ -162,6 +176,7 @@ pub struct StartedSignInView {
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 409, description = "The OAuth client is not stored", body = ApiError),
         (status = 422, description = "No use, an unknown use, or a login_hint that is no email", body = ApiError),
+        (status = 500, description = "The Google HTTP client could not be set up", body = ApiError),
         (status = 503, description = "No loopback port could be bound, or the database cannot be reached", body = ApiError),
     )
 )]
@@ -170,10 +185,10 @@ pub async fn start_sign_in(
     body: Result<Json<SignInInput>, JsonRejection>,
 ) -> Result<Json<StartedSignInView>, ApiError> {
     let Json(input) = body.map_err(|rejection| body_refused(&rejection))?;
-    let request = sign_in_request(input)?;
+    let (request, turn_on) = sign_in_request(input)?;
     let started = app
         .sign_ins
-        .start(app.google.clone(), request)
+        .start(app.google.clone(), request, turn_on)
         .await
         .map_err(accounts_failure)?;
     Ok(Json(StartedSignInView {
@@ -182,18 +197,26 @@ pub async fn start_sign_in(
     }))
 }
 
-fn sign_in_request(input: SignInInput) -> Result<SignInRequest, ApiError> {
-    let mut uses = input
-        .uses
-        .iter()
-        .map(|text| parse_use(text))
-        .collect::<Result<Vec<GoogleUse>, ApiError>>()?;
-    uses.sort_unstable();
-    uses.dedup();
-    if uses.is_empty() {
+/// The request to start, and the uses its sign-in switches on.
+fn sign_in_request(input: SignInInput) -> Result<(SignInRequest, Vec<GoogleUse>), ApiError> {
+    let parsed = |texts: &[String]| {
+        let mut uses = texts
+            .iter()
+            .map(|text| parse_use(text))
+            .collect::<Result<Vec<GoogleUse>, ApiError>>()?;
+        uses.sort_unstable();
+        uses.dedup();
+        Ok::<_, ApiError>(uses)
+    };
+    let turn_on = parsed(&input.uses)?;
+    let mut asked = turn_on.clone();
+    asked.extend(parsed(&input.scopes_only)?);
+    asked.sort_unstable();
+    asked.dedup();
+    if asked.is_empty() {
         return Err(ApiError::new(
             ErrorCode::InvalidParams,
-            "uses must name one or more of: calendar, drive_playback.",
+            "uses and scopes_only together must name one or more of: calendar, drive_playback.",
         ));
     }
     if let Some(hint) = &input.login_hint {
@@ -205,10 +228,11 @@ fn sign_in_request(input: SignInInput) -> Result<SignInRequest, ApiError> {
             ));
         }
     }
-    Ok(SignInRequest {
-        grants: uses.into_iter().map(grant_of).collect(),
+    let request = SignInRequest {
+        grants: asked.into_iter().map(grant_of).collect(),
         login_hint: input.login_hint,
-    })
+    };
+    Ok((request, turn_on))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

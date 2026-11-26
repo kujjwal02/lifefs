@@ -33,8 +33,9 @@ Drive token. The account's next sign-in replaces both with one token.
 
 The store keeps the scopes of each grant in `google_account_grants`, per account and token kind.
 A use is `needs_sign_in` with `missing_scope` when the account's grants lack one of its scopes.
-`GET /google/drive/stream-access` is `granted` when an account with Drive playback on holds
-`drive.readonly`. A change of OAuth client deletes every grant row with its token.
+Each grant records whether its scopes are Google's reply or assumed from older data; the server
+checks each assumed grant with one refresh at start. A grant row goes with its token's secret, so a
+change of OAuth client deletes every grant row with its token.
 
 ## Revoking
 

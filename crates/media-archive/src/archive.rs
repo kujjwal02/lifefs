@@ -54,6 +54,7 @@ pub async fn archive_call(
     run.sessions.clear()?;
     let receipt = ArchiveReceipt {
         drive_folder_id,
+        drive_account: Some(drive.account().clone()),
         files,
     };
     // The check rests on what Drive stores after the whole run, not on upload replies: a file

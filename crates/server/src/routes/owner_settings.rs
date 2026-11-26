@@ -1,22 +1,21 @@
 //! The owner's settings the desktop Settings writes: which model writes notes, the owner's name
-//! and time zone, and the Drive copy and local purge switches. `GET /settings` reads them;
+//! and time zone, and the local purge switch. The Drive copy is no setting: `GET /google/accounts`
+//! and `PUT /google/drive-copy` hold it. `GET /settings` reads them;
 //! `PATCH /settings` takes one closed [`SettingChange`] and runs it as one settings command.
 
 use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use lifefs_agents::ClaudeModel;
-use lifefs_core::RecordingsKeeper;
 use lifefs_settings::{FieldChange, LlmProvider, Settings, SettingsCommand};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::google_routes::accounts_failure;
 use super::settings::settings_failure;
 use crate::access::{ApiRoute, SettingsRoute};
-use crate::api_error::{ApiError, ClosedInput, ErrorCode, body_refused_among};
+use crate::api_error::{ApiError, ClosedInput, body_refused_among};
 use crate::app::{AppState, guarded};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -84,21 +83,6 @@ pub struct LlmView {
     pub base_url: Option<String>,
 }
 
-/// Whether an account keeps recordings in its Drive. `media.archive_enabled` needs one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ArchiveAccountState {
-    Chosen,
-    NotChosen,
-}
-
-const fn archive_account_state(keeper: &RecordingsKeeper) -> ArchiveAccountState {
-    match keeper {
-        RecordingsKeeper::Account(_) => ArchiveAccountState::Chosen,
-        RecordingsKeeper::NoAccount => ArchiveAccountState::NotChosen,
-    }
-}
-
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OwnerSettingsView {
     pub llm: LlmView,
@@ -108,11 +92,9 @@ pub struct OwnerSettingsView {
     pub time_zone: Option<String>,
     /// The IANA zone notes use now: `time_zone`, else the server's default.
     pub time_zone_in_effect: String,
-    /// Copies finished call media to the Drive of the account that keeps recordings.
-    pub media_archive_enabled: bool,
     /// Lets the Mac delete a call's local media after its retention, once Drive holds a copy.
+    /// Applies only while the Drive copy is on; off, no file is deleted whatever this says.
     pub media_purge_enabled: bool,
-    pub archive_account: ArchiveAccountState,
 }
 
 /// The model that writes notes. Claude Code is the only provider with a runner, so it is the
@@ -143,8 +125,6 @@ pub enum SettingChange {
     Llm(LlmChoice),
     MyName(Option<String>),
     TimeZone(Option<String>),
-    /// Turning it on needs an account that keeps recordings.
-    MediaArchiveEnabled(bool),
     MediaPurgeEnabled(bool),
 }
 
@@ -166,7 +146,7 @@ fn closed_inputs() -> [ClosedInput; 3] {
     ]
 }
 
-fn owner_view(settings: &Settings, keeper: &RecordingsKeeper) -> OwnerSettingsView {
+fn owner_view(settings: &Settings) -> OwnerSettingsView {
     OwnerSettingsView {
         llm: LlmView {
             provider: settings.llm.provider.map(provider_name),
@@ -176,9 +156,7 @@ fn owner_view(settings: &Settings, keeper: &RecordingsKeeper) -> OwnerSettingsVi
         my_name: settings.my_name.clone(),
         time_zone: settings.time_zone.clone(),
         time_zone_in_effect: settings.time_zone_in_effect().to_owned(),
-        media_archive_enabled: settings.media.archive_enabled,
         media_purge_enabled: settings.media.purge_enabled,
-        archive_account: archive_account_state(keeper),
     }
 }
 
@@ -204,9 +182,6 @@ fn command(change: SettingChange) -> SettingsCommand {
         SettingChange::Llm(choice) => return llm_command(choice),
         SettingChange::MyName(name) => FieldChange::MyName(trimmed(name)),
         SettingChange::TimeZone(zone) => FieldChange::TimeZone(trimmed(zone)),
-        SettingChange::MediaArchiveEnabled(is_enabled) => {
-            FieldChange::MediaArchiveEnabled(is_enabled)
-        }
         SettingChange::MediaPurgeEnabled(is_enabled) => FieldChange::MediaPurgeEnabled(is_enabled),
     };
     SettingsCommand::SetField(field)
@@ -232,12 +207,7 @@ pub async fn get_owner_settings(
         .settings()
         .await
         .map_err(|error| settings_failure(&error))?;
-    let keeper = app
-        .google
-        .recordings_keeper()
-        .await
-        .map_err(accounts_failure)?;
-    Ok(Json(owner_view(&settings, &keeper)))
+    Ok(Json(owner_view(&settings)))
 }
 
 /// Changes one setting. Each change is one revision-checked write that runs again on newer settings after a lost race.
@@ -251,7 +221,7 @@ pub async fn get_owner_settings(
         (status = 200, description = "The owner's settings after the change", body = OwnerSettingsView),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no device scope", body = ApiError),
-        (status = 409, description = "The settings changed while saving, or the Drive copy switch has no account that keeps recordings", body = ApiError),
+        (status = 409, description = "The settings changed while saving", body = ApiError),
         (status = 422, description = "The body is not a known change, or the value does not validate; the message names the field", body = ApiError),
     )
 )]
@@ -262,21 +232,6 @@ pub async fn change_owner_setting(
     let Json(change) =
         body.map_err(|rejection| body_refused_among(&rejection, &closed_inputs()))?;
     let changes_runner = matches!(change, SettingChange::Llm(_));
-    let keeper = app
-        .google
-        .recordings_keeper()
-        .await
-        .map_err(accounts_failure)?;
-    // The archive uploads to the keeper's Drive. Removing the keeper turns the archive off in
-    // the keeper's own transaction, so only the turn-on needs this check.
-    if matches!(change, SettingChange::MediaArchiveEnabled(true))
-        && keeper == RecordingsKeeper::NoAccount
-    {
-        return Err(ApiError::new(
-            ErrorCode::Conflict,
-            "No Google account keeps recordings. Choose one in Settings, Storage, then turn this on.",
-        ));
-    }
     let saved = app
         .settings
         .execute(command(change))
@@ -285,5 +240,5 @@ pub async fn change_owner_setting(
     if changes_runner {
         app.agent_health.reset();
     }
-    Ok(Json(owner_view(&saved, &keeper)))
+    Ok(Json(owner_view(&saved)))
 }

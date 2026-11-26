@@ -6,6 +6,7 @@
 use lifefs_core::connection::step;
 use lifefs_core::{AuthProblem, SourceConnection, SourceConnectionEvent};
 use lifefs_source_sdk::{event_at, moved};
+use sqlx::PgConnection;
 
 use crate::{Result, Store};
 
@@ -36,7 +37,7 @@ impl Store {
     /// [`crate::Error::Json`] for a stored state that does not parse, or [`crate::Error::Database`].
     pub async fn google_drive_connection(&self, email: &str) -> Result<Option<SourceConnection>> {
         let stored = sqlx::query_scalar!(
-            "SELECT state FROM google_drive_connections WHERE email = $1",
+            "SELECT state FROM google_drive_connections WHERE lower(email) = lower($1)",
             email,
         )
         .fetch_optional(&self.pool)
@@ -58,35 +59,46 @@ impl Store {
         event: &SourceConnectionEvent,
     ) -> Result<Option<DriveConnectionWrite>> {
         let mut transaction = self.pool.begin().await?;
-        let stored = sqlx::query_scalar!(
-            "SELECT state FROM google_drive_connections WHERE email = $1 FOR UPDATE",
-            email,
-        )
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let before = if let Some(state) = stored {
-            serde_json::from_value(state)?
-        } else {
-            let start = SourceConnection::NeedsAuth {
-                problem: AuthProblem::NotSignedIn,
-                since: event_at(event),
-            };
-            if step(&start, event).is_err() {
-                return Ok(None);
-            }
-            start
-        };
-        let after = moved(before, event);
-        let written = sqlx::query!(
-            "INSERT INTO google_drive_connections (email, state)
-             SELECT email, $2 FROM google_accounts WHERE email = $1
-             ON CONFLICT (email) DO UPDATE SET state = EXCLUDED.state, updated_at = now()",
-            email,
-            serde_json::to_value(after)?,
-        )
-        .execute(&mut *transaction)
-        .await?;
+        let written = apply_drive_event_in(&mut transaction, email, event).await?;
         transaction.commit().await?;
-        Ok((written.rows_affected() == 1).then_some(DriveConnectionWrite { before, after }))
+        Ok(written)
     }
+}
+
+/// [`Store::apply_google_drive_event`] inside the caller's transaction. `email` matches in any
+/// case.
+pub(super) async fn apply_drive_event_in(
+    connection: &mut PgConnection,
+    email: &str,
+    event: &SourceConnectionEvent,
+) -> Result<Option<DriveConnectionWrite>> {
+    let stored = sqlx::query_scalar!(
+        "SELECT state FROM google_drive_connections WHERE lower(email) = lower($1) FOR UPDATE",
+        email,
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
+    let before = if let Some(state) = stored {
+        serde_json::from_value(state)?
+    } else {
+        let start = SourceConnection::NeedsAuth {
+            problem: AuthProblem::NotSignedIn,
+            since: event_at(event),
+        };
+        if step(&start, event).is_err() {
+            return Ok(None);
+        }
+        start
+    };
+    let after = moved(before, event);
+    let written = sqlx::query!(
+        "INSERT INTO google_drive_connections (email, state)
+         SELECT email, $2 FROM google_accounts WHERE lower(email) = lower($1)
+         ON CONFLICT (email) DO UPDATE SET state = EXCLUDED.state, updated_at = now()",
+        email,
+        serde_json::to_value(after)?,
+    )
+    .execute(&mut *connection)
+    .await?;
+    Ok((written.rows_affected() == 1).then_some(DriveConnectionWrite { before, after }))
 }

@@ -167,7 +167,7 @@ impl TranscriptionProvider {
 }
 
 /// Where the call media archive puts files in Drive. The Google account that keeps recordings is
-/// the store's `google_recordings_keeper`, not a setting.
+/// the store's `google_drive_copy`, not a setting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct DriveSettings {

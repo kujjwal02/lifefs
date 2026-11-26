@@ -5,6 +5,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use lifefs_core::GoogleUse;
 use lifefs_source_google_calendar::{SignInRequest, start_sign_in};
 use tokio::sync::oneshot;
 use url::Url;
@@ -35,8 +36,9 @@ pub struct SignIns {
 }
 
 impl SignIns {
-    /// Starts a sign-in: binds the listener on 127.0.0.1, makes the consent URL, and waits for
-    /// the redirect in a task that stores the account. A sign-in still waiting stops.
+    /// Starts a sign-in that asks `request`'s scope groups and switches the uses in `turn_on` on:
+    /// binds the listener on 127.0.0.1, makes the consent URL, and waits for the redirect in a
+    /// task that stores the account. A sign-in still waiting stops.
     ///
     /// # Errors
     /// [`AccountsError::ClientNotSet`] when no OAuth client is stored,
@@ -45,6 +47,7 @@ impl SignIns {
         self: &Arc<Self>,
         accounts: Arc<GoogleAccounts>,
         request: SignInRequest,
+        turn_on: Vec<GoogleUse>,
     ) -> Result<StartedSignIn, AccountsError> {
         let client = accounts.oauth_client().await?;
         let pending = start_sign_in(&client, &request)
@@ -54,7 +57,6 @@ impl SignIns {
         let consent_url = pending.consent_url().clone();
         let client_id = client.client_id().to_owned();
         let sign_ins = Arc::clone(self);
-        let asked = request.grants;
         let (stop_waiting, stopped) = oneshot::channel::<()>();
         let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
         // The task takes the lock only after this function lets it go.
@@ -66,9 +68,12 @@ impl SignIns {
             };
             let event = match redirect {
                 Ok(signed_in) => {
-                    match accounts.record_sign_in(signed_in, &asked, &client_id).await {
+                    match accounts
+                        .record_sign_in(signed_in, &turn_on, &client_id)
+                        .await
+                    {
                         Ok(recorded) => SignInEvent::Stored {
-                            email: recorded.email,
+                            email: recorded.email.as_str().to_owned(),
                             granted_scopes: recorded.granted_scopes,
                         },
                         Err(error) => {
@@ -76,6 +81,7 @@ impl SignIns {
                             SignInEvent::Refused {
                                 reason: match error {
                                     AccountsError::ClientChanged => RefusalReason::ClientChanged,
+                                    AccountsError::NotAnEmail => RefusalReason::EmailUnreadable,
                                     AccountsError::ClientNotSet
                                     | AccountsError::Client(_)
                                     | AccountsError::Listen

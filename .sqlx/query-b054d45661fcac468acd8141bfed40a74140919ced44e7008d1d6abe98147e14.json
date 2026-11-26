@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_account_grants SET scopes = $3, scopes_source = $4\n             WHERE email = $1 AND token_kind = $2 AND scopes_source = $5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b054d45661fcac468acd8141bfed40a74140919ced44e7008d1d6abe98147e14"
+}

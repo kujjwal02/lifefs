@@ -135,14 +135,16 @@ pub(super) async fn note_drive_copy_in(
     call: CallId,
     current: CallMedia,
     drive_folder_id: &DriveFileId,
+    drive_account: Option<&str>,
 ) -> Result<()> {
     match current {
         CallMedia::EraseDue => {
             sqlx::query!(
-                "UPDATE call_media SET drive_folder_id = $2
+                "UPDATE call_media SET drive_folder_id = $2, drive_account = $3
                  WHERE call_id = $1 AND drive_folder_id IS NULL",
                 call.as_uuid(),
                 drive_folder_id.as_str(),
+                drive_account,
             )
             .execute(&mut *connection)
             .await?;

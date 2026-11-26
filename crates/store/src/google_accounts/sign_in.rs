@@ -1,12 +1,29 @@
 //! A finished Google sign-in, stored in one transaction: the account (new, or found by its
-//! address), its sealed refresh token, its grant, and the uses the sign-in turned on. The
-//! transaction first checks that the OAuth client that issued the token is still the stored one.
+//! address), its sealed refresh token, its grant, the uses the sign-in turned on, and the
+//! connections the new grant moves. The transaction first checks that the OAuth client that
+//! issued the token is still the stored one.
 
-use lifefs_core::{ClosedSet as _, GoogleUse, GrantToken, UseSwitch};
+use jiff::Timestamp;
+use lifefs_core::{
+    ClosedSet as _, GoogleUse, GrantScopes, GrantToken, SourceConnection, SourceConnectionEvent,
+    SourceKind, UseSwitch,
+};
 use lifefs_settings::{SealedSecret, SecretKind};
 use sqlx::PgConnection;
 
+use super::calendar_key;
+use super::drive_connection::apply_drive_event_in;
+use crate::sources::apply_event_in;
 use crate::{Result, Store};
+
+/// A connection a sign-in's grant serves, so the sign-in marks it signed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorizedConnection {
+    /// The grant holds the calendar scope.
+    Calendar,
+    /// The grant holds `drive.file`.
+    Drive,
+}
 
 /// What a sign-in stores.
 #[derive(Debug, Clone, Copy)]
@@ -22,6 +39,10 @@ pub struct SignInRecord<'a> {
     /// The uses the sign-in asked for. Each is switched on even when Google did not grant its
     /// scope: the use's health then names the missing scope.
     pub turn_on: &'a [GoogleUse],
+    /// The connections the new grant serves.
+    pub authorized: &'a [AuthorizedConnection],
+    /// When Google's reply came.
+    pub at: Timestamp,
 }
 
 /// Whether the sign-in added an account.
@@ -81,19 +102,10 @@ impl Store {
         } else {
             AccountArrival::SignedInAgain
         };
-        sqlx::query!(
-            "INSERT INTO secrets (kind, subject, nonce, ciphertext) VALUES ($1, $2, $3, $4)
-             ON CONFLICT (kind, subject) DO UPDATE
-                 SET nonce = excluded.nonce, ciphertext = excluded.ciphertext, updated_at = now()",
-            SecretKind::GoogleRefreshToken.as_str(),
-            record.email,
-            record.sealed_token.nonce,
-            record.sealed_token.ciphertext,
-        )
-        .execute(&mut *transaction)
-        .await?;
+        store_token_in(&mut transaction, &record).await?;
         replace_grant(&mut transaction, record.email, record.scopes).await?;
         let switched_on = turn_uses_on(&mut transaction, record.email, record.turn_on).await?;
+        move_connections_in(&mut transaction, &record, &switched_on).await?;
         transaction.commit().await?;
         Ok(SignInWrite::Recorded {
             arrival,
@@ -103,13 +115,15 @@ impl Store {
 
     /// Adds the Google accounts meeting-capture signed in, as the store migration
     /// `google_accounts` maps the old settings keys: the calendar accounts in order with
-    /// Calendar on, the Drive account with Drive playback on, and the Drive account as the
-    /// recordings keeper. Only into an empty accounts table: once lifefs holds an account, the
-    /// owner's own accounts, switches and keeper stay, as every imported setting lifefs has set
-    /// stays (decision 100). [`Self::import_google_grant`] adds each imported token's grant.
+    /// Calendar on, and the Drive account with Drive playback on. The Drive copy stays off: an mc
+    /// record is no consent for lifefs to upload. Only into an empty accounts table: once lifefs
+    /// holds an account, the owner's own accounts and switches stay, as every imported setting
+    /// lifefs has set stays (decision 100). [`Self::import_google_grant`] adds each imported
+    /// token's grant.
     ///
     /// # Errors
-    /// [`crate::Error::Database`].
+    /// [`crate::Error::Database`], or [`crate::Error::Json`] when a connection state does not
+    /// encode.
     pub async fn import_google_accounts(
         &self,
         calendar: &[String],
@@ -133,6 +147,7 @@ impl Store {
                     CASE WHEN lower(listed.email) = lower($2) THEN 'on' ELSE 'off' END,
                     listed.position
              FROM unnest($1::text[]) WITH ORDINALITY AS listed (email, position)
+             WHERE strpos(listed.email, '@') > 0
              ON CONFLICT ((lower(email))) DO NOTHING",
             calendar,
             drive,
@@ -142,45 +157,20 @@ impl Store {
         sqlx::query!(
             "INSERT INTO google_accounts (email, calendar_use, drive_playback_use, match_position)
              SELECT $1, 'off', 'on', COALESCE(max(match_position), 0) + 1 FROM google_accounts
-             WHERE $1::text IS NOT NULL
+             WHERE strpos($1::text, '@') > 0
              ON CONFLICT ((lower(email))) DO NOTHING",
             drive,
         )
         .execute(&mut *transaction)
         .await?;
-        sqlx::query!(
-            "INSERT INTO google_recordings_keeper (id, email)
-             SELECT 1, email FROM google_accounts WHERE lower(email) = lower($1)",
-            drive,
-        )
-        .execute(&mut *transaction)
-        .await?;
+        let added = sqlx::query_scalar!("SELECT email FROM google_accounts")
+            .fetch_all(&mut *transaction)
+            .await?;
+        let at = Timestamp::now();
+        for email in &added {
+            add_calendar_connection(&mut transaction, email, at).await?;
+        }
         transaction.commit().await?;
-        Ok(())
-    }
-
-    /// Records the grant of a refresh token meeting-capture signed in, once its secret is
-    /// stored, with the one scope mc's sign-in of that kind asked. The secret's subject must be
-    /// the account's stored spelling, since the seal binds it. No such account, or a grant
-    /// already stored, writes nothing.
-    ///
-    /// # Errors
-    /// [`crate::Error::Database`].
-    pub async fn import_google_grant(&self, email: &str, token: GrantToken) -> Result<()> {
-        let scope = match token {
-            GrantToken::Account => "https://www.googleapis.com/auth/calendar.events.readonly",
-            GrantToken::SplitDrive => "https://www.googleapis.com/auth/drive.file",
-        };
-        sqlx::query!(
-            "INSERT INTO google_account_grants (email, token_kind, scopes)
-             SELECT email, $2, ARRAY[$3::text] FROM google_accounts WHERE email = $1
-             ON CONFLICT (email, token_kind) DO NOTHING",
-            email,
-            token.as_str(),
-            scope,
-        )
-        .execute(&self.pool)
-        .await?;
         Ok(())
     }
 }
@@ -193,12 +183,14 @@ async fn replace_grant(
     scopes: &[String],
 ) -> Result<()> {
     sqlx::query!(
-        "INSERT INTO google_account_grants (email, token_kind, scopes) VALUES ($1, $2, $3)
+        "INSERT INTO google_account_grants (email, token_kind, scopes, scopes_source)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (email, token_kind) DO UPDATE
-         SET scopes = EXCLUDED.scopes, granted_at = now()",
+         SET scopes = EXCLUDED.scopes, scopes_source = EXCLUDED.scopes_source, granted_at = now()",
         email,
         GrantToken::Account.as_str(),
         scopes,
+        GrantScopes::GoogleReply.as_str(),
     )
     .execute(&mut *connection)
     .await?;
@@ -255,4 +247,66 @@ async fn turn_uses_on(
         }
     }
     Ok(switched_on)
+}
+
+/// Adds the account's calendar connection, healthy from `at`, when it has none. The accounts
+/// module keeps these rows: a pull never adds one (`SourceKind::has_account_kept_connections`).
+pub(super) async fn add_calendar_connection(
+    connection: &mut PgConnection,
+    email: &str,
+    at: Timestamp,
+) -> Result<()> {
+    let initial = serde_json::to_value(SourceConnection::Healthy { since: at })?;
+    sqlx::query!(
+        "INSERT INTO source_connections (source_kind, account, state) VALUES ($1, $2, $3)
+         ON CONFLICT (source_kind, account) DO NOTHING",
+        SourceKind::GoogleCalendar.as_str(),
+        email,
+        initial,
+    )
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
+async fn store_token_in(connection: &mut PgConnection, record: &SignInRecord<'_>) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO secrets (kind, subject, nonce, ciphertext) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (kind, subject) DO UPDATE
+             SET nonce = excluded.nonce, ciphertext = excluded.ciphertext, updated_at = now()",
+        SecretKind::GoogleRefreshToken.as_str(),
+        record.email,
+        record.sealed_token.nonce,
+        record.sealed_token.ciphertext,
+    )
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
+/// Adds the account's calendar connection when it has none, resumes it when the sign-in
+/// switched Calendar on again, and marks each connection the grant serves signed in.
+async fn move_connections_in(
+    connection: &mut PgConnection,
+    record: &SignInRecord<'_>,
+    switched_on: &[GoogleUse],
+) -> Result<()> {
+    add_calendar_connection(&mut *connection, record.email, record.at).await?;
+    let calendar = calendar_key(record.email.to_owned());
+    if switched_on.contains(&GoogleUse::Calendar) {
+        let resume = SourceConnectionEvent::ResumeRequested { at: record.at };
+        apply_event_in(&mut *connection, &calendar, &resume).await?;
+    }
+    let authorized = SourceConnectionEvent::Authorized { at: record.at };
+    for served in record.authorized {
+        match served {
+            AuthorizedConnection::Calendar => {
+                apply_event_in(&mut *connection, &calendar, &authorized).await?;
+            }
+            AuthorizedConnection::Drive => {
+                apply_drive_event_in(&mut *connection, record.email, &authorized).await?;
+            }
+        }
+    }
+    Ok(())
 }

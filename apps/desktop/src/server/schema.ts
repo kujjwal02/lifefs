@@ -39,10 +39,13 @@ export type GoogleUse = Schemas["SignInInput"]["uses"][number];
 
 export type UseSwitch = Schemas["UseSwitchInput"]["switch"];
 
-/** The account whose Drive keeps new recordings, or none. */
-export type RecordingsKeeper = Schemas["RecordingsKeeperView"];
+/** The Drive copy of call recordings: off, or on to the account whose Drive keeps them. */
+export type DriveCopyChoice = Schemas["DriveCopyChoice"];
 
-/** What a use or keeper change did: changed, or nothing until the account signs in again. */
+/** The Drive copy with the keeper's Drive health. */
+export type DriveCopy = Schemas["DriveCopyView"];
+
+/** What a use or Drive copy change did: changed, or nothing until the account signs in again. */
 export type AccountChange = Schemas["AccountChangeView"];
 
 export type RemovedAccount = Schemas["RemovedAccountView"];

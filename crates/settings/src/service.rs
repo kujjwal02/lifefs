@@ -43,21 +43,16 @@ impl<R: SettingsRepository> SettingsService<R> {
     }
 
     /// Applies `command`, writes the result and deletes the secrets it drops in one
-    /// revision-checked write, and returns the settings as written. A command that computes
-    /// its result from the current settings runs again on the newer ones after a lost race, up
-    /// to two more times. A `Save` does not.
+    /// revision-checked write, and returns the settings as written. Every command computes its
+    /// result from the current settings, so after a lost race it runs again on the newer ones,
+    /// up to two more times.
     ///
     /// # Errors
     ///
     /// `SettingsError::Invalid` naming the field, `SettingsError::StaleWrite` when another writer
     /// won (nothing changed then, secrets included), or `SettingsError::Repository`.
     pub async fn execute(&self, command: SettingsCommand) -> Result<Settings, SettingsError> {
-        let reruns = if command.is_rerunnable() {
-            RERUNS_AFTER_STALE_WRITE
-        } else {
-            0
-        };
-        let mut reruns_left = reruns;
+        let mut reruns_left = RERUNS_AFTER_STALE_WRITE;
         loop {
             match self.execute_once(command.clone()).await {
                 Err(SettingsError::StaleWrite) if reruns_left > 0 => reruns_left -= 1,
@@ -156,6 +151,19 @@ impl<R: SettingsRepository> SettingsService<R> {
         value: &SecretValue,
     ) -> Result<SealedSecret, SettingsError> {
         self.key.seal(slot, value)
+    }
+
+    /// `sealed`, read with other rows by the caller, opened for `slot`.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Open` when it was not sealed for `slot` with this key.
+    pub fn open(
+        &self,
+        slot: &SecretSlot,
+        sealed: &SealedSecret,
+    ) -> Result<SecretValue, SettingsError> {
+        self.key.open(slot, sealed)
     }
 
     /// The import ledger's keyed digest of a secret. See [`SecretKey::import_ledger_digest`].

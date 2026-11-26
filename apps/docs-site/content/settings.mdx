@@ -36,15 +36,14 @@ next settings and the secret kinds the write deletes, and the service runs them.
 
 | Command | What it does | Secrets deleted |
 |---|---|---|
-| `Save` | Replaces every setting | None. Refused when it changes `llm.provider`, `llm.base_url` or `google.client_id` |
 | `ChangeLlmEndpoint` | Sets the note model's provider, base URL and model together, since a model name belongs to one provider. A move to `anthropic` or `openai-compatible` also clears `llm.effort` and `llm.claude_config_dir`, which only `claude-code` uses; a move to none or `claude-code` keeps them | An imported model API key, unless the endpoint is the same. The old key would leak to a new host |
-| `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret, every Google refresh token and every Google account grant. Google issued them to the old client. The accounts, their switches, the match order and the keeper stay |
-| `SetField` | Changes one `FieldChange` (`my_name`, `time_zone`, the notes folder, the two media switches) on the settings read inside the write | None. The settings crate cannot see the account that keeps recordings, so `PATCH /settings` checks it before it turns the archive on |
+| `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret and every Google refresh token. Google issued them to the old client. Each Google account grant goes with its token through the store's foreign key, so this crate knows nothing of the Google tables. The accounts, their switches, the match order and the Drive copy stay |
+| `SetField` | Changes one `FieldChange` (`my_name`, `time_zone`, the notes folder, `media.purge_enabled`) on the settings read inside the write | None |
 
 The settings write and the secret deletes it causes are one transaction. Two writers cannot
 overwrite each other: each write names the revision it read. A stale write fails with
 `StaleWrite` and changes nothing, so no secret is lost to a write that did not happen.
-`execute` runs every command except `Save` again on the newer settings, up to two more times,
+`execute` runs every command again on the newer settings, up to two more times,
 before it reports `StaleWrite`, because each of them computes its result from the settings it
 reads. It returns the settings as written. `SettingsService::clear_api_key` deletes a key
 without touching the settings row, so it never bumps the revision and never races a writer.
@@ -53,9 +52,8 @@ without touching the settings row, so it never bumps the revision and never race
 
 Settings reads and changes the Google OAuth client and the Google accounts through the server's
 Google routes: see the [route list](/google-accounts#routes). `PUT /google/oauth-client` runs
-`ChangeGoogleClient` and stores the client secret. Choosing a recordings keeper leaves
-`media.archive_enabled` as it is. Choosing no keeper, or removing the keeper, turns it off in the
-store transaction that changes the keeper.
+`ChangeGoogleClient` and stores the client secret. The Drive copy is not a setting: it lives in
+the store's `google_drive_copy` table, which the accounts module changes.
 
 ## Secrets
 
@@ -84,8 +82,8 @@ agent and no main window token opens these routes.
 
 | Route | What it does |
 |---|---|
-| `GET /settings` | The note model (`provider`, `model`, `base_url`), `my_name`, `time_zone` (null when unset), `time_zone_in_effect` (the stored zone, else the default `Asia/Kolkata`), `media_archive_enabled`, `media_purge_enabled`, and `archive_account`: `chosen` when an account keeps recordings, else `not_chosen` |
-| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_archive_enabled" \| "media_purge_enabled", "value": ... }`. `llm` takes `{ "provider": "off" }` or `{ "provider": "claude-code", "model": "opus" \| "sonnet" \| "haiku" }` and runs `ChangeLlmEndpoint`; the others run `SetField`. Turning on the Drive copy with no account that keeps recordings gets 409 |
+| `GET /settings` | The note model (`provider`, `model`, `base_url`), `my_name`, `time_zone` (null when unset), `time_zone_in_effect` (the stored zone, else the default `Asia/Kolkata`), and `media_purge_enabled`, which applies only while the Drive copy is on |
+| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_purge_enabled", "value": ... }`. `llm` takes `{ "provider": "off" }` or `{ "provider": "claude-code", "model": "opus" \| "sonnet" \| "haiku" }` and runs `ChangeLlmEndpoint`; the others run `SetField` |
 | `GET /settings/api-keys` | `set`, `not_set` or `unreadable` for `transcription_api_key` |
 | `PUT /settings/api-keys/{api_key}` | Stores `{ "value" }` through `set_api_key`. The reply holds the states only |
 | `DELETE /settings/api-keys/{api_key}` | Runs `clear_api_key` |

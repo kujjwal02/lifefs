@@ -19,7 +19,6 @@ under the video.
 | `POST /meetings/{meeting_id}/media/{file}/ticket` | main window | Finds the file on Drive, checks access, and issues a stream ticket |
 | `POST /meetings/{meeting_id}/media/{file}/ticket/renewal` | main window | Checks the meeting still holds the file, then extends a live ticket, so the player's URL stays the same |
 | `GET /meetings/{meeting_id}/media/{file}/stream?ticket=...` | none: the ticket authorizes it | Streams the file from Drive with the browser's Range |
-| `GET /google/drive/stream-access` | device or main window | Says whether any account with Drive playback on can stream meeting-capture uploads: `granted` or `needs_sign_in` |
 
 ## Finding the file
 
@@ -34,11 +33,12 @@ The ticket route resolves the file's Drive id first.
 ## Which account reads the file
 
 The ticket route tries each [Google account](/google-accounts) with Drive playback on, in the
-calendar match order. For an archived call the account that keeps recordings goes first, since
-its Drive holds the archive. Each try asks Drive for the file: a folder walk for an archived
-copy, a one-byte read for an imported one. The first account whose Drive gives the file wins.
-An account whose token request or Drive read faults, as when Google cannot be reached, is
-skipped. The route fails with that fault only when every account faulted.
+calendar match order. For an archived call the account its `media_archived` line names goes first,
+since its Drive holds the copy; a copy that names no account puts the keeper first. Each try asks
+Drive for the file: a folder walk for an archived copy, a one-byte read for an imported one. The
+first account whose Drive gives the file wins. An account whose token request or Drive read faults,
+as when Google cannot be reached, is skipped. The route fails with that fault only when every
+account faulted.
 
 The ticket keeps that account, and the stream route reads with it. When no account reads the
 file, the reply is `unavailable` with the file's failure and an `accounts` list: each tried
@@ -93,17 +93,16 @@ Drive playback needs `drive.file` and `drive.readonly` (decision 107). A sign-in
 playback asks both. `docs/oauth-scopes.md` lists each scope. Each route narrows its own access
 token:
 
-- `POST /google/drive/token`, for the archive, gets `drive.file` only, for the account that keeps
-  recordings.
+- `POST /google/drive/token`, for the archive, gets `drive.file` only, for the keeper or the
+  account that holds a stored copy.
 - The stream route gets `drive.file` for a lifefs-archived file.
 - The stream route gets `drive.readonly` only for a meeting-capture upload. `drive.file` cannot read
   files another OAuth client uploaded.
 
-The store keeps the scopes each account's grant holds. An account whose grant lacks the scope
-for a file is `needs_sign_in` for it, with no Google request. `GET /google/drive/stream-access`
-is `granted` when any account with Drive playback on holds `drive.readonly`. Without one, only
-imported meetings fall back, to Open in Drive. An archived call reads with `drive.file`, so it
-streams on.
+The store keeps the scopes each account's grant holds. An account whose grant lacks the scope for a
+file is `needs_sign_in` for it, with no Google request. Without an account with Drive playback on
+that holds `drive.readonly`, only imported meetings fall back, to Open in Drive. An archived call
+reads with `drive.file`, so it streams on.
 
 Every `drive.file` token request of the stream moves that account's Drive connection, through
 the same writer as the archive's token route. A grant Google refuses, and an archived file Drive

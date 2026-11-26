@@ -1369,7 +1369,7 @@
     "/google/accounts": {
       "get": {
         "tags": ["google"],
-        "summary": "Every Google account with each use's health, and the account that keeps recordings.",
+        "summary": "Every Google account with each use's health, and the Drive copy.",
         "operationId": "list_accounts",
         "responses": {
           "200": {
@@ -1490,7 +1490,7 @@
     "/google/accounts/{email}": {
       "delete": {
         "tags": ["google"],
-        "summary": "Removes an account: revokes its grant at Google, deletes its tokens, and stops its pulls.\nIts stored observations stay.",
+        "summary": "Removes an account: deletes its tokens, stops its pulls, turns the Drive copy off when it was\nthe keeper, then revokes its grant at Google. Its stored observations stay.",
         "operationId": "remove_account",
         "parameters": [
           {
@@ -1664,72 +1664,28 @@
         ]
       }
     },
-    "/google/drive/connection": {
-      "get": {
+    "/google/drive-copy": {
+      "put": {
         "tags": ["google"],
-        "summary": "The Google Drive connection of the media archive (decision 77).",
-        "operationId": "drive_connection",
-        "responses": {
-          "200": {
-            "description": "The Drive connection",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DriveConnectionReply"
-                }
+        "summary": "Turns the Drive copy off, or on to one account. On needs the account's `drive.file`.",
+        "operationId": "set_drive_copy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveCopyChoice"
               }
             }
           },
-          "401": {
-            "description": "No token, or an unknown one",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The token's scopes do not open this route",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database or the settings cannot be read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
+          "required": true
         },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/google/drive/stream-access": {
-      "get": {
-        "tags": ["google"],
-        "summary": "Whether an account with Drive playback on can stream meeting-capture's Drive uploads.",
-        "operationId": "drive_stream_access",
         "responses": {
           "200": {
-            "description": "The stream access the accounts' sign-ins recorded",
+            "description": "Changed, or the sign-in the keeper needs",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DriveStreamAccessReply"
+                  "$ref": "#/components/schemas/AccountChangeView"
                 }
               }
             }
@@ -1754,8 +1710,18 @@
               }
             }
           },
-          "500": {
-            "description": "The stored grants could not be read",
+          "404": {
+            "description": "No account has this email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is no Drive copy, or the keeper is no email",
             "content": {
               "application/json": {
                 "schema": {
@@ -1785,11 +1751,21 @@
     "/google/drive/token": {
       "post": {
         "tags": ["google"],
-        "summary": "A short-lived Drive access token for the archive step. Device tokens open it.",
+        "summary": "A short-lived Drive access token for the desktop's Drive steps. Device tokens open it.",
         "operationId": "drive_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveTokenPurpose"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "A token, or why there is none: the archive is off or the owner must sign in with Drive access",
+            "description": "A token, or why there is none: the copy is off, the keeper changed, or the account must sign in with Drive access",
             "content": {
               "application/json": {
                 "schema": {
@@ -1820,6 +1796,16 @@
           },
           "409": {
             "description": "The Google OAuth client id or secret is not set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body names no purpose, or an account that is no email",
             "content": {
               "application/json": {
                 "schema": {
@@ -1992,90 +1978,6 @@
         ]
       }
     },
-    "/google/recordings-keeper": {
-      "put": {
-        "tags": ["google"],
-        "summary": "Sets the account that keeps new recordings, or none. None turns the archive off. An account\nneeds `drive.file`.",
-        "operationId": "set_recordings_keeper",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordingsKeeperView"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Changed, or the sign-in the account needs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountChangeView"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No token, or an unknown one",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The token's scopes do not open this route",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No account has this email",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The body is not a keeper",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
     "/google/sign-ins": {
       "post": {
         "tags": ["google"],
@@ -2134,6 +2036,16 @@
           },
           "422": {
             "description": "No use, an unknown use, or a login_hint that is no email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The Google HTTP client could not be set up",
             "content": {
               "application/json": {
                 "schema": {
@@ -2626,7 +2538,7 @@
     "/media/purge-due": {
       "post": {
         "tags": ["media"],
-        "summary": "Marks every `archived` record whose capture ended, and whose last restore happened,\n`retention_days` ago or longer as due for purge, then lists the records due whose delete the\ndesktop has not reported, and the copies the desktop must erase. Marks nothing and lists no\nrecord while `media.purge_enabled` is off, also for a record marked before the switch went\noff: off means no file is deleted for the retention. A repeat with the same days marks nothing\nnew. It is a POST because the mark moves records.",
+        "summary": "Marks every `archived` record whose capture ended, and whose last restore happened,\n`retention_days` ago or longer as due for purge, then lists the records due whose delete the\ndesktop has not reported, and the copies the desktop must erase. Marks nothing and lists no\nrecord while `media.purge_enabled` or the Drive copy is off, also for a record marked before\nthen: off means no file is deleted for the retention. A repeat with the same days marks nothing\nnew. It is a POST because the mark moves records.",
         "operationId": "media_purge_due",
         "requestBody": {
           "content": {
@@ -2700,7 +2612,7 @@
     "/media/purge-kept": {
       "get": {
         "tags": ["media"],
-        "summary": "The records due for purge whose files the desktop kept, oldest first, for the Settings list\nof refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while\n`media.purge_enabled` is off.",
+        "summary": "The records due for purge whose files the desktop kept, oldest first, for the Settings list\nof refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while\n`media.purge_enabled` or the Drive copy is off.",
         "operationId": "media_purge_kept",
         "responses": {
           "200": {
@@ -5630,7 +5542,7 @@
             }
           },
           "409": {
-            "description": "The settings changed while saving, or the Drive copy switch has no account that keeps recordings",
+            "description": "The settings changed while saving",
             "content": {
               "application/json": {
                 "schema": {
@@ -6482,8 +6394,8 @@
           },
           {
             "type": "object",
-            "description": "The account's grant lacks a scope the change needs, and nothing changed. Start\n`POST /google/sign-ins` with `login_hint` = `email` and `uses`.",
-            "required": ["email", "uses", "outcome"],
+            "description": "The account's grant lacks a scope the change needs, and nothing changed. Start\n`POST /google/sign-ins` with `login_hint` = `email`, `uses` and `scopes_only` as given.",
+            "required": ["email", "uses", "scopes_only", "outcome"],
             "properties": {
               "email": {
                 "type": "string"
@@ -6491,6 +6403,13 @@
               "outcome": {
                 "type": "string",
                 "enum": ["needs_sign_in"]
+              },
+              "scopes_only": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["calendar", "drive_playback"]
+                }
               },
               "uses": {
                 "type": "array",
@@ -6615,11 +6534,6 @@
             "$ref": "#/components/schemas/ApiKeyState"
           }
         }
-      },
-      "ArchiveAccountState": {
-        "type": "string",
-        "description": "Whether an account keeps recordings in its Drive. `media.archive_enabled` needs one.",
-        "enum": ["chosen", "not_chosen"]
       },
       "AskEvent": {
         "oneOf": [
@@ -7167,6 +7081,10 @@
               "call_key": {
                 "type": "string",
                 "description": "The Meet code or the huddle id. With `media_at` it names the call folder's capture."
+              },
+              "drive_account": {
+                "type": ["string", "null"],
+                "description": "The Google account whose Drive holds the copy. Absent with no copy, or for a copy whose\naccount is unknown: the desktop then asks the keeper's token, and an erase never reads a\nmissing folder as erased."
               },
               "drive_folder_id": {
                 "type": ["string", "null"],
@@ -7855,76 +7773,121 @@
           }
         }
       },
-      "DriveConnectionReply": {
-        "oneOf": [
-          {
-            "type": "object",
-            "description": "No account keeps recordings, so the archive has no Drive to copy to.",
-            "required": ["drive"],
-            "properties": {
-              "drive": {
-                "type": "string",
-                "enum": ["no_keeper"]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "description": "No Drive token was asked for the account that keeps recordings yet.",
-            "required": ["account", "drive"],
-            "properties": {
-              "account": {
-                "type": "string"
-              },
-              "drive": {
-                "type": "string",
-                "enum": ["not_checked"]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": ["account", "connection", "drive"],
-            "properties": {
-              "account": {
-                "type": "string",
-                "description": "The account that keeps recordings."
-              },
-              "connection": {
-                "$ref": "#/components/schemas/ConnectionStatus"
-              },
-              "drive": {
-                "type": "string",
-                "enum": ["known"]
-              }
-            }
-          }
-        ],
-        "description": "The Drive connection of the account that keeps recordings, for Settings: whether Drive needs\na new sign-in. The accounts list (`GET /google/accounts`) has each account's."
-      },
       "DriveConsentProblem": {
         "type": "string",
         "description": "Why the stored Google grant cannot give a Drive token.",
         "enum": ["not_signed_in", "missing_scope", "revoked", "client_refused"]
       },
-      "DriveStreamAccess": {
-        "type": "string",
-        "description": "Whether any account with Drive playback on can stream meeting-capture's Drive uploads, from\nthe scopes its sign-in recorded.",
-        "enum": ["granted", "needs_sign_in"]
-      },
-      "DriveStreamAccessReply": {
-        "type": "object",
-        "required": ["access"],
-        "properties": {
-          "access": {
-            "$ref": "#/components/schemas/DriveStreamAccess"
+      "DriveCopyChoice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["copy"],
+            "properties": {
+              "copy": {
+                "type": "string",
+                "enum": ["off"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "New recordings go to `keeper`'s Drive. Copies made before stay where they are.",
+            "required": ["keeper", "copy"],
+            "properties": {
+              "copy": {
+                "type": "string",
+                "enum": ["on"]
+              },
+              "keeper": {
+                "type": "string"
+              }
+            }
           }
-        }
+        ],
+        "description": "The Drive copy: off, or on to `keeper`."
+      },
+      "DriveCopyView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["copy"],
+            "properties": {
+              "copy": {
+                "type": "string",
+                "enum": ["off"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "New recordings go to `keeper`'s Drive.",
+            "required": ["keeper", "drive", "copy"],
+            "properties": {
+              "copy": {
+                "type": "string",
+                "enum": ["on"]
+              },
+              "drive": {
+                "$ref": "#/components/schemas/UseHealthView",
+                "description": "The keeper's `drive.file` grant and Drive connection: never `off`."
+              },
+              "keeper": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "The Drive copy of call media, with the keeper's Drive health."
       },
       "DriveStreamFailure": {
         "type": "string",
         "description": "Why Drive gives the server no bytes of a file.",
         "enum": ["needs_sign_in", "not_found", "refused", "empty"]
+      },
+      "DriveTokenPurpose": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The first token of an archive run: the keeper's, while the Drive copy is on.",
+            "required": ["purpose"],
+            "properties": {
+              "purpose": {
+                "type": "string",
+                "enum": ["new_upload"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A renewal in an archive run that started with `account`'s token. Refused once `account`\nis no longer the keeper, so one run never spans two Drives.",
+            "required": ["account", "purpose"],
+            "properties": {
+              "account": {
+                "type": "string"
+              },
+              "purpose": {
+                "type": "string",
+                "enum": ["continue_upload"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An erase, restore or verify of a copy that `account`'s Drive holds, whether or not the\nDrive copy is on now.",
+            "required": ["account", "purpose"],
+            "properties": {
+              "account": {
+                "type": "string"
+              },
+              "purpose": {
+                "type": "string",
+                "enum": ["stored_files"]
+              }
+            }
+          }
+        ],
+        "description": "What the token is for, which names the account whose Drive it opens."
       },
       "DriveTokenReply": {
         "oneOf": [
@@ -7938,7 +7901,7 @@
               },
               "account": {
                 "type": "string",
-                "description": "The account that keeps recordings, whose Drive the token opens."
+                "description": "The account whose Drive the token opens. An archive run records it with the copy."
               },
               "expires_in_s": {
                 "type": ["integer", "null"],
@@ -7958,12 +7921,23 @@
           },
           {
             "type": "object",
-            "description": "The setting `media.archive_enabled` is off. No secret was read.",
+            "description": "A new copy or a renewal while the Drive copy is off. No secret was read.",
             "required": ["grant"],
             "properties": {
               "grant": {
                 "type": "string",
-                "enum": ["archive_off"]
+                "enum": ["copy_off"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A renewal for an account that is no longer the keeper. The run starts again from the top\nwith a new copy token. No secret was read.",
+            "required": ["grant"],
+            "properties": {
+              "grant": {
+                "type": "string",
+                "enum": ["keeper_changed"]
               }
             }
           },
@@ -7982,7 +7956,7 @@
             }
           }
         ],
-        "description": "What the desktop's archive step may do now. No `Debug`: one variant holds a token."
+        "description": "What the desktop's Drive step may do now. No `Debug`: one variant holds a token."
       },
       "DueReminderView": {
         "type": "object",
@@ -8059,6 +8033,10 @@
               },
               "call_key": {
                 "type": "string"
+              },
+              "drive_account": {
+                "type": ["string", "null"],
+                "description": "The Google account whose Drive holds the copy. Absent when unknown: the desktop then\nerases with the keeper's token and never reads a missing folder as erased."
               },
               "drive_folder_id": {
                 "type": ["string", "null"],
@@ -8208,7 +8186,7 @@
       },
       "GoogleAccountsView": {
         "type": "object",
-        "required": ["accounts", "recordings_keeper"],
+        "required": ["accounts", "drive_copy"],
         "properties": {
           "accounts": {
             "type": "array",
@@ -8217,8 +8195,8 @@
             },
             "description": "In calendar match order: on an equal match the first names the call."
           },
-          "recordings_keeper": {
-            "$ref": "#/components/schemas/RecordingsKeeperView"
+          "drive_copy": {
+            "$ref": "#/components/schemas/DriveCopyView"
           }
         }
       },
@@ -9187,6 +9165,7 @@
         "oneOf": [
           {
             "type": "object",
+            "description": "The same id: the secret was stored again, and every grant stays.",
             "required": ["change"],
             "properties": {
               "change": {
@@ -9197,11 +9176,16 @@
           },
           {
             "type": "object",
-            "required": ["change"],
+            "description": "Another id: every refresh token was dropped with its grant, because Google issued them\nto the old client, then revoked at Google. The accounts, their uses and the Drive copy\nstay; each account signs in again.",
+            "required": ["revoke", "change"],
             "properties": {
               "change": {
                 "type": "string",
                 "enum": ["new_client"]
+              },
+              "revoke": {
+                "$ref": "#/components/schemas/RevokeView",
+                "description": "How the revoke of the dropped tokens went."
               }
             }
           }
@@ -9218,7 +9202,8 @@
             "description": "Ends in `.apps.googleusercontent.com`."
           },
           "client_secret": {
-            "type": "string"
+            "type": "string",
+            "description": "Zeroized when the request ends, so the secret does not stay in freed memory."
           }
         },
         "additionalProperties": false
@@ -9413,27 +9398,14 @@
       },
       "OwnerSettingsView": {
         "type": "object",
-        "required": [
-          "llm",
-          "time_zone_in_effect",
-          "media_archive_enabled",
-          "media_purge_enabled",
-          "archive_account"
-        ],
+        "required": ["llm", "time_zone_in_effect", "media_purge_enabled"],
         "properties": {
-          "archive_account": {
-            "$ref": "#/components/schemas/ArchiveAccountState"
-          },
           "llm": {
             "$ref": "#/components/schemas/LlmView"
           },
-          "media_archive_enabled": {
-            "type": "boolean",
-            "description": "Copies finished call media to the Drive of the account that keeps recordings."
-          },
           "media_purge_enabled": {
             "type": "boolean",
-            "description": "Lets the Mac delete a call's local media after its retention, once Drive holds a copy."
+            "description": "Lets the Mac delete a call's local media after its retention, once Drive holds a copy.\nApplies only while the Drive copy is on; off, no file is deleted whatever this says."
           },
           "my_name": {
             "type": ["string", "null"],
@@ -9603,34 +9575,6 @@
           }
         }
       },
-      "RecordingsKeeperView": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": ["email", "keeper"],
-            "properties": {
-              "email": {
-                "type": "string"
-              },
-              "keeper": {
-                "type": "string",
-                "enum": ["account"]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": ["keeper"],
-            "properties": {
-              "keeper": {
-                "type": "string",
-                "enum": ["no_account"]
-              }
-            }
-          }
-        ],
-        "description": "The account whose Drive keeps new recordings, or none."
-      },
       "RefusalReasonView": {
         "type": "string",
         "description": "Why a sign-in ended without an account.",
@@ -9651,11 +9595,11 @@
       },
       "RemovedAccountView": {
         "type": "object",
-        "required": ["revoke", "recordings_keeper"],
+        "required": ["revoke", "drive_copy"],
         "properties": {
-          "recordings_keeper": {
-            "$ref": "#/components/schemas/RecordingsKeeperView",
-            "description": "The keeper after the removal. `no_account` when the removed account kept recordings;\nthe archive is then off."
+          "drive_copy": {
+            "$ref": "#/components/schemas/DriveCopyChoice",
+            "description": "The Drive copy after the removal: `off` when the removed account was the keeper."
           },
           "revoke": {
             "$ref": "#/components/schemas/RevokeView"
@@ -9886,21 +9830,6 @@
           },
           {
             "type": "object",
-            "description": "Turning it on needs an account that keeps recordings.",
-            "required": ["value", "field"],
-            "properties": {
-              "field": {
-                "type": "string",
-                "enum": ["media_archive_enabled"]
-              },
-              "value": {
-                "type": "boolean",
-                "description": "Turning it on needs an account that keeps recordings."
-              }
-            }
-          },
-          {
-            "type": "object",
             "required": ["value", "field"],
             "properties": {
               "field": {
@@ -9923,6 +9852,13 @@
           "login_hint": {
             "type": ["string", "null"],
             "description": "An email Google's account chooser opens on. Without it Google shows the chooser."
+          },
+          "scopes_only": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["calendar", "drive_playback"]
+            }
           },
           "uses": {
             "type": "array",

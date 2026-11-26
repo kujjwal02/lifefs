@@ -2,18 +2,20 @@
 //! that Drive holds the archive today, and that no job of the folder can run again. The purge
 //! owns the deletes; this module owns the receipt, the Drive grant and the queue row.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use lifefs_core::CallKey;
-use lifefs_core::{DriveFileId, MediaManifest, PurgeKept};
+use lifefs_core::{DriveFileId, GoogleEmail, MediaManifest, PurgeKept};
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{
     ArchiveError, ArchiveReceipt, DriveClient, DriveError, rebuild_receipt, verify_call,
 };
 use rusqlite::TransactionBehavior;
-use tokio::sync::OnceCell;
+use tokio::sync::Mutex;
 
-use crate::drive_grant::{DriveAccess, DriveGrantClient};
+use crate::drive_grant::{DriveAccess, DriveGrantClient, DrivePurpose};
 use crate::error::DesktopJobError;
 use crate::failure::may_pass;
 use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId};
@@ -27,7 +29,9 @@ use crate::step_record::{RECEIPT_FILE_NAME, save_record, saved_record};
 pub enum PurgeRefusal {
     #[error("the folder's receipt names another Drive folder than the server's record")]
     OtherDriveFolder,
-    #[error("the archive setting is off, so Drive cannot be checked")]
+    /// The record names no account and the Drive copy is off, or the keeper changed, so no
+    /// Drive can be asked.
+    #[error("no account's Drive can be asked for the copy")]
     ArchiveOff,
     #[error("the Google sign-in gives no Drive access")]
     DriveNeedsConsent,
@@ -75,14 +79,15 @@ impl PurgeRefusal {
 }
 
 /// Checks the archive of call folders against Drive, and erases a purged meeting's copies, for
-/// one purge run. The run asks the server for one Drive grant, at its first use, and the client
-/// renews the token when Drive refuses it.
+/// one purge run. The run asks the server for one Drive grant per account that holds a copy, at
+/// its first use, and each client renews its token when Drive refuses it.
 #[derive(Debug)]
 pub struct ArchiveCheck {
     grants: DriveGrantClient,
-    /// The run's grant, set at the first check. A grant request that failed in a way that may
-    /// pass leaves it unset, so the next check asks again.
-    drive: OnceCell<DriveAccess>,
+    /// The run's grants by the account that holds the copies. `None`: copies whose account is
+    /// unknown, which the keeper's grant reads. A grant request that failed in a way that may
+    /// pass stores nothing, so the next check asks again.
+    drives: Mutex<HashMap<Option<GoogleEmail>, Arc<DriveAccess>>>,
 }
 
 impl ArchiveCheck {
@@ -94,12 +99,12 @@ impl ArchiveCheck {
     pub fn new(server: &str, device_token: DeviceTokenFile) -> Result<Self, DesktopJobError> {
         Ok(Self {
             grants: DriveGrantClient::new(server, device_token)?,
-            drive: OnceCell::new(),
+            drives: Mutex::default(),
         })
     }
 
-    /// Checks that Drive holds every file of `manifest` now, in `drive_folder_id`, by the
-    /// receipt the archive step left in `folder`. A folder with no receipt, as one archived
+    /// Checks that Drive holds every file of `manifest` now, in `drive_folder_id` in `holder`'s
+    /// Drive, by the receipt the archive step left in `folder`. A folder with no receipt, as one archived
     /// before receipts stayed in the folder, gets the receipt built again from the Drive folder
     /// and saved, so a restore can read it after the purge.
     ///
@@ -111,6 +116,7 @@ impl ArchiveCheck {
         folder: &Path,
         manifest: &MediaManifest,
         drive_folder_id: &DriveFileId,
+        holder: Option<&GoogleEmail>,
     ) -> Result<(), PurgeRefusal> {
         let saved: Option<ArchiveReceipt> = saved_record(folder, RECEIPT_FILE_NAME)?;
         if let Some(receipt) = &saved
@@ -118,7 +124,13 @@ impl ArchiveCheck {
         {
             return Err(PurgeRefusal::OtherDriveFolder);
         }
-        let drive = self.drive().await?;
+        let holder = holder.or_else(|| {
+            saved
+                .as_ref()
+                .and_then(|receipt| receipt.drive_account.as_ref())
+        });
+        let access = self.drive(holder).await?;
+        let drive = granted(&access)?;
         let receipt = if let Some(receipt) = saved {
             receipt
         } else {
@@ -133,13 +145,35 @@ impl ArchiveCheck {
             .map_err(PurgeRefusal::Drive)
     }
 
-    /// The run's Drive client.
-    pub(crate) async fn drive(&self) -> Result<&DriveClient, PurgeRefusal> {
-        match self.drive.get_or_try_init(|| self.grants.drive()).await? {
-            DriveAccess::Granted(drive) => Ok(drive),
-            DriveAccess::ArchiveOff => Err(PurgeRefusal::ArchiveOff),
-            DriveAccess::NeedsConsent { .. } => Err(PurgeRefusal::DriveNeedsConsent),
+    /// The run's grant for copies in `holder`'s Drive: a stored-files grant for a known
+    /// account, else the keeper's.
+    pub(crate) async fn drive(
+        &self,
+        holder: Option<&GoogleEmail>,
+    ) -> Result<Arc<DriveAccess>, PurgeRefusal> {
+        let key = holder.cloned();
+        let mut drives = self.drives.lock().await;
+        if let Some(access) = drives.get(&key) {
+            return Ok(Arc::clone(access));
         }
+        let purpose = match holder {
+            Some(account) => DrivePurpose::StoredFiles {
+                account: account.clone(),
+            },
+            None => DrivePurpose::NewUpload,
+        };
+        let access = Arc::new(self.grants.drive(&purpose).await?);
+        drives.insert(key, Arc::clone(&access));
+        Ok(access)
+    }
+}
+
+/// The Drive client of a grant, or why the grant gives none.
+pub(crate) const fn granted(access: &DriveAccess) -> Result<&DriveClient, PurgeRefusal> {
+    match access {
+        DriveAccess::Granted(drive) => Ok(drive),
+        DriveAccess::CopyOff | DriveAccess::KeeperChanged => Err(PurgeRefusal::ArchiveOff),
+        DriveAccess::NeedsConsent { .. } => Err(PurgeRefusal::DriveNeedsConsent),
     }
 }
 

@@ -49,7 +49,9 @@ pub use connection::{
     SourceConnectionEventKind, SourceConnectionState, SourceConnectionTransitionError,
     SourceConnectionTransitionRule,
 };
-pub use google_account::{GoogleUse, GrantToken, RecordingsKeeper, UseSwitch};
+pub use google_account::{
+    DriveCopy, GoogleEmail, GoogleEmailError, GoogleUse, GrantScopes, GrantToken, UseSwitch,
+};
 pub use ids::{
     CallId, ChatId, DeviceId, DriveFileId, DriveFileIdError, InputRevision, InvalidId, JobId,
     LeaseToken, MeetingId, ObservationId, TokenId,

@@ -1,5 +1,6 @@
-//! What a caller can ask of the settings, as values. A save never drops a secret: the commands
-//! that do are their own variants, and `Settings::apply` names the secret kinds they drop.
+//! What a caller can ask of the settings, as values. Each command computes its result from the
+//! settings read inside the write, so a lost race runs it again on the newer settings and keeps
+//! both writes. The commands that drop a secret name it: `Settings::apply` returns the kinds.
 
 use std::path::PathBuf;
 
@@ -9,9 +10,6 @@ use crate::secret::SecretKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsCommand {
-    /// Replace every setting. Refused when it changes `llm.provider`, `llm.base_url` or
-    /// `google.client_id`: those have their own commands.
-    Save(Box<Settings>),
     /// Point extraction at another provider, base URL or model. The stored key belongs to the
     /// old endpoint, and sending it to a new host would leak it, so a provider or base URL change
     /// drops it. The model travels with them because a model name belongs to one provider.
@@ -30,37 +28,14 @@ pub enum SettingsCommand {
     SetField(FieldChange),
 }
 
-impl SettingsCommand {
-    /// Whether the command computes its result from the settings read inside the write, so a
-    /// lost race can run it again on the newer settings and keep both writes. A `Save` carries
-    /// the caller's whole copy, which a rerun would apply over the other writer's change.
-    pub(crate) const fn is_rerunnable(&self) -> bool {
-        match self {
-            Self::ChangeLlmEndpoint { .. }
-            | Self::ChangeGoogleClient { .. }
-            | Self::SetField(_) => true,
-            Self::Save(_) => false,
-        }
-    }
-}
-
 /// One setting a caller changes alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldChange {
     MyName(Option<String>),
     TimeZone(Option<String>),
     NotesFolder(PathBuf),
-    /// Turning it on needs an account that keeps recordings. The store holds that account, so
-    /// the caller with store access checks it.
-    MediaArchiveEnabled(bool),
+    /// Applies only while the Drive copy is on: the purge needs a verified Drive copy.
     MediaPurgeEnabled(bool),
-}
-
-fn needs_command(field: &str, command: &str) -> SettingsError {
-    SettingsError::Invalid {
-        field: field.to_owned(),
-        reason: format!("a save cannot change it; use the {command} command"),
-    }
 }
 
 /// Whether `llm.effort` and `llm.claude_config_dir` stay under `provider`. Off keeps them, so
@@ -77,25 +52,12 @@ impl Settings {
     ///
     /// # Errors
     ///
-    /// `SettingsError::Invalid` naming the field when the result does not validate or a save
-    /// changes a field that has its own command.
+    /// `SettingsError::Invalid` naming the field when the result does not validate.
     pub(crate) fn apply(
         &self,
         command: SettingsCommand,
     ) -> Result<(Self, Vec<SecretKind>), SettingsError> {
         let (next, dropped_secrets) = match command {
-            SettingsCommand::Save(next) => {
-                if next.llm.provider != self.llm.provider {
-                    return Err(needs_command("llm.provider", "change-llm-endpoint"));
-                }
-                if next.llm.base_url != self.llm.base_url {
-                    return Err(needs_command("llm.base_url", "change-llm-endpoint"));
-                }
-                if next.google.client_id != self.google.client_id {
-                    return Err(needs_command("google.client_id", "change-google-client"));
-                }
-                (*next, Vec::new())
-            }
             SettingsCommand::ChangeLlmEndpoint {
                 provider,
                 base_url,
@@ -127,7 +89,6 @@ impl Settings {
             FieldChange::MyName(name) => next.my_name = name,
             FieldChange::TimeZone(zone) => next.time_zone = zone,
             FieldChange::NotesFolder(folder) => next.notes.folder = Some(folder),
-            FieldChange::MediaArchiveEnabled(is_enabled) => next.media.archive_enabled = is_enabled,
             FieldChange::MediaPurgeEnabled(is_enabled) => next.media.purge_enabled = is_enabled,
         }
         next

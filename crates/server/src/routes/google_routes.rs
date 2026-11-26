@@ -6,7 +6,7 @@ use lifefs_google_accounts::AccountsError;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::{google_accounts, google_sign_in};
+use super::{google_accounts, google_drive_copy, google_sign_in};
 use crate::access::{ApiRoute, GoogleRoute};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::{AppState, guarded};
@@ -51,8 +51,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
             routes!(google_accounts::remove_account),
         ))
         .merge(route(
-            GoogleRoute::SetRecordingsKeeper,
-            routes!(google_accounts::set_recordings_keeper),
+            GoogleRoute::SetDriveCopy,
+            routes!(google_drive_copy::set_drive_copy),
         ))
 }
 
@@ -71,12 +71,16 @@ pub(crate) fn accounts_failure(error: AccountsError) -> ApiError {
             "The Google OAuth client id or secret is not set.",
         ),
         AccountsError::Client(_) => ApiError::new(
-            ErrorCode::Conflict,
-            "The stored Google OAuth client is not valid. Store it again.",
+            ErrorCode::Internal,
+            "The Google HTTP client could not be set up.",
         ),
         AccountsError::ClientChanged => ApiError::new(
             ErrorCode::Conflict,
             "The Google OAuth client changed during the sign-in. Sign in again.",
+        ),
+        AccountsError::NotAnEmail => ApiError::new(
+            ErrorCode::Internal,
+            "Google named an account that is no email address.",
         ),
         AccountsError::Listen => ApiError::new(
             ErrorCode::Unavailable,

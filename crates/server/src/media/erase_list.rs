@@ -1,13 +1,16 @@
 //! The erase list of `POST /media/purge-due` (decision 87): the copies the desktop must erase,
-//! beside the records it may delete files for.
+//! beside the records it may delete files for; and whether the purge runs at all.
 
 use jiff::Timestamp;
-use lifefs_core::{CallFolderName, CaptureEnd, DriveFileId};
+use lifefs_core::{CallFolderName, CaptureEnd, DriveCopy, DriveFileId, GoogleEmail};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::routes::CallMediaView;
 use super::{CallMediaRecord, DesktopVoiceErase, StrayStemsErase};
+use crate::api_error::{ApiError, ErrorCode};
+use crate::app::AppState;
+use crate::routes::google_routes::accounts_failure;
 
 /// One copy the desktop must erase (decision 87).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -28,6 +31,11 @@ pub enum EraseOrder {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[schema(value_type = Option<String>)]
         drive_folder_id: Option<DriveFileId>,
+        /// The Google account whose Drive holds the copy. Absent when unknown: the desktop then
+        /// erases with the keeper's token and never reads a missing folder as erased.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schema(value_type = Option<String>)]
+        drive_account: Option<GoogleEmail>,
     },
     /// The voice vectors of `speakers` in the `diarization` line `external_id`, which the server
     /// erased from its copy (decision 58). The desktop's copies lose them too. The erase is
@@ -66,6 +74,7 @@ impl From<CallMediaRecord> for EraseOrder {
             media_at: record.media_at,
             call_folder: record.call_folder,
             drive_folder_id: record.drive_folder_id,
+            drive_account: record.drive_account,
         }
     }
 }
@@ -90,4 +99,21 @@ pub struct PurgeDueReply {
     /// voice vectors.
     /// Sent whatever `media.purge_enabled` says: it is the owner's delete, not the retention.
     pub erase: Vec<EraseOrder>,
+}
+
+/// Whether the purge runs: `media.purge_enabled`, and only while the Drive copy is on, since a
+/// purge needs a verified Drive copy of every new call.
+pub(super) async fn purge_enabled(app: &AppState) -> Result<bool, ApiError> {
+    let settings = app.settings.settings().await.map_err(|_unreadable| {
+        // The desktop asks again on its next pass.
+        ApiError::new(ErrorCode::Unavailable, "The settings cannot be read.")
+    })?;
+    if !settings.media.purge_enabled {
+        return Ok(false);
+    }
+    let copy = app.google.drive_copy().await.map_err(accounts_failure)?;
+    Ok(match copy {
+        DriveCopy::On { .. } => true,
+        DriveCopy::Off => false,
+    })
 }
