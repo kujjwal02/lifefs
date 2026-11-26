@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile};
+use lifefs_agents::{ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile};
 use lifefs_core::{InputRevision, MeetingId, TranscriptSha256};
 use lifefs_extraction::{
     CallContext, ExtractionOutcome, PROMPT_VERSION, StoredExtractionError, TranscriptRead,
@@ -15,7 +15,9 @@ use lifefs_store::{CalendarMatchRecord, Store};
 use crate::fault::StepFault;
 use crate::{speaker_labels, transcribe};
 
-/// Inside the 15 min lease cap (`MAX_RUN_TIME`), with room for the store writes after it.
+/// The upper bound for the extraction and the speaker-name call together: inside the 15 min
+/// lease cap (`MAX_RUN_TIME`), with room for the store writes after it. The runner ends a hung
+/// turn sooner, after its own turn timeout.
 const EXTRACTION_DEADLINE: Duration = Duration::from_mins(12);
 
 /// Which notes the next render uses.
@@ -188,7 +190,13 @@ pub(crate) fn claude_code(settings: &Settings) -> Result<ClaudeCode, StepFault> 
             .map_err(|error| StepFault::needs_user(format!("llm.model: {error}")))?,
     };
     let profile = ClaudeProfile::from_config_dir(settings.llm.claude_config_dir.as_deref());
-    Ok(ClaudeCode::new(model, profile))
+    let effort = match settings.llm.effort {
+        None => ClaudeEffort::Default,
+        Some(Effort::Low) => ClaudeEffort::Low,
+        Some(Effort::Medium) => ClaudeEffort::Medium,
+        Some(Effort::High) => ClaudeEffort::High,
+    };
+    Ok(ClaudeCode::new(model, profile).with_effort(effort))
 }
 
 fn log_extraction(extraction_use: ExtractionUse) {

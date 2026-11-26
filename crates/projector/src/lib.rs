@@ -32,8 +32,8 @@ pub use error::ProjectorError;
 pub use export::{ExportedFile, export_file_name, write_export};
 pub use model::{
     ActionItem, CalendarEvent, CalendarMatch, CaptionFix, Citation, Commitment, CommitmentStrength,
-    Decision, ExtractedNotes, Extraction, LibraryTitle, NoteModel, OpenQuestion, RecordingLinks,
-    RecordingPart, VideoLink,
+    Decision, ExtractedNotes, Extraction, LibraryTitle, NoteModel, NoteTemplate, OpenQuestion,
+    RecordingLinks, RecordingPart, VideoLink,
 };
 pub use ownership::{EditPolicy, NoteOwnership, OwnershipUpdate, SectionName, WriteScope};
 pub use render::render_note;

@@ -1,10 +1,11 @@
-//! Renders a meeting note to a string with the built-in template. The write module puts it on disk.
+//! Renders a meeting note to a string with the built-in template, or the owner's own. The write
+//! module puts it on disk.
 
 use jiff::Timestamp;
 
 use crate::error::ProjectorError;
 use crate::frontmatter;
-use crate::model::{Extraction, NoteModel};
+use crate::model::{Extraction, NoteModel, NoteTemplate};
 use crate::notes_view::{notes_view, recording_view};
 use crate::text::{inline_markdown, owner_markdown};
 use crate::views::{
@@ -12,7 +13,7 @@ use crate::views::{
     transcription_line,
 };
 
-const TEMPLATE: &str = include_str!("note.md.j2");
+const BUILT_IN_TEMPLATE: &str = include_str!("note.md.j2");
 
 /// The whole note: frontmatter, then one marked block per section. `now` fills `updated`.
 ///
@@ -37,7 +38,11 @@ pub fn render_note(note: &NoteModel, now: Timestamp) -> Result<String, Projector
             .keep_trailing_newline(true)
             .build()?,
     );
-    environment.add_template("note.md", TEMPLATE)?;
+    let template = match &note.template {
+        NoteTemplate::BuiltIn => BUILT_IN_TEMPLATE,
+        NoteTemplate::Owner(template) => template,
+    };
+    environment.add_template("note.md", template)?;
     let rendered = environment
         .get_template("note.md")?
         .render(minijinja::context! {

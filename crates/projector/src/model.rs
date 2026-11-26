@@ -26,6 +26,19 @@ pub struct NoteModel {
     /// The newest revision of the owner's own notes, as they wrote them. Blank when they wrote
     /// none or cleared them.
     pub owner_notes_markdown: String,
+    pub template: NoteTemplate,
+}
+
+/// The template a note renders with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum NoteTemplate {
+    /// The template built into lifefs.
+    #[default]
+    BuiltIn,
+    /// The owner's own minijinja template text, as meeting-capture read it from `note.md.j2`.
+    /// It gets the values the built-in template gets and must keep each
+    /// `%% mc:begin <name> %%` and `%% mc:end <name> %%` marker pair, or the write is refused.
+    Owner(String),
 }
 
 /// A title the meeting got after capture. A captured title is the transcript's own.

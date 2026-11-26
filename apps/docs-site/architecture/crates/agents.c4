@@ -31,6 +31,7 @@ model {
 
   lifefs.check -> lifefs.agents 'clippy, cargo deny' { #runtime }
   lifefs.agents -> lifefs.login-shell 'captures the environment once' { #runtime }
+  lifefs.agents -> lifefs.settings 'maps llm.effort to --effort'
   lifefs.agents.claude-code -> lifefs.claude-cli 'one process per call, stream-json' { #runtime }
 }
 

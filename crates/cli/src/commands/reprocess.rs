@@ -1,14 +1,15 @@
-//! `lifefs reprocess <meeting> [--json]`: extraction and render again on the meeting's current
-//! input, in this process. A note with no stored path goes to the settings' `notes.folder`. A
-//! complete extraction of an equal transcript is reused, so a second run writes 0 bytes (E8).
-//! Exits 1 when the extraction failed; the note is then partial.
+//! `lifefs reprocess <meeting> [--discard-edits] [--json]`: extraction and render again on the
+//! meeting's current input, in this process. A note with no stored path goes to the settings'
+//! `notes.folder`. A complete extraction of an equal transcript is reused, so a second run writes
+//! 0 bytes (E8). An edit inside a section lifefs owns stops the write unless `--discard-edits`
+//! is given. Exits 1 when the extraction failed; the note is then partial.
 
 use std::io::Write as _;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
 use lifefs_core::{MeetingId, PipelineVersion};
-use lifefs_meetings::{MeetingPipeline, StepSettings, notes_folder};
+use lifefs_meetings::{EditPolicy, MeetingPipeline, StepSettings, notes_folder};
 use lifefs_settings::{Settings, SettingsRepository as _};
 
 use crate::registry::{Context, RunCommand};
@@ -17,6 +18,10 @@ use crate::registry::{Context, RunCommand};
 pub(crate) struct Reprocess {
     /// A meeting id (uuid).
     meeting: MeetingId,
+    /// Replace the note file with the new render, also where you edited it by hand. Corrections
+    /// made in the lifefs editor are applied again; a file lifefs did not write is never replaced.
+    #[arg(long)]
+    discard_edits: bool,
     /// Print `{"bytes_written":N}` only, for scripts.
     #[arg(long)]
     json: bool,
@@ -37,7 +42,14 @@ impl RunCommand for Reprocess {
             settings,
             notes_folder,
         };
-        let report = pipeline.reprocess(self.meeting, &step_settings).await?;
+        let edit_policy = if self.discard_edits {
+            EditPolicy::Overwrite
+        } else {
+            EditPolicy::Keep
+        };
+        let report = pipeline
+            .reprocess(self.meeting, &step_settings, edit_policy)
+            .await?;
         let mut out = std::io::stdout().lock();
         if self.json {
             let bytes = serde_json::json!({ "bytes_written": report.bytes_written });

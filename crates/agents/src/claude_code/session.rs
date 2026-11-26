@@ -2,6 +2,7 @@
 //! session file with the prompt is written.
 
 use std::process::Stdio;
+use std::time::Duration;
 
 use futures::StreamExt as _;
 use serde::Deserialize;
@@ -13,6 +14,10 @@ use tokio_util::codec::{FramedRead, LinesCodec, LinesCodecError};
 use crate::failure::Failure;
 use crate::reply::TurnReply;
 
+// A turn on a 60-minute call took under a minute in meeting-capture's testing; Opus on a busy
+// plan can take several. A hung `claude` is caught here, long before the caller's deadline.
+const TURN_TIMEOUT: Duration = Duration::from_mins(5);
+
 // A notes reply is tens of KiB; a longer line is a broken stream.
 const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 
@@ -22,6 +27,7 @@ pub(super) struct Session {
     _child: Child,
     stdin: ChildStdin,
     lines: FramedRead<ChildStdout, LinesCodec>,
+    /// The caller's deadline for the whole call. Each turn also ends after `TURN_TIMEOUT`.
     deadline: Instant,
 }
 
@@ -109,8 +115,9 @@ impl Session {
         })
     }
 
-    /// Sends one user message and waits for the turn's `result` event. Adds the turn's tokens
-    /// to `usage`, also when the turn failed.
+    /// Sends one user message and waits for the turn's `result` event, until `TURN_TIMEOUT` or
+    /// the call's deadline, whichever comes first. Adds the turn's tokens to `usage`, also when
+    /// the turn failed.
     pub(super) async fn exchange(
         &mut self,
         message: &str,
@@ -122,19 +129,26 @@ impl Session {
         })
         .to_string();
         line.push('\n');
+        let turn_limit = Instant::now() + TURN_TIMEOUT;
+        // Which limit ends a reply that does not come, so the error names it.
+        let (turn_deadline, timed_out) = if self.deadline <= turn_limit {
+            (self.deadline, Failure::Timeout)
+        } else {
+            (turn_limit, Failure::TurnTimeout)
+        };
         // A prompt is larger than the pipe buffer, so a stalled claude would block the write.
-        timeout_at(self.deadline, async {
+        timeout_at(turn_deadline, async {
             self.stdin.write_all(line.as_bytes()).await?;
             self.stdin.flush().await
         })
         .await
-        .map_err(|_| Failure::Timeout)?
+        .map_err(|_| timed_out)?
         .map_err(|_| Failure::Exited)?;
 
         let mut signals = TurnSignals::default();
         loop {
-            let line = match timeout_at(self.deadline, self.lines.next()).await {
-                Err(_) => return Err(Failure::Timeout),
+            let line = match timeout_at(turn_deadline, self.lines.next()).await {
+                Err(_) => return Err(timed_out),
                 Ok(None | Some(Err(LinesCodecError::Io(_)))) => return Err(Failure::Exited),
                 Ok(Some(Err(LinesCodecError::MaxLineLengthExceeded))) => {
                     return Err(Failure::InvalidReply);

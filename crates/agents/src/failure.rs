@@ -15,7 +15,8 @@ pub struct AgentFailure {
 /// provider's own text is discarded: it can quote the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Failure {
-    /// No runner binary in the login `PATH` or the standard install folders.
+    /// No runner binary in the login `PATH` or the standard install folders, or none at the
+    /// configured path.
     #[error("the agent CLI is not installed. Install it, then run the check again")]
     NotInstalled,
     /// The login shell environment could not be captured, so the runner cannot start.
@@ -36,6 +37,10 @@ pub enum Failure {
     /// The caller's deadline passed before the reply arrived.
     #[error("the agent gave no reply before the deadline")]
     Timeout,
+    /// One turn gave no reply within the runner's turn limit, before the caller's deadline: the
+    /// agent hung.
+    #[error("the agent gave no reply within the turn limit")]
+    TurnTimeout,
     /// The model stopped at its output limit.
     #[error("the reply stopped at the output limit before it was complete")]
     Truncated,
@@ -59,6 +64,7 @@ impl Failure {
             Self::Unavailable => "unavailable",
             Self::Exited => "exited",
             Self::Timeout => "timeout",
+            Self::TurnTimeout => "turn_timeout",
             Self::Truncated => "truncated",
             Self::InvalidReply => "invalid_reply",
             Self::Rejected => "rejected",

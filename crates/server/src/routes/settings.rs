@@ -156,6 +156,7 @@ pub(crate) fn agent_status(outcome: HealthOutcome) -> AgentStatus {
             | Failure::Unavailable
             | Failure::Exited
             | Failure::Timeout
+            | Failure::TurnTimeout
             | Failure::Truncated
             | Failure::InvalidReply
             | Failure::Rejected,

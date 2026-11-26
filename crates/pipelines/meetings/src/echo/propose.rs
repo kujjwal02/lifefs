@@ -188,6 +188,7 @@ async fn judged_chunk<R: AgentRunner>(
                     | lifefs_agents::Failure::Unavailable
                     | lifefs_agents::Failure::Exited
                     | lifefs_agents::Failure::Timeout
+                    | lifefs_agents::Failure::TurnTimeout
                     | lifefs_agents::Failure::Truncated
                     | lifefs_agents::Failure::InvalidReply
                     | lifefs_agents::Failure::Rejected,
