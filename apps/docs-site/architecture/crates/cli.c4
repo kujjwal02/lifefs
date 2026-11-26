@@ -15,7 +15,7 @@ model {
   lifefs.cli -> lifefs.store 'jobs, retry, search, journey, tokens, media replay'
   lifefs.cli -> lifefs.device-token 'tokens issue --write-to writes an owner-only token file'
   lifefs.cli -> lifefs.settings 'creates the secrets key file, stores the Google client and API keys'
-  lifefs.cli -> lifefs.google-accounts 'sources sign-in stores the account like the app\'s sign-in; sources pull reads the accounts with Calendar on'
+  lifefs.cli -> lifefs.google-accounts 'sources sign-in stores the account like the app\'s sign-in; sources pull reads the accounts with Calendar on; secrets set google.client_id changes the client and revokes the dropped tokens'
   lifefs.cli -> lifefs.import-mc 'import mc'
   lifefs.cli -> lifefs.store-import-mc 'import mc into Postgres'
   lifefs.cli -> lifefs.projector 'note export writes the export file'

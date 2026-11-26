@@ -129,7 +129,7 @@ pub async fn put_oauth_client(
         .map_err(accounts_failure)?;
     Ok(Json(match change {
         ClientChange::SameClient => OAuthClientChangeView::SameClient,
-        ClientChange::NewClient { revoke } => {
+        ClientChange::NewClient { revoke, .. } => {
             // Every token is gone: a waiting sign-in on the old client and every cached Drive
             // access token stop too.
             app.sign_ins.stop();

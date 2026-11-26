@@ -19,7 +19,7 @@ model {
       }
       client = module 'OAuth client' {
         technology 'Rust'
-        description 'set_oauth_client stores the client id and secret. A new id drops every refresh token, and their grants with them; the client reads the sealed tokens first and revokes them at Google after the change.'
+        description 'set_oauth_client stores the client id and secret; set_oauth_client_id, for lifefs secrets set, the id alone. Both run one change: a new id drops every refresh token, and their grants with them. It reads the sealed tokens and the old client first, then revokes the tokens at Google after the change commits, with the old client, else the new one, and reports the dropped count and the worst outcome.'
         summary 'Client change with a revoke'
       }
       reconcile = module 'Start reconcile' {
