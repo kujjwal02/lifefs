@@ -1,27 +1,10 @@
 // The Add Google account row, and the stored OAuth client with a way to change it.
 import { Button } from "@lifefs/ui";
-import type { ServerInUse } from "../gen/bindings";
 import type { OAuthClient } from "../server/schema";
-import { allUses, type GoogleSignIn } from "./google-sign-in";
+import { allUses, type GoogleSignIn, isSignInFor } from "./google-sign-in";
+import { googleAccountsStatus } from "./row-status";
 import { SettingRow } from "./rows";
-import { useServerChoice } from "./server-choice-query";
 import { SignInProgress } from "./sign-in-progress";
-
-const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
-
-/**
- * Google sends the browser back to the server's own machine, so a server on another machine
- * cannot finish a sign-in started here.
- */
-function isServerOnThisMac(server: ServerInUse): boolean {
-  switch (server.kind) {
-    case "own":
-      return true;
-    case "remote":
-    case "environment":
-      return URL.canParse(server.base_url) && loopbackHosts.has(new URL(server.base_url).hostname);
-  }
-}
 
 export function AddAccountRow({
   hasAccounts,
@@ -30,24 +13,28 @@ export function AddAccountRow({
   readonly hasAccounts: boolean;
   readonly signIn: GoogleSignIn;
 }) {
-  const server = useServerChoice().data?.in_use;
-  const isElsewhere = server !== undefined && !isServerOnThisMac(server);
-  const isBusy = signIn.stage.stage === "starting" || signIn.stage.stage === "waiting";
+  const { canSignIn } = signIn;
+  const isElsewhere = canSignIn.kind === "server_elsewhere";
+  const isStarting = signIn.stage.stage === "starting" || signIn.stage.stage === "waiting";
+  // Another account's sign-in holds the one server waiter; say so rather than spin here.
+  const isOtherBusy = isStarting && !isSignInFor(signIn, { kind: "new" });
   return (
     <SettingRow
       title="Add Google account"
-      status={hasAccounts ? undefined : "not_set_up"}
+      status={googleAccountsStatus(hasAccounts)}
       subtitle={
         isElsewhere
-          ? "Your server runs on another machine. Google returns each sign-in to that machine, so add accounts from the Mac it runs on."
-          : "Google opens in your browser. lifefs asks for Calendar and Drive; untick what you do not want."
+          ? canSignIn.reason
+          : isOtherBusy
+            ? "Another sign-in is open. Finish or cancel it first."
+            : "Google opens in your browser. lifefs asks for Calendar and Drive; untick what you do not want."
       }
       control={
         <Button
           size="sm"
           variant={hasAccounts ? "secondary" : "primary"}
-          disabled={isElsewhere}
-          isPending={isBusy}
+          disabled={isElsewhere || isOtherBusy}
+          isPending={isStarting && !isOtherBusy}
           onClick={() => {
             signIn.begin({ target: { kind: "new" }, uses: allUses });
           }}

@@ -9,6 +9,12 @@ import { failureMessage } from "../server/api";
 import { useRefetchOnWindowFocus } from "../window-focus";
 import { type SetupChecklist, type SetupProgress, setupChecklist, setupProgress } from "./steps";
 
+/** Every query key of the Setup facts, so a write elsewhere rereads them without a copy. */
+export const setupKeys = {
+  facts: ["desktop", "setup-facts"],
+  serverFacts: ["desktop", "setup-server-facts"],
+} as const;
+
 /** A grant, a download or a sign-in elsewhere changes a step while the window is open. */
 const POLL_MS = 5000;
 /** A download reports its progress; a slower poll would make the bar jump. */
@@ -29,8 +35,8 @@ export function useRefreshSetupOnFocus(): void {
   const client = useQueryClient();
   useRefetchOnWindowFocus(
     useCallback(() => {
-      void client.invalidateQueries({ queryKey: ["desktop", "setup-facts"] });
-      void client.invalidateQueries({ queryKey: ["desktop", "setup-server-facts"] });
+      void client.invalidateQueries({ queryKey: setupKeys.facts });
+      void client.invalidateQueries({ queryKey: setupKeys.serverFacts });
     }, [client]),
   );
 }
@@ -38,14 +44,14 @@ export function useRefreshSetupOnFocus(): void {
 /** The checklist, read again on a poll. */
 export function useSetupChecklist(): ChecklistRead {
   const local = useQuery({
-    queryKey: ["desktop", "setup-facts"],
+    queryKey: setupKeys.facts,
     queryFn: () => commands.setupFacts(),
     enabled: isTauri(),
     refetchInterval: (query) =>
       query.state.data?.speech_model.state === "installing" ? INSTALLING_POLL_MS : POLL_MS,
   });
   const server = useQuery({
-    queryKey: ["desktop", "setup-server-facts"],
+    queryKey: setupKeys.serverFacts,
     queryFn: () => commands.setupServerFacts(),
     enabled: isTauri(),
     refetchInterval: POLL_MS,

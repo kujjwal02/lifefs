@@ -96,9 +96,9 @@ that maps each health type to it:
 |---|---|---|---|---|---|
 | Source connection | healthy, degraded (with a caption) | needs_auth | paused | | |
 | Google use | connection healthy or degraded | needs_sign_in, connection needs_auth | off, connection paused | | not_checked |
-| Google account | every use that is on is On | any use Needs you | every use off | | any use Working |
+| Google account | any use On, and none Needs you | any use Needs you | every use off | | no use On, and a use Working |
 | OAuth client | set | secret_missing | | not_set | |
-| Server choice | the choice in use | a saved choice that differs from the one in use | | | |
+| Server choice | this Mac, or a remote choice with both tokens stored | a remote choice whose token files are missing | | | |
 | AI runner | ready | signed_out, missing, failing | | | checking |
 | macOS permission | granted; unknown system audio | denied, when a feature that is on needs it | denied, for an optional one (Screen Recording, Accessibility) | not_determined; unknown, except system audio | |
 | Model set | installed | failed | | not_installed | installing |
@@ -106,12 +106,17 @@ that maps each health type to it:
 | API key | set | unreadable, or not set while the call language needs it | | not set otherwise | |
 | Drive copy | switch on with an account that keeps recordings | switch on or refused with no such account | switch off | | |
 | Chrome extension | connected | version_mismatch | stale | never_seen | |
-| Setup step | the status of the row it opens, from the same mapping | | | | |
+| Setup step | the status of the row it opens, from the same mapping; the Google step takes the best account's Calendar, so Setup and Accounts agree | | | | |
 
 A Needs you row says why in one sentence and carries its fix. A refusal the user can live with reads
 Off, so no badge or nav dot stays that cannot clear. A refused permission offers Open System
 Settings; an unasked one offers Grant, which may show the macOS prompt. A Google account that
-needs you offers Sign in again, with its email as the login hint. The
+needs you offers Sign in again, with its email as the login hint. When Google refused the OAuth
+client, signing in again sends the same client, so the row offers Change client and opens the
+client form. A waiting sign-in offers Cancel and Open Google again, and a sign-in the server no
+longer knows (replaced, or the server restarted) ends with Try again. A deep link to Google opens
+Accounts at the first account that needs you, or at Add account when none does. Saving a
+different client ID asks first, because it signs every account out. The
 AI row shows how to install Claude Code and sign in with `claude`. A pane that holds a Needs you row
 shows a dot in the nav.
 
@@ -513,13 +518,15 @@ by hand to remove every note.
 - Updates are off until a release endpoint is set. `tauri.updater-test.conf.json` points a
   build at a local endpoint for testing.
 - Debug builds do not install the native messaging manifest.
-- Settings reads the Drive connection and the kept recordings with the device token. The server
-  grants those routes to the main window and admin scopes only, so the rows show a refusal until
-  it grants the device scope too.
+- Settings reads the kept recordings with the device token. The server grants that route to the
+  main window and admin scopes only, so the row shows a refusal until it grants the device scope
+  too.
 - The Chrome extension needs the lifefs source folder and a terminal: it builds with
   `bun run build`. It stays that way until a packaged extension ships.
 - Google returns a sign-in to the server's own loopback address, so Add Google account works only
-  when the server runs on this Mac. With a remote server the button is off and says why.
+  when the server runs on this Mac. With a remote server, even one reached through a loopback
+  tunnel, every sign-in button is off and says why. Sign in on that machine with
+  `lifefs sources sign-in`.
 - A remote server needs a CLI step for each token. No pairing in the app issues them.
 - A new server choice takes effect at the next launch. Settings has no restart button.
 - A page reload or a crashed main window does not stop its Ask turn; only a close does. The close

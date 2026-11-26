@@ -22,12 +22,12 @@ model {
 
         row-status = module 'Row status' {
           technology 'TypeScript'
-          description 'The closed RowStatus set and the one mapping to it from each health type: Google use, Google account, OAuth client, server choice, AI runner, AI choice, API key, Drive copy, Chrome extension, macOS permission (Needs you only when a feature that is on needs it) and model set install. Setup steps take their status from the same functions. Each pane lists its rows\' statuses from it, and the nav dots read the same lists.'
+          description 'The closed RowStatus set and the one mapping to it from each health type: Google use, Google account, OAuth client, server choice, AI runner, AI choice, API key, Drive copy, Chrome extension, macOS permission (Needs you only when a feature that is on needs it) and model set install. Setup steps take their status from the same functions: the Google step is calendarSetupStatus, the best account\'s Calendar. Each pane lists its rows\' statuses from it, and the nav dots read the same lists.'
           summary 'One status vocabulary'
         }
         accounts-pane = module 'Accounts pane' {
           technology 'React'
-          description 'Any number of Google accounts in match order, each with its status, uses, last calendar read in IST and Sign in again when it needs you. The detail holds the Calendar and Drive playback switches, Move up and Move down, and Remove with a confirm that says what stays. Add Google account starts a server sign-in, opens Google through open_google_consent and polls it until signed in, refused or expired; every failure offers Try again. With no OAuth client set, a form takes the client ID and secret in place of Add; the secret is read from its input at send time and never held in React state.'
+          description 'Any number of Google accounts in match order, each with its status, uses, last calendar read in IST and Sign in again when it needs you (Change client when Google refused the client). The detail holds the Calendar and Drive playback switches, Move up and Move down, and Remove with a confirm that says what stays. Add Google account starts a server sign-in, opens Google through open_google_consent and polls it until signed in, refused, expired or unknown to the server (a 404); every failure offers Try again and a waiting sign-in offers Cancel. A deep link to Google lands on the first account that needs you, else on Add. With no OAuth client set, a form takes the client ID and secret in place of Add; the secret is read from its input at send time and never held in React state.'
           summary 'Google accounts, sign-in, OAuth client'
         }
         recording-pane = module 'Recording pane' {
@@ -228,7 +228,7 @@ model {
   lifefs.desktop.settings-window.storage-pane -> lifefs.server 'GET /media/purge-kept' { #runtime }
   lifefs.desktop.settings-window.storage-pane -> lifefs.server.google-routes 'GET /google/accounts, PUT /google/recordings-keeper' { #runtime }
   lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.shell 'server_choice' { #runtime }
-  lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'open_google_consent, open_google_cloud_credentials; server_choice, to offer Add only for a server on this Mac' { #runtime }
+  lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'open_google_consent, open_google_cloud_credentials; server_choice, to turn every sign-in button off for a server on another machine' { #runtime }
   lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
   lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
   lifefs.desktop.settings-window.notes-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }

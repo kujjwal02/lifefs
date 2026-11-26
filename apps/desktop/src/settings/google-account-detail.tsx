@@ -6,7 +6,7 @@ import { useOpenSettings } from "../open-settings";
 import { failureMessage } from "../server/api";
 import { useSetAccountUse, useSetMatchOrder } from "../server/google-queries";
 import type { GoogleAccount, GoogleUse, UseHealth } from "../server/schema";
-import { googleUseName, googleUseProblem } from "./google-account-words";
+import { googleUseFix, googleUseName, googleUseProblem } from "./google-account-words";
 import type { GoogleSignIn } from "./google-sign-in";
 import { googleUseStatus } from "./row-status";
 import { SettingError } from "./rows";
@@ -19,6 +19,18 @@ function googleUseHint(use: GoogleUse): string {
     case "drive_playback":
       return "Plays recordings this account holds in Drive.";
   }
+}
+
+/** Why a switch did not finish: the call failed, or it needs a sign-in this app cannot run here. */
+function useChangeProblem(
+  change: ReturnType<typeof useSetAccountUse>,
+  signIn: GoogleSignIn,
+): string | null {
+  if (change.isError) return failureMessage(change.error);
+  const needsSignIn = change.data?.outcome === "needs_sign_in";
+  return needsSignIn && signIn.canSignIn.kind === "server_elsewhere"
+    ? signIn.canSignIn.reason
+    : null;
 }
 
 function UseRow({
@@ -43,7 +55,7 @@ function UseRow({
             <StatusBadge status={googleUseStatus(health)} />
           </span>
         }
-        hint={problem === null ? googleUseHint(use) : `${problem} Sign in again to fix it.`}
+        hint={problem === null ? googleUseHint(use) : `${problem} ${googleUseFix(health)}`}
         checked={health.health !== "off"}
         isPending={change.isPending}
         onCheckedChange={(isOn) => {
@@ -52,7 +64,7 @@ function UseRow({
             {
               onSuccess: (reply) => {
                 // The grant lacks the use's scope: Google adds it to the same account.
-                if (reply.outcome === "needs_sign_in") {
+                if (reply.outcome === "needs_sign_in" && signIn.canSignIn.kind === "yes") {
                   signIn.begin({ target: { kind: "account", email }, uses: reply.uses });
                 }
               },
@@ -60,7 +72,7 @@ function UseRow({
           );
         }}
       />
-      <SettingError message={change.isError ? failureMessage(change.error) : null} />
+      <SettingError message={useChangeProblem(change, signIn)} />
     </div>
   );
 }
@@ -171,7 +183,7 @@ function RemoveAccount({
       <Button
         size="sm"
         variant="quiet"
-        className="-ml-2.5 self-start text-danger"
+        className="self-start text-danger"
         onClick={() => {
           setIsConfirming(true);
         }}

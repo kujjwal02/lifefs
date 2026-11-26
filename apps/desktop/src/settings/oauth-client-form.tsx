@@ -1,6 +1,6 @@
 // The Google OAuth client (decision 109): the owner pastes the id and secret of a Desktop app
 // client from their own Google Cloud project, once. No sign-in starts without it.
-import { Button, Field, Input } from "@lifefs/ui";
+import { Button, Confirm, Field, Input } from "@lifefs/ui";
 import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { type RefObject, type SyntheticEvent, useRef, useState } from "react";
@@ -116,32 +116,50 @@ function ClientFields({
   );
 }
 
+function ChangeClientConfirm({
+  open,
+  accountCount,
+  onOpenChange,
+  onConfirm,
+}: {
+  readonly open: boolean;
+  readonly accountCount: number;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onConfirm: () => void;
+}) {
+  const accounts = accountCount === 1 ? "1 account" : `${String(accountCount)} accounts`;
+  return (
+    <Confirm
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Use a different client?"
+      description={`This signs out ${accounts}. Each signs in again with the new client.`}
+      action="Change client"
+      tone="danger"
+      onConfirm={onConfirm}
+    />
+  );
+}
+
 /**
- * The id is checked here before it is sent, so a wrong paste fails at once. The secret lives in
- * its input only: it is read when the request goes out and cleared after, so no React state,
+ * The id is checked before it is sent, so a wrong paste fails at once. The secret lives in its
+ * input only: it is read when the request goes out and cleared after, so no React state,
  * mutation variable or query cache holds it.
  */
-export function OAuthClientForm({
-  client,
-  onSaved,
-}: {
-  readonly client: OAuthClient;
-  readonly onSaved?: () => void;
-}) {
+function useClientSubmit(
+  client: OAuthClient,
+  accountCount: number,
+  onSaved: (() => void) | undefined,
+) {
   const idInput = useRef<HTMLInputElement>(null);
   const secretInput = useRef<HTMLInputElement>(null);
   const [idProblem, setIdProblem] = useState<string | null>(null);
+  const [isConfirmingChange, setIsConfirmingChange] = useState(false);
   const save = useSetOauthClient(() => ({
     clientId: inputText(idInput.current),
     clientSecret: inputText(secretInput.current),
   }));
-  const submit = (event: SyntheticEvent) => {
-    event.preventDefault();
-    if (!inputText(idInput.current).endsWith(CLIENT_ID_SUFFIX)) {
-      setIdProblem(`The client ID ends in ${CLIENT_ID_SUFFIX}. Copy it from Google Cloud again.`);
-      return;
-    }
-    setIdProblem(null);
+  const send = () => {
     save.mutate(undefined, {
       onSuccess: () => {
         if (secretInput.current !== null) secretInput.current.value = "";
@@ -149,9 +167,47 @@ export function OAuthClientForm({
       },
     });
   };
+  const submit = (event: SyntheticEvent) => {
+    event.preventDefault();
+    const typedId = inputText(idInput.current);
+    if (!typedId.endsWith(CLIENT_ID_SUFFIX)) {
+      setIdProblem(`The client ID ends in ${CLIENT_ID_SUFFIX}. Copy it from Google Cloud again.`);
+      return;
+    }
+    setIdProblem(null);
+    // A different id drops every refresh token, which only a new sign-in brings back.
+    if (client.client === "set" && client.client_id !== typedId && accountCount > 0) {
+      setIsConfirmingChange(true);
+      return;
+    }
+    send();
+  };
+  return {
+    idInput,
+    secretInput,
+    idProblem,
+    isConfirmingChange,
+    setIsConfirmingChange,
+    save,
+    send,
+    submit,
+  };
+}
+
+export function OAuthClientForm({
+  client,
+  accountCount,
+  onSaved,
+}: {
+  readonly client: OAuthClient;
+  /** How many accounts a different client signs out. */
+  readonly accountCount: number;
+  readonly onSaved?: () => void;
+}) {
+  const form = useClientSubmit(client, accountCount, onSaved);
   return (
     <form
-      onSubmit={submit}
+      onSubmit={form.submit}
       aria-label="Google OAuth client"
       className="flex flex-col gap-3 px-3 py-2.5"
     >
@@ -159,20 +215,26 @@ export function OAuthClientForm({
       <GuideSteps />
       <ClientFields
         client={client}
-        idProblem={idProblem}
-        idInput={idInput}
-        secretInput={secretInput}
+        idProblem={form.idProblem}
+        idInput={form.idInput}
+        secretInput={form.secretInput}
       />
       <Button
         type="submit"
         size="sm"
         variant="primary"
         className="self-start"
-        isPending={save.isPending}
+        isPending={form.save.isPending}
       >
         Save client
       </Button>
-      <SettingError message={save.isError ? failureMessage(save.error) : null} />
+      <SettingError message={form.save.isError ? failureMessage(form.save.error) : null} />
+      <ChangeClientConfirm
+        open={form.isConfirmingChange}
+        accountCount={accountCount}
+        onOpenChange={form.setIsConfirmingChange}
+        onConfirm={form.send}
+      />
     </form>
   );
 }

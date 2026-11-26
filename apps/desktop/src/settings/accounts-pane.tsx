@@ -1,8 +1,9 @@
 // The Google accounts lifefs reads from (decision 109): any number, each with its own uses and
 // health. Adding one runs the server's sign-in in the browser; no step needs Terminal.
-import { Skeleton } from "@lifefs/ui";
+import { AsyncView, Skeleton } from "@lifefs/ui";
 import { useState } from "react";
 import { failureMessage } from "../server/api";
+import { filledState } from "../server/queries";
 import { useGoogleAccounts, useOauthClient, useRemoveAccount } from "../server/google-queries";
 import type { GoogleAccounts, OAuthClient } from "../server/schema";
 import { AddAccountRow, ClientRow } from "./add-google-account";
@@ -27,9 +28,14 @@ export function useAccountsStatuses(): RowStatus[] {
 function AccountList({
   listed,
   signIn,
+  anchoredEmail,
+  onChangeClient,
 }: {
   readonly listed: GoogleAccounts;
   readonly signIn: GoogleSignIn;
+  /** The account that carries the `google` anchor, or null when the Add row carries it. */
+  readonly anchoredEmail: string | null;
+  readonly onChangeClient: () => void;
 }) {
   const remove = useRemoveAccount();
   const emails = listed.accounts.map((account) => account.email);
@@ -38,18 +44,28 @@ function AccountList({
     keeper.keeper === "account" && keeper.email.toLowerCase() === email.toLowerCase();
   return (
     <>
-      {listed.accounts.map((account) => (
-        <GoogleAccountRow
-          key={account.email}
-          account={account}
-          emails={emails}
-          isKeeper={isKeeper(account.email)}
-          signIn={signIn}
-          onRemove={() => {
-            remove.mutate({ email: account.email, keptRecordings: isKeeper(account.email) });
-          }}
-        />
-      ))}
+      {listed.accounts.map((account) => {
+        const row = (
+          <GoogleAccountRow
+            key={account.email}
+            account={account}
+            emails={emails}
+            isKeeper={isKeeper(account.email)}
+            signIn={signIn}
+            onChangeClient={onChangeClient}
+            onRemove={() => {
+              remove.mutate({ email: account.email, keptRecordings: isKeeper(account.email) });
+            }}
+          />
+        );
+        return account.email === anchoredEmail ? (
+          <RowAnchor key={account.email} row="google">
+            {row}
+          </RowAnchor>
+        ) : (
+          row
+        );
+      })}
       {remove.isSuccess || remove.isError ? (
         <div className="px-3 py-2.5">
           {remove.isSuccess ? (
@@ -72,68 +88,109 @@ function AccountList({
 /** With no usable client, the form takes the Add row's place: no sign-in can start without it. */
 function AddOrClient({
   client,
-  hasAccounts,
+  accountCount,
   signIn,
+  isChangingClient,
+  onToggleClient,
+  onClientSaved,
 }: {
   readonly client: OAuthClient;
-  readonly hasAccounts: boolean;
+  readonly accountCount: number;
   readonly signIn: GoogleSignIn;
+  readonly isChangingClient: boolean;
+  readonly onToggleClient: () => void;
+  readonly onClientSaved: () => void;
 }) {
-  const [isChangingClient, setIsChangingClient] = useState(false);
   switch (client.client) {
     case "not_set":
     case "secret_missing":
-      return <OAuthClientForm client={client} />;
+      return <OAuthClientForm client={client} accountCount={accountCount} />;
     case "set":
       return (
         <div className="flex flex-col divide-y divide-line">
-          <AddAccountRow hasAccounts={hasAccounts} signIn={signIn} />
-          <ClientRow
-            client={client}
-            isChanging={isChangingClient}
-            onChange={() => {
-              setIsChangingClient(!isChangingClient);
-            }}
-          />
+          <AddAccountRow hasAccounts={accountCount > 0} signIn={signIn} />
+          <ClientRow client={client} isChanging={isChangingClient} onChange={onToggleClient} />
           {isChangingClient ? (
-            <OAuthClientForm
-              client={client}
-              onSaved={() => {
-                setIsChangingClient(false);
-              }}
-            />
+            <OAuthClientForm client={client} accountCount={accountCount} onSaved={onClientSaved} />
           ) : null}
         </div>
       );
   }
 }
 
+/**
+ * Deep links to Google land on the first account that needs the user. With none, and with a
+ * usable client, they land on the Add row.
+ */
+function anchoredAccountEmail(accounts: GoogleAccounts, client: OAuthClient): string | null {
+  if (client.client !== "set") return null;
+  return (
+    accounts.accounts.find((account) => googleAccountStatus(account) === "needs_you")?.email ?? null
+  );
+}
+
+function AccountsBody({
+  accounts,
+  client,
+}: {
+  readonly accounts: GoogleAccounts;
+  readonly client: OAuthClient;
+}) {
+  const signIn = useGoogleSignIn();
+  const [isChangingClient, setIsChangingClient] = useState(false);
+  const anchoredEmail = anchoredAccountEmail(accounts, client);
+  const addOrClient = (
+    <AddOrClient
+      client={client}
+      accountCount={accounts.accounts.length}
+      signIn={signIn}
+      isChangingClient={isChangingClient}
+      onToggleClient={() => {
+        setIsChangingClient(!isChangingClient);
+      }}
+      onClientSaved={() => {
+        setIsChangingClient(false);
+      }}
+    />
+  );
+  return (
+    <SettingList label="Google accounts">
+      <AccountList
+        listed={accounts}
+        signIn={signIn}
+        anchoredEmail={anchoredEmail}
+        onChangeClient={() => {
+          setIsChangingClient(true);
+        }}
+      />
+      {anchoredEmail === null ? <RowAnchor row="google">{addOrClient}</RowAnchor> : addOrClient}
+    </SettingList>
+  );
+}
+
 export function AccountsPane() {
   const accounts = useGoogleAccounts();
   const client = useOauthClient();
-  const signIn = useGoogleSignIn();
-  const failed = accounts.isError ? accounts.error : client.isError ? client.error : null;
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="Accounts">
         The Google accounts lifefs reads calendars and Drive recordings from.
       </PaneHeading>
-      {failed !== null ? (
-        <SettingError message={failureMessage(failed)} />
-      ) : accounts.data === undefined || client.data === undefined ? (
-        <Skeleton className="h-24 w-full rounded-md" />
-      ) : (
-        <SettingList label="Google accounts">
-          <AccountList listed={accounts.data} signIn={signIn} />
-          <RowAnchor row="google">
-            <AddOrClient
-              client={client.data}
-              hasAccounts={accounts.data.accounts.length > 0}
-              signIn={signIn}
-            />
-          </RowAnchor>
-        </SettingList>
-      )}
+      <AsyncView
+        state={filledState(accounts)}
+        loadingLabel="Loading Google accounts"
+        loading={<Skeleton className="h-24 w-full rounded-md" />}
+      >
+        {(listed) => (
+          <AsyncView
+            state={filledState(client)}
+            loadingLabel="Loading the Google OAuth client"
+            loading={<Skeleton className="h-24 w-full rounded-md" />}
+          >
+            {(stored) => <AccountsBody accounts={listed} client={stored} />}
+          </AsyncView>
+        )}
+      </AsyncView>
     </div>
   );
 }
