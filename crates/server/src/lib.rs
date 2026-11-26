@@ -30,6 +30,7 @@ pub mod postgres_jobs;
 mod postgres_meetings;
 pub mod postgres_store;
 pub mod reminder_port;
+mod route_groups;
 mod routes;
 pub mod serve;
 mod shutdown;
