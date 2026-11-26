@@ -34,11 +34,11 @@ export function extensionReadiness(extension: ExtensionStatus): StepReadiness {
     case "never_seen":
       return stepReadiness(status, "Adds Meet captions, chat and who spoke.", fix);
     case "stale":
-      return stepReadiness(
-        status,
-        `Not heard from since ${istStamp(extension.last_seen_at)}. It reconnects when Chrome opens.`,
-        { ...fix, label: "Check" },
-      );
+      // Chrome closed for a while: the extension reconnects when it opens, so no button helps.
+      return {
+        state: "idle",
+        reason: `Not heard from since ${istStamp(extension.last_seen_at)}. It reconnects when Chrome opens.`,
+      };
     case "version_mismatch":
       return stepReadiness(
         status,

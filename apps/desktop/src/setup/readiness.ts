@@ -20,6 +20,8 @@ export type StepReadiness =
       readonly reason: string;
       readonly fix: StepFix;
     }
+  /** Nothing to do and nothing wrong: it picks up again by itself. It reads Off, with no button. */
+  | { readonly state: "idle"; readonly reason: string }
   /** Installing or checking: the step finishes without the user. */
   | { readonly state: "working"; readonly reason: string }
   /** The facts behind the step could not be read. */
@@ -32,6 +34,8 @@ export function stepRowStatus(readiness: StepReadiness): RowStatus | undefined {
       return "on";
     case "open":
       return readiness.status;
+    case "idle":
+      return "off";
     case "working":
       return "working";
     case "unread":
