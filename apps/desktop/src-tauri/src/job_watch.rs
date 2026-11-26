@@ -40,7 +40,7 @@ fn alert(job: &FailedJob) -> NoteAlert {
     NoteAlert {
         title: "Job failed".to_owned(),
         body: format!(
-            "The {} step of job {} failed. Open the inspector to retry it.",
+            "The {} step of job {} failed. Choose Retry failed in the lifefs menu to retry it.",
             job.kind.as_str(),
             job.id
         ),
@@ -61,6 +61,7 @@ pub async fn announce_failed_jobs(
             return watch;
         }
     };
+    crate::job_retry::show_count(app, &failed);
     let (next, fresh) = watch.step(&failed);
     if app.state::<DesktopState>().notifies_note_ready() {
         for job in &fresh {

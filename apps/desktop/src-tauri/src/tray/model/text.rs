@@ -196,3 +196,17 @@ pub(super) fn huddle_key_unreadable(path: &str) -> String {
 pub(super) fn retry_uploads(rows: u32) -> String {
     format!("Retry {rows} rejected uploads")
 }
+
+pub(super) fn retry_failed(jobs: u32) -> String {
+    format!("Retry failed ({jobs})")
+}
+
+/// A call stopped on this Mac whose Stop the server has not recorded yet.
+pub(super) fn stop_owed(title: &str) -> String {
+    format!("Stopped: {title} · the server gets the Stop when it answers")
+}
+
+/// A call stopped on this Mac whose Stop the server would not record.
+pub(super) fn stop_refused(title: &str) -> String {
+    format!("Stopped: {title} · the server did not record the Stop")
+}

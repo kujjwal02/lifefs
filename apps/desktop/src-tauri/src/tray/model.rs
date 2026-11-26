@@ -8,7 +8,7 @@ mod pause_label;
 mod text;
 mod upload_rows;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use lifefs_core::SourceKind;
 use lifefs_permissions::PermissionState;
@@ -20,6 +20,7 @@ use crate::server_replies::ConnectionName;
 use crate::uploads::UploadsStatus;
 use crate::windows::{SettingsPlace, SettingsRow};
 
+use self::call_rows::StoppedCall;
 pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
 pub use self::own_server::OwnServerShown;
@@ -52,12 +53,18 @@ pub enum UpdateOffer {
 pub struct TrayState {
     /// Written only through `show_calls`, so a stopped call stays hidden.
     pub(in crate::tray) call: Feed<CallNow>,
+    /// The calls of the last read the server answered, so Stop stays in the menu while the
+    /// server is down or slow: the Mac stops without it.
+    last_live: CallNow,
     pub notes: Feed<Vec<NoteRow>>,
     pub sources: Feed<Vec<(SourceKind, ConnectionName)>>,
     pub uploads: Feed<UploadsStatus>,
-    /// Calls ended from this menu. A poll that read the live calls before a stop can land after
-    /// it, and an ended call never goes live again, so their rows stay hidden for the app's life.
-    stopped_here: BTreeSet<String>,
+    /// Calls stopped from this menu, by call id. A poll that read the live calls before a stop can
+    /// land after it, and the server may not know of the stop yet, so their rows stay hidden for
+    /// the app's life.
+    stopped_here: BTreeMap<String, StoppedCall>,
+    /// Jobs in `failed` at the last read, for Retry failed.
+    failed_jobs: u32,
     pub paused_here: BTreeSet<SourceKind>,
     pub pause: PauseLabel,
     /// This Mac's Screen Recording answer. A refusal records calls without video and says so
@@ -72,34 +79,18 @@ impl Default for TrayState {
     fn default() -> Self {
         Self {
             call: Feed::Loading,
+            last_live: CallNow::Idle,
             notes: Feed::Loading,
             sources: Feed::Loading,
             uploads: Feed::Loading,
-            stopped_here: BTreeSet::new(),
+            stopped_here: BTreeMap::new(),
+            failed_jobs: 0,
             paused_here: BTreeSet::new(),
             pause: PauseLabel::PauseAll,
             screen_recording: PermissionState::Unknown,
             update: UpdateOffer::NoneReady,
             own_server: OwnServerShown::NotRun,
         }
-    }
-}
-
-impl TrayState {
-    /// Shows a read of the live calls, without the calls this menu stopped.
-    pub fn show_calls(&mut self, read: Feed<CallNow>) {
-        self.call = match read {
-            Feed::Read(call) => Feed::Read(call.without(&self.stopped_here)),
-            Feed::Loading => Feed::Loading,
-            Feed::Failed(failure) => Feed::Failed(failure),
-        };
-    }
-
-    /// Hides `call_id`'s rows now, before the server is read again.
-    pub fn mark_stopped(&mut self, call_id: String) {
-        self.stopped_here.insert(call_id);
-        let shown = std::mem::replace(&mut self.call, Feed::Loading);
-        self.show_calls(shown);
     }
 }
 
@@ -112,9 +103,13 @@ pub enum SwitchTo {
 /// What a click on a menu row does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayAction {
-    StopCall(StopTarget),
+    StopCall {
+        target: StopTarget,
+        title: Option<String>,
+    },
     Reconnect,
     RetryUploads,
+    RetryFailedJobs,
     OpenMain,
     OpenMeeting(MeetingId),
     OpenNotesFolder,
@@ -137,9 +132,10 @@ impl TrayAction {
     #[must_use]
     pub fn menu_id(&self) -> String {
         match self {
-            Self::StopCall(target) => format!("stop:{}", target.call_id),
+            Self::StopCall { target, .. } => format!("stop:{}", target.call_id),
             Self::Reconnect => "reconnect".to_owned(),
             Self::RetryUploads => "retry-uploads".to_owned(),
+            Self::RetryFailedJobs => "retry-failed-jobs".to_owned(),
             Self::OpenMain => "main".to_owned(),
             Self::OpenMeeting(meeting_id) => format!("meeting:{}", meeting_id.as_str()),
             Self::OpenNotesFolder => "notes-folder".to_owned(),
@@ -195,12 +191,14 @@ fn action(text: &str, action: TrayAction, accelerator: Option<&'static str>) -> 
 #[must_use]
 pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     let mut entries = call_rows::status_entries(&state.call, state.own_server);
+    entries.extend(call_rows::stopped_entries(state));
     entries.extend(call_rows::call_entries(state));
     entries.extend(screen_recording_entry(state.screen_recording));
     entries.push(MenuEntry::Separator);
-    let upload_entries = upload_rows::upload_entries(&state.uploads);
-    if !upload_entries.is_empty() {
-        entries.extend(upload_entries);
+    let mut attention_entries = upload_rows::upload_entries(&state.uploads);
+    attention_entries.extend(upload_rows::retry_failed_entry(state.failed_jobs));
+    if !attention_entries.is_empty() {
+        entries.extend(attention_entries);
         entries.push(MenuEntry::Separator);
     }
     entries.extend([
