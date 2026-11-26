@@ -144,6 +144,7 @@ function onPageMessage(message: PageMessage): void {
         kind: "hook_state",
         channelsOpenedAtMs: message.caption_channels_opened_at,
       });
+      tracker.noteMeetingConnection(message.meeting_connection, Date.now());
       return;
     case "reading":
       tracker.onReading("channel", message.reading);

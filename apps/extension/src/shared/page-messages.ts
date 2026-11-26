@@ -106,11 +106,20 @@ const pageTelemetrySchema = z.object({
 });
 export type PageTelemetry = z.infer<typeof pageTelemetrySchema>;
 
+/**
+ * The peer connection that carries the meeting, as the hook sees it. "closed" is Meet's own
+ * `close()`: Meet left the call. "failed" is a lost network, which Meet may still recover from.
+ */
+const meetingConnectionSchema = z.enum(["none", "live", "closed", "failed"]);
+export type MeetingConnection = z.infer<typeof meetingConnectionSchema>;
+
 export const pageMessageSchema = z.discriminatedUnion("t", [
   z.object({
     t: z.literal("hook_state"),
     installed: z.boolean(),
     caption_channels_opened_at: z.number().nullable(),
+    // A hook from before an extension update stays in the page and sends no such field.
+    meeting_connection: meetingConnectionSchema.default("none"),
   }),
   z.object({ t: z.literal("reading"), reading: readingSchema }),
   z.object({ t: z.literal("notice"), notice: noticeSchema }),

@@ -1,7 +1,17 @@
 // How a tab's call ends (decision 55). One pure step over the page's facts. No time window
 // guesses their order: `left` and `kicked` rest on a fact the person or Meet gave, and a vanish
-// with neither is a drop the same session may come back from.
+// with neither is a drop the same session may come back from. A vanish after Meet closed the
+// meeting's connection itself (the host ended the meeting, or Meet left a call nobody else was
+// in) is a drop Meet is not coming back from, so it ends after a short grace.
 import { RESUME_WINDOW_MS } from "../shared/names";
+import type { MeetingConnection } from "../shared/page-messages";
+
+/**
+ * How long the controls stay gone, after Meet closed the meeting's connection, before the call
+ * ends. A slow render of a call that goes on is shorter.
+ * From meeting-capture `extension/content/main.js:21,626` (`LEAVE_GRACE_MS`) at 9ea7e3a.
+ */
+const CLOSED_CALL_GRACE_MS = 3000;
 
 /**
  * Whether the call controls show. They vanish for a reconnect overlay or a slow render too, so a
@@ -39,6 +49,17 @@ export interface CallExit {
    */
   readonly dialogsAtLeave: ReadonlySet<Element>;
   readonly removal: Removal;
+  /**
+   * The meeting's connection as the page hook last read it. "closed" is Meet's own close, which
+   * a lost network ("failed") and a reconnect overlay never cause.
+   */
+  readonly connection: MeetingConnection;
+  /**
+   * When the page first read `connection` in its present state. A close read after the vanish
+   * starts the grace then: during a reconnect Meet may close the old connection well after its
+   * overlay hid the controls, and the new connection reads "live" within the grace.
+   */
+  readonly connectionSinceMs: number;
 }
 
 export type ExitFact =
@@ -46,6 +67,11 @@ export type ExitFact =
   | { readonly kind: "controls_missing"; readonly nowMs: number }
   | { readonly kind: "click"; readonly click: Click }
   | { readonly kind: "self_removed" }
+  | {
+      readonly kind: "meeting_connection";
+      readonly connection: MeetingConnection;
+      readonly nowMs: number;
+    }
   | { readonly kind: "unloading"; readonly nowMs: number };
 
 export type ExitDecision =
@@ -68,6 +94,8 @@ export const inCall: CallExit = {
   leave: "none",
   dialogsAtLeave: NO_DIALOGS,
   removal: "none",
+  connection: "none",
+  connectionSinceMs: 0,
 };
 
 const stay: ExitDecision = { kind: "stay" };
@@ -81,8 +109,35 @@ function endOfVanish(exit: CallExit, atMs: number, nowMs: number): ExitDecision 
     case "dialog_closed":
       return { kind: "end", reason: "left", atMs };
     case "none":
-      // A drop. After the window the worker gives a reloaded page, it is not coming back.
-      return nowMs - atMs >= RESUME_WINDOW_MS ? { kind: "end", reason: "page_unload", atMs } : stay;
+      return nowMs - Math.max(atMs, waitFromMs(exit)) >= dropWaitMs(exit.connection)
+        ? { kind: "end", reason: "page_unload", atMs }
+        : stay;
+  }
+}
+
+/** When a vanish's wait may start, besides the vanish itself: a close counts from its read. */
+function waitFromMs(exit: CallExit): number {
+  switch (exit.connection) {
+    case "closed":
+      return exit.connectionSinceMs;
+    case "none":
+    case "live":
+    case "failed":
+      return 0;
+  }
+}
+
+/** How long a vanish with no Leave press and no removal waits before it ends the call. */
+function dropWaitMs(connection: MeetingConnection): number {
+  switch (connection) {
+    case "closed":
+      return CLOSED_CALL_GRACE_MS;
+    // A drop Meet may recover from. After the window the worker gives a reloaded page, it is
+    // not coming back.
+    case "none":
+    case "live":
+    case "failed":
+      return RESUME_WINDOW_MS;
   }
 }
 
@@ -133,6 +188,17 @@ export function stepExit(
       const decision: ExitDecision =
         exit.controls.kind === "vanished"
           ? { kind: "end", reason: "kicked", atMs: exit.controls.atMs }
+          : stay;
+      return { exit: next, decision };
+    }
+    case "meeting_connection": {
+      const connectionSinceMs =
+        fact.connection === exit.connection ? exit.connectionSinceMs : fact.nowMs;
+      const next: CallExit = { ...exit, connection: fact.connection, connectionSinceMs };
+      // The controls went first and Meet's close was read after: the grace counts from the read.
+      const decision =
+        exit.controls.kind === "vanished"
+          ? endOfVanish(next, exit.controls.atMs, fact.nowMs)
           : stay;
       return { exit: next, decision };
     }

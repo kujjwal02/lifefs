@@ -80,7 +80,12 @@ The tab knows that dialog by when it opened: one shown at the press, such as a s
 not count, since Meet names the end-call dialog only in the UI language. A press whose dialog then
 closes while the controls still show for two checks in a row (a Cancel or Escape) is cleared too.
 Controls that vanish with no recent click (a lost-connection page, a meeting Meet ended) end it
-`page_unload`, a drop that rejoins (decision 55). A removed participant ends it `kicked`. The worker
+`page_unload`, a drop that rejoins (decision 55). That end waits 5 min for the controls to return,
+except when Meet itself closed the meeting's peer connection (the host ended the meeting, or Meet
+left a call nobody else was in): then it comes 3 s after the controls went. The page hook reads
+the connection's state once a second, since a `close()` fires no event. A lost network leaves the
+connection `failed`, not `closed`, and keeps the 5 min. A removed participant ends it `kicked`.
+The worker
 ends a call `tab_closed` when the person closes a tab that still showed it. Chrome documents no
 order between the tab's port closing and `tabs.onRemoved`, so a removal within 2 s of the port
 closing counts as the same close. A removal of a tab whose page went away longer ago (a crash, a

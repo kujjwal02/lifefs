@@ -3,7 +3,7 @@
 // stopped it sends no content (caption, chat, roster) but keeps its heartbeat, so the server keeps
 // the call open. A refused call sends nothing but its end, which the worker needs to close it.
 import { captionLine, chatLine, health, heartbeat } from "../shared/call-events";
-import type { Reading } from "../shared/page-messages";
+import type { MeetingConnection, Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
 import { type Capture, isRefused } from "../shared/tab-messages";
 import {
@@ -93,6 +93,11 @@ export class CallTracker {
   /** Meet removed this person. A notice outside a call must not mark the next one. */
   noteSelfRemoved(): void {
     this.#followExit({ kind: "self_removed" });
+  }
+
+  /** What the page hook reads of the peer connection that carries the meeting. */
+  noteMeetingConnection(connection: MeetingConnection, nowMs: number): void {
+    this.#followExit({ kind: "meeting_connection", connection, nowMs });
   }
 
   noteClick(target: EventTarget | null): void {
