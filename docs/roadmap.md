@@ -221,7 +221,7 @@ Not ported: the Wispr Flow provider (mc F17, against Wispr's terms) and mrec's p
 |---|---|---|---|
 | 6 | Messages and mail | Slack messages (Web API, user token), Gmail (history id), Outlook and Teams chat (Graph delta) | A week of mail and Slack ingests in under 10 min; a second run fetches only new items |
 | 7 | Context layer | People, organisations, projects and threads across sources. Hybrid search (Postgres FTS + pgvector). Daily digest | "Everything about project X this week" returns meetings, mail and Slack in one view |
-| 8 | Agent runners | codex and pi runners beside claude-code, plus an API runner | Each runner passes the same extraction run |
+| 8 | Agent runners | codex and pi runners beside claude-code, plus an API runner. The API runner brings back the `anthropic` and `openai-compatible` choices on `PATCH /settings`, the `llm_api_key` route and `lifefs secrets set llm_api_key` | Each runner passes the same extraction run |
 | 9 | Remote server | Linux VPS: TLS, backups, device enrolment and revocation | Desktop on two Macs reads the same data; a revoked device gets 401 |
 | 10 | iOS | Voice notes, share sheet capture, search, meeting notes | A voice note on the phone shows on the Mac within 1 min |
 | 11 | Windows | WASAPI capture, Windows tray | Phase 3 checks pass on a PC |
