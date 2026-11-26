@@ -60,9 +60,36 @@ function copyProblem(listed: GoogleAccounts, refusedEmail: string | null): strin
     : null;
 }
 
+/** Why the copy needs the user, if known, and the way to Accounts that fixes it. */
+function AccountsFix({ problem }: { readonly problem: string | null }) {
+  const openSettings = useOpenSettings();
+  return (
+    <>
+      <div className="flex items-center justify-between gap-4">
+        {problem === null ? (
+          <span />
+        ) : (
+          <p role="alert" className="text-caption text-pretty text-muted">
+            {problem}
+          </p>
+        )}
+        <Button
+          size="sm"
+          variant="primary"
+          onClick={() => {
+            openSettings.openRow("google");
+          }}
+        >
+          Open Accounts
+        </Button>
+      </div>
+      <SettingError message={openSettings.errorMessage} />
+    </>
+  );
+}
+
 function CopySelect({ listed }: { readonly listed: GoogleAccounts }) {
   const change = useSetDriveCopy();
-  const openSettings = useOpenSettings();
   const options = copyOptions(listed);
   const refusedEmail = change.data?.outcome === "needs_sign_in" ? change.data.email : null;
   const problem = copyProblem(listed, refusedEmail);
@@ -94,28 +121,8 @@ function CopySelect({ listed }: { readonly listed: GoogleAccounts }) {
       }
       detail={
         <>
-          {problem === null && hasDriveAccount ? null : (
-            <div className="flex items-center justify-between gap-4">
-              {problem === null ? (
-                <span />
-              ) : (
-                <p role="alert" className="text-caption text-pretty text-muted">
-                  {problem}
-                </p>
-              )}
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  openSettings.openRow("google");
-                }}
-              >
-                Open Accounts
-              </Button>
-            </div>
-          )}
+          {problem === null && hasDriveAccount ? null : <AccountsFix problem={problem} />}
           <SettingError message={change.isError ? failureMessage(change.error) : null} />
-          <SettingError message={openSettings.errorMessage} />
         </>
       }
     />
