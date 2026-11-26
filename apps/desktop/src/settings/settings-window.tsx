@@ -1,6 +1,7 @@
 import { cn } from "@lifefs/ui";
 import {
   IconAdjustmentsHorizontal,
+  IconAlertTriangle,
   IconChecklist,
   IconDatabase,
   IconMicrophone,
@@ -11,11 +12,12 @@ import {
 import { isTauri } from "@tauri-apps/api/core";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { events, type SettingsPane, type SettingsRow } from "../gen/bindings";
-import { useSetupChecklist } from "../setup/query";
+import { useRefreshSetupOnFocus, useSetupChecklist } from "../setup/query";
 import { AccountsPane } from "./accounts-pane";
 import { AdvancedPane } from "./advanced-pane";
 import { GeneralPane } from "./general-pane";
 import { NotesPane } from "./notes-pane";
+import { useRefreshPermissionsOnFocus } from "./permissions-query";
 import { usePanesNeedingYou } from "./panes-needing-you";
 import { RecordingPane } from "./recording-pane";
 import { RequestedRowProvider, type RowRequest } from "./row-anchor";
@@ -46,8 +48,8 @@ const otherEntries: readonly NavEntry[] = [
 ];
 
 /**
- * The nav, in order; ⌘1 to ⌘7 follow it. Setup leads until every required step is done, then
- * moves to the bottom. The order is derived on each read, so a revoked grant brings Setup back up.
+ * The nav, in order. Setup leads until every required step is done, then moves to the bottom.
+ * The order is derived on each read, so a revoked grant brings Setup back up.
  */
 function useNavEntries(): readonly NavEntry[] {
   const setup = useSetupChecklist();
@@ -58,6 +60,12 @@ function useNavEntries(): readonly NavEntry[] {
   );
 }
 
+/** ⌘1 to ⌘7 pick these panes. The order is fixed, so a shortcut never moves with the nav. */
+const shortcutPanes: readonly SettingsPane[] = [
+  setupEntry.pane,
+  ...otherEntries.map((entry) => entry.pane),
+];
+
 interface ShownPlace {
   readonly pane: SettingsPane;
   readonly requested: RowRequest | null;
@@ -67,7 +75,6 @@ interface ShownPlace {
 function usePlace(
   initialPane: SettingsPane,
   initialRow: SettingsRow | null,
-  entries: readonly NavEntry[],
 ): [ShownPlace, (pane: SettingsPane) => void] {
   const [place, setPlace] = useState<ShownPlace>({
     pane: initialPane,
@@ -94,14 +101,14 @@ function usePlace(
   useEffect(() => {
     // ⌘1 to ⌘7 pick a pane, as in macOS's own Settings windows.
     const onKey = (event: KeyboardEvent) => {
-      const picked = event.metaKey ? entries[Number(event.key) - 1] : undefined;
-      if (picked !== undefined) setPlace({ pane: picked.pane, requested: null });
+      const picked = event.metaKey ? shortcutPanes[Number(event.key) - 1] : undefined;
+      if (picked !== undefined) setPlace({ pane: picked, requested: null });
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [entries]);
+  }, []);
   return [place, showPane];
 }
 
@@ -124,11 +131,11 @@ function PaneView({ pane }: { readonly pane: SettingsPane }) {
   }
 }
 
-/** A dot after the title of a pane that holds a row needing the user. Its text names it for VoiceOver. */
-function NeedsYouDot() {
+/** A warning glyph after the title of a pane that holds a row needing the user. The shape, not only the colour, says so; its text names it for VoiceOver. */
+function NeedsYouMark() {
   return (
     <span className="ml-auto flex items-center">
-      <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+      <IconAlertTriangle aria-hidden size={14} className="text-warning" />
       <span className="sr-only">, needs you</span>
     </span>
   );
@@ -142,8 +149,10 @@ export function SettingsWindow({
   readonly initialPane: SettingsPane;
   readonly initialRow: SettingsRow | null;
 }) {
+  useRefreshSetupOnFocus();
+  useRefreshPermissionsOnFocus();
   const entries = useNavEntries();
-  const [place, showPane] = usePlace(initialPane, initialRow, entries);
+  const [place, showPane] = usePlace(initialPane, initialRow);
   const needingYou = usePanesNeedingYou();
   return (
     <div className="grid h-dvh grid-cols-[180px_minmax(0,1fr)] overflow-hidden bg-ground text-body text-ink">
@@ -167,7 +176,7 @@ export function SettingsWindow({
           >
             {entry.icon}
             {entry.title}
-            {needingYou.has(entry.pane) ? <NeedsYouDot /> : null}
+            {needingYou.has(entry.pane) ? <NeedsYouMark /> : null}
           </button>
         ))}
       </nav>

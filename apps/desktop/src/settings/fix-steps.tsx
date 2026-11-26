@@ -7,6 +7,11 @@ import type { ReactNode } from "react";
 import { failureMessage } from "../server/api";
 import { SettingError } from "./rows";
 
+/** `text` as one single-quoted shell word. */
+export function shellWord(text: string): string {
+  return `'${text.replaceAll("'", `'\\''`)}'`;
+}
+
 /** One step: what it does, and the command to run in Terminal when it has one. */
 export interface FixStep {
   readonly text: ReactNode;

@@ -7,7 +7,7 @@ import { commands, type ExtensionInstallRoute, type ExtensionStatus } from "../g
 import { failureMessage } from "../server/api";
 import { extensionReadiness } from "../setup/extension-readiness";
 import { stepRowStatus } from "../setup/readiness";
-import { type FixStep, FixSteps } from "./fix-steps";
+import { type FixStep, FixSteps, shellWord } from "./fix-steps";
 import type { RowStatus } from "./row-status";
 import { SettingError, SettingRow } from "./rows";
 
@@ -62,7 +62,7 @@ function installSteps(route: ExtensionInstallRoute): readonly FixStep[] {
       return [
         {
           text: "Build the extension once. Run this in Terminal.",
-          command: `cd '${route.source_folder.replaceAll("'", "'\\''")}' && bun run build`,
+          command: `cd ${shellWord(route.source_folder)} && bun run build`,
         },
         loadUnpacked,
       ];
