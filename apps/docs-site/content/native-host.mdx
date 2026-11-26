@@ -17,7 +17,7 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 7. The host and the extension must match. The export example writes it into
+`PROTOCOL_VERSION` is 8. The host and the extension must match. The export example writes it into
 the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 7 adds the
 `unjudged` reason, so the popup no longer says Meet was paused for a call whose start the host never
 saw. Version 6 judges a session once, at its `call_started` (decision 72), and `rejected` names its

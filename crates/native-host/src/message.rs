@@ -15,8 +15,9 @@ use crate::video::{VideoFragmentFrame, VideoStateFrame};
 /// text. Version 6 (decision 72): the host judges a session once, at its `call_started`, and
 /// refuses every event of a declined session with `declined`; `call_status` and `titled` are
 /// gone. Version 7: a session whose `call_started` never reached the host is refused with
-/// `unjudged`, not `declined`.
-pub const PROTOCOL_VERSION: u32 = 7;
+/// `unjudged`, not `declined`. Version 8: the host sends `settings` and fills `welcome`'s
+/// `settings` and `folder_version`, and logs the tab's `telemetry` frames.
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]
