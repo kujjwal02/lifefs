@@ -1,0 +1,119 @@
+# Detectors
+
+`crates/detectors` (package `lifefs-detectors`) holds the rules that decide whether a call
+records. The rules read parsed [telemetry](/telemetry) lines and nothing else. A live owner and a
+replay of saved lines therefore name the same problems at the same times. No process runs the
+crate yet.
+
+<ArchitectureView viewId="detectors" />
+
+## One entry
+
+`Host::feed(lines, now)` takes the lines logged since the last call and the current time. It
+returns a `HostOutput`:
+
+| Field | Contents |
+|---|---|
+| `edges` | Each change of a detector's problem: raised, changed or cleared, with the line that caused it |
+| `notices` | What to tell the user, each once |
+| `refused_lines` | Detector lines with a field the rules cannot read, each with its time and trace id. They changed nothing |
+
+`Host::snapshot(call)` gives a call's caption state, its open capture problems and its history.
+`verdict(history, call_end)` names the layer that failed the call. `LineQueue` holds encoded
+lines between two feeds and caps at 2,048 lines. `problem_lines` logs `call.problem`,
+`call.recovered` and `call.problem_noticed`.
+
+The host has no clock of its own. `now` moves it, and a line older than the clock counts at the
+clock, for every detector. The host sorts a feed by line time first, so lines merged from two logs
+give the same edges in any merge order. Lines of one time keep their given order. Between two lines
+the host fires each rule's deadline at the deadline's own time, so a late feed reports the same
+times as a prompt one.
+
+## Signals
+
+The host identifies a line by its `event.name` and groups lines into calls by trace id. It reads
+each line once into a closed signal type. A code outside a field's options, a field of the wrong
+type or a missing required field refuses the line, and the error names the line, the field and
+the valid options. The stem, the permission service and state, and the device change cause are
+read as the closed types their owner crates define, so a renamed code refuses the line instead of
+passing silently.
+
+Every detector line of a call logs `call.id` as the keyed-hash log id. A line that logs the ULID
+the desktop makes at detection opens a second slot for the same call.
+
+The capture supervisor logs two lines for a long audio outage. `capture.audio.down` carries
+`audio.outage_since`, and the audio helper problem starts there. `capture.audio.back` carries
+`audio.outage_end` (`recorded`, `paused` or `stopped`) and clears the problem. A stop or end
+of the call clears it too. The host adds no proving: for `recorded`, the supervisor proved 60 s
+of recording before it logged the line. The video track keeps its `restarting` and `failed`
+states, and a failed track stays down until the video records for 60 s.
+
+Some lines have no emitter in lifefs yet: the call's start, resume, end and stop, caption
+counts, Meet page health, huddle health, the extension connection, host sleep spans and stem
+levels. Their rules stay quiet until a module logs them.
+
+## Detectors
+
+| Detector | Problems |
+|---|---|
+| Meet captions | `extension_disconnected`, `meet_page_away`, `captions_off`, `meet_captions_unavailable`, `caption_parse_failures`, `captions_silent` |
+| Huddle captions | `huddle_captions_unreadable`, `captions_off`, `captions_silent`, `no_captions` |
+| Mic | `mic_permission_refused`, `mic_lost`, `mic_digital_silence` |
+| Remote audio | `audio_capture_permission_refused`, `remote_lost`, `remote_digital_silence` |
+| Audio helper | `audio_helper_down`, `audio_not_resumed` |
+| Video | `screen_recording_refused`, `video_helper_down`, `video_stream_lost` |
+
+A call runs the caption detector of its platform and all four capture detectors. A detector shows
+one problem at a time, in a fixed order: permission, then stream or process, then samples.
+
+The call's captions are counted by the call, not by its caption detector. Captions that arrive
+before any line names the platform still count.
+
+## Call lifecycle
+
+`CallPhase::step(phase, moment, at)` is pure. It returns the next phase and the effects the call
+runs, or a refusal that names the phase and the moment.
+
+| From | Moment | To | Effects |
+|---|---|---|---|
+| `Open` | `call.started`, `call.resumed`, `call.recording_stopped`, `call.recording_resumed` | `Open` | |
+| `Open` | `call.ended` | `Ended` | close every problem, tell of a call with no transcript |
+| `Ended` | `call.resumed` | `Open` | forget which problems the user heard of |
+| `Ended` | `call.ended`, `call.recording_stopped`, `call.recording_resumed` | `Ended` | |
+| `Ended` | `call.started` | refused | |
+
+The call logs a refusal with `call.id` and the `lifecycle.*` fields, and the phase stays as it is.
+The smaller states, such as the helper run, tap, mic stream, video stream, stem samples and caption
+flow, each have one event type and one pure `step`.
+
+## Problem lifecycle
+
+Each detector of a call has one `ProblemWatch`. `step` is pure.
+
+| From | Event | To | Edge |
+|---|---|---|---|
+| `Clear` | detector shows `p` | `Open(p)`, notice pending | raised |
+| `Open(p)` | detector shows `q` | `Open(q)`, start kept, notice pending | changed |
+| `Open(p)` | detector shows nothing | `Clear` | cleared |
+| `Open`, notice pending | the problem lasted 30 s | `Open`, notice sent | |
+| any | the call ended | `Clear` | |
+
+## Time and sleep
+
+A problem that lasts 30 s gets a notice. Time the Mac slept does not count toward any limit: the
+host learns each sleep span from a `host.suspended` line and leaves it out. The host keeps the
+last 256 spans.
+
+## Known limits
+
+| Limit | Past it |
+|---|---|
+| 64 problem spans per call | A new span replaces the shortest closed span. At most five spans can be open, so a closed span is always available |
+| 256 sleep spans | The oldest span leaves, so a limit that counted it passes sooner. Spans that overlap or touch merge into one |
+| 256 forgotten calls | The oldest leaves the list, and a late line for it opens a slot again |
+| 2,048 queued lines | `LineQueue` drops the new line and counts it |
+| A line older than the clock | It counts at the clock |
+| `permission.state` of `unknown` | It reads as not refused, as `not_determined` and `granted` do. Only `denied` and `restricted` read as refused |
+| A `call.ended` or a stop for an unknown call | It opens a slot for that call |
+
+`HuddleHealth` and `SILENCE_DBFS` come from their owner crates. Both dependencies build on Linux.

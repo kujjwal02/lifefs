@@ -152,7 +152,9 @@ impl HuddleLine {
 }
 
 /// How well the watcher could read a huddle, worst last.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, strum::VariantArray,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum HuddleHealth {
     /// Caption rows and tiles found by a layout profile tested on this Slack version.

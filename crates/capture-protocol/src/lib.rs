@@ -219,7 +219,7 @@ pub enum AudioErrorKind {
 }
 
 /// Why a stream moved to another device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::VariantArray)]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceChangeCause {
     /// The mic rule picks another input after a device change.

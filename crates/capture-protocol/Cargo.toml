@@ -12,6 +12,7 @@ serde_json.workspace = true
 lifefs-core = { path = "../core" }
 stem-timing.workspace = true
 stem-writer.workspace = true
+strum.workspace = true
 video-capture.workspace = true
 tracing.workspace = true
 
