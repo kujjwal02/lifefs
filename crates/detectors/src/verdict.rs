@@ -2,7 +2,7 @@
 
 use jiff::{SignedDuration, Timestamp};
 
-use crate::host::{ProblemSpan, span_end};
+use crate::host::ProblemSpan;
 use crate::problem::{Layer, Problem};
 
 /// A problem's share of a call, beside the verdict's root.
@@ -19,8 +19,9 @@ pub struct Verdict {
     pub layer: Layer,
     pub problem: Problem,
     pub raised_at: Timestamp,
-    /// The root problem's own time.
+    /// The root problem's time, summed over its spans.
     pub duration: SignedDuration,
+    /// Whether the user was told of any problem of the verdict's episode.
     pub is_noticed: bool,
     /// Every other problem of the call, with its summed time, longest first.
     pub others: Vec<VerdictPart>,
@@ -33,15 +34,21 @@ struct Episode<'a> {
     end: Timestamp,
 }
 
+impl Episode<'_> {
+    fn is_noticed(&self) -> bool {
+        self.spans.iter().any(|span| span.is_noticed())
+    }
+}
+
 /// The failing layer of a call whose problems are `history`. A span still open ends at
-/// `call_end`: the call's end, or the bundle's last line.
+/// `call_end`: the call's end, or the time of the last line fed.
 #[must_use]
 pub fn verdict(history: &[ProblemSpan], call_end: Timestamp) -> Option<Verdict> {
     let mut spans: Vec<&ProblemSpan> = history.iter().collect();
     spans.sort_by_key(|span| (span.raised_at, span.problem.layer()));
     let mut episodes: Vec<Episode<'_>> = Vec::new();
     for span in spans {
-        let end = span_end(span, call_end);
+        let end = span.end_or(call_end);
         match episodes.last_mut() {
             Some(episode) if span.raised_at <= episode.end => {
                 episode.end = episode.end.max(end);
@@ -55,17 +62,21 @@ pub fn verdict(history: &[ProblemSpan], call_end: Timestamp) -> Option<Verdict> 
         }
     }
     let worst = episodes.iter().max_by_key(|episode| {
-        let is_noticed = episode.spans.iter().any(|span| span.noticed_at.is_some());
-        (is_noticed, episode.end.duration_since(episode.start))
+        (
+            episode.is_noticed(),
+            episode.end.duration_since(episode.start),
+        )
     })?;
     // Spans are sorted by raise time, then by depth, so the first is the root.
     let root = worst.spans.first()?;
     let mut others: Vec<VerdictPart> = Vec::new();
+    let mut root_duration = SignedDuration::ZERO;
     for span in history {
-        if std::ptr::eq(span, *root) {
+        let duration = span.end_or(call_end).duration_since(span.raised_at);
+        if span.problem == root.problem {
+            root_duration += duration;
             continue;
         }
-        let duration = span_end(span, call_end).duration_since(span.raised_at);
         match others.iter_mut().find(|part| part.problem == span.problem) {
             Some(part) => part.duration += duration,
             None => others.push(VerdictPart {
@@ -80,8 +91,8 @@ pub fn verdict(history: &[ProblemSpan], call_end: Timestamp) -> Option<Verdict> 
         layer: root.problem.layer(),
         problem: root.problem,
         raised_at: root.raised_at,
-        duration: span_end(root, call_end).duration_since(root.raised_at),
-        is_noticed: root.noticed_at.is_some(),
+        duration: root_duration,
+        is_noticed: worst.is_noticed(),
         others,
     })
 }

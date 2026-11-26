@@ -1,26 +1,30 @@
 //! The lines a judge of calls logs about its verdicts: `call.problem`, `call.recovered` and
-//! `call.problem_noticed`. The app's status board and the inject check both log them here, so
-//! `mc debug replay` compares the same lines with its firings.
+//! `call.problem_noticed`. Every owner of a host logs them here, so a replay compares the same
+//! lines with its own edges.
 
-use crate::host::{Change, Edge, Notice};
+use crate::context::CallPlatform;
+use crate::host::{CallNotice, Change, Edge, Notice};
+use crate::ids::CallLogId;
 use crate::problem::Problem;
 
-/// Logs one edge. A change logs the old problem's recovery, then the new problem. `platform`
-/// is the call's `call.platform` code; `None` leaves the field out.
-pub fn log_edge(edge: &Edge, call_id: &str, platform: Option<&str>) {
+/// Logs one edge. A change logs the old problem's recovery, then the new problem. The edge's
+/// platform, when known, is the `source.kind`.
+pub fn log_edge(edge: &Edge) {
+    let call_id = edge.call_id.as_ref().map(CallLogId::as_str);
+    let platform = edge.platform.map(CallPlatform::code);
     match edge.change {
-        Change::Raised(problem) => log_raised(edge, problem, call_id, platform),
+        Change::Raised(problem) => log_raised(problem, call_id, platform),
         Change::Changed { from, to } => {
             log_recovered(from, call_id, platform);
-            log_raised(edge, to, call_id, platform);
+            log_raised(to, call_id, platform);
         }
         Change::Cleared(problem) => log_recovered(problem, call_id, platform),
     }
 }
 
 /// Logs a notice that tells the user of a problem. Other notices log nothing.
-pub fn log_notice(notice: Notice, call_id: &str) {
-    let problem = match notice {
+pub fn log_notice(notice: &CallNotice) {
+    let problem = match notice.notice {
         Notice::CaptionTrouble(problem) | Notice::CaptureTrouble(problem) => problem,
         Notice::Recording
         | Notice::RecordingAgain
@@ -29,40 +33,29 @@ pub fn log_notice(notice: Notice, call_id: &str) {
     };
     tracing::info!(
         event.name = "call.problem_noticed",
-        call.id = call_id,
+        call.id = notice.call_id.as_ref().map(CallLogId::as_str),
+        source.kind = notice.platform.map(CallPlatform::code),
         error.type = problem.code(),
-        mc.problem.layer = problem.layer().code(),
         "call problem notified"
     );
 }
 
-fn log_raised(edge: &Edge, problem: Problem, call_id: &str, platform: Option<&str>) {
-    let heading = if problem.layer().is_capture() {
-        "call capture problem"
-    } else {
-        "call captions problem"
-    };
+fn log_raised(problem: Problem, call_id: Option<&str>, platform: Option<&str>) {
     tracing::warn!(
         event.name = "call.problem",
         call.id = call_id,
-        call.platform = platform,
+        source.kind = platform,
         error.type = problem.code(),
-        mc.problem.layer = problem.layer().code(),
-        mc.problem.detector = edge.detector.code(),
-        mc.problem.evidence = edge.evidence.event,
-        mc.problem.evidence_at = %edge.evidence.at,
-        "{heading}: {}",
-        problem.describe()
+        "call problem raised"
     );
 }
 
-fn log_recovered(problem: Problem, call_id: &str, platform: Option<&str>) {
+fn log_recovered(problem: Problem, call_id: Option<&str>, platform: Option<&str>) {
     tracing::info!(
         event.name = "call.recovered",
         call.id = call_id,
-        call.platform = platform,
+        source.kind = platform,
         error.type = problem.code(),
-        mc.problem.layer = problem.layer().code(),
         "call problem cleared"
     );
 }

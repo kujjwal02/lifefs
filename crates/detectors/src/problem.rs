@@ -1,9 +1,13 @@
 //! The closed list of problems a call can have, and the layer each one points at.
 
-/// The part of the system a problem points at. Its code goes in `mc.problem.layer`.
+use crate::context::ExtensionLink;
+
+/// The part of the system a problem points at. Declaration order is depth order, lowest layer
+/// first: on a tie, the verdict blames the earlier layer, since a lower layer's fault explains
+/// the symptoms above it. Reordering the variants changes verdicts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Layer {
-    /// The `mc-capture audio` process.
+    /// The audio capture helper process.
     AudioHelper,
     /// The video helper, its stream or Screen Recording.
     Video,
@@ -11,13 +15,13 @@ pub enum Layer {
     AudioRemote,
     /// The mic stream, its device or its permission.
     AudioMic,
-    /// mc-meet's port or the browser.
+    /// The extension's port or the browser.
     Extension,
     /// The Meet tab.
     MeetPage,
     /// Meet's caption feature or its button.
     MeetCaptions,
-    /// mc-meet's frame parser.
+    /// The extension's caption frame parser.
     CaptionDecoder,
     /// The Slack window reader.
     HuddleReader,
@@ -26,37 +30,6 @@ pub enum Layer {
 }
 
 impl Layer {
-    /// Lower layers first: on a tie, the verdict blames the earlier one, since a lower layer's
-    /// fault explains the symptoms above it.
-    pub const BY_DEPTH: [Self; 10] = [
-        Self::AudioHelper,
-        Self::Video,
-        Self::AudioRemote,
-        Self::AudioMic,
-        Self::Extension,
-        Self::MeetPage,
-        Self::MeetCaptions,
-        Self::CaptionDecoder,
-        Self::HuddleReader,
-        Self::Captions,
-    ];
-
-    #[must_use]
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::AudioHelper => "audio_helper",
-            Self::Video => "video",
-            Self::AudioRemote => "audio_remote",
-            Self::AudioMic => "audio_mic",
-            Self::Extension => "extension",
-            Self::MeetPage => "meet_page",
-            Self::MeetCaptions => "meet_captions",
-            Self::CaptionDecoder => "caption_decoder",
-            Self::HuddleReader => "huddle_reader",
-            Self::Captions => "captions",
-        }
-    }
-
     /// Whether the layer records media rather than captions.
     #[must_use]
     pub fn is_capture(self) -> bool {
@@ -70,25 +43,10 @@ impl Layer {
             | Self::Captions => false,
         }
     }
-
-    /// Whether the layer records audio, for the wording of a notification.
-    #[must_use]
-    pub fn is_audio(self) -> bool {
-        match self {
-            Self::AudioHelper | Self::AudioRemote | Self::AudioMic => true,
-            Self::Video
-            | Self::Extension
-            | Self::MeetPage
-            | Self::MeetCaptions
-            | Self::CaptionDecoder
-            | Self::HuddleReader
-            | Self::Captions => false,
-        }
-    }
 }
 
 /// Why part of a call is not recording. One closed list for every detector.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Problem {
     /// Meet's captions are off, so no caption arrives.
     MeetCaptionsOff,
@@ -100,7 +58,7 @@ pub enum Problem {
     CaptionsSilent,
     /// Nothing arrived for 2 minutes, and the source cannot tell whether captions are on.
     NoCaptions,
-    /// No mc-meet port holds the call: the browser quit or crashed, or the extension stopped.
+    /// No extension port holds the call: the browser quit or crashed, or the extension stopped.
     ExtensionDisconnected,
     /// Every Meet tab of the call closed, reloaded or crashed, and none came back yet.
     MeetPageAway,
@@ -130,8 +88,8 @@ pub enum Problem {
 }
 
 impl Problem {
-    /// The code in `error.type`. Meet's and Slack's captions off share one, as they did before
-    /// the layers split them, so older reports read the same.
+    /// The code in `error.type`. Meet's and Slack's captions off share one: the layer tells
+    /// them apart.
     #[must_use]
     pub fn code(self) -> &'static str {
         match self {
@@ -158,31 +116,6 @@ impl Problem {
     }
 
     #[must_use]
-    pub fn describe(self) -> &'static str {
-        match self {
-            Self::MeetCaptionsOff | Self::HuddleCaptionsOff => "captions are off",
-            Self::MeetCaptionsUnavailable => "Meet captions unavailable (Google)",
-            Self::CaptionParseFailures => "captions arrive but cannot be read",
-            Self::CaptionsSilent => "no caption for 2 min while captions are on",
-            Self::NoCaptions => "no caption for 2 min",
-            Self::ExtensionDisconnected => "lifefs-meet disconnected",
-            Self::MeetPageAway => "the Meet tab closed or reloaded",
-            Self::HuddleCaptionsUnreadable => "the huddle window cannot be read",
-            Self::MicPermissionRefused => "the Microphone permission is off",
-            Self::MicLost => "your mic is lost",
-            Self::MicDigitalSilence => "your mic records only silence",
-            Self::AudioCapturePermissionRefused => "the System Audio Recording permission is off",
-            Self::RemoteLost => "the call's sound is lost",
-            Self::RemoteDigitalSilence => "the call's sound records only silence",
-            Self::AudioHelperDown => "the audio recorder stopped",
-            Self::AudioNotResumed => "audio did not restart after sleep",
-            Self::ScreenRecordingRefused => "the Screen Recording permission is off",
-            Self::VideoHelperDown => "the video recorder stopped",
-            Self::VideoStreamLost => "the window video stopped",
-        }
-    }
-
-    #[must_use]
     pub fn layer(self) -> Layer {
         match self {
             Self::ExtensionDisconnected => Layer::Extension,
@@ -203,14 +136,13 @@ impl Problem {
     }
 
     /// Whether the problem gets a notification once it lasts 30 s.
-    // A tab that went away usually means the call ended, and mc-meet ends it in 5 minutes if no
-    // tab comes back. A disconnect with no mc-meet port left is a browser that quit; with one
+    // A tab that went away usually means the call ended, and the extension ends it if no tab
+    // comes back. A disconnect with no extension port left is a browser that quit; with one
     // left, the extension lost the call while the browser runs.
-    #[must_use]
-    pub fn deserves_notice(self, is_extension_connected: bool) -> bool {
+    pub(crate) fn deserves_notice(self, extension: ExtensionLink) -> bool {
         match self {
             Self::MeetPageAway => false,
-            Self::ExtensionDisconnected => is_extension_connected,
+            Self::ExtensionDisconnected => extension == ExtensionLink::Connected,
             Self::MeetCaptionsOff
             | Self::MeetCaptionsUnavailable
             | Self::CaptionParseFailures

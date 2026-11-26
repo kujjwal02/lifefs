@@ -5,12 +5,21 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
+description = "Rules that turn a call's telemetry lines into problems, notices and a verdict"
 
 [dependencies]
-jiff.workspace = true
-serde_json.workspace = true
-telemetry.workspace = true
-tracing.workspace = true
+capture-protocol = { workspace = true }
+jiff = { workspace = true }
+lifefs-core = { path = "../core" }
+lifefs-huddle-captions = { path = "../huddle-captions" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+stem-timing = { workspace = true }
+stem-writer = { workspace = true }
+strum = { workspace = true }
+telemetry = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
 
 [lints]
 workspace = true
