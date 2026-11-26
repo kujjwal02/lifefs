@@ -86,10 +86,11 @@ impl CallStore for PostgresStore {
     async fn stop_call(
         &self,
         id: CallId,
+        pressed_at: Option<Timestamp>,
         version: &PipelineVersion,
     ) -> Result<CallRecord, CallStoreError> {
         self.0
-            .stop_call(id, version)
+            .stop_call(id, pressed_at, version)
             .await
             .map_err(CallStoreError::from)
     }

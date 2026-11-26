@@ -1,6 +1,7 @@
 //! What the call routes, the idle sweeper and the start-up need from the store. Separate from
 //! [`crate::store_port::ServerStore`], so the job worker's port stays as it is.
 
+use jiff::Timestamp;
 pub use lifefs_core::CallId;
 use lifefs_core::{CallAudioLine, PipelineVersion, SourceConnectionEvent, SourceKind};
 pub use lifefs_source_sdk::{ConnectionKey, StoredConnection};
@@ -86,9 +87,12 @@ pub trait CallStore: Send + Sync + 'static {
         line: &CallAudioLine,
     ) -> Result<AudioLineWrite, CallStoreError>;
 
+    /// A user Stop at `pressed_at`, capped at the server's clock, or at the server's time when
+    /// the caller sends none.
     async fn stop_call(
         &self,
         id: CallId,
+        pressed_at: Option<Timestamp>,
         version: &PipelineVersion,
     ) -> Result<CallRecord, CallStoreError>;
 

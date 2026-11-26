@@ -165,16 +165,32 @@ impl Store {
     /// no new call (decision 55). The record is the named call, with every session the Stop
     /// ended, so the caller can tell each of them to stop.
     ///
+    /// `pressed_at` is when the person pressed Stop, as the tray sends it. It is capped at the
+    /// database clock and floored at the call's start, so a Stop the server learns after an
+    /// outage ends the call at the press. With none, the Stop takes the time after the lock.
+    ///
     /// # Errors
     /// [`Error::CallNotFound`].
-    pub async fn stop_call(&self, id: CallId, version: &PipelineVersion) -> Result<CallRecord> {
+    pub async fn stop_call(
+        &self,
+        id: CallId,
+        pressed_at: Option<Timestamp>,
+        version: &PipelineVersion,
+    ) -> Result<CallRecord> {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let row = row::by_id(&mut transaction, id)
             .await?
             .ok_or(Error::CallNotFound(id))?;
         // Taken after the lock: a line committed while the Stop waited is said before it.
-        let at = clock::now_after_wait(&mut transaction).await?;
+        let now = clock::now_after_wait(&mut transaction).await?;
+        let at = match pressed_at {
+            None => now,
+            Some(pressed_at) => {
+                let started_at = clock::from_db(row.started_at, "started_at")?;
+                pressed_at.min(now).max(started_at)
+            }
+        };
         let record =
             stop::stop_with_next(&mut transaction, &row, at, version, self.call_limits).await?;
         transaction.commit().await?;
