@@ -11,6 +11,7 @@ use lifefs_settings::Settings;
 use lifefs_store::call_audio::rerun_transcript_of_meeting;
 use lifefs_store::{InputObservation, NewTranscript, Store, TranscriptVerdict};
 
+use crate::coherence::CaptionReading;
 use crate::echo;
 use crate::fault::StepFault;
 use crate::imported;
@@ -133,7 +134,9 @@ async fn merge_of(
         .await
         .map_err(|error| StepFault::store(&error))?;
     let speakers = speaker_labels::call_speakers(store, meeting).await?;
-    let merged = windows::merged_transcript(&captions, &audio_lines, speakers.as_ref());
+    // The store keeps no caption verdict yet, so every merge reads the captions unjudged.
+    let reading = CaptionReading::NotJudged;
+    let merged = windows::merged_transcript(&captions, &audio_lines, speakers.as_ref(), reading);
     log_merged(merged.counts);
     Ok(RevisionMerge {
         source_kind,

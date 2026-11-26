@@ -27,7 +27,7 @@ const MAX_CAPTION_EVENTS_PER_REFUSED_MIN: f64 = 2.0;
 const MAX_NON_LATIN_SHARE: f64 = 0.2;
 
 /// Whether a caption line is speech, not a Slack huddle event.
-pub(super) fn is_speech(text: &str) -> bool {
+pub(crate) fn is_speech(text: &str) -> bool {
     !HUDDLE_EVENT_TEXTS.contains(&text.trim())
 }
 

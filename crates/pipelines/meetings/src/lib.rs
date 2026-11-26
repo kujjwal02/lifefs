@@ -8,6 +8,11 @@
 //! the projector.
 
 mod calendar;
+#[expect(
+    dead_code,
+    reason = "the caption check job calls the model and the gate once JobKind::CaptionCheck and the caption verdict rows exist"
+)]
+mod coherence;
 mod echo;
 mod extract;
 mod fault;
