@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { Appearance } from "../gen/Appearance";
 import type { HostMessage } from "../gen/HostMessage";
+import type { MeetSettings } from "../gen/MeetSettings";
 import type { RejectionReason } from "../gen/RejectionReason";
 
 export type { Appearance };
@@ -16,7 +17,9 @@ const rejectionReasonSchema = z.enum([
   "invalid",
 ]) satisfies z.ZodType<RejectionReason>;
 
-const appSettingsSchema = z.object({ hide_captions: z.boolean() });
+const appSettingsSchema = z.object({
+  hide_captions: z.boolean(),
+}) satisfies z.ZodType<MeetSettings>;
 
 export const appMessageSchema = z.discriminatedUnion("type", [
   z.object({

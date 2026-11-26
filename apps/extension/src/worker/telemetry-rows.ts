@@ -2,6 +2,7 @@
 //
 // A channel's counts are cumulative from its start. The app builds the metric row from them, so
 // the message carries counts and codes only, never a point key.
+import type { ExtensionMessage } from "../gen/ExtensionMessage";
 import type { ChannelCounts, TelemetryEvent } from "../shared/page-messages";
 import type { TabTelemetry } from "../shared/tab-messages";
 
@@ -39,7 +40,7 @@ export function telemetryMessage(post: TabTelemetry, events: readonly TelemetryE
       name: event.name,
       attributes: event.attributes,
     })),
-  } as const;
+  } as const satisfies ExtensionMessage;
 }
 
 /** The `telemetry_frames` message for one tab post, or undefined when it holds no frame. */

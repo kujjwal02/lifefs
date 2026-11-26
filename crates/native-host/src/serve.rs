@@ -7,13 +7,15 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use lifefs_outbox::{Outbox, OutboxError, StopRequest};
 
+use crate::caption_events::{CaptionEventLog, TelemetryFrame};
 use crate::click_request::follow_capture_state;
 use crate::event::decode_event;
+use crate::extension_folder::folder_version;
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
 use crate::message::{ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason};
 use crate::presence::{SeenNote, note_alive, note_hello};
-use crate::settings::read_appearance;
+use crate::settings::{MeetSettings, changed_meet_settings, read_appearance, read_meet_settings};
 use crate::video::TabVideos;
 
 /// How often the host looks for stop requests the desktop wrote. A timer sets
@@ -61,6 +63,9 @@ struct Port {
     /// refusal, but events already in flight are refused too, and one log line per session says
     /// it all. A new host logs a session again.
     unjudged_sessions: HashSet<String>,
+    /// The settings the extension last heard from this port. `None` before the welcome.
+    settings_sent: Option<MeetSettings>,
+    caption_events: CaptionEventLog,
 }
 
 impl Port {
@@ -70,8 +75,15 @@ impl Port {
         }
     }
 
+    /// Logs a tab's caption events. The hello is the version gate, as for events.
+    fn take_telemetry(&mut self, telemetry: &TelemetryFrame) {
+        if self.is_welcomed {
+            self.caption_events.take(telemetry);
+        }
+    }
+
     /// Answers a hello. Only a hello at this host's protocol opens the port.
-    fn greet(&mut self, protocol: u32, sessions: &[String]) -> HostMessage {
+    fn greet(&mut self, protocol: u32, sessions: &[String], data_dir: &Path) -> HostMessage {
         if protocol != PROTOCOL_VERSION {
             return HostMessage::ProtocolMismatch {
                 host_protocol: PROTOCOL_VERSION,
@@ -82,10 +94,14 @@ impl Port {
         for session_id in sessions {
             self.hold(session_id);
         }
+        let settings = read_meet_settings(data_dir);
+        self.settings_sent = Some(settings);
         HostMessage::Welcome {
             protocol: PROTOCOL_VERSION,
             app_version: env!("CARGO_PKG_VERSION"),
+            folder_version: folder_version(data_dir),
             open_sessions: Vec::new(),
+            settings,
         }
     }
 }
@@ -101,7 +117,8 @@ impl Port {
 /// `rejected` with reason `unjudged`. A `hello` on another protocol version is answered
 /// `protocol_mismatch` and the host ends. A tab video that waits for a click becomes a click
 /// request the desktop answers with a press of the extension's shortcut (decision 91). An event
-/// the Meet parser cannot read is stored as it came, so a newer extension loses no line.
+/// the Meet parser cannot read is stored as it came, so a newer extension loses no line. On the
+/// same timer the host sends `settings` when the desktop changed what the extension acts on.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
 /// with the process, which is the host's whole life.
@@ -135,6 +152,8 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         tab_videos: TabVideos::new(data_dir),
         unjudged_sessions: HashSet::new(),
         seen: SeenNote::NotYet,
+        settings_sent: None,
+        caption_events: CaptionEventLog::default(),
     };
     loop {
         let wait = port
@@ -160,6 +179,10 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         }
         if port.is_welcomed && port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
             relay_stops(to_extension, outbox, &mut port)?;
+            if let Some(settings) = changed_meet_settings(data_dir, port.settings_sent) {
+                send(to_extension, &HostMessage::Settings { settings })?;
+                port.settings_sent = Some(settings);
+            }
             port.last_relay = Some(Instant::now());
             port.seen = note_alive(outbox, port.seen);
         }
@@ -227,9 +250,8 @@ fn answer(
     if !ExtensionMessage::TYPES.contains(&envelope.kind.as_str()) {
         return Ok(None);
     }
-    let message: ExtensionMessage = match serde_json::from_slice(frame) {
-        Ok(message) => message,
-        Err(_) => return Ok(undecodable(frame, &envelope.kind)),
+    let Ok(message) = serde_json::from_slice::<ExtensionMessage>(frame) else {
+        return Ok(undecodable(frame, &envelope.kind));
     };
     Ok(Some(match message {
         ExtensionMessage::Ping => HostMessage::Pong,
@@ -245,7 +267,7 @@ fn answer(
                 extension_version.as_deref(),
                 browser.as_deref(),
             );
-            port.greet(protocol, &sessions)
+            port.greet(protocol, &sessions, data_dir)
         }
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
             appearance: read_appearance(data_dir),
@@ -271,13 +293,12 @@ fn answer(
             }
             return Ok(None);
         }
+        ExtensionMessage::Telemetry(telemetry) => {
+            port.take_telemetry(&telemetry);
+            return Ok(None);
+        }
         ExtensionMessage::Event { .. } if !port.is_welcomed => {
-            // The version gate is the hello. An event before it is not answered, so the
-            // extension keeps it unacked and sends it again after its hello.
-            tracing::warn!(
-                error.kind = "native_host.event_before_hello",
-                "an event arrived on a port that did not say hello; it is not stored"
-            );
+            log_event_before_hello();
             return Ok(None);
         }
         ExtensionMessage::Event {
@@ -337,6 +358,15 @@ fn take_event(
         seq,
         reason,
     })
+}
+
+/// The version gate is the hello. An event before it is not answered, so the extension keeps it
+/// unacked and sends it again after its hello.
+fn log_event_before_hello() {
+    tracing::warn!(
+        error.kind = "native_host.event_before_hello",
+        "an event arrived on a port that did not say hello; it is not stored"
+    );
 }
 
 fn log_unjudged() {
