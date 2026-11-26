@@ -164,8 +164,8 @@ export const commands = {
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` when the model catalogue in this build is invalid or the outbox did not
-	 *  open.
+	 *  A `CommandError` when the permission reader failed, the model catalogue in this build is
+	 *  invalid or the outbox did not open. The window shows the failure; it is never a done step.
 	 */
 	setupFacts: (options?: InvokeOptions) => __TAURI_INVOKE<SetupFacts>("setup_facts", undefined, options),
 	/**

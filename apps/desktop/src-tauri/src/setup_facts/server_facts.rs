@@ -1,6 +1,8 @@
 //! The server's facts of the Setup checklist, read with the device token. The main window's
 //! token cannot read `/settings` or `/agents/health`, so both windows ask here and derive the
-//! checklist from the same facts.
+//! checklist from the same facts (decision 110). The types below mirror the server's generated
+//! enums on purpose: they carry only the closed facts to the webview, never a raw reply, and a
+//! new server variant fails this build until it is mapped.
 
 #![allow(
     clippy::needless_pass_by_value,
