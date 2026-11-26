@@ -8445,7 +8445,14 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["transcribe", "match_calendar", "extract", "render_note", "echo_pass"]
+            "enum": [
+              "transcribe",
+              "match_calendar",
+              "extract",
+              "render_note",
+              "echo_pass",
+              "caption_check"
+            ]
           },
           "meeting_id": {
             "type": "string",

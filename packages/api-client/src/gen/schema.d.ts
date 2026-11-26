@@ -2046,7 +2046,7 @@ export interface components {
             /** Format: int64 */
             input_revision: number;
             /** @enum {string} */
-            kind: "transcribe" | "match_calendar" | "extract" | "render_note" | "echo_pass";
+            kind: "transcribe" | "match_calendar" | "extract" | "render_note" | "echo_pass" | "caption_check";
             /** Format: uuid */
             meeting_id: string;
             /** @enum {string} */
