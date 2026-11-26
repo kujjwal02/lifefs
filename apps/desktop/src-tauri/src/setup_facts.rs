@@ -3,8 +3,10 @@
 //! step from live state, so nothing here stores an "onboarding done" mark. At each launch the
 //! app opens Settings on Setup while a step a call needs is not done.
 
-// Tauri hands commands their `AppHandle` by value.
-#![allow(clippy::needless_pass_by_value)]
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands their `AppHandle` by value"
+)]
 
 pub mod extension_status;
 pub mod server_facts;
@@ -96,7 +98,8 @@ fn is_ready_for_calls(
         | ModelSetInstall::Failed { .. } => false,
     };
     is_answered(PermissionKind::Microphone, microphone)
-        && is_answered(PermissionKind::SystemAudio, system_audio) && is_model_ready
+        && is_answered(PermissionKind::SystemAudio, system_audio)
+        && is_model_ready
 }
 
 /// Opens Settings on Setup when the microphone, system audio or the speech model is not ready.

@@ -2,8 +2,10 @@
 //! native host stored, and where the user gets it. The extension loads unpacked from the source
 //! checkout the app was built from; the app bundle does not ship it.
 
-// Tauri hands commands their `AppHandle` by value.
-#![allow(clippy::needless_pass_by_value)]
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands their `AppHandle` by value"
+)]
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +17,7 @@ use tauri::{AppHandle, Manager as _};
 use tauri_plugin_opener::OpenerExt as _;
 
 use crate::commands::CommandError;
+use crate::log;
 use crate::uploads::SharedOutbox;
 
 /// The extension checks in every 15 minutes with no call, and an open port moves the time on
@@ -22,7 +25,10 @@ use crate::uploads::SharedOutbox;
 /// closed, the extension is off or removed, or its host does not start.
 const STALE_AFTER: SignedDuration = SignedDuration::from_mins(35);
 
-/// The extension's source folder in the checkout this app was built from.
+/// The extension's source folder in the checkout this app was built from. Only a debug build
+/// offers it: a release binary would carry the builder's home path, and the checkout may hold a
+/// build for another protocol version. Release builds show `no_source` until the extension ships
+/// as a bundled resource.
 const SOURCE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extension");
 /// The build output Chrome loads, inside `SOURCE_FOLDER`.
 const BUILT_FOLDER: &str = "dist";
@@ -153,6 +159,9 @@ pub enum ExtensionInstallRoute {
 }
 
 fn install_route() -> ExtensionInstallRoute {
+    if !cfg!(debug_assertions) {
+        return ExtensionInstallRoute::NoSource;
+    }
     let source = Path::new(SOURCE_FOLDER);
     let built = source.join(BUILT_FOLDER);
     if built.join("manifest.json").is_file() {
@@ -199,7 +208,11 @@ pub fn reveal_extension_folder(app: AppHandle) -> Result<(), CommandError> {
             ));
         }
     };
-    app.opener()
-        .reveal_item_in_dir(&folder)
-        .map_err(|_| CommandError::new("Finder did not open the extension folder."))
+    app.opener().reveal_item_in_dir(&folder).map_err(|_| {
+        log::warn(
+            "extension.reveal_failed",
+            "Finder did not open the extension folder",
+        );
+        CommandError::new("Finder did not open the extension folder.")
+    })
 }

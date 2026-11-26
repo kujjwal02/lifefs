@@ -2,8 +2,10 @@
 //! token cannot read `/settings` or `/agents/health`, so both windows ask here and derive the
 //! checklist from the same facts.
 
-// Tauri hands commands their `AppHandle` by value.
-#![allow(clippy::needless_pass_by_value)]
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands their `AppHandle` by value"
+)]
 
 use lifefs_core::SourceKind;
 use serde::Serialize;

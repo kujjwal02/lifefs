@@ -32,7 +32,8 @@ model {
   lifefs.desktop.setup-facts -> lifefs.desktop.extension-status 'the extension status' { #runtime }
   lifefs.desktop.extension-status -> lifefs.outbox.extension-hellos 'reads the last hello through native-host' { #runtime }
   lifefs.desktop.server-choice -> lifefs.settings.desktop-settings 'stores the choice and the remote URL' { #runtime }
-  lifefs.desktop.job-host -> lifefs.device-token 'hands a Keychain token over stdin' { #runtime }
+  lifefs.desktop.shell -> lifefs.desktop.job-host 'device token on stdin' { #runtime }
+  lifefs.desktop.job-host -> lifefs.device-token 'reads the token' { #runtime }
 }
 
 views {

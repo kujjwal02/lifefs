@@ -99,7 +99,7 @@ const fn owner_text(action: OwnerAction) -> OwnerText {
         },
         OwnerAction::InstallMultilingualModel => OwnerText {
             title: "Install speech recognition",
-            instruction: "This call's language needs the full speech recognition set. Install speech recognition in Settings, Recording, then choose Try again.",
+            instruction: "This call's language needs the full speech recognition set. Install speech recognition in Settings, Recording, then choose Try again in Setup or on the meeting.",
         },
         OwnerAction::RetryStopCut => OwnerText {
             title: "A call waits for its Stop",

@@ -27,9 +27,9 @@ pub const UPDATE_ALERT_ID: &str = "lifefs-update";
 /// (`NotificationCenter::submit`), so two reminders never replace each other.
 pub const REMINDER_ALERT_ID: &str = "lifefs-reminder";
 
-/// The click target of a call job that waits for the owner. A click opens Settings on the
-/// Recording pane. Notifications already in Notification Center carry this value, so it does
-/// not follow the pane's name.
+/// The click target of a call job that waits for the owner. A click opens Setup, which lists
+/// the job and its Try again. Notifications already in Notification Center carry this value,
+/// so it does not follow the pane's name.
 pub const CALL_JOB_ALERT_ID: &str = "lifefs-local-models";
 
 /// The click target of a capture notice, such as a silent call. A click opens the menu bar menu,
@@ -61,7 +61,7 @@ pub enum Click {
     CallJobSettings,
     /// A capture notice: the menu bar menu, whose first row shows the live call.
     Capture,
-    /// Settings, on the Recording pane, which lists each feature's permissions.
+    /// Settings, on the call audio row of the Recording pane.
     PermissionSettings,
     /// The main window, on this meeting.
     Note { meeting_id: String },

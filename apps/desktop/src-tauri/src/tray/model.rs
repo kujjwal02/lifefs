@@ -317,7 +317,11 @@ fn source_entries(
     };
     // Without the server, the sources this Mac can pause still show and still switch.
     std::iter::once(MenuEntry::Status(notice))
-        .chain(DeviceSource::ALL.into_iter().filter_map(|source| row(source.kind(), None)))
+        .chain(
+            DeviceSource::ALL
+                .into_iter()
+                .filter_map(|source| row(source.kind(), None)),
+        )
         .collect()
 }
 
