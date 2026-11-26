@@ -7,8 +7,10 @@ import { failureMessage } from "../server/api";
 import { useGoogleAccounts, useSetDriveCopy } from "../server/google-queries";
 import type { DriveCopy, DriveCopyChoice, GoogleAccounts, OwnerSettings } from "../server/schema";
 import { useChangeSetting, useOwnerSettings } from "../server/settings-queries";
+import { useGoogleSignIn, isSignInFor } from "./google-sign-in";
 import { driveCopyStatus, type RowStatus } from "./row-status";
 import { SettingCell, SettingError, SettingRow } from "./rows";
+import { SignInProgress } from "./sign-in-progress";
 import { StatusBadge } from "./status-badge";
 
 /** The Storage rows' statuses, for the pane's Needs you dot. */
@@ -49,30 +51,61 @@ function copyOptions(listed: GoogleAccounts): SelectOption<string>[] {
   return [{ value: COPY_OFF, label: "Off" }, ...allowed];
 }
 
-/** Why the copy needs the user, or `null` when it does not. */
-function copyProblem(listed: GoogleAccounts, refusedEmail: string | null): string | null {
-  if (refusedEmail !== null) {
-    return `${refusedEmail} has not allowed Drive. Sign it in again in Accounts, then choose it.`;
-  }
-  if (driveCopyStatus(listed.drive_copy) !== "needs_you") return null;
-  return listed.drive_copy.copy === "on"
-    ? `${listed.drive_copy.keeper} needs to sign in again before new recordings can be copied.`
+/** The account whose Drive permission is missing, or `null` when the copy needs no sign-in. */
+function accountToSignIn(listed: GoogleAccounts, refusedEmail: string | null): string | null {
+  if (refusedEmail !== null) return refusedEmail;
+  return listed.drive_copy.copy === "on" && driveCopyStatus(listed.drive_copy) === "needs_you"
+    ? listed.drive_copy.keeper
     : null;
 }
 
-/** Why the copy needs the user, if known, and the way to Accounts that fixes it. */
-function AccountsFix({ problem }: { readonly problem: string | null }) {
+/** Why the account must sign in before the copy can use it. */
+function copyProblem(email: string, isRefused: boolean): string {
+  return isRefused
+    ? `${email} has not allowed Drive. Sign it in again, then choose it.`
+    : `${email} needs to sign in again before new recordings can be copied.`;
+}
+
+/** Asks Google for Drive only. The account's Drive playback switch stays as it is. */
+function DriveSignIn({ email, problem }: { readonly email: string; readonly problem: string }) {
+  const signIn = useGoogleSignIn();
+  const target = { kind: "account", email } as const;
+  const isBusy =
+    isSignInFor(signIn, target) &&
+    (signIn.stage.stage === "starting" || signIn.stage.stage === "waiting");
+  return (
+    <>
+      <div className="flex items-center justify-between gap-4">
+        <p role="alert" className="text-caption text-pretty text-muted">
+          {problem}
+        </p>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={signIn.canSignIn.kind === "server_elsewhere"}
+          isPending={isBusy}
+          onClick={() => {
+            signIn.begin({ target, uses: [], scopesOnly: ["drive_playback"] });
+          }}
+        >
+          Sign in again
+        </Button>
+      </div>
+      {signIn.canSignIn.kind === "server_elsewhere" ? (
+        <p className="text-caption text-pretty text-muted">{signIn.canSignIn.reason}</p>
+      ) : null}
+      <SignInProgress signIn={signIn} target={target} />
+    </>
+  );
+}
+
+/** The way to Accounts, where an account is added. */
+function AccountsFix() {
   const openSettings = useOpenSettings();
   return (
     <>
       <div className="flex items-center justify-between gap-4">
-        {problem === null ? (
-          <span />
-        ) : (
-          <p role="alert" className="text-caption text-pretty text-muted">
-            {problem}
-          </p>
-        )}
+        <span />
         <Button
           size="sm"
           variant="primary"
@@ -92,7 +125,7 @@ function CopySelect({ listed }: { readonly listed: GoogleAccounts }) {
   const change = useSetDriveCopy();
   const options = copyOptions(listed);
   const refusedEmail = change.data?.outcome === "needs_sign_in" ? change.data.email : null;
-  const problem = copyProblem(listed, refusedEmail);
+  const signInEmail = accountToSignIn(listed, refusedEmail);
   const hasDriveAccount = options.length > 1;
   return (
     <SettingRow
@@ -121,7 +154,14 @@ function CopySelect({ listed }: { readonly listed: GoogleAccounts }) {
       }
       detail={
         <>
-          {problem === null && hasDriveAccount ? null : <AccountsFix problem={problem} />}
+          {signInEmail === null ? null : (
+            <DriveSignIn
+              key={signInEmail}
+              email={signInEmail}
+              problem={copyProblem(signInEmail, refusedEmail !== null)}
+            />
+          )}
+          {signInEmail === null && !hasDriveAccount ? <AccountsFix /> : null}
           <SettingError message={change.isError ? failureMessage(change.error) : null} />
         </>
       }

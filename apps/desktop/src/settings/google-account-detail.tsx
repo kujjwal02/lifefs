@@ -146,7 +146,7 @@ function removeDescription(email: string, isKeeper: boolean): string {
   const keeper = isKeeper
     ? " It keeps recordings now, so the copy to Drive turns off until you choose another account in Storage."
     : "";
-  return `lifefs revokes its access at Google and stops reading ${email}'s calendar and Drive. Meetings, events and notes it already brought in stay.${keeper}`;
+  return `lifefs revokes its access at Google and stops reading ${email}'s calendar and Drive. Meetings, events and notes it already brought in stay. If meeting-capture signed in to this account with the same OAuth client, Google ends its access too, and it needs a new sign-in.${keeper}`;
 }
 
 function KeeperNote() {
