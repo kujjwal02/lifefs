@@ -161,6 +161,7 @@ impl DesktopJobQueue {
         self.for_each_row(|row| match &row.state {
             DesktopJob::Failed {
                 failure: JobFailure::ModelNotInstalled,
+                ..
             } => Ok(Some(DesktopJobEvent::ModelInstalled)),
             DesktopJob::Failed {
                 failure:
@@ -169,6 +170,7 @@ impl DesktopJobQueue {
                     | JobFailure::RetriesSpent
                     | JobFailure::DriveNeedsConsent
                     | JobFailure::ModelsUnreadable,
+                ..
             }
             | DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
@@ -318,7 +320,7 @@ impl DesktopJobQueue {
         Ok(next)
     }
 
-    fn for_each_row(
+    pub(crate) fn for_each_row(
         &self,
         mut event_of: impl FnMut(&JobRow) -> Result<Option<DesktopJobEvent>, DesktopJobError>,
     ) -> Result<(), DesktopJobError> {
@@ -342,11 +344,11 @@ impl DesktopJobQueue {
     }
 }
 
-struct JobRow {
+pub(crate) struct JobRow {
     job_id: DesktopJobId,
     call_key: String,
     folder: String,
-    state: DesktopJob,
+    pub(crate) state: DesktopJob,
 }
 
 /// Every row whose state this build can read, for a write. A row whose state it cannot read is

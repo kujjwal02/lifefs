@@ -1,6 +1,6 @@
 //! The job host loop: claims the oldest due job, runs it, stores the event its run gives. One job
 //! at a time. While no job is due, it releases the video fragments of finalized calls
-//! (`fragment_pass`).
+//! (`fragment_pass`) and queues failed archives again (`archive_sweep`).
 //!
 //! An app quit is not a crash. The app holds the host's stdin open and closes it at quit; the
 //! host then puts its running job back in the queue with `HostStopped`, which counts no
@@ -15,7 +15,8 @@ use jiff::Timestamp;
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_outbox::Outbox;
 
-use crate::call_job::{JobContext, run_call_job};
+use crate::archive_sweep::ArchiveSweep;
+use crate::call_job::{FailedRun, JobContext, run_call_job};
 use crate::drive_grant::{DriveGrantClient, GrantFailure};
 use crate::engines::{
     LocalModel, deepgram_proxy, is_local_model_installed, is_local_model_stale, load_local_model,
@@ -24,7 +25,7 @@ use crate::error::DesktopJobError;
 use crate::failure::failure_event;
 use crate::fragment_pass::FragmentPass;
 use crate::host_lock::HostLock;
-use crate::job::{DesktopJobEvent, DesktopJobId, JobFailure, OwnerAction};
+use crate::job::{DesktopJobEvent, DesktopJobId, JobFailure, OwnerAction, Unfinished};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep, SpeakerStepSkip};
 
@@ -86,6 +87,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
     let mut local_model = LocalModel::NotInstalled;
     let slot: SharedSlot = Arc::new(Mutex::new(JobSlot::Idle));
     let mut fragment_pass = FragmentPass::new();
+    let mut archive_sweep = ArchiveSweep::new();
     queue.requeue_interrupted()?;
     match options.app_link {
         AppLink::StdinPipe => stop_when_stdin_closes(Arc::clone(&queue), Arc::clone(&slot))?,
@@ -95,6 +97,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
         let Some(job) = claim(&queue, &slot)? else {
             requeue_for_installed_models(&queue, options, &speaker_models)?;
             fragment_pass.run_if_due(&queue);
+            archive_sweep.run_if_due(&queue)?;
             std::thread::sleep(IDLE_POLL);
             continue;
         };
@@ -107,7 +110,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
                 &queue,
                 &slot,
                 job.job_id,
-                failure_event(&error, Timestamp::now()),
+                failure_event(&error, Timestamp::now(), Unfinished::EarlierStep),
             )?;
             continue;
         }
@@ -236,7 +239,7 @@ fn job_span(options: &HostOptions, job: &ClaimedJob) -> tracing::Span {
     )
 }
 
-fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, DesktopJobError>) -> DesktopJobEvent {
+fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, FailedRun>) -> DesktopJobEvent {
     match run {
         Ok(speakers) => {
             match speakers {
@@ -250,13 +253,16 @@ fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, DesktopJobError>) -
             }
             DesktopJobEvent::RunSucceeded { speakers }
         }
-        Err(DesktopJobError::LiveCallHold) => {
+        Err(FailedRun {
+            error: DesktopJobError::LiveCallHold,
+            unfinished,
+        }) => {
             log_held_for_live_call(job.job_id);
-            failure_event(&DesktopJobError::LiveCallHold, Timestamp::now())
+            failure_event(&DesktopJobError::LiveCallHold, Timestamp::now(), unfinished)
         }
-        Err(error) => {
+        Err(FailedRun { error, unfinished }) => {
             log_failed_run(job.job_id, &error);
-            let event = failure_event(&error, Timestamp::now());
+            let event = failure_event(&error, Timestamp::now(), unfinished);
             if let DesktopJobEvent::RunFailedAwaitingOwner { action, .. } = event {
                 log_awaiting_owner(job.job_id, action);
             }
@@ -310,6 +316,7 @@ fn waits_for_speech_set(job_id: DesktopJobId) -> DesktopJobEvent {
     );
     DesktopJobEvent::RunFailedForGood {
         failure: JobFailure::ModelNotInstalled,
+        unfinished: Unfinished::EarlierStep,
     }
 }
 

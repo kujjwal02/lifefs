@@ -10,13 +10,14 @@
 //! saved manifest. A folder with no saved media manifest was never finalized.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use call_finalize::{FragmentPurgeError, HeldFolder};
 use jiff::Timestamp;
 use lifefs_core::MediaManifest;
 use lifefs_media_archive::ArchiveLock;
 
+use crate::idle_pass::PassClock;
 use crate::job::DesktopJob;
 use crate::queue::DesktopJobQueue;
 use crate::queue_read::ListedState;
@@ -25,26 +26,24 @@ use crate::step_record::{MANIFEST_FILE_NAME, saved_record};
 /// Fragments go about an hour after the finalize, so a pass every 10 minutes is soon enough.
 const PASS_INTERVAL: Duration = Duration::from_mins(10);
 
-/// When the host last ran the pass.
+/// The host's fragment release pass and its clock.
 pub(crate) struct FragmentPass {
-    last_run: Option<Instant>,
+    clock: PassClock,
 }
 
 impl FragmentPass {
     pub(crate) const fn new() -> Self {
-        Self { last_run: None }
+        Self {
+            clock: PassClock::every(PASS_INTERVAL),
+        }
     }
 
     /// Runs the pass when `PASS_INTERVAL` has passed since the last one. A failure is logged and
     /// leaves the fragments: it must not stop the host.
     pub(crate) fn run_if_due(&mut self, queue: &DesktopJobQueue) {
-        if self
-            .last_run
-            .is_some_and(|last_run| last_run.elapsed() < PASS_INTERVAL)
-        {
+        if !self.clock.start_if_due() {
             return;
         }
-        self.last_run = Some(Instant::now());
         let jobs = match queue.list_jobs() {
             Ok(jobs) => jobs,
             Err(error) => {
