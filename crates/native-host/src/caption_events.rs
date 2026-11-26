@@ -105,7 +105,7 @@ impl CaptionEventLog {
             return;
         }
         for event in &frame.events {
-            log_event(event);
+            log_event(&frame.session_id, event);
         }
     }
 }
@@ -128,7 +128,7 @@ fn count(attributes: &Map<String, Value>, key: &str) -> Option<u64> {
     attributes.get(key)?.as_u64()
 }
 
-fn log_event(event: &TelemetryEvent) {
+fn log_event(session_id: &str, event: &TelemetryEvent) {
     let Some(name) = EVENT_NAMES.iter().copied().find(|name| *name == event.name) else {
         tracing::warn!(
             error.kind = "native_host.caption_event_unknown",
@@ -139,6 +139,7 @@ fn log_event(event: &TelemetryEvent) {
     let sent = &event.attributes;
     tracing::info!(
         event.name = name,
+        meet.session.id = session_id,
         error.type = code(sent, "error.type", CHANNEL_ERROR_TYPES),
         meet.caption.channel.label = code(sent, "meet.caption.channel.label", CHANNEL_LABELS),
         meet.caption.channel.id = count(sent, "meet.caption.channel.id"),
