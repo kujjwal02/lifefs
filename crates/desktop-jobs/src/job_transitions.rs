@@ -19,16 +19,20 @@
 //! | Failed with the archive alone unfinished, or `DriveNeedsConsent` | `ArchiveSweepDue` | Queued for one run |
 //! | Done, diarise skipped for models | `SpeakerModelsInstalled` | Queued |
 //! | Done, diarise skipped for models | `SpeakerMediaGone` | Done, diarise skipped for media |
+//! | Done, archive skipped with the copy off | `DriveCopyReady` | Queued |
+//! | Failed `DriveNeedsConsent` | `DriveCopyReady` | Queued |
 //! | Queued, `WaitingRetry`, `AwaitingOwner` | `RowUnreadable` | Failed `Local` |
 //!
 //! Every other pair is an `InvalidJobStep`.
 
 use jiff::{SignedDuration, Timestamp};
 
+mod settled;
+
 use crate::job::{
     DesktopJob, DesktopJobEvent, InvalidJobStep, JobFailure, JobStep, OwnerAction, Unfinished,
 };
-use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
+use settled::{after_done, after_failed};
 
 /// The wait before the first retry. Each later retry doubles it, up to `MAX_RETRY_WAIT_S`.
 const FIRST_RETRY_WAIT_S: i64 = 30;
@@ -78,7 +82,7 @@ pub(crate) fn step(
             interrupted_runs,
             ..
         } => after_waiting(*attempts_done, *interrupted_runs, event),
-        DesktopJob::Done { speakers } => after_done(*speakers, event),
+        DesktopJob::Done { speakers, archive } => after_done(*speakers, *archive, event),
         DesktopJob::Failed {
             failure,
             unfinished,
@@ -113,7 +117,8 @@ fn after_queued(
         | DesktopJobEvent::ModelInstalled
         | DesktopJobEvent::SpeakerModelsInstalled
         | DesktopJobEvent::SpeakerMediaGone
-        | DesktopJobEvent::ArchiveSweepDue => None,
+        | DesktopJobEvent::ArchiveSweepDue
+        | DesktopJobEvent::DriveCopyReady => None,
     }
 }
 
@@ -135,7 +140,9 @@ fn after_running(
             interrupted_runs,
             step,
         }),
-        DesktopJobEvent::RunSucceeded { speakers } => Some(DesktopJob::Done { speakers }),
+        DesktopJobEvent::RunSucceeded { speakers, archive } => {
+            Some(DesktopJob::Done { speakers, archive })
+        }
         DesktopJobEvent::RunFailedPassing { at, unfinished } => Some(after_passing_failure(
             attempt,
             interrupted_runs,
@@ -176,7 +183,8 @@ fn after_running(
         | DesktopJobEvent::SpeakerModelsInstalled
         | DesktopJobEvent::SpeakerMediaGone
         | DesktopJobEvent::RowUnreadable
-        | DesktopJobEvent::ArchiveSweepDue => None,
+        | DesktopJobEvent::ArchiveSweepDue
+        | DesktopJobEvent::DriveCopyReady => None,
     }
 }
 
@@ -259,21 +267,10 @@ fn after_waiting(
         | DesktopJobEvent::ModelInstalled
         | DesktopJobEvent::SpeakerModelsInstalled
         | DesktopJobEvent::SpeakerMediaGone
-        | DesktopJobEvent::ArchiveSweepDue => None,
+        | DesktopJobEvent::ArchiveSweepDue
+        | DesktopJobEvent::DriveCopyReady => None,
     }
 }
-
-/// A job the archive sweep queued has one run: a passing failure in it fails the job again,
-/// and the next sweep queues it again. The 12 runs a new job may spend stay as they are.
-const QUEUED_BY_SWEEP: DesktopJob = DesktopJob::Queued {
-    attempts_done: MAX_ATTEMPTS - 1,
-    interrupted_runs: 0,
-};
-
-const QUEUED_AGAIN: DesktopJob = DesktopJob::Queued {
-    attempts_done: 0,
-    interrupted_runs: 0,
-};
 
 const FAILED_LOCAL: DesktopJob = DesktopJob::Failed {
     failure: JobFailure::Local,
@@ -292,99 +289,5 @@ fn later(at: Timestamp, wait_s: i64) -> Timestamp {
     match at.checked_add(SignedDuration::from_secs(wait_s)) {
         Ok(due_at) => due_at,
         Err(_) => at,
-    }
-}
-
-fn after_done(speakers: SpeakerStep, event: DesktopJobEvent) -> Option<DesktopJob> {
-    let skipped_for_models = match speakers {
-        SpeakerStep::Skipped { reason } => reason.waits_for_models(),
-        SpeakerStep::Diarized => false,
-    };
-    match event {
-        // Every other step left its record, so the run that follows only diarises.
-        DesktopJobEvent::SpeakerModelsInstalled if skipped_for_models => Some(QUEUED_AGAIN),
-        DesktopJobEvent::SpeakerMediaGone if skipped_for_models => Some(DesktopJob::Done {
-            speakers: SpeakerStep::Skipped {
-                reason: SpeakerStepSkip::MediaGone,
-            },
-        }),
-        DesktopJobEvent::SpeakerModelsInstalled
-        | DesktopJobEvent::SpeakerMediaGone
-        | DesktopJobEvent::Claimed
-        | DesktopJobEvent::HostRestarted
-        | DesktopJobEvent::HostStopped
-        | DesktopJobEvent::StepStarted { .. }
-        | DesktopJobEvent::RunSucceeded { .. }
-        | DesktopJobEvent::RunFailedPassing { .. }
-        | DesktopJobEvent::RunFailedOverBudget { .. }
-        | DesktopJobEvent::RunFailedAwaitingOwner { .. }
-        | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
-        | DesktopJobEvent::RunFailedServerDown { .. }
-        | DesktopJobEvent::RunFailedForGood { .. }
-        | DesktopJobEvent::RequeueRequested
-        | DesktopJobEvent::RetryDue
-        | DesktopJobEvent::ModelInstalled
-        | DesktopJobEvent::RowUnreadable
-        | DesktopJobEvent::ArchiveSweepDue => None,
-    }
-}
-
-fn after_failed(
-    failure: JobFailure,
-    unfinished: Unfinished,
-    event: DesktopJobEvent,
-) -> Option<DesktopJob> {
-    match event {
-        DesktopJobEvent::ArchiveSweepDue => {
-            is_swept(failure, unfinished).then_some(QUEUED_BY_SWEEP)
-        }
-        DesktopJobEvent::RequeueRequested => Some(QUEUED_AGAIN),
-        DesktopJobEvent::ModelInstalled => match failure {
-            JobFailure::ModelNotInstalled => Some(QUEUED_AGAIN),
-            JobFailure::Refused
-            | JobFailure::Local
-            | JobFailure::RetriesSpent
-            | JobFailure::DriveNeedsConsent
-            | JobFailure::ModelsUnreadable => None,
-        },
-        DesktopJobEvent::Claimed
-        | DesktopJobEvent::HostRestarted
-        | DesktopJobEvent::HostStopped
-        | DesktopJobEvent::StepStarted { .. }
-        | DesktopJobEvent::RunSucceeded { .. }
-        | DesktopJobEvent::RunFailedPassing { .. }
-        | DesktopJobEvent::RunFailedOverBudget { .. }
-        | DesktopJobEvent::RunFailedAwaitingOwner { .. }
-        | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
-        | DesktopJobEvent::RunFailedServerDown { .. }
-        | DesktopJobEvent::RunFailedForGood { .. }
-        | DesktopJobEvent::RetryDue
-        | DesktopJobEvent::SpeakerModelsInstalled
-        | DesktopJobEvent::SpeakerMediaGone
-        | DesktopJobEvent::RowUnreadable => None,
-    }
-}
-
-/// Whether the archive sweep queues a job that failed with `failure` again. Only the archive
-/// step asks for Drive consent, so that failure is swept in a row older than `unfinished` too.
-/// A Drive that was out of reach or full, and a sign-in that was missing, may be right an hour
-/// later. A local fault, such as a stem that differs from its manifest, repeats on every run
-/// until the owner looks, so it waits for the owner's requeue.
-const fn is_swept(failure: JobFailure, unfinished: Unfinished) -> bool {
-    match (failure, unfinished) {
-        (JobFailure::DriveNeedsConsent, Unfinished::ArchiveOnly | Unfinished::EarlierStep)
-        | (JobFailure::RetriesSpent | JobFailure::Refused, Unfinished::ArchiveOnly) => true,
-        (
-            JobFailure::Local | JobFailure::ModelNotInstalled | JobFailure::ModelsUnreadable,
-            Unfinished::ArchiveOnly,
-        )
-        | (
-            JobFailure::RetriesSpent
-            | JobFailure::Refused
-            | JobFailure::Local
-            | JobFailure::ModelNotInstalled
-            | JobFailure::ModelsUnreadable,
-            Unfinished::EarlierStep,
-        ) => false,
     }
 }

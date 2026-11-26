@@ -19,7 +19,7 @@ use tokio::sync::Mutex;
 use crate::drive_grant::{DriveAccess, DriveGrantClient, DrivePurpose};
 use crate::error::DesktopJobError;
 use crate::failure::may_pass;
-use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId};
+use crate::job::{ArchiveRun, DesktopJob, DesktopJobEvent, DesktopJobId};
 use crate::job_history::{NewJob, store_new_job, store_step};
 use crate::queue::{DesktopJobQueue, parse_state};
 use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
@@ -275,6 +275,7 @@ impl DesktopJobQueue {
         match &state {
             DesktopJob::Done {
                 speakers: SpeakerStep::Skipped { reason },
+                ..
             } if reason.waits_for_models() => {
                 match leaves {
                     PurgeLeaves::NoMedia => {}
@@ -354,10 +355,12 @@ fn insert_closed(
     call_key: &CallKey,
     folder_text: &str,
 ) -> Result<(), DesktopJobError> {
+    // `Ran`: a purged folder has no media left to copy, so no Drive copy turned on queues it.
     let closed = DesktopJob::Done {
         speakers: SpeakerStep::Skipped {
             reason: SpeakerStepSkip::MediaGone,
         },
+        archive: ArchiveRun::Ran,
     };
     store_new_job(
         connection,

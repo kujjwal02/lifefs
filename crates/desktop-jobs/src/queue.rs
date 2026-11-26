@@ -193,6 +193,7 @@ impl DesktopJobQueue {
         self.for_each_row(|row| match &row.state {
             DesktopJob::Done {
                 speakers: SpeakerStep::Skipped { reason },
+                ..
             } if reason.waits_for_models() => {
                 let event = match has_stems(Path::new(&row.folder)) {
                     Ok(true) => DesktopJobEvent::SpeakerModelsInstalled,

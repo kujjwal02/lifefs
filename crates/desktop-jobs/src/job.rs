@@ -82,10 +82,13 @@ pub enum DesktopJob {
         interrupted_runs: u32,
         due_at: Timestamp,
     },
-    /// Every line is in the outbox. `speakers` says whether the diarise step ran.
+    /// Every line is in the outbox. `speakers` says whether the diarise step ran, `archive`
+    /// whether the archive step sent a copy to Drive.
     Done {
         #[serde(default = "legacy_speakers")]
         speakers: SpeakerStep,
+        #[serde(default)]
+        archive: ArchiveRun,
     },
     /// A failure that a retry repeats, or the last of the passing failures a job may spend.
     /// `unfinished` says whether the archive sweep queues the job again.
@@ -107,6 +110,20 @@ pub enum Unfinished {
     /// Every step before the archive left its record and the archive failed, so a run that
     /// follows only archives.
     ArchiveOnly,
+}
+
+/// What the archive step of a done job did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchiveRun {
+    /// The step ran with the Drive copy on, so Drive holds the call. A row written before the
+    /// field existed reads as this: hosts of that time kept no skip, so such a call waits for
+    /// the owner's requeue.
+    #[default]
+    Ran,
+    /// The Drive copy was off, so nothing was sent. The job runs again once the server gives a
+    /// Drive token (`DriveCopyReady`).
+    SkippedCopyOff,
 }
 
 /// A `Done` row written before the field existed reads as diarised. Hosts of that time wrote no
@@ -186,7 +203,9 @@ impl OwnerAction {
 }
 
 /// Why a job failed for good.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
+)]
 #[serde(rename_all = "snake_case")]
 // The webview names it so; JSON carries no enum name, so the stored rows read the same.
 #[serde(rename = "CallJobFailure")]
@@ -209,6 +228,21 @@ pub enum JobFailure {
     ModelsUnreadable,
 }
 
+impl JobFailure {
+    /// The failure's name, as the job state stores it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Refused => "refused",
+            Self::Local => "local",
+            Self::ModelNotInstalled => "model_not_installed",
+            Self::RetriesSpent => "retries_spent",
+            Self::DriveNeedsConsent => "drive_needs_consent",
+            Self::ModelsUnreadable => "models_unreadable",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesktopJobEvent {
     /// The host took the job.
@@ -220,8 +254,12 @@ pub enum DesktopJobEvent {
     HostStopped,
     /// The running job moved on to `step`.
     StepStarted { step: JobStep },
-    /// Every step ran; `speakers` says what the diarise step did.
-    RunSucceeded { speakers: SpeakerStep },
+    /// Every step ran; `speakers` says what the diarise step did, `archive` what the archive
+    /// step did.
+    RunSucceeded {
+        speakers: SpeakerStep,
+        archive: ArchiveRun,
+    },
     /// The run failed in a way that may pass.
     RunFailedPassing {
         at: Timestamp,
@@ -256,6 +294,9 @@ pub enum DesktopJobEvent {
     RowUnreadable,
     /// The host's hourly archive sweep reached the job.
     ArchiveSweepDue,
+    /// The server gave a Drive token for a new upload: the Drive copy is on and its keeper is
+    /// signed in with Drive access.
+    DriveCopyReady,
 }
 
 impl DesktopJobEvent {
@@ -281,6 +322,7 @@ impl DesktopJobEvent {
             Self::SpeakerMediaGone => "speaker_media_gone",
             Self::RowUnreadable => "row_unreadable",
             Self::ArchiveSweepDue => "archive_sweep_due",
+            Self::DriveCopyReady => "drive_copy_ready",
         }
     }
 }

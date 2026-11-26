@@ -1,6 +1,7 @@
 //! The job host loop: claims the oldest due job, runs it, stores the event its run gives. One job
 //! at a time. While no job is due, it releases the video fragments of finalized calls
-//! (`fragment_pass`) and queues failed archives again (`archive_sweep`).
+//! (`fragment_pass`), queues failed archives again, and queues the calls that waited for a Drive
+//! copy once the server gives one (`archive_sweep`).
 //!
 //! An app quit is not a crash. The app holds the host's stdin open and closes it at quit; the
 //! host then puts its running job back in the queue with `HostStopped`, which counts no
@@ -16,7 +17,7 @@ use lifefs_device_token::DeviceTokenFile;
 use lifefs_outbox::Outbox;
 
 use crate::archive_sweep::ArchiveSweep;
-use crate::call_job::{FailedRun, JobContext, run_call_job};
+use crate::call_job::{FailedRun, FinishedRun, JobContext, run_call_job};
 use crate::drive_grant::{DriveGrantClient, GrantFailure};
 use crate::engines::{
     LocalModel, deepgram_proxy, is_local_model_installed, is_local_model_stale, load_local_model,
@@ -97,7 +98,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
         let Some(job) = claim(&queue, &slot)? else {
             requeue_for_installed_models(&queue, options, &speaker_models)?;
             fragment_pass.run_if_due(&queue);
-            archive_sweep.run_if_due(&queue)?;
+            archive_sweep.run_if_due(&queue, &drive_grants)?;
             std::thread::sleep(IDLE_POLL);
             continue;
         };
@@ -239,9 +240,9 @@ fn job_span(options: &HostOptions, job: &ClaimedJob) -> tracing::Span {
     )
 }
 
-fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, FailedRun>) -> DesktopJobEvent {
+fn finished_event(job: &ClaimedJob, run: Result<FinishedRun, FailedRun>) -> DesktopJobEvent {
     match run {
-        Ok(speakers) => {
+        Ok(FinishedRun { speakers, archive }) => {
             match speakers {
                 SpeakerStep::Diarized => log_job_done(job.job_id),
                 SpeakerStep::Skipped {
@@ -251,7 +252,7 @@ fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, FailedRun>) -> Desk
                         | SpeakerStepSkip::ModelsUnreadable,
                 } => log_diarize_skipped(job.job_id),
             }
-            DesktopJobEvent::RunSucceeded { speakers }
+            DesktopJobEvent::RunSucceeded { speakers, archive }
         }
         Err(FailedRun {
             error: DesktopJobError::LiveCallHold,

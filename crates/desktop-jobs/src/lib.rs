@@ -48,7 +48,8 @@ pub use error::DesktopJobError;
 pub use fragment_pass::purge_video_fragments;
 pub use host::{AppLink, HostOptions, run_host};
 pub use job::{
-    DesktopJob, DesktopJobId, InvalidJobStep, JobFailure, JobStep, OwnerAction, Unfinished,
+    ArchiveRun, DesktopJob, DesktopJobId, InvalidJobStep, JobFailure, JobStep, OwnerAction,
+    Unfinished,
 };
 pub use job_history::{JobTransition, read_job_history};
 pub use language::{NextCallRoute, SpeechRoute, next_call_route};

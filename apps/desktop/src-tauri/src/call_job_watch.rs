@@ -1,9 +1,14 @@
 //! Tells the owner when a call job starts to wait on them: a missing device token, a server
 //! with no Deepgram key, an unreadable settings file, or a language that needs the multilingual
 //! model. It also tells them when a job finished without speakers because the speaker models
-//! did not read. One notification per alert, once per job and alert, and a click opens Setup,
-//! which lists the job and its Try again. The announced alerts are kept
+//! did not read, and when a job failed. One notification per alert, once per job and alert,
+//! and a click opens Setup, which lists the job and its Try again. The announced alerts are kept
 //! in the queue file, so an app start does not announce one again.
+//!
+//! A job keeps its announced alerts until it is done. The archive sweep moves a job that failed
+//! in its archive step from Failed through Queued and Running back to Failed once an hour, and a
+//! failure the owner requeues may come back the same way; neither announces the same failure of
+//! the same call again.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -17,9 +22,9 @@ use crate::notifications::{self, NoteAlert};
 /// The job host retries a waiting job on its own clock; ten seconds is soon enough to tell.
 const POLL_INTERVAL: Duration = Duration::from_secs(10);
 
-/// The alerts that have been announced, by job and alert. An alert stays here while the job
-/// holds it, or runs again after a requeue, so a requeue that ends the same way does not
-/// announce twice. A job that comes back with another alert is announced.
+/// The alerts that have been announced, by job and alert. An alert stays here until its job is
+/// done, so a job that fails or waits the same way again does not announce twice. A job that
+/// comes back with another alert is announced.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OwnerAlertWatch {
     announced: BTreeSet<AnnouncedAlert>,
@@ -37,21 +42,20 @@ impl OwnerAlertWatch {
         let mut fresh = BTreeSet::new();
         let mut announced = BTreeSet::new();
         for job in jobs {
-            match call_jobs::owner_alert_of(&job.state) {
-                Some(alert) => {
-                    let held = (job.job_id, alert);
-                    if !self.announced.contains(&held) {
-                        fresh.insert(held);
-                    }
-                    announced.insert(held);
+            if let Some(alert) = call_jobs::owner_alert_of(&job.state) {
+                let held = (job.job_id, alert);
+                if !self.announced.contains(&held) {
+                    fresh.insert(held);
                 }
-                None if is_between_runs(&job.state) => announced.extend(
+                announced.insert(held);
+            }
+            if keeps_announced(&job.state) {
+                announced.extend(
                     self.announced
                         .iter()
                         .filter(|(job_id, _)| *job_id == job.job_id)
                         .copied(),
-                ),
-                None => {}
+                );
             }
         }
         let unsent = self.unsent.intersection(&announced).copied().collect();
@@ -73,18 +77,19 @@ impl OwnerAlertWatch {
     }
 }
 
-/// Queued, running or waiting for a retry: on its way back to the alert, or out of it.
-const fn is_between_runs(listed: &ListedState) -> bool {
+/// Every state but done: the job may come back to an alert it held. A done job keeps only the
+/// alert it holds now.
+const fn keeps_announced(listed: &ListedState) -> bool {
     match listed {
         ListedState::Readable(
             DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
-            | DesktopJob::WaitingRetry { .. },
-        ) => true,
-        ListedState::Readable(
-            DesktopJob::AwaitingOwner { .. } | DesktopJob::Done { .. } | DesktopJob::Failed { .. },
+            | DesktopJob::WaitingRetry { .. }
+            | DesktopJob::AwaitingOwner { .. }
+            | DesktopJob::Failed { .. },
         )
-        | ListedState::Unreadable => false,
+        | ListedState::Unreadable => true,
+        ListedState::Readable(DesktopJob::Done { .. }) => false,
     }
 }
 

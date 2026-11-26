@@ -21,6 +21,7 @@
 use std::path::Path;
 
 use call_finalize::HeldFolder;
+use lifefs_core::MediaManifest;
 use lifefs_outbox::Outbox;
 use lifefs_stt::DeepgramProxy;
 use lifefs_stt_local::{Parakeet, SpeechDetector};
@@ -31,10 +32,10 @@ use crate::drive_grant::{DriveGrantClient, GrantFailure};
 use crate::error::DesktopJobError;
 use crate::failure::is_for_good;
 use crate::finalize_step::{finalize_call, report_finalize_failed};
-use crate::job::{DesktopJobEvent, DesktopJobId, JobStep, Unfinished};
+use crate::job::{ArchiveRun, DesktopJobEvent, DesktopJobId, JobStep, Unfinished};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
-use crate::stems::capture_span;
+use crate::stems::{CaptureSpan, capture_span};
 use crate::transcribe::{CallEngines, transcribe_call};
 
 /// What a job runs with: the host's engines and stores.
@@ -68,6 +69,12 @@ impl JobProgress<'_> {
     }
 }
 
+/// What a run that succeeded did in its optional steps.
+pub(crate) struct FinishedRun {
+    pub speakers: SpeakerStep,
+    pub archive: ArchiveRun,
+}
+
 /// A run's failure, and what the job has left to do after it.
 pub(crate) struct FailedRun {
     pub error: DesktopJobError,
@@ -84,8 +91,9 @@ impl From<DesktopJobError> for FailedRun {
     }
 }
 
-/// Runs every step of the job and returns what the diarise step did: a Mac with no diarise
-/// models skips that step, and its job is done.
+/// Runs every step of the job and returns what the diarise and archive steps did: a Mac with
+/// no diarise models skips that step, the archive does nothing while the Drive copy is off, and
+/// the job is done either way.
 ///
 /// # Errors
 ///
@@ -99,7 +107,7 @@ pub(crate) fn run_call_job(
     job: &ClaimedJob,
     context: &JobContext<'_>,
     speaker_models: &mut SpeakerModels,
-) -> Result<SpeakerStep, FailedRun> {
+) -> Result<FinishedRun, FailedRun> {
     let progress = JobProgress {
         queue: context.queue,
         job_id: job.job_id,
@@ -141,32 +149,53 @@ pub(crate) fn run_call_job(
         .and_then(|()| ready_to_read())
         .and_then(|()| diarize_call(job, speaker_models, context.outbox, &capture));
     log_failed_step(job.job_id, JobStep::Diarize.as_str(), &diarized);
-    // The archive needs the manifest alone, so a call with no speakers is still archived.
-    let archived = match &finalized {
-        Ok(manifest) => progress.started(JobStep::Archive).and_then(|()| {
-            ready_to_read()?;
-            archive_finalized_call(
-                job,
-                &held,
-                manifest,
-                context.drive_grants,
-                context.outbox,
-                &capture,
-            )
-        }),
-        // Nothing to archive. The finalize failure is returned below.
-        Err(_) => Ok(()),
-    };
+    let archived = archive_if_finalized(
+        job,
+        context,
+        &held,
+        &progress,
+        finalized.as_ref().ok(),
+        &capture,
+    );
     log_failed_step(job.job_id, JobStep::Archive.as_str(), &archived);
     let window_count = transcribed?;
     finalized?;
     let speaker_step = diarized?;
-    archived.map_err(|error| FailedRun {
+    let archive = archived.map_err(|error| FailedRun {
         error,
         unfinished: Unfinished::ArchiveOnly,
     })?;
     log_window_count(job.job_id, window_count);
-    Ok(speaker_step)
+    Ok(FinishedRun {
+        speakers: speaker_step,
+        archive,
+    })
+}
+
+/// The archive step of a finalized call. It needs the manifest alone, so a call with no
+/// speakers is still archived.
+fn archive_if_finalized(
+    job: &ClaimedJob,
+    context: &JobContext<'_>,
+    held: &HeldFolder,
+    progress: &JobProgress<'_>,
+    manifest: Option<&MediaManifest>,
+    capture: &CaptureSpan,
+) -> Result<ArchiveRun, DesktopJobError> {
+    // Nothing to archive. The run returns the finalize failure, so this value is never read.
+    let Some(manifest) = manifest else {
+        return Ok(ArchiveRun::Ran);
+    };
+    progress.started(JobStep::Archive)?;
+    ready_to_read(job, context.queue, held)?;
+    archive_finalized_call(
+        job,
+        held,
+        manifest,
+        context.drive_grants,
+        context.outbox,
+        capture,
+    )
 }
 
 /// Moves the Stops and resumes the app kept in the queue into the folder, then repairs it and

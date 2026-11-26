@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use rusqlite::TransactionBehavior;
 
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJobId, OwnerAction};
+use crate::job::{DesktopJobId, JobFailure, OwnerAction};
 use crate::queue::DesktopJobQueue;
 
 /// What the owner was told about one job.
@@ -17,18 +17,24 @@ pub enum OwnerAlert {
     Wait(OwnerAction),
     /// The job finished without speakers: the speaker models folder did not read.
     SpeakerModelsUnreadable,
+    /// The job failed with `JobFailure`.
+    Failed(JobFailure),
 }
 
 /// The stored name of `SpeakerModelsUnreadable`. Owner action names are snake case with no dot,
 /// so the `skip.` prefix keeps it apart from every action, a later one included.
 const SPEAKER_MODELS_UNREADABLE: &str = "skip.speaker_models_unreadable";
 
+/// The prefix of a `Failed` alert's stored name, before the failure's serde name.
+const FAILED_PREFIX: &str = "failed.";
+
 impl OwnerAlert {
     /// The alert's name in the `owner_alerts` table.
-    const fn as_str(self) -> &'static str {
+    fn stored_name(self) -> String {
         match self {
-            Self::Wait(action) => action.as_str(),
-            Self::SpeakerModelsUnreadable => SPEAKER_MODELS_UNREADABLE,
+            Self::Wait(action) => action.as_str().to_owned(),
+            Self::SpeakerModelsUnreadable => SPEAKER_MODELS_UNREADABLE.to_owned(),
+            Self::Failed(failure) => format!("{FAILED_PREFIX}{}", failure.as_str()),
         }
     }
 }
@@ -72,7 +78,7 @@ impl DesktopJobQueue {
         for (job_id, alert) in alerts {
             transaction.execute(
                 "INSERT INTO owner_alerts (job_id, action) VALUES (?1, ?2)",
-                rusqlite::params![job_id, alert.as_str()],
+                rusqlite::params![job_id, alert.stored_name()],
             )?;
         }
         transaction.commit()?;
@@ -80,11 +86,16 @@ impl DesktopJobQueue {
     }
 }
 
-/// The alert a row names. Serde reads an action's name as the job state does, so a new action
-/// needs no change here. A name this build does not know gives `None`.
+/// The alert a row names. Serde reads an action's or a failure's name as the job state does, so
+/// a new action or failure needs no change here. A name this build does not know gives `None`.
 fn alert_of(text: &str) -> Option<OwnerAlert> {
     if text == SPEAKER_MODELS_UNREADABLE {
         return Some(OwnerAlert::SpeakerModelsUnreadable);
+    }
+    if let Some(failure) = text.strip_prefix(FAILED_PREFIX) {
+        return serde_json::from_value(serde_json::Value::String(failure.to_owned()))
+            .ok()
+            .map(OwnerAlert::Failed);
     }
     serde_json::from_value(serde_json::Value::String(text.to_owned()))
         .ok()
