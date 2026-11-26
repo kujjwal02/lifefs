@@ -270,6 +270,6 @@ const fn progress_of(listed: &ListedState) -> CallJobProgress {
                 },
             },
         },
-        DesktopJob::Failed { failure } => CallJobProgress::Failed { reason: *failure },
+        DesktopJob::Failed { failure, .. } => CallJobProgress::Failed { reason: *failure },
     }
 }
