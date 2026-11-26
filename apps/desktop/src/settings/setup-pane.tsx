@@ -115,7 +115,7 @@ function JobRow({ job }: { readonly job: CallJob }) {
           <Button
             size="sm"
             variant="secondary"
-            aria-label={`Open the meeting: ${callTitle(job)}`}
+            aria-label={`Open meeting: ${callTitle(job)}`}
             onClick={() => {
               main.openCall(callFolderName(job));
             }}

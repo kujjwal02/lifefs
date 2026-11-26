@@ -3,6 +3,9 @@
 import type { PlayedMedia, StemSide } from "../../gen/bindings";
 import type { MediaFile, MediaManifest } from "../client/schema";
 
+/** A meeting page plays the whole call unless a media link named one file. */
+export const wholeCall: PlayedMedia = { file: "folder" };
+
 /**
  * The clock a file plays on. The call's video and mixed audio share the transcript's clock. A
  * stem file is one segment, so its clock starts at that segment and the transcript cannot follow.

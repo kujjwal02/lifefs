@@ -1,12 +1,9 @@
 // Which clock the meeting page plays on, and how a transcript line moves it.
 import { useCallback, useMemo, useState } from "react";
-import type { PlayedMedia } from "../../gen/bindings";
 import { atPosition, type MainView, type MeetingAt, useNavigation } from "../view";
+import { wholeCall } from "./played-file";
 import { createPlayback } from "./playback";
 import type { PlayerMedia } from "./player-media";
-
-/** A meeting page plays the whole call unless a media link named one file. */
-export const wholeCall: PlayedMedia = { file: "folder" };
 
 /** The file on screen: the whole call, or one stem of the call in `folderName` on its own clock. */
 export type ShownClock =

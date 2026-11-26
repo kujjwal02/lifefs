@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { commands, type MainTarget } from "./gen/bindings";
+import { wholeCall } from "./main-window/meeting/played-file";
 import { failureMessage } from "./server/api";
 
 export function useOpenMain() {
@@ -12,7 +13,7 @@ export function useOpenMain() {
   });
   return {
     openCall: (folderName: string) => {
-      open.mutate({ view: "call", folder_name: folderName, media: { file: "folder" }, at_ms: 0 });
+      open.mutate({ view: "call", folder_name: folderName, media: wholeCall, at_ms: 0 });
     },
     errorMessage: open.isError ? failureMessage(open.error) : null,
   };
