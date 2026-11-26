@@ -23,14 +23,44 @@ export type NotesSettings = Schemas["NotesSettingsView"];
 /** The runner that writes summaries, as `AgentRunner` reports it. */
 export type AgentHealth = Schemas["AgentHealthView"];
 
-/** Whether the server's Google grant can copy recordings to Drive (decision 77). */
-export type DriveConnection = Schemas["DriveConnectionReply"];
-
-/** Whether the Google sign-in lets the app play recordings stored only on Drive. */
-export type DriveStreamAccess = Schemas["DriveStreamAccessReply"]["access"];
-
 /** Why a Google grant cannot give a token. */
 export type AuthProblem = Schemas["AuthProblemView"];
+
+/** The signed-in Google accounts in calendar match order, and the one that keeps recordings. */
+export type GoogleAccounts = Schemas["GoogleAccountsView"];
+
+export type GoogleAccount = Schemas["GoogleAccountView"];
+
+/** One use's health on one account. */
+export type UseHealth = Schemas["UseHealthView"];
+
+/** What an account is used for. Each use is a switch on the account. */
+export type GoogleUse = Schemas["SignInInput"]["uses"][number];
+
+export type UseSwitch = Schemas["UseSwitchInput"]["switch"];
+
+/** The account whose Drive keeps new recordings, or none. */
+export type RecordingsKeeper = Schemas["RecordingsKeeperView"];
+
+/** What a use or keeper change did: changed, or nothing until the account signs in again. */
+export type AccountChange = Schemas["AccountChangeView"];
+
+export type RemovedAccount = Schemas["RemovedAccountView"];
+
+/** How the revoke at Google went when an account was removed. */
+export type RevokeOutcome = Schemas["RevokeView"];
+
+/** Whether the Google OAuth client is stored. Never the secret. */
+export type OAuthClient = Schemas["OAuthClientView"];
+
+export type OAuthClientChange = Schemas["OAuthClientChangeView"];
+
+export type StartedSignIn = Schemas["StartedSignInView"];
+
+/** One server sign-in's state, as the app polls it. */
+export type SignInState = Schemas["SignInStateView"];
+
+export type RefusalReason = Schemas["RefusalReasonView"];
 
 /** Why the media purge kept a call's files on this Mac. */
 export type PurgeKeptReason = Schemas["PurgeKeptView"]["reason"];

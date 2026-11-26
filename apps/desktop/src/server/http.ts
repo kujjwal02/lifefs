@@ -1,7 +1,8 @@
 // The server API of the tray, Settings and the inspector, through the generated client.
 import { ServerFailure, type ServerApi } from "./api";
 import type { InspectorCall } from "./inspector-schema";
-import type { CallMediaView, DriveStreamAccess, KeptRecording, LiveCall } from "./schema";
+import { googleHttp } from "./google-http";
+import type { CallMediaView, KeptRecording, LiveCall } from "./schema";
 import { settingsHttp } from "./settings-http";
 import { lifefsClient, replyOf } from "./transport";
 
@@ -68,12 +69,6 @@ async function inspectorCalls(signal: AbortSignal | null): Promise<InspectorCall
   return [...liveOnly, ...listed];
 }
 
-async function driveStreamAccess(signal: AbortSignal | null): Promise<DriveStreamAccess> {
-  const client = await lifefsClient();
-  const reply = await replyOf(client.GET("/google/drive/stream-access", { signal }));
-  return reply.access;
-}
-
 async function keptRecordings(signal: AbortSignal | null): Promise<KeptRecording[]> {
   const client = await lifefsClient();
   const kept = await replyOf(client.GET("/media/purge-kept", { signal }));
@@ -101,9 +96,7 @@ export function httpServerApi(): ServerApi {
       await replyOf(client.POST("/jobs/{job_id}/retry", { params }));
       return null;
     },
-    driveConnection: async (_params, signal) =>
-      replyOf((await lifefsClient()).GET("/google/drive/connection", { signal: signal ?? null })),
-    driveStreamAccess: (_params, signal) => driveStreamAccess(signal ?? null),
+    ...googleHttp(),
     keptRecordings: (_params, signal) => keptRecordings(signal ?? null),
     notesSettings: async (_params, signal) =>
       replyOf((await lifefsClient()).GET("/settings/notes", { signal: signal ?? null })),

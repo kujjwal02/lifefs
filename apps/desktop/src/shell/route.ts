@@ -26,7 +26,6 @@ const settingsRows: readonly SettingsRow[] = [
   "chrome-extension",
   "google",
   "notes-ai",
-  "server",
 ];
 const windows: readonly Route["window"][] = ["settings", "inspector", "main"];
 
@@ -52,8 +51,6 @@ function paneOfRow(row: SettingsRow): SettingsPane {
       return "accounts";
     case "notes-ai":
       return "notes";
-    case "server":
-      return "advanced";
   }
 }
 

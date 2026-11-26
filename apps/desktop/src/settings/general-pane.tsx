@@ -165,7 +165,12 @@ function IdentityRows() {
             title="Time zone"
             subtitle="The zone for dates and times written in note files and their names. The app shows IST. Clear it to use the server default."
             savedValue={owner.time_zone ?? null}
-            placeholder="Server default"
+            placeholder={
+              // While no zone is set, the zone in effect is the server's default, so it names it.
+              owner.time_zone === undefined || owner.time_zone === null
+                ? `${owner.time_zone_in_effect} (server default)`
+                : "Server default"
+            }
             suggestions={timeZones}
           />
         </SettingList>

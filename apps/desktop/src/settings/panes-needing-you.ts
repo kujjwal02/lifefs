@@ -9,6 +9,7 @@ import { useGeneralStatuses } from "./general-pane";
 import { useNotesStatuses } from "./notes-pane";
 import { useRecordingStatuses } from "./recording-pane";
 import { hasNeedsYou, type RowStatus } from "./row-status";
+import { useAdvancedStatuses } from "./server-choice";
 import { useSetupStatuses } from "./setup-pane";
 
 /** Each pane's row statuses. A pane with no status rows lists none. */
@@ -20,7 +21,7 @@ function usePaneStatuses(): Readonly<Record<SettingsPane, readonly RowStatus[]>>
     notes: useNotesStatuses(),
     storage: useStorageStatuses(),
     general: useGeneralStatuses(),
-    advanced: [],
+    advanced: useAdvancedStatuses(),
   };
 }
 

@@ -4,7 +4,6 @@ import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { commands, type ServerInUse } from "../gen/bindings";
 import { failureMessage } from "../server/api";
-import { RowAnchor } from "./row-anchor";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 import { ServerChoiceSetting } from "./server-choice";
 import { useServerChoice } from "./server-choice-query";
@@ -104,11 +103,9 @@ export function AdvancedPane() {
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="Advanced">The server this app uses, and its logs.</PaneHeading>
-      <RowAnchor row="server">
-        <SettingList label="Server in use">
-          <ServerSetting />
-        </SettingList>
-      </RowAnchor>
+      <SettingList label="Server in use">
+        <ServerSetting />
+      </SettingList>
       <PaneHeading title="Server choice" className="mt-2">
         lifefs picks its server when it starts.
       </PaneHeading>
