@@ -6,22 +6,9 @@ import { failureMessage } from "../server/api";
 import type { OwnerSettings } from "../server/schema";
 import { useChangeSetting, useOwnerSettings } from "../server/settings-queries";
 import { openSettingsPane } from "./open-pane";
-import type { RowStatus } from "./row-status";
+import { archiveNeedsAccount, archiveStatus, type RowStatus } from "./row-status";
 import { SettingCell, SettingError } from "./rows";
 import { StatusBadge } from "./status-badge";
-
-/**
- * No account keeps recordings, and either the switch is on (the account went away after) or the
- * server just refused to turn it on.
- */
-function archiveNeedsAccount(owner: OwnerSettings, isRefused: boolean): boolean {
-  return owner.archive_account === "not_chosen" && (owner.media_archive_enabled || isRefused);
-}
-
-function archiveStatus(owner: OwnerSettings, isRefused: boolean): RowStatus {
-  if (archiveNeedsAccount(owner, isRefused)) return "needs_you";
-  return owner.media_archive_enabled ? "on" : "off";
-}
 
 /** The Storage rows' statuses, for the pane's Needs you dot. */
 export function useStorageStatuses(): RowStatus[] {

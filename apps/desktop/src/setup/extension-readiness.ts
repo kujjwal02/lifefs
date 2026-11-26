@@ -1,7 +1,8 @@
 // The Chrome extension step, shared by Setup and the extension's row in Recording.
-import { istClock } from "../format";
+import { istStamp } from "../format";
 import type { ChromeBrowser, ExtensionStatus } from "../gen/bindings";
-import type { StepReadiness } from "./readiness";
+import { extensionStatus } from "../settings/row-status";
+import { type StepReadiness, stepReadiness } from "./readiness";
 
 function browserName(browser: ChromeBrowser): string {
   switch (browser) {
@@ -19,33 +20,30 @@ function browserName(browser: ChromeBrowser): string {
 
 export function extensionReadiness(extension: ExtensionStatus): StepReadiness {
   const fix = { row: "chrome-extension", label: "Install" } as const;
+  const status = extensionStatus(extension);
   switch (extension.state) {
     case "connected": {
       const version =
         extension.version.kind === "named" ? `, version ${extension.version.version}` : "";
-      return { state: "done", reason: `Connected in ${browserName(extension.browser)}${version}.` };
+      return stepReadiness(
+        status,
+        `Connected in ${browserName(extension.browser)}${version}.`,
+        fix,
+      );
     }
     case "never_seen":
-      return {
-        state: "open",
-        status: "not_set_up",
-        reason: "Adds Meet captions, chat and who spoke.",
-        fix,
-      };
-    // Chrome closed for a while is not a fault, so the step reads Off, not Needs you.
+      return stepReadiness(status, "Adds Meet captions, chat and who spoke.", fix);
     case "stale":
-      return {
-        state: "open",
-        status: "off",
-        reason: `Not heard from since ${istClock(extension.last_seen_at)} IST. It reconnects when Chrome opens.`,
-        fix: { ...fix, label: "Check" },
-      };
+      return stepReadiness(
+        status,
+        `Not heard from since ${istStamp(extension.last_seen_at)}. It reconnects when Chrome opens.`,
+        { ...fix, label: "Check" },
+      );
     case "version_mismatch":
-      return {
-        state: "open",
-        status: "needs_you",
-        reason: `The extension does not match lifefs ${extension.app_version}. Load the extension from this build.`,
-        fix: { ...fix, label: "Update" },
-      };
+      return stepReadiness(
+        status,
+        `The extension does not match lifefs ${extension.app_version}. Load the extension from this build.`,
+        { ...fix, label: "Update" },
+      );
   }
 }

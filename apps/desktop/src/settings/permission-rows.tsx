@@ -3,8 +3,8 @@ import { Button, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import type { PermissionAnswer, PermissionKind, PermissionRow } from "../gen/bindings";
 import { failureMessage } from "../server/api";
-import { permissionStatus, type RowStatus } from "./row-status";
 import { usePermissionRows, useRequestPermission } from "./permissions-query";
+import { type PermissionImportance, permissionStatus, type RowStatus } from "./row-status";
 import { RequirementRow, SettingError } from "./rows";
 
 /** The permissions a Settings row lists. Input Monitoring and Calendar are read but no feature uses them. */
@@ -25,7 +25,7 @@ function permissionName(permission: ListedPermission): string {
   }
 }
 
-/** Why a refusal needs the user, as the row's one-sentence reason. */
+/** Why a refusal matters, as the row's one-sentence reason. */
 function refusedReason(permission: ListedPermission): string {
   switch (permission) {
     case "microphone":
@@ -58,18 +58,20 @@ function actionWords(answer: PermissionAnswer): string | null {
 function OnePermission({
   row,
   purpose,
+  importance,
 }: {
   readonly row: PermissionRow & { readonly permission: ListedPermission };
   readonly purpose: string;
+  readonly importance: PermissionImportance;
 }) {
   const request = useRequestPermission();
   const words = actionWords(row.answer);
-  const status = permissionStatus(row.answer);
+  const status = permissionStatus(row.permission, row.answer, importance);
   return (
     <div className="flex flex-col">
       <RequirementRow
         title={permissionName(row.permission)}
-        subtitle={status === "needs_you" ? refusedReason(row.permission) : purpose}
+        subtitle={row.answer === "denied" ? refusedReason(row.permission) : purpose}
         status={status}
         control={
           words === null ? undefined : (
@@ -103,6 +105,8 @@ function isListed(
 export interface PermissionNeed {
   readonly permission: ListedPermission;
   readonly purpose: string;
+  /** Required when a feature the user turned on needs it; optional when only an extra does. */
+  readonly importance: PermissionImportance;
 }
 
 /** The statuses of `needs` among `rows`, for the pane's Needs you dot. */
@@ -113,7 +117,7 @@ export function permissionStatuses(
   return needs.flatMap((need) =>
     (rows ?? [])
       .filter((row) => row.permission === need.permission)
-      .map((row) => permissionStatus(row.answer)),
+      .map((row) => permissionStatus(row.permission, row.answer, need.importance)),
   );
 }
 
@@ -138,7 +142,14 @@ export function PermissionNeeds({ needs }: { readonly needs: readonly Permission
       {needs.flatMap((need) =>
         rows
           .filter((row) => isListed(row, need.permission))
-          .map((row) => <OnePermission key={need.permission} row={row} purpose={need.purpose} />),
+          .map((row) => (
+            <OnePermission
+              key={need.permission}
+              row={row}
+              purpose={need.purpose}
+              importance={need.importance}
+            />
+          )),
       )}
     </div>
   );

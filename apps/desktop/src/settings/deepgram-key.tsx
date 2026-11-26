@@ -9,7 +9,7 @@ import type { ApiKeyState } from "../server/schema";
 import { useApiKeys, useClearApiKey, useSetApiKey } from "../server/settings-queries";
 import { callRouteKey } from "./local-models-query";
 import { usePreferences } from "./preferences";
-import type { RowStatus } from "./row-status";
+import { apiKeyStatus, type RowStatus } from "./row-status";
 import { SettingError, SettingRow } from "./rows";
 
 /** The key's name in the server's routes. */
@@ -30,22 +30,11 @@ function useCallLanguageNeedsDeepgram(): boolean {
   return route.data === "deepgram";
 }
 
-function keyStatus(state: ApiKeyState, isNeeded: boolean): RowStatus {
-  switch (state) {
-    case "set":
-      return "on";
-    case "unreadable":
-      return "needs_you";
-    case "not_set":
-      return isNeeded ? "needs_you" : "not_set_up";
-  }
-}
-
 /** The Deepgram row's status, for the pane's Needs you dot. */
 export function useDeepgramStatus(): RowStatus | undefined {
   const state = useApiKeys().data?.[KEY_NAME];
   const isNeeded = useCallLanguageNeedsDeepgram();
-  return state === undefined ? undefined : keyStatus(state, isNeeded);
+  return state === undefined ? undefined : apiKeyStatus(state, isNeeded);
 }
 
 function reason(state: ApiKeyState, isNeeded: boolean): string {
@@ -106,7 +95,7 @@ export function DeepgramKeyRow() {
   return (
     <SettingRow
       title="Deepgram key"
-      status={state === undefined ? undefined : keyStatus(state, isNeeded)}
+      status={state === undefined ? undefined : apiKeyStatus(state, isNeeded)}
       subtitle={
         keys.isError
           ? failureMessage(keys.error)
