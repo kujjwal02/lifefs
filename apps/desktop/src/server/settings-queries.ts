@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys as serverKeys, useServerApi } from "./queries";
 import type { ApiKeyName, SettingChange } from "./schema";
 
-const keys = {
+export const keys = {
   ownerSettings: ["settings", "owner"],
   apiKeys: ["settings", "api-keys"],
 } as const;

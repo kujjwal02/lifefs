@@ -2,7 +2,9 @@
 // changes: the accounts list, the owner settings (a keeper change can turn the Drive copy off),
 // the sources and the Setup checklist.
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { setupKeys } from "../setup/query";
 import { keys as serverKeys, useServerApi } from "./queries";
+import { keys as settingsKeys } from "./settings-queries";
 import type { GoogleUse, RecordingsKeeper, UseSwitch } from "./schema";
 
 const googleKeys = {
@@ -16,9 +18,9 @@ const ACCOUNTS_POLL_MS = 10_000;
 /** Every view a Google change can alter. */
 export function rereadGoogleViews(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: googleKeys.accounts });
-  void client.invalidateQueries({ queryKey: ["settings", "owner"] });
+  void client.invalidateQueries({ queryKey: settingsKeys.ownerSettings });
   void client.invalidateQueries({ queryKey: serverKeys.sourcesHealth });
-  void client.invalidateQueries({ queryKey: ["desktop", "setup-server-facts"] });
+  void client.invalidateQueries({ queryKey: setupKeys.serverFacts });
 }
 
 export function useGoogleAccounts() {

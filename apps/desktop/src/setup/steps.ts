@@ -3,6 +3,7 @@
 // that holds its fix: Setup links to the fix and never copies it.
 import {
   agentStatus,
+  calendarSetupStatus,
   modelInstallStatus,
   type NotesAi,
   notesAiStatus,
@@ -10,7 +11,6 @@ import {
 } from "../settings/row-status";
 import type {
   ChosenAi,
-  CalendarUse,
   GoogleFact,
   ModelSetInstall,
   NotesAiFact,
@@ -89,59 +89,34 @@ function speechModelReadiness(install: ModelSetInstall): StepReadiness {
   }
 }
 
-/** How far one account's Calendar is from naming calls, best first. */
-type CalendarReach = "reading" | "first_read" | "needs_sign_in" | "off";
-
-function calendarReach(calendar: CalendarUse): CalendarReach {
-  switch (calendar.state) {
-    case "off":
-      return "off";
-    case "needs_sign_in":
-      return "needs_sign_in";
-    case "not_checked":
-      return "first_read";
-    case "connected":
-      switch (calendar.connection) {
-        case "healthy":
-        case "degraded":
-          return "reading";
-        case "needs_auth":
-          return "needs_sign_in";
-        case "paused":
-          return "off";
-      }
-  }
-}
-
 /**
- * Google is done when at least one account reads its calendar. The best account decides the
- * step, so a second account that needs a sign-in shows in Accounts, not here.
+ * Google is done when at least one account reads its calendar. `calendarSetupStatus` picks the
+ * status, so Setup and Accounts agree; this only words it and picks the fix.
  */
 function googleReadiness(google: GoogleFact): StepReadiness {
-  const fix = { row: "google", label: "Add account" } as const;
-  if (google.calendars.length === 0) {
-    return stepReadiness(
-      "not_set_up",
-      "Names calls from your calendar and keeps copies in Drive.",
-      fix,
-    );
+  const status = calendarSetupStatus(google.calendars);
+  const addFix = { row: "google", label: "Add account" } as const;
+  const accountsFix = { row: "google", label: "Open Accounts" } as const;
+  switch (status) {
+    case "not_set_up":
+      return stepReadiness(status, "Names calls from your calendar.", addFix);
+    case "on":
+      return stepReadiness(status, "Calls are named from your calendar.", addFix);
+    case "working":
+      return stepReadiness(status, "lifefs is reading your calendar for the first time.", addFix);
+    case "needs_you":
+      return stepReadiness(
+        status,
+        "Google needs a new sign-in to read your calendar.",
+        accountsFix,
+      );
+    case "off":
+      return stepReadiness(
+        status,
+        "Calendar is off for every account. Turn it on in Accounts.",
+        accountsFix,
+      );
   }
-  const reaches = new Set(google.calendars.map(calendarReach));
-  if (reaches.has("reading"))
-    return stepReadiness("on", "Calls are named from your calendar.", fix);
-  if (reaches.has("first_read")) {
-    return stepReadiness("working", "lifefs is reading your calendar for the first time.", fix);
-  }
-  if (reaches.has("needs_sign_in")) {
-    return stepReadiness("needs_you", "Google needs a new sign-in to read your calendar.", {
-      row: "google",
-      label: "Open Accounts",
-    });
-  }
-  return stepReadiness("off", "Calendar is off for every account. Turn it on in Accounts.", {
-    row: "google",
-    label: "Open Accounts",
-  });
 }
 
 function notesAiOf(chosen: ChosenAi): NotesAi {
