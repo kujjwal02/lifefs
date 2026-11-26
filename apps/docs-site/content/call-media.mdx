@@ -112,12 +112,64 @@ Finalize deletes no input. The WAV stems and the video fragments stay in the cal
 step returns a `MediaManifest`: `call.mp4`, every stem and the finalize record, each with its
 bytes and SHA-256. The job writes the manifest into one `media_finalized` line in the outbox.
 
+## Fragment release
+
+`call.mp4` holds every frame of the video fragments it was joined from, so the fragments go about
+an hour after the finalize run that wrote it, with no Drive copy needed and whatever
+`media.purge_enabled` says. `call_finalize::release_fragments` (`fragment_release/`) does the
+delete. The job host runs a pass every 10 min while no job is due (`fragment_pass.rs`). It visits
+the folder of each done job, and of each failed job whose only unfinished step is the archive or
+the spoken-language check, that has `media-manifest.json`. It holds the folder's `finalize.lock` and
+`archive.lock`, so no Stop cut, archive, restore, purge or erase works in it meanwhile. A busy
+folder waits for the next pass.
+
+`FragmentRelease` is the folder's fragment lifecycle, one enum with a pure `step`, stored in
+`video-fragments.json`. It is apart from `CallMedia`: no manifest of a call lifefs recorded lists a
+fragment, so the server has nothing to track.
+
+| From | Event | To |
+|---|---|---|
+| `Held` (no record) | `Kept { reason }` | `Kept { tries: 1 }` |
+| `Kept { tries }`, fewer than 4 tries after it | `Kept` | `Kept { tries + 1 }` |
+| `Kept { tries }`, the 4th try | `Kept` | `GaveUp { reason }` |
+| `Held`, `Kept` | `Released { file_count, bytes, unplaced_segments }` | `Released` |
+| `Held`, `Kept`, `GaveUp`, `Released` | `Purged { file_count, bytes }` | `Purged` |
+
+Every other move is refused. After 4 kept tries the pass stops and logs a warning once:
+`GaveUp` stays until a media purge deletes the fragments. Both purge scopes delete every
+`NNN-video` folder directly in the call folder through `purge_fragments`, under the folder's
+`archive.lock`, before the media files. It checks every segment folder first and deletes nothing
+when one holds a symlink or a folder: the record is kept as `unsafe_fragment_path`.
+
+A pass runs on `Held` once 1 h has passed since the finalize run's `recorded_at`, and on `Kept`
+6 h after `kept_at`, because each try may hash the whole `call.mp4`. It deletes a file only when
+all of these hold:
+
+1. The finalize record's last run wrote `call.mp4` from `audio.json` and `video.json` as they are
+   now, and `call.mp4` exists.
+2. The media manifest lists no video fragment.
+3. `call.mp4` is a regular file, not a symlink, with bytes. Its size equals the finalize record's
+   and the manifest's, and its SHA-256 equals the manifest's.
+4. The manifest has video, and every placed part ends within the length AVFoundation reported for
+   the written file, plus 1 ms.
+5. The finalize plan places a part of the segment and skips no video of it except as empty. A
+   segment skipped as still open, with no clock or with no part record keeps its folder whole and
+   is listed in `unplaced_segments`.
+6. The file is a placed part's init or fragment file, directly in a real `NNN-video` directory
+   directly in the call folder. The playlist and the directory go only when nothing else is left.
+
+Any failed check keeps every fragment and steps to `Kept` with one reason: `not_finalized`,
+`call_file_not_regular`, `call_file_changed`, `no_video_in_call_file`, `call_file_short`,
+`fragments_in_manifest`, `unsafe_path`, `delete_failed` or `local_fault`. A release logs
+`media.fragment_bytes_freed`, and a refusal logs a warning with `media.fragments_kept`.
+
 ## The media record
 
 `CallMedia` is the lifecycle of the media of a call. It is one enum with a pure `step` in
-`lifefs-core`: stems, finalizing, finalized, archived, purge due, purge kept, purged, finalize
-failed, erase due or erased. Each purge and erase step is a state of its own, so no reader works
-it out from empty columns. A call keeps its own four states, and media never moves a call.
+`lifefs-core`: stems, finalizing, finalized, archived, purge due, purge kept, purged, video purge
+due, video purge kept, video purge withdrawn, video purged, finalize failed, erase due or erased. Each purge and erase
+step is a state of its own, so no reader works it out from empty columns. A call keeps its own
+four states, and media never moves a call.
 
 The server holds one media record per call: the state, the manifest and the call folder name. The
 record moves only through `step`, and each change is written to `call_media_transitions` with its
@@ -312,6 +364,49 @@ may pass by itself, such as a failed Drive grant, a purge record that cannot be 
 record that cannot be deleted after the media went. Each is logged with its kind, and the next pass
 tries again.
 
+### Video purge with no Drive copy
+
+Decision 112 lets the owner free the space of a call's video when Drive holds no copy. The
+desktop switch `media_video_purge_without_drive_copy` (Settings, Storage, "Remove video with no
+Drive copy") starts off. The desktop sends it as `video_purge_without_drive_copy` in each
+`POST /media/purge-due`; an absent field reads as off. The switch does not depend on
+`media.purge_enabled`: it is the owner's consent to lose the video.
+
+With the switch on, the server marks every `finalized` record whose capture ended, and whose last
+restore happened, the retention days ago, and whose manifest holds a `call_video` file, with the
+event `video_purge_due`. `finalized` means Drive holds no verified copy. With the switch off, it
+moves every `video_purge_due` and `video_purge_kept` record to `video_purge_withdrawn`. A desktop
+pass that took the mark before the switch went off may still delete the video; the desktop reads
+the switch again under the folder's `archive.lock` before it deletes, and a delete it reports
+moves the record to `video_purged`. The meeting page shows `video_purge_withdrawn` as finalized. The reply's `records` lists
+the records due for a video purge beside the others.
+
+| From | Event | To |
+|---|---|---|
+| `finalized` | `video_purge_due` | `video_purge_due` |
+| `video_purge_due`, `video_purge_kept` | a `media_purge_kept` line | `video_purge_kept` |
+| `video_purge_due`, `video_purge_kept` | a `media_purged` line | `video_purged` |
+| `video_purge_due`, `video_purge_kept` | `video_purge_withdrawn` | `video_purge_withdrawn` |
+| `video_purge_withdrawn` | a `media_purged` line | `video_purged` |
+| `video_purge_withdrawn` | `video_purge_due` | `video_purge_due` |
+| `video_purge_due`, `video_purge_kept`, `video_purge_withdrawn` | `archive_verified` | `archived` |
+| `video_purge_due`, `video_purge_kept`, `video_purge_withdrawn`, `video_purged` | an erase request | `erase_due` |
+
+The desktop reports a video purge with the same `media_purge_kept` and `media_purged` lines, and
+the record's state says which purge it was. A finalize or restore event is refused from the
+four video purge states. A Drive copy verified while a video purge is due ends the mark, and the
+purge of every file takes over.
+
+The desktop deletes `call.mp4` and its video fragments alone (`PurgeScope::VideoOnly`). It skips
+the Drive check and keeps the stems, the transcript records, the finalize record and both
+manifests. The stems count as kept files when it matches the folder, so it refuses a folder whose
+stems are missing or changed (`no_matching_folder`). It closes the folder's job first. While the
+job's speaker step waits for its models, the gate refuses with `job_open`, so the call keeps its
+speakers. `GET /calls/{call_id}/media` shows a `video_purged` record as
+`local_files: video_deleted` with `deleted_at`, and the meeting page reads "Video deleted from
+this Mac; audio kept" with the IST date. `GET /media/purge-kept` lists `video_purge_kept` records
+too.
+
 A finalize that fails for good writes a `media_finalize_failed` line with the call folder name and
 the `at` the `media_finalized` line would have had. A finalize that is busy or still recording
 tries again, and gives no line.
@@ -501,3 +596,10 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
   no meeting with such a recording.
 - An imported meeting mc recorded no media for has no recording. The oldest call folder mc kept is
   from 2026-11-01.
+- A fragment release refusal shows only in `video-fragments.json` and a warning in the job host
+  log. The meeting page and Settings do not list it.
+- A call purged before fragment release existed has no `call.mp4` on the Mac, so its fragments
+  stay, kept as `not_finalized`.
+- A clock set forward can bring a fragment release early. Every content check still holds then.
+- A video purge of a call whose job waits for speaker models waits too, with `job_open`, until the
+  models run.

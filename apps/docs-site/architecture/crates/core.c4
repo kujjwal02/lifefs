@@ -3,7 +3,7 @@ model {
     core = module 'core' {
       #crate
       technology 'Rust'
-      description 'Domain types with no IO: ids, closed enums, the common transcript format, the Job, Call, CallMedia and SourceConnection lifecycles, each with a pure step function and a transition table, the CallSession of each source stream of a call, the SourcePause of a device source with its pure step and one admission check per call start, retry schedules as data, and the meeting-capture row mapping for the importer and the oracle.'
+      description 'Domain types with no IO: ids, closed enums, the common transcript format, the Job, Call, CallMedia and SourceConnection lifecycles, each with a pure step function and a transition table (CallMedia includes the video purge states of decision 112: VideoPurgeDue, VideoPurgeKept and VideoPurged), the CallSession of each source stream of a call, the SourcePause of a device source with its pure step and one admission check per call start, retry schedules as data, and the meeting-capture row mapping for the importer and the oracle.'
       summary 'Domain types and the Job, Call, CallMedia and SourceConnection lifecycles'
       metadata { cargo 'lifefs-core' }
 

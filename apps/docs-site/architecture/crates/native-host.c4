@@ -3,7 +3,7 @@ model {
     native-host = module 'native-host' {
       #crate
       technology 'Rust, Chrome native messaging'
-      description 'Host mode for the Meet extension. Reads length-prefixed frames from Chrome, commits each call event to the outbox, then acks it. Answers the appearance request from the desktop settings file. Writes the tab video fragments into the call folder, each paired with the newest audio segment; a video fault is logged and never ends the port. Turns a tab video that needs a click into a click request.'
+      description 'Host mode for the Meet extension. Reads length-prefixed frames from Chrome, commits each call event to the outbox, then acks it. Answers the appearance request from the desktop settings file. Writes the tab video fragments into the call folder, each paired with the newest audio segment; a video fault is logged and never ends the port. Turns a tab video that needs a click into a click request. Sends the extension the Meet settings and the version of the extension folder on disk, and logs the tab\'s caption telemetry events.'
       summary 'Extension to outbox, then ack'
       metadata { cargo 'lifefs-native-host' }
 
@@ -22,6 +22,16 @@ model {
         description 'Stores each hello, at any protocol version, with the extension version and browser, and moves its last-seen time on every 5 min while the port stays open. extension_presence reads it back for the app. A failed write is logged and the port goes on.'
         summary 'Last hello for the app'
       }
+      host-settings = module 'Extension settings' {
+        technology 'Rust, serde_json'
+        description 'Reads meet_hide_captions from the desktop settings.json (true when the file, the key or the value is missing) and the version in extension/manifest.json in the data folder (folder_version, null when missing). welcome carries both. While a welcomed port is open it reads the key once a second and sends a settings frame when it changed.'
+        summary 'hide_captions and folder_version'
+      }
+      host-caption-events = module 'Caption events' {
+        technology 'Rust, tracing'
+        description 'Logs each event of a tab\'s telemetry frame under its event.name, with the meet.caption.* fields and the session id as meet.session.id. A page can forge a frame, so only one of 10 known names is logged, and each attribute only as a flag, a count or a code from a closed list. The counters are dropped, and telemetry_frames, frame_failed and page_snapshot are skipped. No caption text reaches a log.'
+        summary 'Caption telemetry to the log'
+      }
       host-serve = module 'Serve loop' {
         technology 'Rust'
         description 'Maps each message to a reply. An event gets its ack only after the outbox commit returned. An outbox failure ends the port, so the extension resends what it holds. A known frame that does not decode is skipped, and an event is answered rejected. A hello on another protocol version is answered protocol_mismatch and the host ends. Stop requests go out only for sessions this host holds, once per host, and are removed when the worker confirms it stored the stop. A session is judged once, at its call_started (decision 72): a call that started while Meet was paused is declined, stored as declined in the outbox, and every event of it is answered rejected; a call that started before the pause is stored to its end.'
@@ -36,6 +46,8 @@ model {
   lifefs.native-host -> lifefs.meet.meet-parser 'decodes each event as a Meet call event'
   lifefs.native-host -> lifefs.video-capture 'writes tab video fragments with TabVideoWriter'
   lifefs.native-host.host-serve -> lifefs.native-host.host-frames 'reads and writes through' { #runtime }
+  lifefs.native-host.host-serve -> lifefs.native-host.host-settings 'welcome settings and folder_version, then a settings frame on each change' { #runtime }
+  lifefs.native-host.host-serve -> lifefs.native-host.host-caption-events 'each telemetry frame' { #runtime }
   lifefs.native-host.host-serve -> lifefs.native-host.host-presence 'notes each hello and an open port' { #runtime }
   lifefs.native-host.host-presence -> lifefs.outbox.extension-hellos 'writes the last hello' { #runtime }
   lifefs.native-host.host-serve -> lifefs.outbox.outbox-store 'enqueues events into' { #runtime }

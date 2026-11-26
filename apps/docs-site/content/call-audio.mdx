@@ -92,11 +92,10 @@ Stop of the call that recorded it: the call of the key that started last before 
 window keeps its time, length and speech spans. Every call audio line takes the call book lock, so a
 call that opens at the same moment cannot change the answer.
 
-`CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,
-`ResumeDue` and `GaveUp`. A start or resume the supervisor refuses is tried again after 5 s, 30 s,
-then every 2 min while the call wants to record. A pause the call thread did not answer in time
-counts as a pause: the supervisor killed the helper, and the next resume writes into the same
-folder. `GaveUp` follows a helper that failed after the supervisor's restarts.
+`CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue` and
+`ResumeDue`. A start or resume the supervisor refuses is tried again after 5 s, 30 s, then every
+2 min while the call wants to record. A pause the call thread did not answer in time counts as a
+pause: the supervisor killed the helper, and the next resume writes into the same folder.
 
 The first huddle that records reads Screen Recording. When the user never answered, the app asks
 macOS once. With it denied, no huddle video starts and the app posts one notification, logged as
@@ -120,9 +119,38 @@ host time, so the two stems line up with each other and with UTC. The stems stay
 No step converts or joins them after the call.
 
 The helper is its own process, so a crash or a hung Core Audio call does not stop the tray. The
-supervisor restarts a failed helper after 1, 2, 4 and 30 s, then every 5 minutes. After about an
-hour of failures it reports the capture failed. A helper that recorded for 60 s before it failed
-starts a new count. `CaptureProcess` is one enum with a pure `step`.
+supervisor restarts a failed helper after 1, 2 and 4 s, then every 30 s until the call ends. A
+device change during a wait restarts it 1.5 s later. When the quick restarts do not bring audio
+back, the app posts 'Call audio stopped', and 'Call audio back' once a helper has recorded
+for 60 s in a row. A helper that recorded for 60 s before it failed starts a new count.
+
+`CaptureProcess` is one enum with a pure `step`. `Restarting`, `Spawning`, `Recording` and
+`Asleep` carry the outage: `Brief` during the quick restarts, `Long` after them. An outage keeps
+its start time, and once `Long` it stays `Long` until `RunSteady`: the clock fires it when the
+helper has recorded for 60 s, and only then is the outage over. A helper that records 10 s and
+fails again keeps the outage, so a flapping helper gives one notice pair, not one per run.
+`DeviceChanged` keeps `Restarting` as it is and moves the restart 1.5 s out: during a 30 s wait,
+the supervisor runs `lifefs-capture await-device-change` and applies the event when a device
+changes. The quick waits run no watch. Every line of the call thread and its device watch carries
+the call's log id as `call.id`. The down line logs `event.name` `capture.audio.down` with
+`audio.outage_since`, and the back line logs `capture.audio.back`. A pause or a
+stop ends an outage with no "back" notice, because the owner chose that end. Each move writes the
+call's `CallAudioState`: `Starting`, `Recording`, `Restarting { since }` during a brief outage,
+`Down { since }` during a long one, `Asleep`, `Paused` or `Ending`.
+
+The menu shows one audio row for each live call this Mac captures. It reads the state through
+`CaptureDriver::call_audio_state` at each read of the live calls, every 10 s:
+
+| State | Row |
+|---|---|
+| `Recording` | Audio: recording |
+| `Starting` | Audio: starting |
+| `Restarting` | Audio: the recorder stopped, restarting |
+| `Down` | Audio: down since HH:MM IST, retrying every 30 s |
+| `Asleep` | Audio: paused while the Mac sleeps |
+
+A paused or ending call, and a call this Mac does not capture, has no audio row. With more than
+one live call, each row reads `<title> · Audio: ...`.
 
 The supervisor records each segment in its `capture_segments` table, one row per stem. A row goes
 from `requested` to `open` to `closed` or `interrupted`, through a pure `segment_step`. Final rows
@@ -398,8 +426,11 @@ transcript changed: an equal transcript reuses the extraction and writes no note
   no move out.
 - If the app dies after `capture_started` reaches the outbox and before its end-line row is
   stored, no `capture_ended` is written for that folder.
-- A failing capture retries for about an hour before it reports `Failed`. The tray shows nothing
-  in that hour.
+- A helper that never records again restarts every 30 s until the call ends. Nothing marks the
+  call as given up; the audio row and the "Call audio stopped" notice say it is down.
+- A device watch can outlive a pause, a stop or an app quit by up to 30 s. It records nothing, and
+  its answer is dropped.
+- The audio row moves at the next live-calls read, up to 10 s after the state changes.
 - Two calls with the same key that start within one second share a call folder.
 - A silence notification has no "keep going" control. It comes once per quiet stretch.
 - The server ends a call whose lines stop for 5 min. If uploads lag that long while the server

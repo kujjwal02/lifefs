@@ -18,7 +18,9 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 ## Protocol version
 
 `PROTOCOL_VERSION` is 8. The host and the extension must match. The export example writes it into
-the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 7 adds the
+the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 8 adds the
+host's `settings` frame, fills `welcome`'s `settings` and `folder_version`, and logs the tab's
+`telemetry` frames. Version 7 adds the
 `unjudged` reason, so the popup no longer says Meet was paused for a call whose start the host never
 saw. Version 6 judges a session once, at its `call_started` (decision 72), and `rejected` names its
 reason from a closed set: `declined`, `unjudged`, `stopped` or `invalid`. Version 5 adds the tab
@@ -45,6 +47,9 @@ reads.
 | `stop_applied` with `session_id` and `request_id` | none. The worker stored that stop, or had applied it before |
 | `telemetry` with a tab's caption channel counters and events | none. The host logs each event |
 | any other type | none |
+
+The host also sends `settings` on its own, within 1 s of a change to `meet_hide_captions` (see
+Extension folder and settings below).
 
 The host stores an event only on a port that said `hello` with its version. An event before it
 gets no reply and is not stored, so the extension keeps it unacked and sends it again after its
@@ -141,7 +146,8 @@ the key once a second and sends a `settings` frame when it changed.
 
 A `telemetry` frame holds one second of a tab's caption channel counters and the channel, press
 and captions control events since the last frame. The host logs each event under its `event.name`
-with the `meet.caption.*` fields. A page can forge a frame, so an event is logged only under one of
+with the `meet.caption.*` fields and the tab's session id as `meet.session.id`. A page can forge a
+frame, so an event is logged only under one of
 10 known names, and each attribute only as a flag, a count or a code from a closed list. The host
 drops the counters, and skips `telemetry_frames`, `frame_failed` and `page_snapshot`: this Mac has
 no per-call debug folder to hold them.

@@ -76,7 +76,8 @@ the same table.
 
 - `lifefs jobs [--failed] [--kind <k>]` lists jobs with state, attempts and last error.
 - `lifefs retry <job>`, `lifefs retry --failed --kind needs_code_fix` re-queue failed jobs.
-- `lifefs reprocess <meeting> [--from <step>]` reruns from a stored step.
+- `lifefs reprocess <meeting> [--discard-edits] [--json]` reruns extraction and render on the
+  meeting's stored transcript. `--discard-edits` replaces hand edits in the note file.
 - `lifefs extract <meeting> --print-prompt` shows the exact prompt without calling the model.
 - `lifefs debug journey <call.id>` prints each stage of a call with times.
 

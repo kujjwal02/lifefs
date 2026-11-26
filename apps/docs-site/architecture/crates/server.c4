@@ -14,7 +14,7 @@ model {
       }
       routes = module 'Routes' {
         technology 'axum, utoipa'
-        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop, GET /sources, GET /sources/health (each row lists each account\'s connection and last pull), POST /sources/{source}/pause and /resume (422 for meet, slack-huddle and call-audio, whose pause the Mac owns), GET /settings/notes, PUT /settings/notes, GET /agents/health and PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
+        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop (an optional StopCallBody carries the press time), GET /sources, GET /sources/health (each row lists each account\'s connection and last pull), POST /sources/{source}/pause and /resume (422 for meet, slack-huddle and call-audio, whose pause the Mac owns), GET /settings/notes, PUT /settings/notes, GET /agents/health and PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
         summary 'health, observations, calls, sources, settings, search'
       }
       worker = module 'Job worker' {
@@ -44,7 +44,7 @@ model {
       }
       media = module 'Call media' {
         technology 'Rust, tokio'
-        description 'One media record per call: its CallMedia state and its manifest. The media files stay on the Mac. The record moves only through core::call_media::step: the desktop media lines (finalized, finalize failed, archived, purged, purge kept, restored, erased) move it at intake. GET /calls/{call_id}/media returns the record with its history of transitions. POST /media/purge-due takes the desktop retention days, marks each Archived record whose retention passed while media.purge_enabled is on, and replies with the marked records and the erase list: the media of purged meetings in EraseDue (decision 93), the voice vectors erased from redacted lines (decision 58) and the capture windows of calls that never finalized (decision 97). GET /media/purge-kept lists the records whose files the desktop kept. The replay job applies stored lines every hour. The server deletes no file.'
+        description 'One media record per call: its CallMedia state and its manifest. The media files stay on the Mac. The record moves only through core::call_media::step: the desktop media lines (finalized, finalize failed, archived, purged, purge kept, restored, erased) move it at intake. GET /calls/{call_id}/media returns the record with its history of transitions. POST /media/purge-due takes the desktop retention days, marks each Archived record whose retention passed while media.purge_enabled is on, and replies with the marked records and the erase list: the media of purged meetings in EraseDue (decision 93), the voice vectors erased from redacted lines (decision 58) and the capture windows of calls that never finalized (decision 97). With the desktop\'s video_purge_without_drive_copy on, it also marks each Finalized record with a call video whose retention passed as VideoPurgeDue (decision 112), whatever media.purge_enabled says; with it off, it moves VideoPurgeDue and VideoPurgeKept records back to Finalized (VideoPurgeWithdrawn). The desktop reports a video purge with the same media_purged and media_purge_kept lines, and a VideoPurged record shows local_files video_deleted. GET /media/purge-kept lists the records whose files the desktop kept. The replay job applies stored lines every hour. The server deletes no file.'
         summary 'Media record, manifest, purge mark'
       }
       google-routes = module 'Google routes' {
@@ -79,7 +79,7 @@ model {
       }
       settings-routes = module 'Owner settings routes' {
         technology 'axum, utoipa'
-        description 'For the device or admin token only. GET /settings returns the note model, my_name, time_zone and the purge switch, which applies only while the Drive copy is on. PATCH /settings takes one closed SettingChange (llm, my_name, time_zone, media_purge_enabled) and runs it as one settings command. GET /settings/api-keys reports set, not_set or unreadable per key. PUT and DELETE /settings/api-keys/{api_key} store or clear transcription_api_key. No reply, error or log line carries a key.'
+        description 'For the device or admin token only. GET /settings returns the note model, my_name, time_zone and the purge switch, which applies only while the Drive copy is on. PATCH /settings takes one closed SettingChange (llm, my_name, time_zone, media_purge_enabled) and runs it as one settings command. A change that sets an llm provider then marks every transcript-only note due for extraction, and the pipeline sweep queues them. GET /settings/api-keys reports set, not_set or unreadable per key. PUT and DELETE /settings/api-keys/{api_key} store or clear transcription_api_key. No reply, error or log line carries a key.'
         summary 'Owner settings, write-only API keys'
       }
       owner-notes-routes = module 'Owner notes routes' {
@@ -104,7 +104,7 @@ model {
       }
       pipeline-sweep = module 'Pipeline sweep' {
         technology 'tokio'
-        description 'At start and every 5 min: queues the next step of meeting chains a crash broke, runs the meeting purge, then pulls Google Calendar for each account with Calendar on that is due. It reads those accounts and their calendar refresh tokens through lifefs-google-accounts.'
+        description 'At start and every 5 min: queues the next step of meeting chains a crash broke, queues the extract job of each meeting marked due for extraction, runs the meeting purge, then pulls Google Calendar for each account with Calendar on that is due. It reads those accounts and their calendar refresh tokens through lifefs-google-accounts.'
         summary 'Repair chains, purge, pull calendars'
       }
       meeting-purge = module 'Meeting purge' {

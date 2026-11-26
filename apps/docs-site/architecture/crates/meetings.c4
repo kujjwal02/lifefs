@@ -3,7 +3,7 @@ model {
     meetings = module 'meetings' {
       #crate
       technology 'Rust'
-      description 'The meeting pipeline: transcribe, calendar match, extract and render note, one step per job kind. Each step checks that its revision is still the meeting\'s current one, does its work, and queues the next step on the same revision. A call under 3 caption lines, or a huddle under 120 s, stops after transcribe as too short. A failed extraction still renders a partial note. Reprocess reruns extract and render in place, and reuses a complete extraction of an equal transcript, so a second run writes 0 bytes.'
+      description 'The meeting pipeline: transcribe, calendar match, extract and render note, one step per job kind. Each step checks that its revision is still the meeting\'s current one, does its work, and queues the next step on the same revision. A call under 3 caption lines, or a huddle shorter than slack.min_huddle_seconds (120 by default), stops after transcribe as too short. A failed extraction still renders a partial note. Reprocess reruns extract and render in place, and reuses a complete extraction of an equal transcript, so a second run writes 0 bytes. Reprocess with --discard-edits renders under EditPolicy::Overwrite, which replaces the owner\'s hand edits but never a file lifefs did not write; jobs always render under Keep. The llm.effort setting becomes the runner\'s --effort for extraction, title and echo.'
       summary 'The four meeting steps and reprocess'
       metadata { cargo 'lifefs-meetings' }
 

@@ -12,7 +12,7 @@ model {
 
       tray = module 'Menu bar menu' {
         technology 'Rust, Tauri menu (NSMenu)'
-        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, with Stop recording under a live call, Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes Meet or Slack huddles and opens Settings at the row of any other source, without the meeting-capture import; Pause all sources; Settings, Inspector, an update when ready, and Quit. While the app\'s own server starts, restarts or failed to start, a failed read names that state, such as Starting the lifefs server…, instead of Server unreachable. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
+        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, then one audio row for each live call this Mac captures, from its CallAudioState: Audio: recording, starting, the recorder stopped, restarting, down since HH:MM IST, retrying every 30 s, or paused while the Mac sleeps; none for a paused or ending call. Stop recording shows under a live call, and while a read fails, one named Stop for each call of the last answered read. A call stopped here whose Stop the server has not recorded, or refused, shows a Stopped row in its place. Retry failed (N) shows when server jobs failed. Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes Meet or Slack huddles and opens Settings at the row of any other source, without the meeting-capture import; Pause all sources; Settings, Inspector, an update when ready, and Quit. While the app\'s own server starts, restarts or failed to start, a failed read names that state, such as Starting the lifefs server…, instead of Server unreachable. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
         summary 'Native menu from one state'
       }
       settings-window = module 'Settings window' {
@@ -32,7 +32,7 @@ model {
         }
         recording-pane = module 'Recording pane' {
           technology 'React'
-          description 'Meet extension, Slack huddle captions and Call audio, each with its status, pause switch and the macOS permissions it needs under it: Grant on a first ask, Open System Settings after a refusal. Under Meet, the Chrome extension: connected with browser and version, stale, never seen or a version mismatch, with the steps to load it unpacked and Show in Finder. Below them the speech and speaker model sets with their install, and the call language with the route of the next call.'
+          description 'Meet extension, Slack huddle captions and Call audio, each with its status, pause switch and the macOS permissions it needs under it: Grant on a first ask, Open System Settings after a refusal. Under Meet, the Chrome extension: connected with browser and version, stale, never seen or a version mismatch, with the steps to load it unpacked and Show in Finder. Under Meet, Hide Meet captions, on by default, which the native host sends to the extension. Below them the speech and speaker model sets with their install, and the call language with the route of the next call.'
           summary 'Sources, permissions, models, language'
         }
         notes-pane = module 'Notes pane' {
@@ -42,7 +42,7 @@ model {
         }
         storage-pane = module 'Storage pane' {
           technology 'React'
-          description 'Copy recordings to Google Drive, a select over Off and the accounts that granted Drive, Needs you when the keeper\'s Drive needs a sign-in; the Remove switch, which works only while the copy is on; the days a recording stays on this Mac; and the calls the last media purge kept, each with its reason, and Try again.'
+          description 'Copy recordings to Google Drive, a select over Off and the accounts that granted Drive, Needs you when the keeper\'s Drive needs a sign-in; the Remove switch, which works only while the copy is on; the days a recording stays on this Mac; Remove video with no Drive copy (decision 112, off by default), and the calls the last media purge kept, each with its reason, and Try again.'
           summary 'Retention and kept recordings'
         }
         general-pane = module 'General pane' {
@@ -129,12 +129,12 @@ model {
       }
       live-calls = module 'Live calls read' {
         technology 'Rust, tokio watch'
-        description 'One GET /calls/live every 10 s, apart from the menu\'s other reads. The menu\'s call rows and the capture driver both follow its newest read, so a slow notes read never delays the capture\'s view of a call the server ended. Stop and Reconnect read it at once.'
+        description 'One GET /calls/live every 10 s, apart from the menu\'s other reads. The menu\'s call rows and the capture driver both follow its newest read, so a slow notes read never delays the capture\'s view of a call the server ended. Each read also takes the CallAudioState of each live call this Mac captures from the capture driver, for the audio rows. Stop and Reconnect read it at once. An owed menu Stop is delivered after each read the server answered.'
         summary 'One read of the live calls'
       }
       capture-driver = module 'Capture driver' {
         technology 'Rust, tokio'
-        description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. The popup Stop and the menu Stop end in Supervisor::pause; a source pause never reaches a call that records. Before that pause, a user Stop hands the supervisor its instant (Supervisor::cut), which does not wait for the call thread, so no media after the Stop leaves the Mac; a popup Stop is cut at the time of the tab line, the menu Stop at the press, and a Stop from another client at the stop time of the server. When a call ends, it enqueues the call folder as a desktop job.'
+        description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. The popup Stop and the menu Stop end in Supervisor::pause; a source pause never reaches a call that records. Before that pause, a user Stop hands the supervisor its instant (Supervisor::cut), which does not wait for the call thread, so no media after the Stop leaves the Mac; a popup Stop is cut at the time of the tab line, the menu Stop at the press, and a Stop from another client at the stop time of the server. When a call ends, it enqueues the call folder as a desktop job. call_audio_state hands the menu the supervisor\'s CallAudioState of a call\'s capture.'
         summary 'Call wishes to supervisor orders'
       }
       job-host = module 'Job host keeper' {
@@ -147,9 +147,19 @@ model {
         description 'Runs the app\'s own lifefs-server when LIFEFS_SERVER_URL is unset and the server choice is local (decision 105). The server folder is <Application Support>/<identifier>/server/, owner-only, with the config, the secrets key, both token files and the Postgres folders. Each launch writes server.toml whole, with [database] kind = "embedded", missing_secrets_key = "create" and token_dir set to that folder. It spawns lifefs-server serve --stop-when-stdin-closes on 127.0.0.1:7420, or 7421 for a debug build, reads both token files again once /health answers, and asks /health every 10 s while it runs. ServerHost is one enum with a pure step: Due, Starting, Ready, Unresponsive, Restarting, Failed, Stopping, Stopped. A server with no answer 5 minutes after its spawn, or 3 missed checks in a row, is killed. An exit waits 1 s, doubling to 60 s, before the next spawn; a server that ran 60 s starts the wait from 1 s again. A port another program holds after 10 s, a missing server binary, missing pgvector files, a config it cannot write or 7 failed starts in a row end in Failed until the next launch. At quit it stops last: it closes the server stdin, waits up to 20 s, then kills it.'
         summary 'Starts and stops lifefs-server'
       }
+      call-stop = module 'Menu Stop' {
+        technology 'Rust, tokio'
+        description 'The menu Stop never waits for the server. It relays the Stop at the press to every capture of the call on this Mac: the capture driver cuts the audio at the press, each Meet tab gets a stop request in the outbox, and the huddle reader stops the huddle. It then records the Stop as owed in owed_stops.json, an owner-only file in the data folder, and sends POST /calls/{id}/stop with {"stopped_at": <press>} on a spawned task. ServerStop is one enum with a pure step: Owed, Recorded or Refused, moved by the server answer; a 404 or 422 refuses, no answer keeps it owed, and other errors count toward decision 39\'s limit. Owed Stops load at launch and go again after every live read the server answers. Sessions in the reply that the press did not stop are relayed from the press time. One notice per press waits at most 2 s for the server and says whether this Mac stopped and whether the server recorded it.'
+        summary 'Stops at the press, owes the server'
+      }
+      job-retry = module 'Retry failed' {
+        technology 'Rust, tokio'
+        description 'The menu\'s Retry failed (N). It lists the failed server jobs with GET /jobs?state=failed and sends POST /jobs/{id}/retry for each, the retry the inspector sends one job at a time, then shows the count still failed. The job watch pushes the count to the menu at each poll, and a failed-job notice points to this row.'
+        summary 'Retries every failed job'
+      }
       media-purge = module 'Media purge' {
         technology 'Rust, tokio'
-        description 'Every 6 h, or at once when Settings\' Try again wakes it, sends media_retention_days in POST /media/purge-due. For each record that old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file, and a marked record it keeps gets a media_purge_kept line with the reason. The same reply\'s erase list names what goes for good: a purged meeting\'s call folder and Drive folder, erased together by the Mac that held the folder, then a media_erased line; and a redacted speaker\'s voice vectors in the call folder\'s diarized lines. The meeting page\'s Restore from Drive brings a purged call\'s files back by the archive receipt, then queues a media_restored line.'
+        description 'Every 6 h, or at once when Settings\' Try again wakes it, sends media_retention_days in POST /media/purge-due. For each record that old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes every NNN-video folder, then the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file, and a marked record it keeps gets a media_purge_kept line with the reason. The same reply\'s erase list names what goes for good: a purged meeting\'s call folder and Drive folder, erased together by the Mac that held the folder, then a media_erased line; and a redacted speaker\'s voice vectors in the call folder\'s diarized lines. The meeting page\'s Restore from Drive brings a purged call\'s files back by the archive receipt, then queues a media_restored line. Each request also sends media_video_purge_without_drive_copy as video_purge_without_drive_copy. A record due for a video purge (decision 112) loses call.mp4 and its video fragments alone: no Drive check, the stems and job records stay, and the folder must still hold the stems as the manifest lists them. While the job\'s speaker step waits for its models the purge waits (SpeakersWaiting), so the call keeps its speakers.'
         summary 'Deletes, erases and restores call media'
       }
     }
@@ -184,7 +194,7 @@ model {
   lifefs.desktop -> lifefs.device-token 'reads the device and main window token files'
   lifefs.desktop -> lifefs.server-config 'writes its own server\'s server.toml'
   lifefs.desktop -> lifefs.media-archive 'takes the folder lock, writes the purge record before the media purge'
-  lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due with the retention' { #runtime }
+  lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due with the retention and the video purge switch' { #runtime }
   lifefs.desktop.settings-window.storage-pane -> lifefs.desktop.media-purge 'Try again wakes a pass now' { #runtime }
   lifefs.desktop.live-calls -> lifefs.server 'GET /calls/live every 10 s' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.live-calls 'shows its live calls' { #runtime }
@@ -210,13 +220,22 @@ model {
   lifefs.check -> lifefs.desktop 'clippy, tsc, eslint, knip' { #runtime }
   owner -> lifefs.desktop.tray 'clicks the menu bar icon' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.shell 'opens windows through' { #runtime }
-  lifefs.desktop.tray -> lifefs.outbox 'writes Meet stop requests, requeues rejected rows' { #runtime }
+  lifefs.desktop.tray -> lifefs.outbox 'requeues rejected rows' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.device-pauses 'pauses or resumes new calls' { #runtime }
   lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.device-pauses 'pause switch for Meet and Slack huddles' { #runtime }
   lifefs.desktop.device-pauses -> lifefs.outbox 'steps the source pause' { #runtime }
   lifefs.desktop.huddle-reader -> lifefs.desktop.device-pauses 'judges a new huddle by the slack-huddle pause' { #runtime }
-  lifefs.desktop.tray -> lifefs.server 'Stop: POST /calls/{id}/stop' { #runtime }
-  lifefs.desktop.tray -> lifefs.desktop.huddle-reader 'Stop on a huddle call' { #runtime }
+  lifefs.desktop.tray -> lifefs.desktop.call-stop 'Stop recording, with the call title' { #runtime }
+  lifefs.desktop.call-stop -> lifefs.desktop.capture-driver 'cuts the audio at the press' { #runtime }
+  lifefs.desktop.call-stop -> lifefs.outbox 'a stop request for each Meet tab' { #runtime }
+  lifefs.desktop.call-stop -> lifefs.desktop.huddle-reader 'stops the huddle from the press' { #runtime }
+  lifefs.desktop.call-stop -> lifefs.server 'POST /calls/{id}/stop with stopped_at' { #runtime }
+  lifefs.desktop.call-stop -> lifefs.desktop.live-calls 'delivers owed Stops after each answered read' { #runtime }
+  lifefs.desktop.call-stop -> lifefs.desktop.tray 'shows the Stopped rows' { #runtime }
+  lifefs.desktop.tray -> lifefs.desktop.job-retry 'Retry failed' { #runtime }
+  lifefs.desktop.job-retry -> lifefs.server 'GET /jobs?state=failed, POST /jobs/{id}/retry' { #runtime }
+  lifefs.desktop.job-host -> lifefs.desktop.tray 'the failed job count' { #runtime }
+  lifefs.desktop.live-calls -> lifefs.desktop.capture-driver 'call_audio_state of each live call' { #runtime }
   lifefs.desktop.inspector -> lifefs.desktop.shell 'writes the debug bundle through' { #runtime }
   lifefs.desktop.inspector -> lifefs.server 'reads calls, jobs and transitions; retries a job' { #runtime }
   lifefs.desktop.shell -> lifefs.desktop.inspector 'opens it on a failed job' { #runtime }
@@ -292,10 +311,11 @@ views {
     lifefs.desktop.media-purge -> lifefs.desktop-jobs 'verify the archive by the folder receipt'
     lifefs.desktop-jobs -> lifefs.server 'POST /google/drive/token, once per pass'
     lifefs.desktop-jobs -> lifefs.media-archive 'rebuild_receipt when the folder has none, then verify_call'
-    lifefs.desktop.media-purge -> lifefs.desktop-jobs 'close the folder job'
+    lifefs.desktop.media-purge -> lifefs.desktop-jobs 'close the folder job; a video purge waits while the speaker step waits for models'
     lifefs.desktop.media-purge -> lifefs.media-archive 'write media-purge.json'
+    lifefs.desktop.media-purge -> lifefs.desktop-jobs 'purge_video_fragments'
     lifefs.desktop.media-purge -> lifefs.call-folders 'delete the media files'
-    lifefs.desktop.media-purge -> lifefs.desktop-jobs 'delete the job content records'
+    lifefs.desktop.media-purge -> lifefs.desktop-jobs 'delete the job content records, unless a video purge'
     lifefs.desktop.media-purge -> lifefs.outbox 'queue media_purged or media_purge_kept'
   }
 
