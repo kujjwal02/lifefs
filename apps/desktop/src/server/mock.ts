@@ -42,9 +42,17 @@ function populatedCalls(): LiveCall[] {
 
 function populatedSources(): SourceHealth[] {
   return [
-    { source: "meet", connection: "healthy", last_synced_at: minutesAgo(2) },
-    { source: "slack-huddle", connection: "healthy", last_synced_at: minutesAgo(0) },
-    { source: "google-calendar", connection: "degraded", last_synced_at: minutesAgo(50) },
+    { source: "meet", connection: "healthy", last_synced_at: minutesAgo(2), accounts: [] },
+    { source: "slack-huddle", connection: "healthy", last_synced_at: minutesAgo(0), accounts: [] },
+    {
+      source: "google-calendar",
+      connection: "degraded",
+      last_synced_at: minutesAgo(50),
+      accounts: [
+        { account: "work@example.com", connection: "degraded", last_synced_at: minutesAgo(50) },
+        { account: "home@example.com", connection: "healthy", last_synced_at: minutesAgo(5) },
+      ],
+    },
   ];
 }
 
@@ -88,7 +96,7 @@ function changedOwner(owner: OwnerSettings, change: SettingChange): OwnerSetting
     case "media_archive_enabled":
       if (change.value && owner.archive_account === "not_chosen") {
         throw new Error(
-          "No Google account keeps recordings. Connect Drive in Settings, Accounts, then turn this on.",
+          "No Google account keeps recordings. Choose one in Settings, Accounts, then turn this on.",
         );
       }
       return { ...owner, media_archive_enabled: change.value };
@@ -148,7 +156,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
             account: "you@example.com",
             connection: { state: "needs_auth", problem: "revoked", since: minutesAgo(180) },
           }
-        : { drive: "not_checked" },
+        : { drive: "not_checked", account: "you@example.com" },
     // A grant from before drive.readonly, so Settings shows the playback row.
     driveStreamAccess: () => (isPopulated ? "needs_sign_in" : "granted"),
     keptRecordings: () => (isPopulated ? populatedKept() : []),

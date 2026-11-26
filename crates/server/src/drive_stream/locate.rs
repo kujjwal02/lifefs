@@ -14,6 +14,7 @@ use crate::media::FinalizedFiles;
 use crate::routes::meetings::library_failure;
 
 /// Where Drive keeps one meeting file.
+#[derive(Debug, Clone)]
 pub enum DriveCopy {
     /// meeting-capture uploaded it; its media index names the Drive id.
     Imported(DriveFileId),

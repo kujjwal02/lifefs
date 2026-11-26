@@ -11,6 +11,7 @@ pub mod call_media;
 pub mod chat;
 mod closed_set;
 pub mod connection;
+mod google_account;
 mod ids;
 mod job;
 mod kinds;
@@ -48,6 +49,7 @@ pub use connection::{
     SourceConnectionEventKind, SourceConnectionState, SourceConnectionTransitionError,
     SourceConnectionTransitionRule,
 };
+pub use google_account::{GoogleUse, GrantToken, RecordingsKeeper, UseSwitch};
 pub use ids::{
     CallId, ChatId, DeviceId, DriveFileId, DriveFileIdError, InputRevision, InvalidId, JobId,
     LeaseToken, MeetingId, ObservationId, TokenId,

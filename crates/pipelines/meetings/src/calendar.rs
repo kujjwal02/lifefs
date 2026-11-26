@@ -3,7 +3,6 @@
 
 use jiff::SignedDuration;
 use lifefs_core::{InputRevision, MeetingId, SourceKind};
-use lifefs_settings::Settings;
 use lifefs_source_google_calendar::{
     CalendarMatch, CallWindow, NoMatchReason, latest_events, match_call,
 };
@@ -20,7 +19,6 @@ pub(crate) async fn run(
     store: &Store,
     meeting: MeetingId,
     revision: InputRevision,
-    settings: &Settings,
 ) -> Result<(), StepFault> {
     let kept = transcribe::kept(store, meeting, revision).await?;
     let call = CallWindow::of(&kept.transcript);
@@ -37,7 +35,12 @@ pub(crate) async fn run(
             .iter()
             .map(|observation| (observation.id, &observation.body)),
     );
-    let outcome = match_call(&call, &events, &settings.google.accounts);
+    // The accounts with Calendar on, in match order: on an equal match the first names the call.
+    let accounts = store
+        .calendar_match_order()
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let outcome = match_call(&call, &events, &accounts);
     let record = match outcome {
         CalendarMatch::Matched(event) => CalendarMatchRecord::Matched {
             event_observation: event.observation_id,

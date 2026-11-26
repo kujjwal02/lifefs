@@ -41,7 +41,8 @@ pub enum FieldChange {
     MyName(Option<String>),
     TimeZone(Option<String>),
     NotesFolder(PathBuf),
-    /// Turning it on needs an account that keeps recordings: see [`Settings::archive_account`].
+    /// Turning it on needs an account that keeps recordings. The store holds that account, so
+    /// the caller with store access checks it.
     MediaArchiveEnabled(bool),
     MediaPurgeEnabled(bool),
 }

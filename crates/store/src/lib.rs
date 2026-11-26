@@ -18,6 +18,7 @@ mod debug_bundle;
 mod echo_judgements;
 mod error;
 mod extractions;
+pub mod google_accounts;
 pub mod import;
 mod jobs;
 mod journey;

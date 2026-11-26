@@ -3,14 +3,14 @@ model {
     source-google-calendar = module 'source-google-calendar' {
       #crate
       technology 'Rust, oauth2, axum'
-      description 'Google Calendar as a source. Sign-in through the browser with PKCE and a loopback redirect served by axum; the caller seals the refresh token into the secrets table. Each signed-in account is one Source that lists its primary calendar from 30 days back to 7 days ahead and stores every event version as one observation. A refused refresh token is NeedsAuth. Matching is a pure function over stored events.'
+      description 'Google Calendar as a source, and the Google sign-in every use shares. Sign-in through the browser with PKCE and a loopback redirect served by axum; the caller seals the refresh token into the secrets table. Each account with Calendar on is one Source that lists its primary calendar from 30 days back to 7 days ahead and stores every event version as one observation. A refused refresh token is NeedsAuth. Matching is a pure function over stored events.'
       summary 'Google sign-in, events, calendar match'
       metadata { cargo 'lifefs-source-google-calendar' }
 
       oauth = module 'OAuth' {
         technology 'oauth2'
-        description 'The Desktop app OAuth client, sign-in with PKCE and a loopback redirect on 127.0.0.1, and the refresh-token exchange. invalid_grant gives NeedsAuth Revoked; a dropped network gives a Network fault. The scopes module names each Google scope once; a sign-in and an imported refresh token report the scopes Google granted, which the CLI stores for a Drive grant.'
-        summary 'PKCE, loopback, refresh'
+        description 'The Desktop app OAuth client, sign-in with PKCE and a loopback redirect on 127.0.0.1, the refresh-token exchange and revoke. start_sign_in binds the listener and makes the consent URL with include_granted_scopes, so one refresh token holds every scope the account granted; PendingSignIn::finish waits up to 5 min for the redirect. sign_in runs both for the CLI. A SignInRequest names the scope groups (Calendar, Drive) and an optional login hint. invalid_grant gives NeedsAuth Revoked; a dropped network gives a Network fault. The scopes module names each Google scope once; a sign-in and an imported refresh token report the scopes Google granted. The pull narrows its access token to calendar.events.readonly.'
+        summary 'PKCE, loopback, refresh, revoke'
       }
       events = module 'Event pull' {
         technology 'Calendar API v3'
@@ -19,7 +19,7 @@ model {
       }
       matching = module 'Calendar match' {
         technology 'Rust'
-        description 'latest_events keeps the newest version of each event; match_call ranks events that overlap the call: same Meet code, then overlap, then a Meet link, then the account listed first. Huddles never match. Skips all-day, cancelled and self-declined events.'
+        description 'latest_events keeps the newest version of each event; match_call ranks events that overlap the call: same Meet code, then overlap, then a Meet link, then the account first in the match order the caller passes. Huddles never match. Skips all-day, cancelled and self-declined events.'
         summary 'Pure rank over stored events'
       }
     }
@@ -28,7 +28,7 @@ model {
   lifefs.source-google-calendar -> lifefs.source-sdk 'implements Source'
   lifefs.source-google-calendar -> lifefs.core 'reads Platform, Transcript and ObservationId'
   // The CLI's outgoing edges to the source crates live here, beside the commands they serve.
-  lifefs.cli -> lifefs.source-google-calendar 'signs in and pulls through'
+  lifefs.cli -> lifefs.source-google-calendar 'signs in, checks an imported token and pulls through'
   lifefs.cli -> lifefs.source-sdk 'runs pull_once and lists connections through'
   lifefs.check -> lifefs.source-google-calendar 'clippy, cargo deny' { #runtime }
   lifefs.source-google-calendar.matching -> lifefs.source-google-calendar.events 'reads the observations of' { #runtime }

@@ -95,7 +95,7 @@ impl<'a> McImportSink<'a> {
         // Through the settings service on its own connection. A no-op when the same value is
         // stored, so a batch that rolls back is safe to re-run.
         for record in &new.secrets {
-            settings::write_secret(self.settings, record).await?;
+            settings::write_secret(self.store, self.settings, record).await?;
         }
         Ok(())
     }
@@ -133,7 +133,7 @@ impl ImportSink for McImportSink<'_> {
     }
 
     async fn write_settings(&mut self, record: &SettingsRecord) -> ImportResult<SettingsMerge> {
-        let merge = settings::write_settings(self.settings, record).await?;
+        let merge = settings::write_settings(self.store, self.settings, record).await?;
         let names = |outcome| merge.fields(outcome).map(SettingsField::as_str).collect();
         Ok(SettingsMerge {
             filled: names(FieldImport::Filled),

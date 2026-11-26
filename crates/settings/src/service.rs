@@ -8,7 +8,7 @@ use crate::document::{LlmProvider, Settings};
 use crate::import_merge::{self, SettingsImport};
 use crate::key_file::SecretKey;
 use crate::repository::{SettingsRepository, SettingsRevision, SettingsWrite};
-use crate::secret::{SecretKind, SecretSlot, SecretValue};
+use crate::secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
 
 /// Work a command leaves for the caller, because it belongs to another module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +139,20 @@ impl<R: SettingsRepository> SettingsService<R> {
             Err(SettingsError::Open { .. }) => Ok(SecretState::Unreadable),
             Err(error) => Err(error),
         }
+    }
+
+    /// `value` sealed for `slot`, for a caller that stores it with other rows in one
+    /// transaction. The seal binds the slot's kind and subject, so the row must go to that slot.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Seal`.
+    pub fn seal(
+        &self,
+        slot: &SecretSlot,
+        value: &SecretValue,
+    ) -> Result<SealedSecret, SettingsError> {
+        self.key.seal(slot, value)
     }
 
     /// The import ledger's keyed digest of a secret. See [`SecretKey::import_ledger_digest`].

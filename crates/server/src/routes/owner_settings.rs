@@ -6,15 +6,17 @@ use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use lifefs_agents::ClaudeModel;
-use lifefs_settings::{ArchiveAccount, FieldChange, LlmProvider, Settings, SettingsCommand};
+use lifefs_core::RecordingsKeeper;
+use lifefs_settings::{FieldChange, LlmProvider, Settings, SettingsCommand};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use super::google_routes::accounts_failure;
 use super::settings::settings_failure;
 use crate::access::{ApiRoute, SettingsRoute};
-use crate::api_error::{ApiError, body_refused};
+use crate::api_error::{ApiError, ErrorCode, body_refused};
 use crate::app::{AppState, guarded};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -88,10 +90,10 @@ pub enum ArchiveAccountState {
     NotChosen,
 }
 
-const fn archive_account_state(account: ArchiveAccount) -> ArchiveAccountState {
-    match account {
-        ArchiveAccount::Chosen => ArchiveAccountState::Chosen,
-        ArchiveAccount::NotChosen => ArchiveAccountState::NotChosen,
+const fn archive_account_state(keeper: &RecordingsKeeper) -> ArchiveAccountState {
+    match keeper {
+        RecordingsKeeper::Account(_) => ArchiveAccountState::Chosen,
+        RecordingsKeeper::NoAccount => ArchiveAccountState::NotChosen,
     }
 }
 
@@ -148,7 +150,7 @@ pub enum SettingChange {
     MediaPurgeEnabled(bool),
 }
 
-fn owner_view(settings: &Settings) -> OwnerSettingsView {
+fn owner_view(settings: &Settings, keeper: &RecordingsKeeper) -> OwnerSettingsView {
     OwnerSettingsView {
         llm: LlmView {
             provider: settings.llm.provider.map(provider_name),
@@ -159,7 +161,7 @@ fn owner_view(settings: &Settings) -> OwnerSettingsView {
         time_zone: settings.time_zone.clone(),
         media_archive_enabled: settings.media.archive_enabled,
         media_purge_enabled: settings.media.purge_enabled,
-        archive_account: archive_account_state(settings.archive_account()),
+        archive_account: archive_account_state(keeper),
     }
 }
 
@@ -219,7 +221,12 @@ pub async fn get_owner_settings(
         .settings()
         .await
         .map_err(|error| settings_failure(&error))?;
-    Ok(Json(owner_view(&settings)))
+    let keeper = app
+        .google
+        .recordings_keeper()
+        .await
+        .map_err(accounts_failure)?;
+    Ok(Json(owner_view(&settings, &keeper)))
 }
 
 /// Changes one setting. Each change is one revision-checked write.
@@ -243,6 +250,21 @@ pub async fn change_owner_setting(
 ) -> Result<Json<OwnerSettingsView>, ApiError> {
     let Json(change) = body.map_err(|rejection| body_refused(&rejection))?;
     let changes_runner = matches!(change, SettingChange::Llm(_));
+    let keeper = app
+        .google
+        .recordings_keeper()
+        .await
+        .map_err(accounts_failure)?;
+    // The archive uploads to the keeper's Drive. Removing the keeper turns the archive off in
+    // the keeper's own transaction, so only the turn-on needs this check.
+    if matches!(change, SettingChange::MediaArchiveEnabled(true))
+        && keeper == RecordingsKeeper::NoAccount
+    {
+        return Err(ApiError::new(
+            ErrorCode::Conflict,
+            "No Google account keeps recordings. Choose one in Settings, Accounts, then turn this on.",
+        ));
+    }
     app.settings
         .execute(command(change))
         .await
@@ -255,5 +277,5 @@ pub async fn change_owner_setting(
         .settings()
         .await
         .map_err(|error| settings_failure(&error))?;
-    Ok(Json(owner_view(&saved)))
+    Ok(Json(owner_view(&saved, &keeper)))
 }

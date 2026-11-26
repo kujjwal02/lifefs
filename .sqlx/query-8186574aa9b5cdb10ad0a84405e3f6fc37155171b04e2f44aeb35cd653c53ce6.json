@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO source_connections (source_kind, account, state)\n         SELECT $1, $2, $3\n         WHERE $1 <> $4\n            OR EXISTS (SELECT 1 FROM google_accounts WHERE email = $2 FOR KEY SHARE)\n         ON CONFLICT (source_kind, account) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8186574aa9b5cdb10ad0a84405e3f6fc37155171b04e2f44aeb35cd653c53ce6"
+}

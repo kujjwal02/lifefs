@@ -6,12 +6,12 @@ model {
   extend lifefs.server {
     stream-ticket = module 'Stream ticket route' {
       technology 'axum, utoipa, reqwest'
-      description 'POST /meetings/{meeting_id}/media/{file}/ticket, main window scope. Resolves the file\'s Drive id: for an archived call, inside the call\'s Drive archive folder by path, size and SHA-256 from the manifest; for an imported meeting, the Drive file id in the import\'s media index. Checks Drive access, then issues a ticket: 32 random bytes, bound to one meeting and one file, valid 10 min. Tickets live in server memory only, in a capped table that drops expired entries. No ticket reaches a log; the request span logs the route template only. POST .../ticket/renewal checks the meeting again, then extends a live ticket, so the player\'s URL stays the same. Deleting a meeting revokes its tickets. GET /google/drive/stream-access reads the scopes the Drive sign-in stored and answers granted or needs_sign_in; a meeting-capture upload asks no token while it is needs_sign_in.'
+      description 'POST /meetings/{meeting_id}/media/{file}/ticket, main window scope. Resolves the file\'s Drive id: for an archived call, inside the call\'s Drive archive folder by path, size and SHA-256 from the manifest; for an imported meeting, the Drive file id in the import\'s media index. Tries each account with Drive playback on in match order, the account that keeps recordings first for an archived copy, until one account\'s Drive gives the file, then issues a ticket that keeps that account: 32 random bytes, bound to one meeting and one file, valid 10 min. Tickets live in server memory only, in a capped table that drops expired entries. No ticket reaches a log; the request span logs the route template only. POST .../ticket/renewal checks the meeting again, then extends a live ticket, so the player\'s URL stays the same. Deleting a meeting revokes its tickets. When no account reads the file, the reply is unavailable with the file\'s failure and each tried account\'s failure. GET /google/drive/stream-access answers granted when an account with Drive playback on holds drive.readonly, else needs_sign_in.'
       summary 'Ticket for one file, 10 min'
     }
     drive-stream = module 'Drive stream route' {
       technology 'axum, reqwest'
-      description 'GET /meetings/{meeting_id}/media/{file}/stream?ticket=... takes no bearer token, because a video src cannot send one; the ticket authorizes it. Parses the browser\'s Range with http-range-header and forwards one range, suffix ranges too, to Drive files.get?alt=media; any other Range is ignored and the file streams whole. Answers 206 with Drive\'s Content-Range, Content-Length and Content-Type, with nosniff; a Drive 416 keeps its Content-Range; HEAD gets 405. Streams the bytes without buffering the file. Narrows its access token: drive.file for a lifefs-archived file, drive.readonly only for a meeting-capture upload. On a Drive 401 it refreshes the access token once. A Drive refusal becomes a DriveStreamFailure: needs_sign_in, not_found, refused or empty. Token requests and archive-scope refusals move the Drive connection.'
+      description 'GET /meetings/{meeting_id}/media/{file}/stream?ticket=... takes no bearer token, because a video src cannot send one; the ticket authorizes it. Parses the browser\'s Range with http-range-header and forwards one range, suffix ranges too, to Drive files.get?alt=media; any other Range is ignored and the file streams whole. Answers 206 with Drive\'s Content-Range, Content-Length and Content-Type, with nosniff; a Drive 416 keeps its Content-Range; HEAD gets 405. Streams the bytes without buffering the file. Reads with the account the ticket keeps. Narrows its access token: drive.file for a lifefs-archived file, drive.readonly only for a meeting-capture upload. On a Drive 401 it refreshes the access token once. A Drive refusal becomes a DriveStreamFailure: needs_sign_in, not_found, refused or empty. drive.file token requests and refusals move that account\'s Drive connection.'
       summary 'Range passthrough from Drive'
     }
   }
@@ -26,13 +26,14 @@ model {
 
   lifefs.desktop.main-window -> lifefs.server.stream-ticket 'POST .../ticket and .../ticket/renewal with the main window token; a new ticket once after an element error' { #runtime }
   lifefs.server.routes -> lifefs.server.stream-ticket 'DELETE /meetings/{meeting_id} revokes the meeting\'s tickets' { #runtime }
-  lifefs.server.drive-stream -> lifefs.server.media 'archive-scope refusals move the Drive connection' { #runtime }
+  lifefs.server.drive-stream -> lifefs.google-accounts 'the ticket account\'s refresh token; drive.file refusals move its Drive connection' { #runtime }
   lifefs.desktop.main-window -> lifefs.server.drive-stream 'video src: GET .../stream?ticket=..., with Range' { #runtime }
   lifefs.desktop.settings-window.accounts-pane -> lifefs.server.stream-ticket 'GET /google/drive/stream-access' { #runtime }
   lifefs.server.guard -> lifefs.server.stream-ticket 'passes authorized requests' { #runtime }
-  lifefs.server.stream-ticket -> lifefs.server.media 'the archived call\'s manifest, the Drive connection and the stored grant scopes' { #runtime }
+  lifefs.server.stream-ticket -> lifefs.server.media 'the archived call\'s manifest' { #runtime }
+  lifefs.server.stream-ticket -> lifefs.google-accounts 'accounts with Drive playback on in match order, the keeper, their stored scopes and refresh tokens' { #runtime }
   lifefs.server.stream-ticket -> lifefs.server.library-port 'the Drive file id in the import\'s media index' { #runtime }
-  lifefs.server.stream-ticket -> lifefs.google-drive 'finds the file, checks access' { #runtime }
+  lifefs.server.stream-ticket -> lifefs.google-drive 'finds the file, checks access, per account' { #runtime }
   lifefs.server.drive-stream -> lifefs.server.stream-ticket 'checks the ticket for this meeting and file' { #runtime }
   lifefs.server.drive-stream -> lifefs.google-drive 'files.get?alt=media with the Range' { #runtime }
   lifefs.server -> lifefs.media-archive 'Drive playback: DriveClient::for_reading, archived_file, media with a RequestedRange'
@@ -46,11 +47,12 @@ views {
     lifefs.desktop.main-window -> lifefs.server.stream-ticket 'POST /meetings/{meeting_id}/media/{file}/ticket'
     lifefs.server.stream-ticket -> lifefs.server.media 'archived: the manifest gives path, size and SHA-256'
     lifefs.server.stream-ticket -> lifefs.server.library-port 'imported: the Drive file id from the media index'
-    lifefs.server.stream-ticket -> lifefs.google-drive 'find the file and check access'
-    lifefs.server.stream-ticket -> lifefs.desktop.main-window 'the ticket, valid 10 min'
+    lifefs.server.stream-ticket -> lifefs.google-accounts 'accounts with Drive playback on, the keeper first for an archived copy'
+    lifefs.server.stream-ticket -> lifefs.google-drive 'per account until one reads it: find the file and check access'
+    lifefs.server.stream-ticket -> lifefs.desktop.main-window 'the ticket, valid 10 min, bound to that account'
     lifefs.desktop.main-window -> lifefs.server.drive-stream 'video src: GET .../stream?ticket=..., with Range'
     lifefs.server.drive-stream -> lifefs.server.stream-ticket 'check the ticket'
-    lifefs.server.drive-stream -> lifefs.google-drive 'files.get?alt=media with the Range'
+    lifefs.server.drive-stream -> lifefs.google-drive 'files.get?alt=media with the Range, as the ticket\'s account'
     lifefs.server.drive-stream -> lifefs.desktop.main-window '206 with Drive\'s Content-Range, bytes streamed'
     lifefs.desktop.main-window -> lifefs.server.stream-ticket 'before the ticket ends: POST .../ticket/renewal'
     lifefs.desktop.main-window -> lifefs.server.stream-ticket 'after an element error on a live ticket: one new ticket, remount at the position'

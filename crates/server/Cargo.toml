@@ -22,6 +22,7 @@ lifefs-core = { path = "../core" }
 lifefs-device-token = { path = "../device-token" }
 lifefs-embedded-postgres = { path = "../embedded-postgres" }
 lifefs-extraction = { path = "../pipelines/extraction" }
+lifefs-google-accounts = { path = "../google-accounts" }
 lifefs-media-archive = { path = "../media-archive" }
 lifefs-server-config = { path = "../server-config" }
 lifefs-meetings = { path = "../pipelines/meetings" }

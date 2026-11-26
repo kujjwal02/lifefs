@@ -44,9 +44,12 @@ pub struct TicketBinding {
     pub file: MediaPath,
 }
 
-/// The Drive file behind a ticket, resolved once at issue, and the token scope that reads it.
+/// The Drive file behind a ticket, resolved once at issue, and the account and token scope that
+/// read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveSource {
+    /// The account whose token read the file at issue.
+    pub account: String,
     pub file_id: DriveFileId,
     pub scope: DriveReadScope,
 }
@@ -144,6 +147,18 @@ impl StreamTickets {
     pub fn revoke_meeting(&self, meeting: MeetingId) {
         self.lock()
             .retain(|_hash, entry| entry.binding.meeting != meeting);
+    }
+
+    /// Ends every ticket `account` read, so a removed account or one with Drive playback off
+    /// stops streaming at its next `Range`.
+    pub fn revoke_account(&self, account: &str) {
+        self.lock()
+            .retain(|_hash, entry| !entry.source.account.eq_ignore_ascii_case(account));
+    }
+
+    /// Ends every ticket, as an OAuth client change does.
+    pub fn revoke_all(&self) {
+        self.lock().clear();
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<TicketHash, TicketEntry>> {

@@ -55,10 +55,18 @@ export function sourceStatus(connection: SourceConnection): RowStatus {
   }
 }
 
-/** Drive is checked at the first copy; before that the server knows nothing to report. */
+/**
+ * Drive is checked at the first copy; before that the server knows nothing to report. With no
+ * account that keeps recordings there is no Drive to check.
+ */
 export function driveStatus(reply: DriveConnection): RowStatus {
-  if (reply.drive === "not_checked") return "not_set_up";
-  return sourceStatus(reply.connection.state);
+  switch (reply.drive) {
+    case "no_keeper":
+    case "not_checked":
+      return "not_set_up";
+    case "known":
+      return sourceStatus(reply.connection.state);
+  }
 }
 
 export function driveStreamStatus(access: DriveStreamAccess): RowStatus {

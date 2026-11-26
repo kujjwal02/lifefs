@@ -169,15 +169,16 @@ the desktop reports the delete again. `GET /calls/{call_id}/media` returns the r
 
 ## Drive connection
 
-Google Drive is its own connection, apart from the calendar accounts (decision 77). Each answer of
-`POST /google/drive/token` steps it with core's `SourceConnection` lifecycle: `granted` is
-`Authorized`, `needs_consent` is `AuthLost` with the reason, and an unreachable Google is a failed
-check. A revoked Drive grant marks only Drive. The state belongs to the account whose grant the
-request used: `drive.account` when it is set, else the first calendar account. For that account the
-server uses its Drive grant, else its calendar grant, and never another account's. A change of
-account starts the state again from "not signed in". A failed check for an account with no state
+Each [Google account](/google-accounts) has a Drive connection, apart from its calendar
+connection (decision 77). A revoked Drive grant marks only Drive. Each answer of
+`POST /google/drive/token` steps the connection of the account that keeps recordings, with core's
+`SourceConnection` lifecycle: `granted` is `Authorized`, `needs_consent` is `AuthLost` with the
+reason, and an unreachable Google is a failed check. The route uses that account's refresh token
+that holds `drive.file`, and never another account's. A failed check for an account with no state
 writes nothing, since it says nothing about the grant. `GET /google/drive/connection` returns the
-state and that account for Settings, or `not_checked` before the first state is written.
+keeper's state and the keeper for Settings, `not_checked` with the keeper before the first
+state is written, or `no_keeper`. `GET /google/accounts`
+shows each account's Drive connection as its Drive playback health.
 
 ## Archive
 
@@ -225,22 +226,25 @@ trash counts. It always looks the id up: with no root folder, or any other id, t
 and deletes nothing. A copy that is gone already counts as erased. A missing calls folder, such as
 an unmounted volume, fails the erase.
 
-The setting `media.archive_enabled` gates the archive. It starts off, and a settings write that
-turns it on with no `drive.account` is refused with `ArchiveNeedsAccount`. The desktop Settings
-turns it on with `PATCH /settings` and `{ "field": "media_archive_enabled", "value": true }`; with
-no account that keeps recordings, the route answers 409.
+The setting `media.archive_enabled` gates the archive. It starts off. The archive uploads to the
+Drive of the account that keeps recordings. The owner chooses the keeper; a sign-in never sets it,
+and choosing one leaves the archive setting as it is. Choosing no keeper, or removing the keeper,
+turns the archive off. A new keeper applies to new copies only.
+The desktop Settings turns it on with `PATCH /settings` and
+`{ "field": "media_archive_enabled", "value": true }`. With no account that keeps recordings, the
+route answers 409 and changes nothing.
 
-The archive step gets its Google token from `POST /google/drive/token`, with the device token.
-The server answers with one of three replies. `granted` holds a short-lived `drive.file` access
-token and the Drive root folder. `archive_off` means the archive setting is off. `needs_consent`
-holds the reason. When Drive refuses the access token, as when a run outlives the token's hour,
-the Drive client asks the server for a new one through the same route and sends the request once
-more. The refresh token and the client secret
-stay on the server. The route stores nothing, logs nothing and sends `Cache-Control: no-store`.
-It answers 409 when the OAuth client is not set and 503 when Google cannot be reached. It answers
-429 after 6 requests in one minute, from all callers together. The server narrows the token to
-the `drive.file` scope itself. The step
-skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_consent`.
+The archive step gets its Google token from `POST /google/drive/token`, with the device token. The
+server answers with one of three replies. `granted` holds a short-lived `drive.file` access token,
+the keeper's email as `account`, and the Drive root folder. `archive_off` means the archive setting
+is off. `needs_consent` holds the reason: `not_signed_in` when no account keeps recordings. When
+Drive refuses the access token, as when a run outlives the token's hour, the Drive client asks the
+server for a new one through the same route and sends the request once more. The refresh token and
+the client secret stay on the server. The route stores nothing, logs nothing and sends
+`Cache-Control: no-store`. It answers 409 when the OAuth client is not set and 503 when Google
+cannot be reached. It answers 429 after 6 requests in one minute, from all callers together. The
+server narrows the token to the `drive.file` scope itself. The step skips the call on `archive_off`
+and fails with `DriveNeedsConsent` on `needs_consent`.
 
 A grant request that fails is a `GrantFailure`: a status code, a timeout, no connection, or a reply
 that does not read. The run log carries it as `error.type`, with `http.response.status_code` for a
@@ -420,9 +424,8 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 - Meetings purged before `stray_stems_erases` existed have no row.
 - A desktop built before `stray_stems` fails to read the whole erase list. Later desktops skip an
   erase kind they do not know and run the rest.
-- Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
-  for `drive.file` and `drive.readonly`, stores the Drive grant and sets `drive.account`. No screen
-  does it yet.
+- No screen signs in for Drive yet. `POST /google/sign-ins` with `drive_playback` does, and so
+  does `lifefs sources sign-in google-drive --secrets-key <file>`.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the
   meeting purge then waits for it. An erase also waits while the archive is off or Drive needs
   consent. Neither wait shows in the app yet.

@@ -1366,6 +1366,304 @@
         ]
       }
     },
+    "/google/accounts": {
+      "get": {
+        "tags": ["google"],
+        "summary": "Every Google account with each use's health, and the account that keeps recordings.",
+        "operationId": "list_accounts",
+        "responses": {
+          "200": {
+            "description": "The accounts in match order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleAccountsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/google/accounts/match-order": {
+      "put": {
+        "tags": ["google"],
+        "summary": "Sets the calendar match order.",
+        "operationId": "set_match_order",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchOrderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The list is not every account once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/google/accounts/{email}": {
+      "delete": {
+        "tags": ["google"],
+        "summary": "Removes an account: revokes its grant at Google, deletes its tokens, and stops its pulls.\nIts stored observations stay.",
+        "operationId": "remove_account",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedAccountView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No account has this email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/google/accounts/{email}/uses/{google_use}": {
+      "put": {
+        "tags": ["google"],
+        "summary": "Switches one use of one account on or off. Calendar off pauses the account's pulls and\ndrops it from the match; Calendar on resumes them.",
+        "operationId": "set_account_use",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "google_use",
+            "in": "path",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["calendar", "drive_playback"]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseSwitchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed, or the sign-in the change needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChangeView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No account has this email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An unknown use or switch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/google/drive/connection": {
       "get": {
         "tags": ["google"],
@@ -1423,11 +1721,11 @@
     "/google/drive/stream-access": {
       "get": {
         "tags": ["google"],
-        "summary": "Whether the Google grant lets the app stream meeting-capture's Drive uploads.",
+        "summary": "Whether an account with Drive playback on can stream meeting-capture's Drive uploads.",
         "operationId": "drive_stream_access",
         "responses": {
           "200": {
-            "description": "The stream access the Drive sign-in recorded",
+            "description": "The stream access the accounts' sign-ins recorded",
             "content": {
               "application/json": {
                 "schema": {
@@ -1457,7 +1755,7 @@
             }
           },
           "500": {
-            "description": "The settings or the stored grant could not be read",
+            "description": "The stored grants could not be read",
             "content": {
               "application/json": {
                 "schema": {
@@ -1542,6 +1840,385 @@
           },
           "503": {
             "description": "Google's token endpoint cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/google/oauth-client": {
+      "get": {
+        "tags": ["google"],
+        "summary": "The Google OAuth client the server signs in with.",
+        "operationId": "get_oauth_client",
+        "responses": {
+          "200": {
+            "description": "Whether the client is stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthClientView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The settings could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": ["google"],
+        "summary": "Stores the OAuth client. Another id drops every refresh token.",
+        "operationId": "put_oauth_client",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthClientInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthClientChangeView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The settings changed while saving",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The id does not end in .apps.googleusercontent.com, or the secret is empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The settings store failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/google/recordings-keeper": {
+      "put": {
+        "tags": ["google"],
+        "summary": "Sets the account that keeps new recordings, or none. None turns the archive off. An account\nneeds `drive.file`.",
+        "operationId": "set_recordings_keeper",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingsKeeperView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed, or the sign-in the account needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChangeView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No account has this email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not a keeper",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/google/sign-ins": {
+      "post": {
+        "tags": ["google"],
+        "summary": "Starts a sign-in. A sign-in still waiting stops.",
+        "operationId": "start_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Started; poll its state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedSignInView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The OAuth client is not stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No use, an unknown use, or a login_hint that is no email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No loopback port could be bound, or the database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/google/sign-ins/{sign_in_id}": {
+      "get": {
+        "tags": ["google"],
+        "summary": "The state of the sign-in `sign_in_id`.",
+        "operationId": "sign_in_state",
+        "parameters": [
+          {
+            "name": "sign_in_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sign-in's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInStateView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the latest sign-in, or the server restarted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "sign_in_id is not a UUID",
             "content": {
               "application/json": {
                 "schema": {
@@ -5801,6 +6478,73 @@
   },
   "components": {
     "schemas": {
+      "AccountChangeView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": ["changed"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The account's grant lacks a scope the change needs, and nothing changed. Start\n`POST /google/sign-ins` with `login_hint` = `email` and `uses`.",
+            "required": ["email", "uses", "outcome"],
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": ["needs_sign_in"]
+              },
+              "uses": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["calendar", "drive_playback"]
+                }
+              }
+            }
+          }
+        ],
+        "description": "What a change did."
+      },
+      "AccountHealthView": {
+        "type": "object",
+        "description": "One account's connection of a source, such as one Google account's calendar.",
+        "required": ["account", "connection"],
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionName"
+          },
+          "last_synced_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When a pull for the account last finished. Absent before the first one."
+          }
+        }
+      },
+      "AccountStreamFailure": {
+        "type": "object",
+        "description": "Why one account's Drive gave no bytes of the file.",
+        "required": ["account", "failure"],
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "failure": {
+            "$ref": "#/components/schemas/DriveStreamFailure"
+          }
+        }
+      },
       "ActionItemView": {
         "type": "object",
         "required": ["task", "owner", "due", "cites"],
@@ -7127,9 +7871,23 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "No Drive token was asked for yet.",
+            "description": "No account keeps recordings, so the archive has no Drive to copy to.",
             "required": ["drive"],
             "properties": {
+              "drive": {
+                "type": "string",
+                "enum": ["no_keeper"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "No Drive token was asked for the account that keeps recordings yet.",
+            "required": ["account", "drive"],
+            "properties": {
+              "account": {
+                "type": "string"
+              },
               "drive": {
                 "type": "string",
                 "enum": ["not_checked"]
@@ -7138,11 +7896,11 @@
           },
           {
             "type": "object",
-            "required": ["connection", "drive"],
+            "required": ["account", "connection", "drive"],
             "properties": {
               "account": {
-                "type": ["string", "null"],
-                "description": "The account whose grant the last token request used, or the one the owner must\nsign in with. Absent when no Google account is set."
+                "type": "string",
+                "description": "The account that keeps recordings."
               },
               "connection": {
                 "$ref": "#/components/schemas/ConnectionStatus"
@@ -7154,7 +7912,7 @@
             }
           }
         ],
-        "description": "The Drive connection for Settings: whether Drive needs a new sign-in (\"Reconnect Google\nDrive\"). Absent state means no token was asked for yet."
+        "description": "The Drive connection of the account that keeps recordings, for Settings: whether Drive needs\na new sign-in. The accounts list (`GET /google/accounts`) has each account's."
       },
       "DriveConsentProblem": {
         "type": "string",
@@ -7163,7 +7921,7 @@
       },
       "DriveStreamAccess": {
         "type": "string",
-        "description": "Whether the Google grant lets the app stream meeting-capture's Drive uploads, from the scopes\nthe Drive sign-in recorded.",
+        "description": "Whether any account with Drive playback on can stream meeting-capture's Drive uploads, from\nthe scopes its sign-in recorded.",
         "enum": ["granted", "needs_sign_in"]
       },
       "DriveStreamAccessReply": {
@@ -7184,11 +7942,15 @@
         "oneOf": [
           {
             "type": "object",
-            "required": ["access_token", "root_folder", "grant"],
+            "required": ["access_token", "account", "root_folder", "grant"],
             "properties": {
               "access_token": {
                 "type": "string",
                 "description": "Opens `drive.file` only. Never stored; sent to Google's Drive API as a bearer token."
+              },
+              "account": {
+                "type": "string",
+                "description": "The account that keeps recordings, whose Drive the token opens."
               },
               "expires_in_s": {
                 "type": ["integer", "null"],
@@ -7426,6 +8188,49 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "GoogleAccountView": {
+        "type": "object",
+        "required": ["email", "calendar", "drive_playback", "granted_scopes"],
+        "properties": {
+          "calendar": {
+            "$ref": "#/components/schemas/UseHealthView"
+          },
+          "calendar_synced_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When a calendar pull for the account last finished. Absent before the first one."
+          },
+          "drive_playback": {
+            "$ref": "#/components/schemas/UseHealthView"
+          },
+          "email": {
+            "type": "string"
+          },
+          "granted_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every scope the account's stored grants hold."
+          }
+        }
+      },
+      "GoogleAccountsView": {
+        "type": "object",
+        "required": ["accounts", "recordings_keeper"],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoogleAccountView"
+            },
+            "description": "In calendar match order: on an equal match the first names the call."
+          },
+          "recordings_keeper": {
+            "$ref": "#/components/schemas/RecordingsKeeperView"
           }
         }
       },
@@ -7952,6 +8757,20 @@
         ],
         "description": "Whether the call's media files are on the Mac."
       },
+      "MatchOrderInput": {
+        "type": "object",
+        "required": ["emails"],
+        "properties": {
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every account's email, once each, first match first."
+          }
+        },
+        "additionalProperties": false
+      },
       "MediaStateView": {
         "type": "string",
         "description": "Where the call's media files are. `untracked`: the meeting has no media row.\n`imported_on_mac` and `imported_on_drive`: a meeting imported from meeting-capture, whose\nfiles `GET /meetings/{meeting_id}/imported-recording` lists.",
@@ -8407,6 +9226,88 @@
           }
         }
       },
+      "OAuthClientChangeView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["change"],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": ["same_client"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["change"],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": ["new_client"]
+              }
+            }
+          }
+        ],
+        "description": "What storing the client did to the signed-in accounts."
+      },
+      "OAuthClientInput": {
+        "type": "object",
+        "description": "A Desktop-app OAuth client from the owner's Google Cloud project.",
+        "required": ["client_id", "client_secret"],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Ends in `.apps.googleusercontent.com`."
+          },
+          "client_secret": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OAuthClientView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["client_id", "client"],
+            "properties": {
+              "client": {
+                "type": "string",
+                "enum": ["set"]
+              },
+              "client_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The id is stored, its secret is not: no sign-in can start.",
+            "required": ["client_id", "client"],
+            "properties": {
+              "client": {
+                "type": "string",
+                "enum": ["secret_missing"]
+              },
+              "client_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["client"],
+            "properties": {
+              "client": {
+                "type": "string",
+                "enum": ["not_set"]
+              }
+            }
+          }
+        ],
+        "description": "Whether the OAuth client is stored. Never the secret."
+      },
       "ObservationReceipt": {
         "type": "object",
         "required": ["observation_id", "outcome"],
@@ -8735,10 +9636,69 @@
           }
         }
       },
+      "RecordingsKeeperView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["email", "keeper"],
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "keeper": {
+                "type": "string",
+                "enum": ["account"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["keeper"],
+            "properties": {
+              "keeper": {
+                "type": "string",
+                "enum": ["no_account"]
+              }
+            }
+          }
+        ],
+        "description": "The account whose Drive keeps new recordings, or none."
+      },
+      "RefusalReasonView": {
+        "type": "string",
+        "description": "Why a sign-in ended without an account.",
+        "enum": [
+          "denied",
+          "google_error",
+          "token_exchange_failed",
+          "no_refresh_token",
+          "email_unreadable",
+          "not_stored",
+          "client_changed"
+        ]
+      },
       "RememberVoiceChoice": {
         "type": "string",
         "description": "Whether to keep the speaker's voice so later calls can name the person.",
         "enum": ["remember", "do_not_remember"]
+      },
+      "RemovedAccountView": {
+        "type": "object",
+        "required": ["revoke", "recordings_keeper"],
+        "properties": {
+          "recordings_keeper": {
+            "$ref": "#/components/schemas/RecordingsKeeperView",
+            "description": "The keeper after the removal. `no_account` when the removed account kept recordings;\nthe archive is then off."
+          },
+          "revoke": {
+            "$ref": "#/components/schemas/RevokeView"
+          }
+        }
+      },
+      "RevokeView": {
+        "type": "string",
+        "description": "How the revoke at Google went.",
+        "enum": ["revoked", "already_invalid", "no_token", "client_not_set", "google_failed"]
       },
       "SearchHitView": {
         "type": "object",
@@ -8988,6 +9948,84 @@
         ],
         "description": "One setting to change. `null` clears `my_name` and `time_zone`."
       },
+      "SignInInput": {
+        "type": "object",
+        "description": "The uses to sign in for, and the account to preset on Google's chooser.",
+        "required": ["uses"],
+        "properties": {
+          "login_hint": {
+            "type": ["string", "null"],
+            "description": "An email Google's account chooser opens on. Without it Google shows the chooser."
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["calendar", "drive_playback"]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "SignInStateView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["waiting"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["email", "scopes", "state"],
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Every scope Google granted. A scope the owner unticked is missing here."
+              },
+              "state": {
+                "type": "string",
+                "enum": ["signed_in"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["reason", "state"],
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/RefusalReasonView"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["refused"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "No redirect came within 5 minutes.",
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["expired"]
+              }
+            }
+          }
+        ],
+        "description": "One sign-in's state."
+      },
       "SourceConnectionView": {
         "type": "object",
         "required": ["source", "account", "status"],
@@ -9012,10 +10050,18 @@
       },
       "SourceHealthView": {
         "type": "object",
-        "required": ["source", "connection"],
+        "required": ["source", "connection", "accounts"],
         "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountHealthView"
+            },
+            "description": "Each account's connection. Empty for a source with one connection and no account."
+          },
           "connection": {
-            "$ref": "#/components/schemas/ConnectionName"
+            "$ref": "#/components/schemas/ConnectionName",
+            "description": "The worst of the source's connections."
           },
           "last_synced_at": {
             "type": ["string", "null"],
@@ -9132,6 +10178,20 @@
         "description": "Why a stored correction did not apply to the newest render.",
         "enum": ["old_text_missing", "old_text_repeated", "breaks_note_shape"]
       },
+      "StartedSignInView": {
+        "type": "object",
+        "required": ["sign_in_id", "consent_url"],
+        "properties": {
+          "consent_url": {
+            "type": "string",
+            "description": "Google's consent page. The app opens it in the browser."
+          },
+          "sign_in_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "StreamTicketRenewal": {
         "type": "object",
         "description": "The ticket to keep open.",
@@ -9179,10 +10239,18 @@
           },
           {
             "type": "object",
-            "required": ["failure", "kind"],
+            "required": ["failure", "accounts", "kind"],
             "properties": {
+              "accounts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AccountStreamFailure"
+                },
+                "description": "Each account with Drive playback on that was tried, and its failure. Empty when no\naccount has Drive playback on."
+              },
               "failure": {
-                "$ref": "#/components/schemas/DriveStreamFailure"
+                "$ref": "#/components/schemas/DriveStreamFailure",
+                "description": "The file's own state when an account could ask Drive; `needs_sign_in` when none\ncould."
               },
               "kind": {
                 "type": "string",
@@ -9269,6 +10337,71 @@
             "description": "`idle`, `running`, `cancelling` or `failed`."
           }
         }
+      },
+      "UseHealthView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["health"],
+            "properties": {
+              "health": {
+                "type": "string",
+                "enum": ["off"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "On, but the stored grant cannot serve it: the account signs in again.",
+            "required": ["problem", "health"],
+            "properties": {
+              "health": {
+                "type": "string",
+                "enum": ["needs_sign_in"]
+              },
+              "problem": {
+                "$ref": "#/components/schemas/AuthProblemView"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "On, with the scopes held; no request has used the grant yet.",
+            "required": ["health"],
+            "properties": {
+              "health": {
+                "type": "string",
+                "enum": ["not_checked"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "On: the state the last request left. Calendar: the source connection. Drive playback:\nthe account's Drive connection.",
+            "required": ["status", "health"],
+            "properties": {
+              "health": {
+                "type": "string",
+                "enum": ["connection"]
+              },
+              "status": {
+                "$ref": "#/components/schemas/ConnectionStatus"
+              }
+            }
+          }
+        ],
+        "description": "One use's health on one account."
+      },
+      "UseSwitchInput": {
+        "type": "object",
+        "required": ["switch"],
+        "properties": {
+          "switch": {
+            "type": "string",
+            "enum": ["on", "off"]
+          }
+        },
+        "additionalProperties": false
       },
       "VoiceForgotten": {
         "type": "object",

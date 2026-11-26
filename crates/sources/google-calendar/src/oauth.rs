@@ -7,15 +7,16 @@ use lifefs_source_sdk::{AuthProblem, PullFault, SourceError};
 use oauth2::basic::{BasicClient, BasicErrorResponseType, BasicTokenResponse};
 use oauth2::{
     AccessToken, AuthUrl, ClientId, ClientSecret, EndpointNotSet, EndpointSet, RefreshToken,
-    RequestTokenError, Scope, TokenResponse as _, TokenUrl, reqwest,
+    RequestTokenError, RevocationUrl, Scope, TokenResponse as _, TokenUrl, reqwest,
 };
 
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 pub(crate) const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) type ConfiguredClient =
-    BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
+    BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointSet, EndpointSet>;
 
 /// The "Desktop app" OAuth client from Google Cloud Console, with the HTTP client every Google
 /// call uses. `Debug` shows the client id only.
@@ -48,6 +49,12 @@ impl OAuthClient {
         Self::with_token_url(client_id, client_secret, TOKEN_URL)
     }
 
+    /// The OAuth client id. Not secret: it is in every consent URL.
+    #[must_use]
+    pub fn client_id(&self) -> &str {
+        self.oauth.client_id().as_str()
+    }
+
     /// A client whose refresh requests go to `token_url`, for live runs against a local fake of
     /// Google's token endpoint.
     ///
@@ -62,9 +69,12 @@ impl OAuthClient {
             AuthUrl::new(AUTH_URL.to_owned()).map_err(|_| OAuthClientError::Endpoint("auth"))?;
         let token_url =
             TokenUrl::new(token_url.to_owned()).map_err(|_| OAuthClientError::Endpoint("token"))?;
+        let revocation_url = RevocationUrl::new(REVOKE_URL.to_owned())
+            .map_err(|_| OAuthClientError::Endpoint("revocation"))?;
         let oauth = BasicClient::new(ClientId::new(client_id))
             .set_client_secret(ClientSecret::new(client_secret))
             .set_auth_uri(auth_url)
+            .set_revocation_url(revocation_url)
             .set_token_uri(token_url);
         let http = reqwest::Client::builder()
             // The token endpoint must not redirect a code or a refresh token anywhere else.
@@ -74,28 +84,14 @@ impl OAuthClient {
         Ok(Self { oauth, http })
     }
 
-    /// A fresh access token with every scope of the grant, for this crate's own Calendar calls.
-    /// Never opens a browser: a refused refresh token is [`SourceError::NeedsAuth`]. Crate-only,
-    /// so no other crate mints a token that opens more than one scope;
-    /// [`Self::narrowed_access_token`] is the one public way.
+    /// A fresh access token with every scope of the grant, and the scopes Google's reply lists,
+    /// for reading the account a token belongs to. Crate-only, so no other crate mints a token
+    /// that opens more than one scope; [`Self::narrowed_access_token`] is the one public way.
     ///
     /// # Errors
     /// [`SourceError::NeedsAuth`] when Google refuses the grant or the client, and
     /// [`SourceError::Fault`] for a network failure or a token endpoint that refused or
     /// sent an unreadable reply.
-    pub(crate) async fn access_token(
-        &self,
-        refresh_token: &RefreshToken,
-    ) -> Result<AccessToken, SourceError> {
-        let token = self.refreshed(refresh_token, None).await?;
-        Ok(token.access_token().clone())
-    }
-
-    /// A fresh access token with every scope of the grant, and the scopes Google's reply lists.
-    /// Crate-only for the reason [`Self::access_token`] is.
-    ///
-    /// # Errors
-    /// As [`Self::access_token`].
     pub(crate) async fn access_token_with_scopes(
         &self,
         refresh_token: &RefreshToken,
@@ -112,7 +108,7 @@ impl OAuthClient {
     /// without `scope` is [`SourceError::NeedsAuth`] with [`AuthProblem::MissingScope`].
     ///
     /// # Errors
-    /// As [`Self::access_token`].
+    /// As [`Self::access_token_with_scopes`].
     pub async fn narrowed_access_token(
         &self,
         refresh_token: &str,

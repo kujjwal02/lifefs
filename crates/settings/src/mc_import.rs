@@ -23,6 +23,15 @@ pub struct McSettings {
     /// Every secret the file held, in slot order.
     pub secrets: Vec<(SecretSlot, SecretValue)>,
     pub desktop_switches: McDesktopSwitches,
+    /// The Google accounts mc signed in. lifefs keeps them in the store, not in `settings`.
+    pub google_accounts: McGoogleAccounts,
+}
+
+/// mc's Google accounts: its calendar accounts in tie-break order, and its Drive account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McGoogleAccounts {
+    pub calendar: Vec<String>,
+    pub drive: Option<String>,
 }
 
 /// Switches the desktop app reads. lifefs keeps them in desktop settings, which arrive in phase 2.
@@ -111,7 +120,7 @@ impl Default for McDrive {
         let drive = DriveSettings::default();
         Self {
             enabled: false,
-            account: drive.account,
+            account: None,
             refresh_token: None,
             root_folder: drive.root_folder,
         }
@@ -199,7 +208,6 @@ impl McFile {
             notes: NotesSettings::default(),
             google: GoogleSettings {
                 client_id: self.google.client_id,
-                accounts: self.google.accounts,
             },
             llm: LlmSettings {
                 provider: self.llm.provider,
@@ -216,7 +224,6 @@ impl McFile {
                 language: self.transcription.language,
             },
             drive: DriveSettings {
-                account: self.drive.account,
                 root_folder: self.drive.root_folder,
             },
             slack: SlackSettings {
@@ -235,6 +242,10 @@ impl McFile {
                 slack_read_captions: self.slack.read_captions,
                 slack_auto_start_captions: self.slack.auto_start_captions,
                 meet_hide_captions: self.meet.hide_captions,
+            },
+            google_accounts: McGoogleAccounts {
+                calendar: self.google.accounts,
+                drive: self.drive.account,
             },
         })
     }

@@ -67,8 +67,8 @@ read, so a revoked grant brings Setup back to the top.
 | Pane | Rows | Read from or stored in |
 |---|---|---|
 | Accounts | Google Calendar: status, last sync and the pause switch | The server, `GET /sources/health` and the source pause |
-| Accounts | Google Drive: the server's Drive connection and its account | The server, `GET /google/drive/connection` |
-| Accounts | Drive playback: whether the Drive grant can play recordings stored only on Drive | The server, `GET /google/drive/stream-access` |
+| Accounts | Google Drive: the Drive connection of the account that keeps recordings, or that none does | The server, `GET /google/drive/connection` |
+| Accounts | Drive playback: whether an account with Drive playback on can play recordings stored only on Drive | The server, `GET /google/drive/stream-access` |
 | Recording | Meet extension, Slack huddle captions and Call audio: status and pause switch, each with the macOS permissions it needs under it | The outbox on this Mac for Meet and Slack huddles; the server for call audio; macOS for permissions |
 | Recording | Chrome extension: Connected with its browser and version, Off when stale, Not set up when never seen, Needs you on a version mismatch. When never seen or mismatched, the steps to load it unpacked and Show in Finder, or the `bun run build` command when it is not built | `extension_status`, `extension_install_route` |
 | Recording | Speech recognition and speaker detection: install and its progress | The models folder in the data folder |
@@ -94,7 +94,7 @@ that maps each health type to it:
 | Health | On | Needs you | Off | Not set up | Working |
 |---|---|---|---|---|---|
 | Source connection | healthy, degraded (with a caption) | needs_auth | paused | | |
-| Drive connection | healthy, degraded (with a caption) | needs_auth | paused | not_checked | |
+| Drive connection | healthy, degraded (with a caption) | needs_auth | paused | no_keeper, not_checked | |
 | Drive playback | granted | needs_sign_in | | | |
 | AI runner | ready | signed_out, missing, failing | | | checking |
 | macOS permission | granted | denied | | not_determined, unknown | |

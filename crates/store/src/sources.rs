@@ -56,7 +56,9 @@ impl SourceRepository for Store {
         event: &SourceConnectionEvent,
     ) -> Result<SourceConnection> {
         let mut transaction = self.pool.begin().await?;
-        let current = lock_state(&mut transaction, key, event_at(event)).await?;
+        let Some(current) = lock_state(&mut transaction, key, event_at(event)).await? else {
+            return Ok(moved(StoredConnection::new(event_at(event)).state, event));
+        };
         let next = moved(current, event);
         let state = serde_json::to_value(next)?;
         sqlx::query!(
@@ -91,11 +93,15 @@ impl SourceRepository for Store {
             CursorChange::Clear => (true, None),
         };
         let mut transaction = self.pool.begin().await?;
-        let current = lock_state(&mut transaction, key, pull.at).await?;
-        let next = pull
-            .event
-            .as_ref()
-            .map_or(current, |event| moved(current, event));
+        let moved_by_pull = |current| {
+            pull.event
+                .as_ref()
+                .map_or(current, |event| moved(current, event))
+        };
+        let Some(current) = lock_state(&mut transaction, key, pull.at).await? else {
+            return Ok(moved_by_pull(StoredConnection::new(pull.at).state));
+        };
+        let next = moved_by_pull(current);
         let state = serde_json::to_value(next)?;
         sqlx::query!(
             "UPDATE source_connections
@@ -209,18 +215,26 @@ impl Store {
 
 /// Adds the connection, healthy from `at`, when it is new, then locks its row and returns the
 /// state. The lock holds until the transaction ends, so the next step reads the newest state.
+/// `None` when the connection is a Google account's and the account is gone: a pull that ran
+/// while the owner removed the account stores nothing.
 async fn lock_state(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &ConnectionKey,
     at: Timestamp,
-) -> Result<SourceConnection> {
+) -> Result<Option<SourceConnection>> {
     let initial = serde_json::to_value(StoredConnection::new(at).state)?;
+    // The account row's key-share lock makes a concurrent removal wait for this transaction,
+    // and its delete of the account's connections then sees this row.
     sqlx::query!(
-        "INSERT INTO source_connections (source_kind, account, state) VALUES ($1, $2, $3)
+        "INSERT INTO source_connections (source_kind, account, state)
+         SELECT $1, $2, $3
+         WHERE $1 <> $4
+            OR EXISTS (SELECT 1 FROM google_accounts WHERE email = $2 FOR KEY SHARE)
          ON CONFLICT (source_kind, account) DO NOTHING",
         key.kind.as_str(),
         key.account,
         initial,
+        SourceKind::GoogleCalendar.as_str(),
     )
     .execute(&mut **transaction)
     .await?;
@@ -229,9 +243,11 @@ async fn lock_state(
         key.kind.as_str(),
         key.account,
     )
-    .fetch_one(&mut **transaction)
+    .fetch_optional(&mut **transaction)
     .await?;
-    Ok(serde_json::from_value(row.state)?)
+    row.map(|row| serde_json::from_value(row.state))
+        .transpose()
+        .map_err(Error::from)
 }
 
 fn optional_time(

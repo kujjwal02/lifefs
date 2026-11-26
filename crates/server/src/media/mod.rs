@@ -17,19 +17,19 @@ pub(crate) mod routes;
 
 pub use lifefs_store::StrayStemsErase;
 pub use lifefs_store::call_media::{
-    CallMediaCause, CallMediaRecord, CallMediaTransition, DriveConnection, DriveConnectionWrite,
-    FinalizedFiles, LocalFiles, MediaErase, MediaLineChange, MediaReplay, PurgeSweep,
+    CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, LocalFiles, MediaErase,
+    MediaLineChange, MediaReplay, PurgeSweep,
 };
 pub use lifefs_store::voice_redaction::DesktopVoiceErase;
 
+use lifefs_core::PurgeKept;
 use lifefs_core::call_media::{CallMedia, CallMediaError};
-use lifefs_core::{PurgeKept, SourceConnectionEvent};
 use lifefs_settings::MediaRetention;
 
 use crate::call_port::{CallId, CallStoreError};
 use crate::postgres_store::PostgresStore;
 
-/// What the media routes, the Drive token route and the replay job need from the store.
+/// What the media routes and the replay job need from the store.
 #[async_trait::async_trait]
 pub trait MediaStore: Send + Sync + 'static {
     /// The call's media record. `None` when the desktop reported no finalized media.
@@ -68,23 +68,6 @@ pub trait MediaStore: Send + Sync + 'static {
 
     /// Applies again every stored media line its record has not taken.
     async fn replay_media_lines(&self) -> Result<MediaReplay, CallStoreError>;
-
-    /// The Drive connection. `None` before the first Drive token request.
-    async fn drive_connection(&self) -> Result<Option<DriveConnection>, CallStoreError>;
-
-    /// Applies one event to the Drive connection of `account`'s grant. `None` when the event
-    /// says nothing about a grant with no state yet, and nothing was written.
-    async fn apply_drive_event(
-        &self,
-        account: Option<&str>,
-        event: &SourceConnectionEvent,
-    ) -> Result<Option<DriveConnectionWrite>, CallStoreError>;
-
-    /// The scopes `account`'s last Drive sign-in granted. `None` when no sign-in recorded them.
-    async fn drive_grant_scopes(
-        &self,
-        account: &str,
-    ) -> Result<Option<Vec<String>>, CallStoreError>;
 }
 
 #[async_trait::async_trait]
@@ -151,34 +134,6 @@ impl MediaStore for PostgresStore {
     async fn replay_media_lines(&self) -> Result<MediaReplay, CallStoreError> {
         self.0
             .replay_media_lines()
-            .await
-            .map_err(CallStoreError::from)
-    }
-
-    async fn drive_connection(&self) -> Result<Option<DriveConnection>, CallStoreError> {
-        self.0
-            .drive_connection()
-            .await
-            .map_err(CallStoreError::from)
-    }
-
-    async fn apply_drive_event(
-        &self,
-        account: Option<&str>,
-        event: &SourceConnectionEvent,
-    ) -> Result<Option<DriveConnectionWrite>, CallStoreError> {
-        self.0
-            .apply_drive_event(account, event)
-            .await
-            .map_err(CallStoreError::from)
-    }
-
-    async fn drive_grant_scopes(
-        &self,
-        account: &str,
-    ) -> Result<Option<Vec<String>>, CallStoreError> {
-        self.0
-            .drive_grant_scopes(account)
             .await
             .map_err(CallStoreError::from)
     }

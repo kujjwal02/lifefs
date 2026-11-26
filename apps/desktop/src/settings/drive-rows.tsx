@@ -23,10 +23,11 @@ function driveProblemText(problem: AuthProblem): string {
 }
 
 function driveText(reply: DriveConnection): string {
+  if (reply.drive === "no_keeper")
+    return "No Google account keeps recordings, so calls stay on this Mac.";
   if (reply.drive === "not_checked")
-    return "lifefs checks Google Drive when it first copies a call.";
-  const account = reply.account ?? null;
-  const who = account === null ? "" : `${account} · `;
+    return `${reply.account} · lifefs checks Google Drive when it first copies a call.`;
+  const who = `${reply.account} · `;
   const { connection } = reply;
   switch (connection.state) {
     case "healthy":

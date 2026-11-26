@@ -17,9 +17,10 @@ use crate::SettingsError;
 pub enum SecretKind {
     /// The Google OAuth client secret, one per client.
     GoogleClientSecret,
-    /// A calendar account's refresh token, one per account.
+    /// A Google account's refresh token, one per account, with every scope the account granted.
     GoogleRefreshToken,
-    /// The Drive account's refresh token.
+    /// A Drive-only refresh token from the old split Drive sign-in. The account's next sign-in
+    /// replaces it with its `GoogleRefreshToken`.
     DriveRefreshToken,
     /// The key for `llm.provider` `anthropic` or `openai-compatible`.
     LlmApiKey,

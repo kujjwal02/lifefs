@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_accounts SET drive_playback_use = $2 WHERE lower(email) = lower($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d1dddb7ded4c7fe909529791cad3a38d565dddeac8b553d610e485dd5778aad3"
+}

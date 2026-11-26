@@ -54,10 +54,6 @@ pub(crate) fn settings_failure(error: &SettingsError) -> ApiError {
             ErrorCode::Conflict,
             "The settings changed while saving. Try again.",
         ),
-        SettingsError::ArchiveNeedsAccount => ApiError::new(
-            ErrorCode::Conflict,
-            "No Google account keeps recordings. Connect Drive in Settings, Accounts, then turn this on.",
-        ),
         SettingsError::KeyFile { .. }
         | SettingsError::KeyFileMode { .. }
         | SettingsError::Seal { .. }

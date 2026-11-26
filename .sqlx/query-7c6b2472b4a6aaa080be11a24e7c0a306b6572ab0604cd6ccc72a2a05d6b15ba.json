@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM google_account_grants\n         WHERE email = $1 AND token_kind = $2 AND scopes <@ $3::text[]",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7c6b2472b4a6aaa080be11a24e7c0a306b6572ab0604cd6ccc72a2a05d6b15ba"
+}

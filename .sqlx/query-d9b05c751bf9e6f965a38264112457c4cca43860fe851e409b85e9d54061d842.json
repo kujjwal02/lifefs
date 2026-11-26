@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE settings\n         SET document = jsonb_set(document, '{media,archive_enabled}', 'false'),\n             revision = revision + 1,\n             updated_at = now()\n         WHERE id\n           AND document -> 'media' -> 'archive_enabled' = 'true'::jsonb\n           AND NOT EXISTS (SELECT 1 FROM google_recordings_keeper)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d9b05c751bf9e6f965a38264112457c4cca43860fe851e409b85e9d54061d842"
+}

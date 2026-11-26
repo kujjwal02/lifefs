@@ -1,16 +1,18 @@
 //! At start and every 5 min (`SWEEP_INTERVAL`, mc `sweep.rs`): queue the next step of every
 //! meeting chain a crash broke, queue the re-extractions the transcript-hash migration recorded,
 //! run the due steps of deleted meetings' purges, try failed meeting
-//! titles again, then pull Google Calendar for every signed-in account that is due. Retries of
+//! titles again, then pull Google Calendar for every account with Calendar on that is due. Retries of
 //! waiting jobs need no sweep: `lease_next` takes them when they fall due.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{AuthProblem, PullFault, SourceConnectionEvent};
+use lifefs_core::{PullFault, SourceConnectionEvent};
+use lifefs_google_accounts::{GoogleAccounts, GrantLookup};
 use lifefs_meetings::{MeetingPipeline, generate_title};
-use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
+use lifefs_settings::{SecretValue, SettingsService};
+use lifefs_source_google_calendar::scopes::CALENDAR_EVENTS_READONLY;
 use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
 use lifefs_source_sdk::Source as _;
 use lifefs_source_sdk::{
@@ -34,6 +36,8 @@ pub struct PipelineSweep {
     /// Erases the media of a deleted meeting once its content is erased.
     pub media: Arc<dyn DeletedMeetingMedia>,
     pub settings: Arc<SettingsService<Store>>,
+    /// The accounts with Calendar on, their grants and the OAuth client.
+    pub google: Arc<GoogleAccounts>,
     pub interval: Duration,
 }
 
@@ -98,29 +102,18 @@ impl PipelineSweep {
     }
 
     async fn pull_calendars(&self) {
-        let Ok(settings) = self.settings.settings().await else {
-            return log_failed("settings_unreadable");
+        let accounts = match self.google.calendar_accounts().await {
+            Ok(accounts) if accounts.is_empty() => return,
+            Ok(accounts) => accounts,
+            Err(error) => return log_failed(error.kind()),
         };
-        if settings.google.accounts.is_empty() {
-            return;
-        }
-        let Some(client) = self.google_client(settings.google.client_id).await else {
+        let Ok(client) = self.google.oauth_client().await else {
             return log_failed("google_client_missing");
         };
         let now = Timestamp::now();
-        for account in settings.google.accounts {
+        for account in accounts {
             self.pull_account(&client, account, now).await;
         }
-    }
-
-    async fn google_client(&self, client_id: Option<String>) -> Option<OAuthClient> {
-        let client_secret = self
-            .settings
-            .secret(&SecretSlot::GoogleClientSecret)
-            .await
-            .ok()
-            .flatten()?;
-        OAuthClient::new(client_id?, client_secret.expose().to_owned()).ok()
     }
 
     async fn record_connection(&self, key: &ConnectionKey, event: SourceConnectionEvent) {
@@ -129,27 +122,24 @@ impl PipelineSweep {
         }
     }
 
-    /// The stored refresh token. When there is none, the account's state records why.
-    async fn refresh_token(
-        &self,
-        key: &ConnectionKey,
-        slot: &SecretSlot,
-        now: Timestamp,
-    ) -> Option<SecretValue> {
-        match self.settings.secret(slot).await {
-            Ok(Some(refresh_token)) => Some(refresh_token),
-            Ok(None) => {
-                let event = SourceConnectionEvent::AuthLost {
-                    problem: AuthProblem::NotSignedIn,
-                    at: now,
-                };
+    /// The account's refresh token for the calendar scope. When there is none, the account's
+    /// state records why.
+    async fn refresh_token(&self, key: &ConnectionKey, now: Timestamp) -> Option<SecretValue> {
+        match self
+            .google
+            .refresh_token_for(&key.account, CALENDAR_EVENTS_READONLY)
+            .await
+        {
+            Ok(GrantLookup::Token(refresh_token)) => Some(refresh_token),
+            Ok(GrantLookup::Missing(problem)) => {
+                let event = SourceConnectionEvent::AuthLost { problem, at: now };
                 self.record_connection(key, event).await;
                 None
             }
             // A database blip or an unreadable secret says nothing about the sign-in, and
             // `NeedsAuth` is never retried. Degraded retries after a backoff.
-            Err(_error) => {
-                log_failed("secret_unreadable");
+            Err(error) => {
+                log_failed(error.kind());
                 let event = SourceConnectionEvent::CheckFailed {
                     fault: PullFault::Service,
                     at: now,
@@ -172,10 +162,7 @@ impl PipelineSweep {
         if !is_due {
             return;
         }
-        let slot = SecretSlot::GoogleRefreshToken {
-            account: account.clone(),
-        };
-        let Some(refresh_token) = self.refresh_token(&key, &slot, now).await else {
+        let Some(refresh_token) = self.refresh_token(&key, now).await else {
             return;
         };
         let source = GoogleCalendar::new(

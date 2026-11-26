@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_accounts (email, calendar_use, drive_playback_use, match_position)\n             SELECT listed.email,\n                    'on',\n                    CASE WHEN lower(listed.email) = lower($2) THEN 'on' ELSE 'off' END,\n                    listed.position\n             FROM unnest($1::text[]) WITH ORDINALITY AS listed (email, position)\n             ON CONFLICT ((lower(email))) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "571f2ce2b35567377c742944749ef8ec5160d0d6fbe3744a7650b27eadd2fc69"
+}

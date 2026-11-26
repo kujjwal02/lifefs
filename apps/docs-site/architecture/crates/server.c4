@@ -14,7 +14,7 @@ model {
       }
       routes = module 'Routes' {
         technology 'axum, utoipa'
-        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop, GET /sources, GET /sources/health, POST /sources/{source}/pause and /resume (422 for meet, slack-huddle and call-audio, whose pause the Mac owns), GET /settings/notes, PUT /settings/notes, GET /agents/health and PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
+        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop, GET /sources, GET /sources/health (each row lists each account\'s connection and last pull), POST /sources/{source}/pause and /resume (422 for meet, slack-huddle and call-audio, whose pause the Mac owns), GET /settings/notes, PUT /settings/notes, GET /agents/health and PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
         summary 'health, observations, calls, sources, settings, search'
       }
       worker = module 'Job worker' {
@@ -44,8 +44,13 @@ model {
       }
       media = module 'Call media' {
         technology 'Rust, tokio'
-        description 'One media record per call: its CallMedia state and its manifest. The media files stay on the Mac. The record moves only through core::call_media::step: the desktop media lines (finalized, finalize failed, archived, purged, purge kept, restored, erased) move it at intake. GET /calls/{call_id}/media returns the record with its history of transitions. POST /media/purge-due takes the desktop retention days, marks each Archived record whose retention passed while media.purge_enabled is on, and replies with the marked records and the erase list: the media of purged meetings in EraseDue (decision 93), the voice vectors erased from redacted lines (decision 58) and the capture windows of calls that never finalized (decision 97). GET /media/purge-kept lists the records whose files the desktop kept. The replay job applies stored lines every hour. It also holds the Google Drive connection state that the Drive token route steps. The server deletes no file.'
-        summary 'Media record, manifest, purge mark, Drive connection'
+        description 'One media record per call: its CallMedia state and its manifest. The media files stay on the Mac. The record moves only through core::call_media::step: the desktop media lines (finalized, finalize failed, archived, purged, purge kept, restored, erased) move it at intake. GET /calls/{call_id}/media returns the record with its history of transitions. POST /media/purge-due takes the desktop retention days, marks each Archived record whose retention passed while media.purge_enabled is on, and replies with the marked records and the erase list: the media of purged meetings in EraseDue (decision 93), the voice vectors erased from redacted lines (decision 58) and the capture windows of calls that never finalized (decision 97). GET /media/purge-kept lists the records whose files the desktop kept. The replay job applies stored lines every hour. The server deletes no file.'
+        summary 'Media record, manifest, purge mark'
+      }
+      google-routes = module 'Google routes' {
+        technology 'axum, utoipa'
+        description 'GET and PUT /google/oauth-client (the secret never leaves the server; a new client id drops every refresh token and grant, stops a waiting sign-in and ends every Drive stream). POST /google/sign-ins starts a sign-in for the asked uses and replies with its id and the consent URL; GET /google/sign-ins/{sign_in_id} replies waiting, signed_in, refused or expired. GET /google/accounts lists the accounts in match order with each use\'s health and the recordings keeper. PUT /google/accounts/{email}/uses/{google_use}, PUT /google/accounts/match-order, DELETE /google/accounts/{email} and PUT /google/recordings-keeper change them; a switch or keeper that needs a scope the grant lacks replies needs_sign_in with the sign-in to start. POST /google/drive/token gives the keeper\'s drive.file access token to the archive step, and GET /google/drive/connection the keeper\'s Drive connection, or no_keeper. Removing an account or turning its Drive playback off ends its Drive streams. The account reads take the device or main window token; every account write and the sign-in start take the device token only.'
+        summary 'OAuth client, sign-ins, accounts, keeper, Drive token'
       }
       people = module 'People routes' {
         technology 'axum, utoipa'
@@ -99,7 +104,7 @@ model {
       }
       pipeline-sweep = module 'Pipeline sweep' {
         technology 'tokio'
-        description 'At start and every 5 min: queues the next step of meeting chains a crash broke, runs the meeting purge, then pulls Google Calendar for each signed-in account that is due.'
+        description 'At start and every 5 min: queues the next step of meeting chains a crash broke, runs the meeting purge, then pulls Google Calendar for each account with Calendar on that is due. It reads those accounts and their calendar refresh tokens through lifefs-google-accounts.'
         summary 'Repair chains, purge, pull calendars'
       }
       meeting-purge = module 'Meeting purge' {
@@ -121,6 +126,7 @@ model {
   lifefs.server -> lifefs.source-google-calendar 'calendar pull in the sweep'
   lifefs.server -> lifefs.source-sdk 'pull_once, stored connections for the Sources rows'
   lifefs.server -> lifefs.settings 'secrets key, settings for each step and pull'
+  lifefs.server -> lifefs.google-accounts 'Google routes, Drive tokens per account, calendar accounts for the sweep'
   lifefs.server -> lifefs.agents 'GET /agents/health runs one check call in the background, at most every 5 min'
   lifefs.server -> lifefs.speakers 'people, speakers of a meeting, assign, merge, forget voice'
   lifefs.server -> lifefs.projector 'POST /meetings/{meeting_id}/export writes the export file'
@@ -129,7 +135,9 @@ model {
   lifefs.server -> lifefs.device-token 'token file names, owner-only token files for the app'
   lifefs.server -> lifefs.extraction 'standing_notes for GET /meetings/{meeting_id}/notes'
   lifefs.server -> lifefs.backup 'POST and GET /backups, POST /backups/{backup_id}/verify, GET /backups/{backup_id}'
-  lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, POST /media/purge-due, GET /media/purge-kept, GET /google/drive/connection' { #runtime }
+  lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, POST /media/purge-due, GET /media/purge-kept' { #runtime }
+  lifefs.server.guard -> lifefs.server.google-routes 'passes authorized requests' { #runtime }
+  lifefs.server.google-routes -> lifefs.google-accounts 'reads and changes accounts, starts sign-ins, Drive tokens of the keeper' { #runtime }
   lifefs.server.audio-intake -> lifefs.server.media 'media lines' { #runtime }
   lifefs.server.media -> lifefs.server.call-port 'steps the call media record' { #runtime }
   lifefs.server.routes -> lifefs.server.people 'people and speakers routes' { #runtime }
@@ -169,6 +177,7 @@ model {
   lifefs.server -> lifefs.meet.meet-parser 'reads a Meet body into a call line'
   lifefs.server -> lifefs.slack-huddle.huddle-parser 'reads a huddle body into a call line'
   lifefs.server.pipeline-sweep -> lifefs.meetings 'repair_chains' { #runtime }
+  lifefs.server.pipeline-sweep -> lifefs.google-accounts 'accounts with Calendar on, the refresh token for calendar.events.readonly' { #runtime }
   lifefs.server.pipeline-sweep -> lifefs.source-google-calendar 'pull_once per account' { #runtime }
   lifefs.server.pipeline-sweep -> lifefs.server.meeting-purge 'purge_due' { #runtime }
   lifefs.server.meeting-purge -> lifefs.projector.note-erase 'deletes note and export files' { #runtime }

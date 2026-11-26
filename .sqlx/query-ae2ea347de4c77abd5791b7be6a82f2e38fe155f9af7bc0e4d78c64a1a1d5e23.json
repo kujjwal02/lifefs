@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_recordings_keeper (id, email)\n             SELECT 1, email FROM google_accounts WHERE lower(email) = lower($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ae2ea347de4c77abd5791b7be6a82f2e38fe155f9af7bc0e4d78c64a1a1d5e23"
+}
