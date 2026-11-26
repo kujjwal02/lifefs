@@ -11,12 +11,13 @@ use lifefs_settings::Settings;
 use lifefs_store::call_audio::rerun_transcript_of_meeting;
 use lifefs_store::{InputObservation, NewTranscript, Store, TranscriptVerdict};
 
+use crate::coherence::CaptionReading;
 use crate::echo;
 use crate::fault::StepFault;
 use crate::imported;
 use crate::short_call::{self, MinHuddleLength};
 use crate::speaker_labels;
-use crate::windows::{self, Merged};
+use crate::windows::{self, CallJudgement, Merged, TranscriptMode};
 
 pub(crate) async fn run(
     store: &Store,
@@ -133,7 +134,13 @@ async fn merge_of(
         .await
         .map_err(|error| StepFault::store(&error))?;
     let speakers = speaker_labels::call_speakers(store, meeting).await?;
-    let merged = windows::merged_transcript(&captions, &audio_lines, speakers.as_ref());
+    // The store keeps no forced mark and no caption verdict yet, so every merge reads the
+    // captions unjudged and unforced.
+    let judgement = CallJudgement {
+        mode: TranscriptMode::Merge,
+        reading: CaptionReading::NotJudged,
+    };
+    let merged = windows::merged_transcript(&captions, &audio_lines, speakers.as_ref(), judgement);
     log_merged(merged.counts);
     Ok(RevisionMerge {
         source_kind,

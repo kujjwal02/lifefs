@@ -1,6 +1,7 @@
 //! Which 5-minute windows of the call take their lines from speech-to-text. A window whose
-//! captions are sparse or in another language does. A call-level flag sends every window except
-//! those with dense captions. From mc `transcribe/windows.rs`. Speech is measured, as in mc, by
+//! captions are sparse or in another language does. A call-level flag (failed captions, or the
+//! model's garbled or other-language verdict) sends every window except those with dense
+//! captions. From mc `transcribe/windows.rs`. Speech is measured, as in mc, by
 //! the voice detector the desktop ran over the window's audio. A window with a line from a
 //! desktop that did not send that measure falls back to the time its speech words cover.
 
@@ -62,6 +63,15 @@ pub(super) fn plan(
         .collect()
 }
 
+/// Whether a `Garbled` call flag sends a window to speech that no flag keeps on captions.
+/// `Garbled` and `OtherLanguage` flags decide alike, so one stands for both.
+pub(super) fn flag_changes_plan(captions: &Transcript, windows: &[SpeechWindow]) -> bool {
+    plan(captions, windows, None)
+        .iter()
+        .zip(plan(captions, windows, Some(SpeechReason::Garbled)))
+        .any(|(unflagged, flagged)| unflagged.speech.is_none() && flagged.speech.is_some())
+}
+
 fn decide(
     caption_words: usize,
     voiced_min: f64,
@@ -77,9 +87,17 @@ fn decide(
     )]
     let words_per_min = caption_words as f64 / voiced_min;
     match call_flag {
-        // No captions to keep.
-        Some(flag @ (SpeechReason::Empty | SpeechReason::TooFew)) => return Some(flag),
-        Some(SpeechReason::Failed | SpeechReason::Sparse | SpeechReason::OtherLanguage) | None => {}
+        // No captions to keep, or the owner asked for speech everywhere.
+        Some(flag @ (SpeechReason::Empty | SpeechReason::TooFew | SpeechReason::Forced)) => {
+            return Some(flag);
+        }
+        Some(
+            SpeechReason::Failed
+            | SpeechReason::Sparse
+            | SpeechReason::OtherLanguage
+            | SpeechReason::Garbled,
+        )
+        | None => {}
     }
     if words_per_min < MIN_CAPTION_WORDS_PER_VOICED_MIN {
         return Some(SpeechReason::Sparse);
