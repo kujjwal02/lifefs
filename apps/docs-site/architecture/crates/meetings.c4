@@ -22,9 +22,14 @@ model {
         description 'The echo pass job (decision 90) merges the revision again and asks the model, through AgentRunner, which mic lines only repeat remote speech. A pure validator checks every proposal, and the mutes are stored per hash of the judged lines and hash of the judge. A judgement that mutes lines queues a new revision. The transcribe step never calls the model: it applies a stored judgement of its merge after the validator passes it again. A failed job retries and the note keeps every mic line.'
         summary 'Mutes mic lines that echo remote speech'
       }
+      caption-check = module 'Caption check' {
+        technology 'Rust'
+        description 'The caption check job (decision 122) runs beside the chain before the echo pass. Only with the claude-code runner, and only when a garbled verdict could send a window to speech: the call is not forced and every free caption check passes. It sends up to 60 caption lines spread over the call and stores coherent, garbled or other_language per hash of the prompt and the sample. A garbled or other_language verdict queues a new revision; the merge reads the stored verdict, and the owner\'s forced mark (lifefs transcribe) wins over it.'
+        summary 'Asks the model whether the captions make sense'
+      }
       chain = module 'Chain' {
         technology 'Rust'
-        description 'Queues the next job on success or after a failed extraction. A later extraction success after a partial note opens a new revision, so the note is rendered again. repair_chains queues the next step of chains a crash broke.'
+        description 'Queues the next job on success or after a failed extraction. JobKind::starts_after names the kind whose end queues each kind; the steps and repair_chains both read it. A later extraction success after a partial note opens a new revision, so the note is rendered again. repair_chains queues the next step of chains a crash broke.'
         summary 'Next step, superseding, repair'
       }
     }
@@ -33,13 +38,15 @@ model {
   extend lifefs.store {
     meeting-pipeline = module 'Meeting pipeline tables' {
       technology 'SQL'
-      description 'meeting_inputs: the observation ids of each input revision, the job input intake submits. meeting_transcripts and meeting_calendar_matches: derived per revision, rebuildable from observations. meeting_transcript_audio: the call-audio observations each revision\'s transcript merged. note_projections: the note path and the hashes lifefs wrote. note_writes: append-only note writes with status and bytes. echo_judgements: the echo pass\'s mutes per judged lines hash and judge hash, numbers only. The view meeting_note_states gives the tray state of each meeting; the view meeting_holds names a meeting a cancel holds.'
+      description 'meeting_inputs: the observation ids of each input revision, the job input intake submits. meeting_transcripts and meeting_calendar_matches: derived per revision, rebuildable from observations. meeting_transcript_audio: the call-audio observations each revision\'s transcript merged. note_projections: the note path and the hashes lifefs wrote. note_writes: append-only note writes with status and bytes. echo_judgements: the echo pass\'s mutes per judged lines hash and judge hash, numbers only. caption_verdicts: the caption check\'s verdict per hash of the prompt and the sample, with the input revision and pipeline version that judged it. meeting_speech_marks: the owner\'s forced speech-to-text mark, an owner fact outside the derived set. The view meeting_note_states gives the tray state of each meeting; the view meeting_holds names a meeting a cancel holds.'
       summary 'Inputs, transcripts, matches, notes'
     }
   }
 
   lifefs.meetings.steps -> lifefs.meetings.window-merge 'transcribe merges the call-audio lines' { #runtime }
   lifefs.meetings.steps -> lifefs.meetings.echo 'transcribe applies stored mutes; the echo pass judges' { #runtime }
+  lifefs.meetings.steps -> lifefs.meetings.caption-check 'transcribe reads the stored verdict; the caption check judges' { #runtime }
+  lifefs.meetings.caption-check -> lifefs.agents 'one ClaudeCode call per sample' { #runtime }
   lifefs.meetings -> lifefs.meet.meet-parser 'parses Meet observations'
   lifefs.meetings -> lifefs.slack-huddle.huddle-parser 'parses huddle observations'
   lifefs.meetings -> lifefs.core 'Transcript, JobKind, StepFailure'
@@ -52,7 +59,7 @@ model {
   lifefs.meetings -> lifefs.store 'inputs, transcripts, matches, calendar match order, note writes, jobs'
   lifefs.meetings.steps -> lifefs.store.owner-notes 'render_note reads the newest revision of Your notes' { #runtime }
   lifefs.server -> lifefs.meetings 'step handlers and the pipeline sweep'
-  lifefs.cli -> lifefs.meetings 'reprocess'
+  lifefs.cli -> lifefs.meetings 'reprocess, transcribe marks a call for speech-to-text'
 }
 
 views {

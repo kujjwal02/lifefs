@@ -144,6 +144,12 @@ In a dev build, `?scenario=populated` streams a bundled sample clip for the impo
 - A server reached at another host, through `LIFEFS_SERVER_URL`, cannot stream: the player shows
   the Drive notice with "Only a lifefs server on this Mac can stream from Drive".
 - Tickets live in server memory, so a server restart ends them. The player asks a new one once.
+- An archived stem plays from its FLAC. The lookup walks the call's Drive folder and takes the
+  copy with the stem's own name and content first, then the FLAC whose app properties carry the
+  stem's size and SHA-256. When no FLAC carries them, the one untrashed `NNN-<side>.flac` of the
+  stem's name plays; none or several of that name show the Drive notice. Drive shows app
+  properties only to the OAuth client that wrote them, so after a client change the name is the
+  only match. Playback proves no copy: the archive check does.
 - Only a file on the call's clock streams: the call video, or an archived call's mixed audio. A
   link to one stem keeps the Drive notice, since the page gives a stem its own clock only when
   the file is on the Mac.

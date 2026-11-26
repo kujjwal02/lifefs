@@ -296,6 +296,44 @@ line, the job saves `transcript-record.json` and deletes the saved replies.
 When a Deepgram request fails, the run asks Deepgram for no later window. It still writes the
 lines Parakeet answers and ends without the closing line.
 
+### Spoken language per window
+
+A call in English on the Mac route first gets the spoken-language check (decision 120). Meet
+writes English captions over Hindi and Hinglish speech, and Parakeet hears that speech as English.
+The check sends at most 120 s of the call's speech to Deepgram in `multi`, which tags each word with
+its language:
+
+1. The voice detector runs over every stem window. A window with 6 s of speech or more on its two
+   stems counts.
+2. Each counted window gets up to 30 s of clip, split between the stems by their speech. A call
+   with more than 15 counted windows gets 15 windows sampled evenly, 8 s each.
+3. The pieces go in one request, 300 ms of silence apart, and the gaps count toward the 120 s.
+   The job reads each piece from its stem window alone, so a long call never sits in memory.
+
+A window with 8 or more tagged words, 20 % or more of them not `en`, is `not_english`. A window
+with fewer words is heard as English: audio leaves the Mac only on evidence. A window the sample
+left out is `not_english` only when the nearest sampled window on each side is; otherwise it is
+heard in the call's language. The verdicts are pinned in `spoken-language.json` with the speech
+the voice detector found in each window, so a resumed run spends no second check. A checked
+call's stem windows still pass the voice detector twice: once for the check and once inside
+Parakeet's hearing.
+
+The 120 s is per call, across every retry. After the request, the job adds its clip length to
+`spoken-language-spend.json` when Deepgram may have heard the audio: a reply, a server error, a
+timeout or an unreadable reply. A failure before the audio reached Deepgram spends nothing. A
+later request goes out only when the spend plus its clips fits 120 s. Otherwise the check is
+refused: every window is pinned as English and the log carries `stt.clip_ms` with the spend.
+
+The transcribe step hears every window on the call's route and sends no check request, so the
+Parakeet line of every window goes out and the closing line never waits on Deepgram. For a
+checked call the transcript record notes the check as pending. The job's last step,
+`spoken_language`, runs after the archive and sends the check. A failed check retries inside the
+job's 12 runs; after that the job stays `failed` until the owner queues it again. Deepgram hears
+both stems of each `not_english` window in `multi`, with silences over 1 s cut. Those lines carry
+`heard_as: not_english` and their own external id, ending in `:not_english`. The step deletes the
+saved replies once the record is settled. A `not_english` line stored after the transcript closed
+queues `transcribe` again. The log carries `stt.not_english_windows` and `stt.clip_ms`.
+
 | Failure | What the job does |
 |---|---|
 | Network, timeout, 408, Deepgram's 429, 5xx | `WaitingRetry`: 30 s, doubling to 600 s. Fails as `RetriesSpent` after 12 runs |
@@ -367,7 +405,10 @@ line carries `audio`: the window's length and the stretches the voice detector m
 speech minutes are the union of both stems' stretches. A window takes its speech words up to the end
 of its audio, clipped to the next window. A window with a line from an older desktop, which sends no
 `audio`, counts the time its words cover instead, with pauses under 1 s, and ends at its last word.
-A window that fails takes its speech words. Caption lines stay outside those windows. The store
+A window that fails takes its speech words. A window with a `not_english` line on a stem reads
+that line and drops the stem's other line, and it always takes its speech words
+(`non_english_speech`): Meet writes dense garbled English over Hinglish, so caption density does not
+keep it. Caption lines stay outside those windows. The store
 places each window in the closed capture that holds its start, within 30 s, so a rejoin's captures
 never share a window. Each remote speech word takes the speaker of its own capture's diarization
 turn that covers it most, on that capture's clock (see the speakers page). A speech line ends at a

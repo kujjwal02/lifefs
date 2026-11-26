@@ -244,6 +244,10 @@ reused when Drive holds the manifest's bytes in that folder. Drive may drop a se
 send; the step then starts a new one, at most twice per file in a run. The file is removed once
 every file of a run is at Drive, and its `Debug` form never prints the upload id.
 
+A WAV stem is sent as lossless FLAC. The run encodes the stem into a staged file, decodes that file,
+and sends it only when the decode has the manifest's size and SHA-256. The local stem stays WAV. The
+receipt holds the FLAC's size and SHA-256, and a restore decodes the FLAC back into the WAV.
+
 A network fault, a 5xx or a rate limit is tried again with exponential backoff, about a minute in
 all. A transfer read that stalls for 60 s fails. Three sent chunks in a row with no new byte at
 Drive end the run. A reply that does not decode, or a folder listing that repeats a page token,
@@ -302,7 +306,7 @@ answers 409 when the OAuth client is not set and 503 when Google cannot be reach
 after 6 requests in one minute, from all callers together. The server narrows the token to the
 `drive.file` scope itself. The step skips the call on `copy_off`, ends the run on `keeper_changed`
 so the retry starts in the new keeper's Drive, and fails with `DriveNeedsConsent` on
-`needs_consent`.
+`needs_consent`. A done job remembers a skipped archive (`ArchiveRun::SkippedCopyOff`).
 
 A grant request that fails is a `GrantFailure`: a status code, a timeout, no connection, or a reply
 that does not read. The run log carries it as `error.type`, with `http.response.status_code` for a
@@ -316,9 +320,25 @@ that ends in that hour as `RetriesSpent`, and the owner would choose Try again o
 | The grant route answers another status, or a reply that is no grant | Retries, as a network fault |
 | Drive cannot be reached, or Drive refused the renewed token too | Retries, as a network fault |
 | A Stop's cut changed the media after `call.mp4` was written | Fails as `Local`, and uploads nothing |
-| The Google sign-in has no Drive access | Fails as `drive_needs_consent`; the owner signs in, then requeues |
+| The Google sign-in has no Drive access | Fails as `drive_needs_consent`; the copy check queues it again after the owner signs in |
 | Drive is full, or a folder is missing or trashed | Fails as `Refused` |
 | A local file or Drive's copy does not match its hash | Fails as `Local` |
+
+While the queue is idle the job host runs two archive passes (`archive_sweep`):
+
+- The archive sweep, every hour. A job that failed in its archive step alone, with Drive out of
+  reach or full, is queued for one run, and again each hour while that run fails. A `Local`
+  failure is not swept: a checksum or file fault repeats until the owner looks. A missing Drive
+  consent is not swept either: the copy check below queues it once a sign-in gives consent. A
+  failed spoken-language check retries on its own budget and is not swept.
+- The copy check, every 5 minutes while a job waits for a Drive copy: a call done while the copy was
+  off, or a job failed for Drive consent. The host asks the grant route for a `new_upload` token and
+  drops the token. A `granted` reply means the copy is on and its keeper has Drive access, so each
+  waiting job takes the `DriveCopyReady` event of its lifecycle and runs again. The run repeats no
+  finished step, so it costs a folder repair and the archive.
+
+The owner hears of a failed job once per call and failure cause, not at each hourly re-fail. The
+app keeps the causes it announced for a job until the job is done.
 
 ## Purge
 
@@ -514,6 +534,8 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 
 ## Known limits
 
+- The archive sweep has no limit: a Drive that stays full or out of reach gives a failed run
+  every hour for as long as it lasts.
 - A capture whose first sample came more than 2 minutes after its start command, such as after
   helper restarts, starts before the `stray_stems` window, and its folder stays.
 - The `stray_stems` list is never pruned: every purged meeting with a capture stays in it, and
