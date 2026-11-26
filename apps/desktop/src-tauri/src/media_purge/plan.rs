@@ -12,7 +12,8 @@ use lifefs_core::{
 use lifefs_settings::MediaRetention;
 use serde::Deserialize;
 
-use super::folder_match::{FolderMatch, folder_match, folders_of_key, is_deleted_role};
+use super::folder_match::{FolderMatch, folder_match, folders_of_key};
+use super::scope::{Approved, PurgeScope, VideoPurgeWithoutCopy};
 use crate::call_folder_file::CallFolderFile;
 
 /// Whether the server still waits for this Mac to delete the files: the `local_files` tag of
@@ -59,8 +60,8 @@ impl PurgeDueRecord {
 /// Why a record's files stay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kept {
-    /// The record is not in the state `step` gives for a purge, or the delete is not due. There
-    /// is no purge to report on.
+    /// The record is not in the state `step` gives for a purge, the delete is not due, or it is
+    /// a video purge while this Mac's switch is off. There is no purge to report on.
     NotMarked,
     /// A marked record the pass keeps, for the reason its `media_purge_kept` line gives.
     Refused(PurgeKept),
@@ -82,6 +83,7 @@ impl Kept {
             Self::Refused(PurgeKept::DriveNeedsConsent) => "media_purge.drive_needs_consent",
             Self::Refused(PurgeKept::OtherDriveFolder) => "media_purge.other_drive_folder",
             Self::Refused(PurgeKept::LocalFault) => "media_purge.local_fault",
+            Self::Refused(PurgeKept::UnsafeFragmentPath) => "media_purge.fragment_unsafe_path",
         }
     }
 }
@@ -92,44 +94,40 @@ pub(super) enum PurgePlan {
     Delete {
         folder: PathBuf,
         media: Vec<CallFolderFile>,
-        /// The record's Drive folder, which the archive check compares with the receipt.
-        drive_folder_id: DriveFileId,
+        approved: Approved,
     },
-    /// The media files are gone; the job records and the `media_purged` line are left.
+    /// The files the scope deletes are gone; what follows them, and the `media_purged` line,
+    /// are left.
     ReportOnly {
         folder: PathBuf,
+        scope: PurgeScope,
     },
     Keep(Kept),
 }
 
-/// The record-only checks: the server's mark, the retention, the archive, and the manifest
-/// paths. Gives the record's Drive folder id when every check passes.
+/// The record-only checks: the server's mark, the retention, the archive or the owner's video
+/// switch, and the manifest paths. Gives what the delete may go on.
 ///
 /// The retention is checked again here from the capture end and the last restore, so a server
-/// bug or a wrong server clock cannot delete media early.
+/// bug or a wrong server clock cannot delete media early. A video purge is checked against this
+/// Mac's switch too, so a server that marked a call while the switch was on deletes nothing
+/// once it is off.
 fn record_refusal(
     record: &PurgeDueRecord,
     now: Timestamp,
     retention: MediaRetention,
-) -> Result<&DriveFileId, Kept> {
-    let is_marked = match record.state {
-        CallMedia::PurgeDue | CallMedia::PurgeKept => true,
-        CallMedia::Stems
-        | CallMedia::Finalizing
-        | CallMedia::Finalized
-        | CallMedia::Archived
-        | CallMedia::Purged
-        | CallMedia::FinalizeFailed
-        | CallMedia::EraseDue
-        | CallMedia::Erased => false,
-    };
+    video_purge: VideoPurgeWithoutCopy,
+) -> Result<Approved, Kept> {
     let is_due = match record.local_files {
         LocalFiles::DeleteDue | LocalFiles::Kept { .. } => true,
         LocalFiles::OnDisk | LocalFiles::Deleted | LocalFiles::EraseDue | LocalFiles::Erased => {
             false
         }
     };
-    if !is_marked || !is_due {
+    let Some(scope) = PurgeScope::of(record.state).filter(|_| is_due) else {
+        return Err(Kept::NotMarked);
+    };
+    if scope == PurgeScope::VideoOnly && video_purge == VideoPurgeWithoutCopy::Off {
         return Err(Kept::NotMarked);
     }
     let retention = SignedDuration::from_hours(i64::from(retention.days()) * 24);
@@ -141,11 +139,19 @@ fn record_refusal(
     if now.duration_since(kept_since) < retention {
         return Err(Kept::Refused(PurgeKept::TooRecent));
     }
-    let Some(drive_folder_id) = &record.drive_folder_id else {
-        return Err(Kept::Refused(PurgeKept::NoArchiveFolder));
+    let approved = match scope {
+        PurgeScope::AllMedia => {
+            let Some(drive_folder_id) = &record.drive_folder_id else {
+                return Err(Kept::Refused(PurgeKept::NoArchiveFolder));
+            };
+            Approved::AllMedia {
+                drive_folder_id: drive_folder_id.clone(),
+            }
+        }
+        PurgeScope::VideoOnly => Approved::VideoOnly,
     };
     let files = &record.manifest.files;
-    if !files.iter().any(|file| is_deleted_role(file.role)) {
+    if !files.iter().any(|file| scope.deletes(file.role)) {
         return Err(Kept::Refused(PurgeKept::NoMedia));
     }
     // A path listed twice opens one file twice; the second delete would find it gone.
@@ -156,22 +162,24 @@ fn record_refusal(
     if paths.len() != files.len() {
         return Err(Kept::Refused(PurgeKept::DuplicatePath));
     }
-    Ok(drive_folder_id)
+    Ok(approved)
 }
 
 pub(super) fn plan(
     calls_dir: &Path,
     record: &PurgeDueRecord,
     retention: MediaRetention,
+    video_purge: VideoPurgeWithoutCopy,
 ) -> PurgePlan {
-    let drive_folder_id = match record_refusal(record, Timestamp::now(), retention) {
-        Ok(drive_folder_id) => drive_folder_id.clone(),
+    let approved = match record_refusal(record, Timestamp::now(), retention, video_purge) {
+        Ok(approved) => approved,
         Err(kept) => return PurgePlan::Keep(kept),
     };
+    let scope = approved.scope();
     let mut matches: Vec<(OsString, FolderMatch)> = folders_of_key(calls_dir, &record.call_key)
         .into_iter()
         .map(|folder_name| {
-            let found = folder_match(calls_dir, &folder_name, &record.manifest);
+            let found = folder_match(calls_dir, &folder_name, &record.manifest, scope);
             (folder_name, found)
         })
         .filter(|(_, found)| !matches!(found, FolderMatch::Different))
@@ -182,11 +190,12 @@ pub(super) fn plan(
             PurgePlan::Delete {
                 folder: calls_dir.join(folder_name),
                 media,
-                drive_folder_id,
+                approved,
             }
         }
         Some((folder_name, FolderMatch::MediaGone)) => PurgePlan::ReportOnly {
             folder: calls_dir.join(folder_name),
+            scope,
         },
         Some((_, FolderMatch::Different)) | None => {
             PurgePlan::Keep(Kept::Refused(PurgeKept::NoMatchingFolder))

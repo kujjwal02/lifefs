@@ -245,6 +245,19 @@ impl DesktopJobQueue {
     }
 }
 
+/// Deletes every video fragment of `folder`, held by `call.mp4` or not, for a purge of either
+/// scope: the purge deletes the call's video, and the fragments are video. The caller holds the
+/// folder's `archive.lock` and has closed its job, so no fragment pass or job run works in it.
+///
+/// # Errors
+///
+/// Returns `Finalize` when a fragment or its folder could not be removed, a segment folder
+/// holds a symlink or a folder, or the fragment record could not be written.
+pub fn purge_video_fragments(folder: &Path) -> Result<(), DesktopJobError> {
+    call_finalize::purge_fragments(folder, jiff::Timestamp::now())?;
+    Ok(())
+}
+
 /// The one rule of which jobs the purge may close: a done job only, since any other may still
 /// run and write records after the delete.
 const fn job_is_done(state: &DesktopJob) -> Result<(), PurgeRefusal> {

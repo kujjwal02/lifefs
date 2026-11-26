@@ -142,6 +142,38 @@ pub(crate) fn finalize_standing(folder: &Path) -> FinalizeStanding {
     }
 }
 
+/// The run that wrote `call.mp4`, as its record keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WrittenRun {
+    pub(crate) recorded_at: Timestamp,
+    /// `None` in a record from before the length was kept.
+    pub(crate) call_file_bytes: Option<u64>,
+}
+
+/// The run that wrote `call.mp4` from the manifests as they are now, while `call.mp4` is still
+/// there: the folder's `finalize_standing` is `Written`. `None` in any other standing.
+pub(crate) fn written_run(folder: &Path) -> Option<WrittenRun> {
+    if finalize_standing(folder) != FinalizeStanding::Written {
+        return None;
+    }
+    match read_record(folder)? {
+        FinalizeRecord {
+            run: RecordedRun::Written {
+                call_file_bytes, ..
+            },
+            recorded_at,
+            ..
+        } => Some(WrittenRun {
+            recorded_at,
+            call_file_bytes,
+        }),
+        FinalizeRecord {
+            run: RecordedRun::Started | RecordedRun::NoMedia { .. } | RecordedRun::Failed { .. },
+            ..
+        } => None,
+    }
+}
+
 /// Whether the manifests changed after the run that wrote `call.mp4`, as when a user Stop's cut
 /// ran after the mux. A `call.mp4` with no written run that reads, or a manifest whose stamp
 /// does not read, counts as changed: what it holds cannot be told.
@@ -233,7 +265,6 @@ fn write_record(
     attempt_count: u32,
     run: RecordedRun,
 ) -> Result<(), FinalizeError> {
-    let path = folder.join(FINALIZE_RECORD_FILE_NAME);
     let record = FinalizeRecord {
         schema_version: RECORD_SCHEMA_VERSION,
         inputs,
@@ -241,11 +272,21 @@ fn write_record(
         run,
         recorded_at: Timestamp::now(),
     };
-    let text = serde_json::to_string_pretty(&record).map_err(|source| FinalizeError::Record {
+    write_json_atomically(folder, FINALIZE_RECORD_FILE_NAME, &record)
+}
+
+/// Writes `record` as `file_name` in `folder`: beside it first, synced, then renamed into place.
+pub(crate) fn write_json_atomically(
+    folder: &Path,
+    file_name: &str,
+    record: &impl Serialize,
+) -> Result<(), FinalizeError> {
+    let path = folder.join(file_name);
+    let text = serde_json::to_string_pretty(record).map_err(|source| FinalizeError::Record {
         path: path.clone(),
         source,
     })?;
-    let partial = folder.join(format!(".{FINALIZE_RECORD_FILE_NAME}.partial"));
+    let partial = folder.join(format!(".{file_name}.partial"));
     let io_error = |source| FinalizeError::Io {
         path: path.clone(),
         source,
