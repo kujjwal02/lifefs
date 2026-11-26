@@ -1,5 +1,4 @@
-//! `POST /meetings/{meeting_id}/media/{file}/ticket`, its renewal, and
-//! `GET /google/drive/stream-access`. The main window asks a ticket before it points a `<video>`
+//! `POST /meetings/{meeting_id}/media/{file}/ticket` and its renewal. The main window asks a ticket before it points a `<video>`
 //! at the stream route. The issue finds an account whose Drive gives the file ([`super::probe`]),
 //! so a file the player cannot stream shows its fallback at once, with the reason. A renewal checks
 //! again that the meeting holds the file, so a deleted meeting's ticket ends.
@@ -18,9 +17,9 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::DriveReadScope;
-use super::locate::drive_copy;
+use super::locate::drive_file;
 use super::probe::{AccountStreamFailure, Probe, probe};
-use super::readers::{DriveStreamAccess, ReadRefusal};
+use super::readers::ReadRefusal;
 use super::tickets::{DriveSource, TicketBinding};
 use crate::api_error::{ApiError, ErrorCode, path_refused};
 use crate::app::AppState;
@@ -128,7 +127,7 @@ pub async fn issue_stream_ticket(
     path: Result<Path<MeetingFileKey>, PathRejection>,
 ) -> Result<Response, ApiError> {
     let binding = binding_of(path)?;
-    let copy = drive_copy(&app, &binding).await?;
+    let copy = drive_file(&app, &binding).await?;
     let scope = copy.scope();
     let (account, file_id) = match probe(&app, &copy).await? {
         Probe::Readable { account, file_id } => (account, file_id),
@@ -257,7 +256,7 @@ pub async fn renew_stream_ticket(
         ApiError::new(ErrorCode::InvalidParams, "The body must be { ticket }.")
     })?;
     // A meeting deleted since the issue answers 404 here, so the player stops asking.
-    drive_copy(&app, &binding).await?;
+    drive_file(&app, &binding).await?;
     let expires_at = app
         .drive_stream
         .tickets
@@ -269,37 +268,6 @@ pub async fn renew_stream_ticket(
             )
         })?;
     Ok(Json(StreamTicketRenewed { expires_at }))
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct DriveStreamAccessReply {
-    pub access: DriveStreamAccess,
-}
-
-/// Whether an account with Drive playback on can stream meeting-capture's Drive uploads.
-#[utoipa::path(
-    get,
-    path = "/google/drive/stream-access",
-    tag = "google",
-    security(("bearer" = [])),
-    responses(
-        (status = 200, description = "The stream access the accounts' sign-ins recorded", body = DriveStreamAccessReply),
-        (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token's scopes do not open this route", body = ApiError),
-        (status = 500, description = "The stored grants could not be read", body = ApiError),
-        (status = 503, description = "The database cannot be reached", body = ApiError),
-    )
-)]
-pub async fn drive_stream_access(
-    State(app): State<AppState>,
-) -> Result<Json<DriveStreamAccessReply>, ApiError> {
-    let access = app
-        .drive_stream
-        .readers
-        .access()
-        .await
-        .map_err(refusal_reply)?;
-    Ok(Json(DriveStreamAccessReply { access }))
 }
 
 /// The reply with `Cache-Control: no-store`, so no cache keeps a ticket.

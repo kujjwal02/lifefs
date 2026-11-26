@@ -9,7 +9,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
 use crate::{
-    CaptureEnd, ClosedSet, MediaManifest, PurgeKept, SpeakerTurn, UnknownVariant, VoiceEmbedding,
+    CaptureEnd, ClosedSet, GoogleEmail, MediaManifest, PurgeKept, SpeakerTurn, UnknownVariant,
+    VoiceEmbedding,
 };
 
 mod key;
@@ -207,6 +208,11 @@ pub enum CallAudioLine {
         call_key: CallKey,
         at: CaptureEnd,
         drive_folder_id: String,
+        /// The Google account whose Drive holds the copy: the erase, restore and purge check
+        /// ask that account's Drive. Absent on a line written before the desktop sent it; the
+        /// store migration filled those records with the account that kept recordings then.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        drive_account: Option<GoogleEmail>,
     },
     /// The desktop deleted the call's local media files at `reported_at`, by the Mac's clock,
     /// the clock of a restore report. Absent on a line written before the desktop sent it.

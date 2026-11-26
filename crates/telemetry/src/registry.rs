@@ -101,6 +101,8 @@ static FIELDS: &[FieldSpec] = &[
     field("gen_ai.request.model", FieldClass::Code, "Model a model call asked for"),
     field("gen_ai.usage.input_tokens", FieldClass::Count, "Input tokens a model call used"),
     field("gen_ai.usage.output_tokens", FieldClass::Count, "Output tokens a model call used"),
+    field("google.grant_count", FieldClass::Count, "Google grants whose assumed scopes a start checked with Google"),
+    field("google.token_count", FieldClass::Count, "Google refresh tokens a start or a client change settled or revoked"),
     field("hal.default_input_changed", FieldClass::Code, "Whether the default input changed since the last read"),
     field("hal.default_output_changed", FieldClass::Code, "Whether the default output changed since the last read"),
     field("hal.device_list_changed", FieldClass::Code, "Whether the audio device list changed since the last read"),

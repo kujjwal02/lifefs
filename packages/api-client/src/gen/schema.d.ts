@@ -293,7 +293,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every Google account with each use's health, and the account that keeps recordings. */
+        /** Every Google account with each use's health, and the Drive copy. */
         get: operations["list_accounts"];
         put?: never;
         post?: never;
@@ -331,8 +331,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Removes an account: revokes its grant at Google, deletes its tokens, and stops its pulls.
-         *     Its stored observations stay.
+         * Removes an account: deletes its tokens, stops its pulls, turns the Drive copy off when it was
+         *     the keeper, then revokes its grant at Google. Its stored observations stay.
          */
         delete: operations["remove_account"];
         options?: never;
@@ -360,33 +360,16 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/google/drive/connection": {
+    "/google/drive-copy": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** The Google Drive connection of the media archive (decision 77). */
-        get: operations["drive_connection"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/google/drive/stream-access": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Whether an account with Drive playback on can stream meeting-capture's Drive uploads. */
-        get: operations["drive_stream_access"];
-        put?: never;
+        get?: never;
+        /** Turns the Drive copy off, or on to one account. On needs the account's `drive.file`. */
+        put: operations["set_drive_copy"];
         post?: never;
         delete?: never;
         options?: never;
@@ -403,7 +386,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A short-lived Drive access token for the archive step. Device tokens open it. */
+        /** A short-lived Drive access token for the desktop's Drive steps. Device tokens open it. */
         post: operations["drive_token"];
         delete?: never;
         options?: never;
@@ -422,26 +405,6 @@ export interface paths {
         get: operations["get_oauth_client"];
         /** Stores the OAuth client. Another id drops every refresh token. */
         put: operations["put_oauth_client"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/google/recordings-keeper": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Sets the account that keeps new recordings, or none. None turns the archive off. An account
-         *     needs `drive.file`.
-         */
-        put: operations["set_recordings_keeper"];
         post?: never;
         delete?: never;
         options?: never;
@@ -592,8 +555,8 @@ export interface paths {
          * Marks every `archived` record whose capture ended, and whose last restore happened,
          *     `retention_days` ago or longer as due for purge, then lists the records due whose delete the
          *     desktop has not reported, and the copies the desktop must erase. Marks nothing and lists no
-         *     record while `media.purge_enabled` is off, also for a record marked before the switch went
-         *     off: off means no file is deleted for the retention. A repeat with the same days marks nothing
+         *     record while `media.purge_enabled` or the Drive copy is off, also for a record marked before
+         *     then: off means no file is deleted for the retention. A repeat with the same days marks nothing
          *     new. It is a POST because the mark moves records.
          */
         post: operations["media_purge_due"];
@@ -613,7 +576,7 @@ export interface paths {
         /**
          * The records due for purge whose files the desktop kept, oldest first, for the Settings list
          *     of refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while
-         *     `media.purge_enabled` is off.
+         *     `media.purge_enabled` or the Drive copy is off.
          */
         get: operations["media_purge_kept"];
         put?: never;
@@ -1287,6 +1250,7 @@ export interface components {
             email: string;
             /** @enum {string} */
             outcome: "needs_sign_in";
+            scopes_only: ("calendar" | "drive_playback")[];
             uses: ("calendar" | "drive_playback")[];
         };
         /** @description One account's connection of a source, such as one Google account's calendar. */
@@ -1335,11 +1299,6 @@ export interface components {
         ApiKeysView: {
             transcription_api_key: components["schemas"]["ApiKeyState"];
         };
-        /**
-         * @description Whether an account keeps recordings in its Drive. `media.archive_enabled` needs one.
-         * @enum {string}
-         */
-        ArchiveAccountState: "chosen" | "not_chosen";
         /** @description One SSE event of a turn. The SSE event name is [`AskEvent::name`]; the data is this as JSON. */
         AskEvent: {
             text: string;
@@ -1529,6 +1488,12 @@ export interface components {
             call_id: string;
             /** @description The Meet code or the huddle id. With `media_at` it names the call folder's capture. */
             call_key: string;
+            /**
+             * @description The Google account whose Drive holds the copy. Absent with no copy, or for a copy whose
+             *     account is unknown: the desktop then asks the keeper's token, and an erase never reads a
+             *     missing folder as erased.
+             */
+            drive_account?: string | null;
             /** @description Absent until Drive holds a verified copy. */
             drive_folder_id?: string | null;
             /**
@@ -1818,47 +1783,53 @@ export interface components {
             voice: components["schemas"]["VoiceForgotten"];
         };
         /**
-         * @description The Drive connection of the account that keeps recordings, for Settings: whether Drive needs
-         *     a new sign-in. The accounts list (`GET /google/accounts`) has each account's.
-         */
-        DriveConnectionReply: {
-            /** @enum {string} */
-            drive: "no_keeper";
-        } | {
-            account: string;
-            /** @enum {string} */
-            drive: "not_checked";
-        } | {
-            /** @description The account that keeps recordings. */
-            account: string;
-            connection: components["schemas"]["ConnectionStatus"];
-            /** @enum {string} */
-            drive: "known";
-        };
-        /**
          * @description Why the stored Google grant cannot give a Drive token.
          * @enum {string}
          */
         DriveConsentProblem: "not_signed_in" | "missing_scope" | "revoked" | "client_refused";
-        /**
-         * @description Whether any account with Drive playback on can stream meeting-capture's Drive uploads, from
-         *     the scopes its sign-in recorded.
-         * @enum {string}
-         */
-        DriveStreamAccess: "granted" | "needs_sign_in";
-        DriveStreamAccessReply: {
-            access: components["schemas"]["DriveStreamAccess"];
+        /** @description The Drive copy: off, or on to `keeper`. */
+        DriveCopyChoice: {
+            /** @enum {string} */
+            copy: "off";
+        } | {
+            /** @enum {string} */
+            copy: "on";
+            keeper: string;
+        };
+        /** @description The Drive copy of call media, with the keeper's Drive health. */
+        DriveCopyView: {
+            /** @enum {string} */
+            copy: "off";
+        } | {
+            /** @enum {string} */
+            copy: "on";
+            /** @description The keeper's `drive.file` grant and Drive connection: never `off`. */
+            drive: components["schemas"]["UseHealthView"];
+            keeper: string;
         };
         /**
          * @description Why Drive gives the server no bytes of a file.
          * @enum {string}
          */
         DriveStreamFailure: "needs_sign_in" | "not_found" | "refused" | "empty";
-        /** @description What the desktop's archive step may do now. No `Debug`: one variant holds a token. */
+        /** @description What the token is for, which names the account whose Drive it opens. */
+        DriveTokenPurpose: {
+            /** @enum {string} */
+            purpose: "new_upload";
+        } | {
+            account: string;
+            /** @enum {string} */
+            purpose: "continue_upload";
+        } | {
+            account: string;
+            /** @enum {string} */
+            purpose: "stored_files";
+        };
+        /** @description What the desktop's Drive step may do now. No `Debug`: one variant holds a token. */
         DriveTokenReply: {
             /** @description Opens `drive.file` only. Never stored; sent to Google's Drive API as a bearer token. */
             access_token: string;
-            /** @description The account that keeps recordings, whose Drive the token opens. */
+            /** @description The account whose Drive the token opens. An archive run records it with the copy. */
             account: string;
             /**
              * Format: int64
@@ -1871,7 +1842,10 @@ export interface components {
             root_folder: string;
         } | {
             /** @enum {string} */
-            grant: "archive_off";
+            grant: "copy_off";
+        } | {
+            /** @enum {string} */
+            grant: "keeper_changed";
         } | {
             /** @enum {string} */
             grant: "needs_consent";
@@ -1906,6 +1880,11 @@ export interface components {
             /** @description Absent for a record whose finalize line did not carry the folder name. */
             call_folder?: string | null;
             call_key: string;
+            /**
+             * @description The Google account whose Drive holds the copy. Absent when unknown: the desktop then
+             *     erases with the keeper's token and never reads a missing folder as erased.
+             */
+            drive_account?: string | null;
             /** @description Absent when the call was never archived. */
             drive_folder_id?: string | null;
             /** @enum {string} */
@@ -1961,7 +1940,7 @@ export interface components {
         GoogleAccountsView: {
             /** @description In calendar match order: on an equal match the first names the call. */
             accounts: components["schemas"]["GoogleAccountView"][];
-            recordings_keeper: components["schemas"]["RecordingsKeeperView"];
+            drive_copy: components["schemas"]["DriveCopyView"];
         };
         Health: {
             database: components["schemas"]["DatabaseReach"];
@@ -2345,11 +2324,14 @@ export interface components {
         } | {
             /** @enum {string} */
             change: "new_client";
+            /** @description How the revoke of the dropped tokens went. */
+            revoke: components["schemas"]["RevokeView"];
         };
         /** @description A Desktop-app OAuth client from the owner's Google Cloud project. */
         OAuthClientInput: {
             /** @description Ends in `.apps.googleusercontent.com`. */
             client_id: string;
+            /** @description Zeroized when the request ends, so the secret does not stay in freed memory. */
             client_secret: string;
         };
         /** @description Whether the OAuth client is stored. Never the secret. */
@@ -2437,11 +2419,11 @@ export interface components {
             notes: components["schemas"]["OwnerNotesState"];
         };
         OwnerSettingsView: {
-            archive_account: components["schemas"]["ArchiveAccountState"];
             llm: components["schemas"]["LlmView"];
-            /** @description Copies finished call media to the Drive of the account that keeps recordings. */
-            media_archive_enabled: boolean;
-            /** @description Lets the Mac delete a call's local media after its retention, once Drive holds a copy. */
+            /**
+             * @description Lets the Mac delete a call's local media after its retention, once Drive holds a copy.
+             *     Applies only while the Drive copy is on; off, no file is deleted whatever this says.
+             */
             media_purge_enabled: boolean;
             /** @description The name that replaces the owner's speaker label in notes. */
             my_name?: string | null;
@@ -2530,15 +2512,6 @@ export interface components {
             /** @description The note file, when one exists. */
             note_path?: string | null;
         };
-        /** @description The account whose Drive keeps new recordings, or none. */
-        RecordingsKeeperView: {
-            email: string;
-            /** @enum {string} */
-            keeper: "account";
-        } | {
-            /** @enum {string} */
-            keeper: "no_account";
-        };
         /**
          * @description Why a sign-in ended without an account.
          * @enum {string}
@@ -2550,11 +2523,8 @@ export interface components {
          */
         RememberVoiceChoice: "remember" | "do_not_remember";
         RemovedAccountView: {
-            /**
-             * @description The keeper after the removal. `no_account` when the removed account kept recordings;
-             *     the archive is then off.
-             */
-            recordings_keeper: components["schemas"]["RecordingsKeeperView"];
+            /** @description The Drive copy after the removal: `off` when the removed account was the keeper. */
+            drive_copy: components["schemas"]["DriveCopyChoice"];
             revoke: components["schemas"]["RevokeView"];
         };
         /**
@@ -2641,11 +2611,6 @@ export interface components {
             value: string | null;
         } | {
             /** @enum {string} */
-            field: "media_archive_enabled";
-            /** @description Turning it on needs an account that keeps recordings. */
-            value: boolean;
-        } | {
-            /** @enum {string} */
             field: "media_purge_enabled";
             value: boolean;
         };
@@ -2653,6 +2618,7 @@ export interface components {
         SignInInput: {
             /** @description An email Google's account chooser opens on. Without it Google shows the chooser. */
             login_hint?: string | null;
+            scopes_only?: ("calendar" | "drive_playback")[];
             uses: ("calendar" | "drive_playback")[];
         };
         /** @description One sign-in's state. */
@@ -4237,22 +4203,26 @@ export interface operations {
             };
         };
     };
-    drive_connection: {
+    set_drive_copy: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriveCopyChoice"];
+            };
+        };
         responses: {
-            /** @description The Drive connection */
+            /** @description Changed, or the sign-in the keeper needs */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DriveConnectionReply"];
+                    "application/json": components["schemas"]["AccountChangeView"];
                 };
             };
             /** @description No token, or an unknown one */
@@ -4273,8 +4243,8 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The database or the settings cannot be read */
-            503: {
+            /** @description No account has this email */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4282,46 +4252,8 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-        };
-    };
-    drive_stream_access: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The stream access the accounts' sign-ins recorded */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DriveStreamAccessReply"];
-                };
-            };
-            /** @description No token, or an unknown one */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The token's scopes do not open this route */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The stored grants could not be read */
-            500: {
+            /** @description The body is no Drive copy, or the keeper is no email */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4347,9 +4279,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriveTokenPurpose"];
+            };
+        };
         responses: {
-            /** @description A token, or why there is none: the archive is off or the owner must sign in with Drive access */
+            /** @description A token, or why there is none: the copy is off, the keeper changed, or the account must sign in with Drive access */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4378,6 +4314,15 @@ export interface operations {
             };
             /** @description The Google OAuth client id or secret is not set */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The body names no purpose, or an account that is no email */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4521,75 +4466,6 @@ export interface operations {
             };
         };
     };
-    set_recordings_keeper: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecordingsKeeperView"];
-            };
-        };
-        responses: {
-            /** @description Changed, or the sign-in the account needs */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountChangeView"];
-                };
-            };
-            /** @description No token, or an unknown one */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The token's scopes do not open this route */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description No account has this email */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The body is not a keeper */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The database cannot be reached */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     start_sign_in: {
         parameters: {
             query?: never;
@@ -4641,6 +4517,15 @@ export interface operations {
             };
             /** @description No use, an unknown use, or a login_hint that is no email */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The Google HTTP client could not be set up */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7371,7 +7256,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The settings changed while saving, or the Drive copy switch has no account that keeps recordings */
+            /** @description The settings changed while saving */
             409: {
                 headers: {
                     [name: string]: unknown;

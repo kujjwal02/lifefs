@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,\n                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,\n                    purged_at, restored_at, erase_requested_at, erased_at\n             FROM call_media WHERE call_id = $1",
+  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,\n                    call_folder,\n                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,\n                    purged_at, restored_at, erase_requested_at, erased_at\n             FROM call_media WHERE call_id = $1",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,17 @@
       },
       {
         "ordinal": 6,
+        "name": "drive_account",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "drive_account"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "call_folder",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "finalized_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "archived_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "purge_marked_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "purge_kept_reason",
         "type_info": "Text",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "purge_kept_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "purged_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "restored_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "erase_requested_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -169,7 +180,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "erased_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -201,8 +212,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "d462f88dc88c69a3f9de3dd5708a6914366715044be986bd9d0344136fe9ebad"
+  "hash": "39a36a6852c9076887f9bc5dc7f8b090bd85d6dc9625b7063fcddac294debc1c"
 }

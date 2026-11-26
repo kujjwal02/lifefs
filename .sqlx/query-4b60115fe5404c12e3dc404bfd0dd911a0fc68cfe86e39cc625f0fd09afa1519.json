@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE google_accounts SET calendar_use = $2 WHERE lower(email) = lower($1)",
+  "query": "DELETE FROM secrets WHERE kind = $1 AND subject = $2",
   "describe": {
     "columns": [],
     "parameters": {
@@ -11,5 +11,5 @@
     },
     "nullable": []
   },
-  "hash": "97c91935a2ac63d14ff202ad50660a68f508b1a3930b3ba7596d045737d90806"
+  "hash": "4b60115fe5404c12e3dc404bfd0dd911a0fc68cfe86e39cc625f0fd09afa1519"
 }

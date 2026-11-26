@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT email, token_kind, scopes FROM google_account_grants",
+  "query": "SELECT email, token_kind, scopes, scopes_source FROM google_account_grants\n             WHERE lower(email) = lower($1)",
   "describe": {
     "columns": [
       {
@@ -35,16 +35,30 @@
             "name": "scopes"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "scopes_source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_account_grants",
+            "name": "scopes_source"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Text"
+      ]
     },
     "nullable": [
+      false,
       false,
       false,
       false
     ]
   },
-  "hash": "450bdf965cf85411c24cd65187c220f9d97721feb9b17379b92bf2f9f5dfe292"
+  "hash": "41890f95172bc0687dcb53ba4dcddf8710d28fa600417dbc259815d6e0946930"
 }

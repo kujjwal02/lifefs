@@ -1,5 +1,6 @@
-//! The Google accounts for Settings: each account with each use's health, a use switched on or
-//! off, the calendar match order, an account removed, and the account that keeps recordings.
+//! The Google accounts for Settings: each account with each use's health and the Drive copy, a
+//! use switched on or off, the calendar match order, and an account removed. The Drive copy's
+//! own write is in `google_drive_copy.rs`.
 //! A change that needs a scope the account's grant lacks replies `needs_sign_in` with the
 //! sign-in to start, not an error.
 
@@ -8,9 +9,11 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use jiff::Timestamp;
-use lifefs_core::{GoogleUse, RecordingsKeeper, UseSwitch};
+use lifefs_core::{GoogleEmail, GoogleUse, UseSwitch};
 use lifefs_google_accounts::uses::{UseHealth, use_of};
-use lifefs_google_accounts::{AccountChange, AccountHealth, Removal, RevokeOutcome, SignInNeeded};
+use lifefs_google_accounts::{
+    AccountChange, AccountHealth, DriveCopyHealth, Removal, RevokeOutcome, SignInAsk, SignInNeeded,
+};
 use lifefs_store::google_accounts::MatchOrderWrite;
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::schema::ArrayBuilder;
@@ -18,6 +21,7 @@ use utoipa::openapi::{RefOr, Schema};
 use utoipa::{IntoParams, ToSchema};
 
 use super::closed_set_schema;
+use super::google_drive_copy::DriveCopyChoice;
 use super::google_routes::{accounts_failure, parse_use};
 use super::sources::{AuthProblemView, ConnectionStatus};
 use crate::api_error::{ApiError, ErrorCode, body_refused, path_refused};
@@ -94,7 +98,7 @@ impl From<AccountHealth> for GoogleAccountView {
         granted_scopes.sort_unstable();
         granted_scopes.dedup();
         Self {
-            email: health.account.email,
+            email: health.account.email.as_str().to_owned(),
             calendar: health.calendar.into(),
             drive_playback: health.drive_playback.into(),
             calendar_synced_at: health.calendar_synced_at,
@@ -103,19 +107,27 @@ impl From<AccountHealth> for GoogleAccountView {
     }
 }
 
-/// The account whose Drive keeps new recordings, or none.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
-#[serde(tag = "keeper", rename_all = "snake_case", deny_unknown_fields)]
-pub enum RecordingsKeeperView {
-    Account { email: String },
-    NoAccount,
+/// The Drive copy of call media, with the keeper's Drive health.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(tag = "copy", rename_all = "snake_case")]
+pub enum DriveCopyView {
+    Off,
+    /// New recordings go to `keeper`'s Drive.
+    On {
+        keeper: String,
+        /// The keeper's `drive.file` grant and Drive connection: never `off`.
+        drive: UseHealthView,
+    },
 }
 
-impl From<RecordingsKeeper> for RecordingsKeeperView {
-    fn from(keeper: RecordingsKeeper) -> Self {
-        match keeper {
-            RecordingsKeeper::Account(email) => Self::Account { email },
-            RecordingsKeeper::NoAccount => Self::NoAccount,
+impl From<DriveCopyHealth> for DriveCopyView {
+    fn from(copy: DriveCopyHealth) -> Self {
+        match copy {
+            DriveCopyHealth::Off => Self::Off,
+            DriveCopyHealth::On { keeper, health } => Self::On {
+                keeper: keeper.as_str().to_owned(),
+                drive: health.into(),
+            },
         }
     }
 }
@@ -124,10 +136,10 @@ impl From<RecordingsKeeper> for RecordingsKeeperView {
 pub struct GoogleAccountsView {
     /// In calendar match order: on an equal match the first names the call.
     pub accounts: Vec<GoogleAccountView>,
-    pub recordings_keeper: RecordingsKeeperView,
+    pub drive_copy: DriveCopyView,
 }
 
-/// Every Google account with each use's health, and the account that keeps recordings.
+/// Every Google account with each use's health, and the Drive copy.
 #[utoipa::path(
     get,
     path = "/google/accounts",
@@ -143,10 +155,10 @@ pub struct GoogleAccountsView {
 pub async fn list_accounts(
     State(app): State<AppState>,
 ) -> Result<Json<GoogleAccountsView>, ApiError> {
-    let (healths, keeper) = app.google.accounts().await.map_err(accounts_failure)?;
+    let (healths, drive_copy) = app.google.accounts().await.map_err(accounts_failure)?;
     Ok(Json(GoogleAccountsView {
         accounts: healths.into_iter().map(GoogleAccountView::from).collect(),
-        recordings_keeper: keeper.into(),
+        drive_copy: drive_copy.into(),
     }))
 }
 
@@ -156,28 +168,37 @@ pub async fn list_accounts(
 pub enum AccountChangeView {
     Changed,
     /// The account's grant lacks a scope the change needs, and nothing changed. Start
-    /// `POST /google/sign-ins` with `login_hint` = `email` and `uses`.
+    /// `POST /google/sign-ins` with `login_hint` = `email`, `uses` and `scopes_only` as given.
     NeedsSignIn {
         email: String,
+        /// The uses to sign in for and switch on.
         #[schema(schema_with = google_uses_schema)]
         uses: Vec<GoogleUse>,
+        /// The uses whose scopes the sign-in asks without switching them on.
+        #[schema(schema_with = google_uses_schema)]
+        scopes_only: Vec<GoogleUse>,
     },
 }
 
-fn change_view(change: AccountChange) -> Result<AccountChangeView, ApiError> {
+pub(super) fn change_view(change: AccountChange) -> Result<AccountChangeView, ApiError> {
     match change {
         AccountChange::Changed => Ok(AccountChangeView::Changed),
-        AccountChange::NeedsSignIn(SignInNeeded { email, grant }) => {
+        AccountChange::NeedsSignIn(SignInNeeded { email, ask }) => {
+            let (uses, scopes_only) = match ask {
+                SignInAsk::TurnOn(google_use) => (vec![google_use], Vec::new()),
+                SignInAsk::ScopesOnly(grant) => (Vec::new(), vec![use_of(grant)]),
+            };
             Ok(AccountChangeView::NeedsSignIn {
-                email,
-                uses: vec![use_of(grant)],
+                email: email.as_str().to_owned(),
+                uses,
+                scopes_only,
             })
         }
         AccountChange::UnknownAccount => Err(unknown_account()),
     }
 }
 
-fn unknown_account() -> ApiError {
+pub(super) fn unknown_account() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "No Google account has this email.")
 }
 
@@ -237,8 +258,11 @@ pub async fn set_account_use(
         .set_use(&path.email, google_use, switch)
         .await
         .map_err(accounts_failure)?;
-    if google_use == GoogleUse::DrivePlayback && switch == UseSwitch::Off {
-        app.drive_stream.forget_account(&path.email);
+    if google_use == GoogleUse::DrivePlayback
+        && switch == UseSwitch::Off
+        && let Ok(email) = GoogleEmail::parse(&path.email)
+    {
+        app.drive_stream.forget_account(&email);
     }
     change_view(change).map(Json)
 }
@@ -289,28 +313,39 @@ pub async fn set_match_order(
 #[serde(rename_all = "snake_case")]
 pub enum RevokeView {
     Revoked,
-    /// Google no longer knew the token.
+    /// Google no longer knew any token.
     AlreadyInvalid,
     /// No refresh token was stored.
     NoToken,
     /// No OAuth client is stored, so nothing asked Google. The token is deleted here; the owner
     /// can revoke it at myaccount.google.com/connections.
     ClientNotSet,
-    /// Google could not be reached, or refused. The token is deleted here; the owner can revoke
-    /// it at myaccount.google.com/connections.
+    /// Google could not be reached, or refused, and no other token's revoke ended the grant.
+    /// The token is deleted here; the owner can revoke it at myaccount.google.com/connections.
     GoogleFailed,
+}
+
+impl From<RevokeOutcome> for RevokeView {
+    fn from(outcome: RevokeOutcome) -> Self {
+        match outcome {
+            RevokeOutcome::Revoked => Self::Revoked,
+            RevokeOutcome::AlreadyInvalid => Self::AlreadyInvalid,
+            RevokeOutcome::NoToken => Self::NoToken,
+            RevokeOutcome::ClientNotSet => Self::ClientNotSet,
+            RevokeOutcome::GoogleFailed => Self::GoogleFailed,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RemovedAccountView {
     pub revoke: RevokeView,
-    /// The keeper after the removal. `no_account` when the removed account kept recordings;
-    /// the archive is then off.
-    pub recordings_keeper: RecordingsKeeperView,
+    /// The Drive copy after the removal: `off` when the removed account was the keeper.
+    pub drive_copy: DriveCopyChoice,
 }
 
-/// Removes an account: revokes its grant at Google, deletes its tokens, and stops its pulls.
-/// Its stored observations stay.
+/// Removes an account: deletes its tokens, stops its pulls, turns the Drive copy off when it was
+/// the keeper, then revokes its grant at Google. Its stored observations stay.
 #[utoipa::path(
     delete,
     path = "/google/accounts/{email}",
@@ -330,55 +365,19 @@ pub async fn remove_account(
     path: Result<Path<AccountPath>, PathRejection>,
 ) -> Result<Json<RemovedAccountView>, ApiError> {
     let Path(path) = path.map_err(|rejection| path_refused(&rejection))?;
-    let Removal { revoke, keeper } = app
+    let Removal {
+        email,
+        revoke,
+        drive_copy,
+    } = app
         .google
         .remove(&path.email)
         .await
         .map_err(accounts_failure)?
         .ok_or_else(unknown_account)?;
-    app.drive_stream.forget_account(&path.email);
+    app.drive_stream.forget_account(&email);
     Ok(Json(RemovedAccountView {
-        revoke: match revoke {
-            RevokeOutcome::Revoked => RevokeView::Revoked,
-            RevokeOutcome::AlreadyInvalid => RevokeView::AlreadyInvalid,
-            RevokeOutcome::NoToken => RevokeView::NoToken,
-            RevokeOutcome::ClientNotSet => RevokeView::ClientNotSet,
-            RevokeOutcome::GoogleFailed => RevokeView::GoogleFailed,
-        },
-        recordings_keeper: keeper.into(),
+        revoke: revoke.into(),
+        drive_copy: drive_copy.into(),
     }))
-}
-
-/// Sets the account that keeps new recordings, or none. None turns the archive off. An account
-/// needs `drive.file`.
-#[utoipa::path(
-    put,
-    path = "/google/recordings-keeper",
-    tag = "google",
-    security(("bearer" = [])),
-    request_body = RecordingsKeeperView,
-    responses(
-        (status = 200, description = "Changed, or the sign-in the account needs", body = AccountChangeView),
-        (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token's scopes do not open this route", body = ApiError),
-        (status = 404, description = "No account has this email", body = ApiError),
-        (status = 422, description = "The body is not a keeper", body = ApiError),
-        (status = 503, description = "The database cannot be reached", body = ApiError),
-    )
-)]
-pub async fn set_recordings_keeper(
-    State(app): State<AppState>,
-    body: Result<Json<RecordingsKeeperView>, JsonRejection>,
-) -> Result<Json<AccountChangeView>, ApiError> {
-    let Json(input) = body.map_err(|rejection| body_refused(&rejection))?;
-    let keeper = match input {
-        RecordingsKeeperView::Account { email } => RecordingsKeeper::Account(email),
-        RecordingsKeeperView::NoAccount => RecordingsKeeper::NoAccount,
-    };
-    let change = app
-        .google
-        .set_recordings_keeper(&keeper)
-        .await
-        .map_err(accounts_failure)?;
-    change_view(change).map(Json)
 }

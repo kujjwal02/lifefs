@@ -219,19 +219,6 @@ async fn commands(key: SecretKey) -> anyhow::Result<()> {
     service
         .put_secret(&SecretSlot::LlmApiKey, &key_value)
         .await?;
-    let mut edited = service.settings().await?;
-    edited.llm.provider = Some(LlmProvider::ClaudeCode);
-    say(&format!(
-        "save that changes llm.provider: {:?}",
-        service
-            .execute(SettingsCommand::Save(Box::new(edited)))
-            .await
-            .map_err(|error| error.to_string())
-    ))?;
-    say(&format!(
-        "api key kept after the refused save: {}",
-        service.secret(&SecretSlot::LlmApiKey).await?.is_some()
-    ))?;
     let change = SettingsCommand::ChangeLlmEndpoint {
         provider: Some(LlmProvider::ClaudeCode),
         base_url: None,

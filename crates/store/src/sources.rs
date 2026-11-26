@@ -56,20 +56,7 @@ impl SourceRepository for Store {
         event: &SourceConnectionEvent,
     ) -> Result<SourceConnection> {
         let mut transaction = self.pool.begin().await?;
-        let Some(current) = lock_state(&mut transaction, key, event_at(event)).await? else {
-            return Ok(moved(StoredConnection::new(event_at(event)).state, event));
-        };
-        let next = moved(current, event);
-        let state = serde_json::to_value(next)?;
-        sqlx::query!(
-            "UPDATE source_connections SET state = $3, updated_at = now()
-             WHERE source_kind = $1 AND account = $2",
-            key.kind.as_str(),
-            key.account,
-            state,
-        )
-        .execute(&mut *transaction)
-        .await?;
+        let next = apply_event_in(&mut transaction, key, event).await?;
         transaction.commit().await?;
         Ok(next)
     }
@@ -213,37 +200,59 @@ impl Store {
     }
 }
 
-/// Adds the connection, healthy from `at`, when it is new, then locks its row and returns the
-/// state. The lock holds until the transaction ends, so the next step reads the newest state.
-/// `None` when the connection is a Google account's and the account is gone: a pull that ran
-/// while the owner removed the account stores nothing.
+/// [`SourceRepository::apply_event`] inside the caller's transaction, so a write that also
+/// changes what the connection depends on, such as a Google account's Calendar switch, commits
+/// both or neither.
+pub(crate) async fn apply_event_in(
+    transaction: &mut sqlx::PgConnection,
+    key: &ConnectionKey,
+    event: &SourceConnectionEvent,
+) -> Result<SourceConnection> {
+    let Some(current) = lock_state(&mut *transaction, key, event_at(event)).await? else {
+        return Ok(moved(StoredConnection::new(event_at(event)).state, event));
+    };
+    let next = moved(current, event);
+    let state = serde_json::to_value(next)?;
+    sqlx::query!(
+        "UPDATE source_connections SET state = $3, updated_at = now()
+         WHERE source_kind = $1 AND account = $2",
+        key.kind.as_str(),
+        key.account,
+        state,
+    )
+    .execute(&mut *transaction)
+    .await?;
+    Ok(next)
+}
+
+/// Adds the connection, healthy from `at`, when it is new and its kind lets a pull add it, then
+/// locks its row and returns the state. The lock holds until the transaction ends, so the next
+/// step reads the newest state. `None` when the row is absent: a Google account's calendar
+/// connection comes and goes with the account, so a pull that ran while the owner removed it
+/// stores nothing. The removal's delete waits for this lock, or this read finds no row.
 async fn lock_state(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    transaction: &mut sqlx::PgConnection,
     key: &ConnectionKey,
     at: Timestamp,
 ) -> Result<Option<SourceConnection>> {
-    let initial = serde_json::to_value(StoredConnection::new(at).state)?;
-    // The account row's key-share lock makes a concurrent removal wait for this transaction,
-    // and its delete of the account's connections then sees this row.
-    sqlx::query!(
-        "INSERT INTO source_connections (source_kind, account, state)
-         SELECT $1, $2, $3
-         WHERE $1 <> $4
-            OR EXISTS (SELECT 1 FROM google_accounts WHERE email = $2 FOR KEY SHARE)
-         ON CONFLICT (source_kind, account) DO NOTHING",
-        key.kind.as_str(),
-        key.account,
-        initial,
-        SourceKind::GoogleCalendar.as_str(),
-    )
-    .execute(&mut **transaction)
-    .await?;
+    if !key.kind.has_account_kept_connections() {
+        let initial = serde_json::to_value(StoredConnection::new(at).state)?;
+        sqlx::query!(
+            "INSERT INTO source_connections (source_kind, account, state) VALUES ($1, $2, $3)
+             ON CONFLICT (source_kind, account) DO NOTHING",
+            key.kind.as_str(),
+            key.account,
+            initial,
+        )
+        .execute(&mut *transaction)
+        .await?;
+    }
     let row = sqlx::query!(
         "SELECT state FROM source_connections WHERE source_kind = $1 AND account = $2 FOR UPDATE",
         key.kind.as_str(),
         key.account,
     )
-    .fetch_optional(&mut **transaction)
+    .fetch_optional(&mut *transaction)
     .await?;
     row.map(|row| serde_json::from_value(row.state))
         .transpose()

@@ -31,8 +31,8 @@ mod transitions;
 use jiff::Timestamp;
 use lifefs_core::call_media::CallMediaError;
 use lifefs_core::{
-    CallFolderName, CallId, CallMedia, CallMediaEvent, CaptureEnd, DriveFileId, MediaManifest,
-    PurgeKept,
+    CallFolderName, CallId, CallMedia, CallMediaEvent, CaptureEnd, DriveFileId, GoogleEmail,
+    MediaManifest, PurgeKept,
 };
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -91,6 +91,10 @@ pub struct CallMediaRecord {
     pub files: FinalizedFiles,
     /// `None` until Drive holds a verified copy.
     pub drive_folder_id: Option<DriveFileId>,
+    /// The Google account whose Drive holds the copy. `None` while there is no copy, or for a
+    /// copy whose `media_archived` line named no account and that no account kept at the store
+    /// migration `drive_copy`: an erase then never reads a missing folder as erased.
+    pub drive_account: Option<GoogleEmail>,
     /// The call folder's name on the Mac. `None` for a record whose finalize line did not
     /// carry it.
     pub call_folder: Option<CallFolderName>,
@@ -161,6 +165,7 @@ struct RecordRow {
     state: String,
     manifest: Option<serde_json::Value>,
     drive_folder_id: Option<String>,
+    drive_account: Option<String>,
     call_folder: Option<String>,
     finalized_at: Option<OffsetDateTime>,
     archived_at: Option<OffsetDateTime>,
@@ -274,6 +279,11 @@ fn read_record(row: RecordRow) -> Result<CallMediaRecord> {
             .map(|id| DriveFileId::parse(&id))
             .transpose()
             .map_err(|_| corrupt("call_media.drive_folder_id"))?,
+        drive_account: row
+            .drive_account
+            .map(|email| GoogleEmail::parse(&email))
+            .transpose()
+            .map_err(|_| corrupt("call_media.drive_account"))?,
         call_folder: row
             .call_folder
             .map(|name| CallFolderName::parse(&name))
@@ -302,7 +312,8 @@ impl Store {
         }
         let row = sqlx::query_as!(
             RecordRow,
-            "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,
+            "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,
+                    call_folder,
                     finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,
                     purged_at, restored_at, erase_requested_at, erased_at
              FROM call_media WHERE call_id = $1",
@@ -318,7 +329,8 @@ impl Store {
         let states: Vec<&'static str> = states.iter().map(|&state| state.into()).collect();
         let rows = sqlx::query_as!(
             RecordRow,
-            "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,
+            "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,
+                    call_folder,
                     finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,
                     purged_at, restored_at, erase_requested_at, erased_at
              FROM call_media WHERE state = ANY($1) ORDER BY media_at",

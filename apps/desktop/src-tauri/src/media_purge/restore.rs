@@ -135,5 +135,8 @@ fn archive_text(error: &ArchiveError) -> &'static str {
         | ArchiveError::NotACallFolder => {
             "The call folder's archive record is not one this app can use."
         }
+        ArchiveError::HolderUnknown => {
+            "The Google account that holds this call's Drive copy is not known here."
+        }
     }
 }

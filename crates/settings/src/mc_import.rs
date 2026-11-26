@@ -230,7 +230,7 @@ impl McFile {
                 min_huddle_seconds: self.slack.min_huddle_seconds,
             },
             // meeting-capture has no purge switch: an import leaves the purge off.
-            // mc's `drive.enabled` is not consent for lifefs to upload, so the archive stays off.
+            // The Drive copy is no setting, and an import never turns it on: mc's `drive.enabled` is not consent for lifefs to upload.
             media: MediaSettings::default(),
         };
         settings.validate()?;

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use lifefs_core::{CallFolderName, DriveFileId};
+use lifefs_core::{CallFolderName, DriveFileId, GoogleEmail};
 use lifefs_media_archive::{
     ArchiveError, ArchiveReceipt, ArchivedCopy, EraseTarget, ErasedMedia, erase_call_media,
 };
@@ -12,7 +12,7 @@ use rusqlite::{TransactionBehavior, params};
 
 use crate::error::DesktopJobError;
 use crate::job::DesktopJob;
-use crate::purge_gate::{ArchiveCheck, PurgeRefusal, stored_job};
+use crate::purge_gate::{ArchiveCheck, PurgeRefusal, granted, stored_job};
 use crate::queue::{DesktopJobQueue, parse_state};
 use crate::step_record::{RECEIPT_FILE_NAME, saved_record};
 
@@ -54,25 +54,34 @@ pub enum JobRow {
 
 impl ArchiveCheck {
     /// Erases the call folder `call_folder` in `calls_dir` and, when the call was archived, its
-    /// Drive folder `drive_folder_id`, through [`erase_call_media`]. A copy that is gone already
-    /// counts as erased, so a pass may repeat it.
+    /// Drive folder `drive_folder_id` in `holder`'s Drive, through [`erase_call_media`]. A copy
+    /// that is gone already counts as erased, so a pass may repeat it. With `holder` unknown the
+    /// keeper's grant asks, and a missing Drive folder is refused, not erased.
     ///
     /// # Errors
     ///
-    /// `Drive` when the archive setting is off or the sign-in gives no Drive access while a
-    /// Drive copy exists, and `Archive` for what the erase refuses.
+    /// `Drive` when no grant gives Drive access while a Drive copy exists, and `Archive` for
+    /// what the erase refuses.
     pub async fn erase(
         &self,
         calls_dir: &Path,
         call_folder: &CallFolderName,
         drive_folder_id: Option<&DriveFileId>,
+        holder: Option<&GoogleEmail>,
     ) -> Result<ErasedMedia, EraseRefusal> {
-        let archived = match drive_folder_id {
-            None => ArchivedCopy::NotArchived,
-            Some(drive_folder_id) => ArchivedCopy::Drive {
-                drive_folder_id,
-                drive: self.drive().await.map_err(EraseRefusal::Drive)?,
-            },
+        let Some(drive_folder_id) = drive_folder_id else {
+            return Ok(erase_call_media(EraseTarget {
+                calls_dir,
+                call_folder,
+                archived: ArchivedCopy::NotArchived,
+            })
+            .await?);
+        };
+        let access = self.drive(holder).await.map_err(EraseRefusal::Drive)?;
+        let archived = ArchivedCopy::Drive {
+            drive_folder_id,
+            holder,
+            drive: granted(&access).map_err(EraseRefusal::Drive)?,
         };
         Ok(erase_call_media(EraseTarget {
             calls_dir,
@@ -96,9 +105,16 @@ impl ArchiveCheck {
     ) -> Result<ErasedMedia, EraseRefusal> {
         let receipt: Option<ArchiveReceipt> =
             saved_record(&calls_dir.join(call_folder.as_str()), RECEIPT_FILE_NAME)?;
-        let drive_folder_id = receipt.map(|receipt| receipt.drive_folder_id);
-        self.erase(calls_dir, call_folder, drive_folder_id.as_ref())
-            .await
+        let (drive_folder_id, holder) = receipt
+            .map(|receipt| (receipt.drive_folder_id, receipt.drive_account))
+            .unzip();
+        self.erase(
+            calls_dir,
+            call_folder,
+            drive_folder_id.as_ref(),
+            holder.flatten().as_ref(),
+        )
+        .await
     }
 }
 

@@ -1,5 +1,4 @@
-//! The Drive clients the stream route reads with, one per account and token scope, and the
-//! stream access Settings shows. Each token is narrowed to the files it must read: `drive.file`
+//! The Drive clients the stream route reads with, one per account and token scope. Each token is narrowed to the files it must read: `drive.file`
 //! for the archive lifefs uploaded, `drive.readonly` only for meeting-capture's uploads, which
 //! `drive.file` cannot open. The archive step's own token (`POST /google/drive/token`) stays
 //! `drive.file`.
@@ -13,16 +12,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use lifefs_core::AuthProblem;
-use lifefs_google_accounts::uses::holds_scope;
+use lifefs_core::{AuthProblem, GoogleEmail};
 use lifefs_google_accounts::{AccountsError, GoogleAccounts, GrantLookup};
 use lifefs_media_archive::{AccessTokenSource, DriveError, DriveReader, TokenRenewal};
 use lifefs_settings::SecretValue;
 use lifefs_source_google_calendar::scopes::{DRIVE_FILE, DRIVE_READONLY};
 use lifefs_source_google_calendar::{NarrowedAccessToken, OAuthClient};
 use lifefs_source_sdk::SourceError;
-use serde::Serialize;
-use utoipa::ToSchema;
 
 use crate::api_error::{ApiError, ErrorCode};
 use crate::routes::drive_token::{TokenRefusal, auth_lost, record, recorded_token};
@@ -60,18 +56,6 @@ impl DriveReadScope {
             Self::AnyFile => DRIVE_READONLY,
         }
     }
-}
-
-/// Whether any account with Drive playback on can stream meeting-capture's Drive uploads, from
-/// the scopes its sign-in recorded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum DriveStreamAccess {
-    /// An account with Drive playback on holds `drive.readonly`.
-    Granted,
-    /// No account with Drive playback on holds `drive.readonly`: its grant predates the scope,
-    /// or the owner unticked it. The owner signs that account in again.
-    NeedsSignIn,
 }
 
 /// Why no Drive client could be made.
@@ -178,12 +162,21 @@ fn log_renewal_failed(cause: &'static str) {
     );
 }
 
-type ReaderKey = (String, DriveReadScope);
+/// An account by its address in any case, and a scope.
+type ReaderKey = (GoogleEmail, DriveReadScope);
 
-/// The stream route's Drive clients and the stream access state.
+/// The cached clients, and a count each forget adds 1 to. A client made from a token asked
+/// before a forget is not cached: the account may be removed or its playback off by then.
+#[derive(Default)]
+struct ReaderCache {
+    clients: HashMap<ReaderKey, Arc<DriveReader>>,
+    forgets: u64,
+}
+
+/// The stream route's Drive clients.
 pub struct DriveReaders {
     accounts: Arc<GoogleAccounts>,
-    clients: Mutex<HashMap<ReaderKey, Arc<DriveReader>>>,
+    cache: Mutex<ReaderCache>,
 }
 
 impl DriveReaders {
@@ -191,26 +184,8 @@ impl DriveReaders {
     pub fn new(accounts: Arc<GoogleAccounts>) -> Self {
         Self {
             accounts,
-            clients: Mutex::default(),
+            cache: Mutex::default(),
         }
-    }
-
-    /// Whether an account with Drive playback on holds `drive.readonly`, from the scopes its
-    /// sign-in recorded. No Google request.
-    pub async fn access(&self) -> Result<DriveStreamAccess, ReadRefusal> {
-        let playback = self
-            .accounts
-            .playback_accounts()
-            .await
-            .map_err(accounts_refusal("drive_stream.scopes_unreadable"))?;
-        let is_granted = playback
-            .iter()
-            .any(|account| holds_scope(account, DRIVE_READONLY));
-        Ok(if is_granted {
-            DriveStreamAccess::Granted
-        } else {
-            DriveStreamAccess::NeedsSignIn
-        })
     }
 
     /// Records a Drive refusal that only a new sign-in fixes. Only the archive scope's refusal
@@ -229,16 +204,20 @@ impl DriveReaders {
     /// first requests at once may each ask a token; the later client is kept, and both work.
     pub async fn reader(
         &self,
-        account: &str,
+        account: &GoogleEmail,
         scope: DriveReadScope,
     ) -> Result<Arc<DriveReader>, ReadRefusal> {
-        let key = (account.to_owned(), scope);
-        if let Some(client) = self.cached(&key) {
-            return Ok(client);
-        }
+        let key = (account.clone(), scope);
+        let forgets = {
+            let cache = self.lock();
+            if let Some(client) = cache.clients.get(&key) {
+                return Ok(Arc::clone(client));
+            }
+            cache.forgets
+        };
         let tokens = Arc::new(GrantTokens {
             accounts: Arc::clone(&self.accounts),
-            account: account.to_owned(),
+            account: account.as_str().to_owned(),
             scope,
         });
         let access_token = tokens.token().await?;
@@ -249,34 +228,30 @@ impl DriveReaders {
             }
         })?;
         let client = Arc::new(client);
-        self.clients
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key, Arc::clone(&client));
+        let mut cache = self.lock();
+        if cache.forgets == forgets {
+            cache.clients.insert(key, Arc::clone(&client));
+        }
         Ok(client)
     }
 
     /// Drops the Drive clients of `account`, so no cached access token outlives its use.
-    pub fn forget_account(&self, account: &str) {
-        self.clients
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(cached, _scope), _client| !cached.eq_ignore_ascii_case(account));
+    pub fn forget_account(&self, account: &GoogleEmail) {
+        let mut cache = self.lock();
+        cache.forgets += 1;
+        cache
+            .clients
+            .retain(|(cached, _scope), _client| cached != account);
     }
 
     /// Drops every Drive client, as an OAuth client change does.
     pub fn forget_all(&self) {
-        self.clients
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        let mut cache = self.lock();
+        cache.forgets += 1;
+        cache.clients.clear();
     }
 
-    fn cached(&self, key: &ReaderKey) -> Option<Arc<DriveReader>> {
-        self.clients
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(key)
-            .cloned()
+    fn lock(&self) -> std::sync::MutexGuard<'_, ReaderCache> {
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

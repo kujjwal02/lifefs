@@ -7,7 +7,7 @@ use std::path::Path;
 use lifefs_media_archive::{ArchiveError, ArchiveReceipt, PurgeRecord, restore_call};
 
 use crate::error::DesktopJobError;
-use crate::purge_gate::{ArchiveCheck, PurgeRefusal};
+use crate::purge_gate::{ArchiveCheck, PurgeRefusal, granted};
 use crate::step_record::{RECEIPT_FILE_NAME, saved_record};
 
 /// Why a restore did not put the files back.
@@ -43,12 +43,15 @@ impl ArchiveCheck {
     ///
     /// # Errors
     ///
-    /// `NoReceipt`, `Drive` when the archive setting is off or the sign-in gives no Drive
-    /// access, `Archive` for what the download refuses, and `Job` for an unreadable receipt.
+    /// `NoReceipt`, `Drive` when no grant gives access to the Drive that holds the copy, `Archive` for what the download refuses, and `Job` for an unreadable receipt.
     pub async fn restore(&self, folder: &Path) -> Result<(), RestoreRefusal> {
         let receipt: ArchiveReceipt =
             saved_record(folder, RECEIPT_FILE_NAME)?.ok_or(RestoreRefusal::NoReceipt)?;
-        let drive = self.drive().await.map_err(RestoreRefusal::Drive)?;
+        let access = self
+            .drive(receipt.drive_account.as_ref())
+            .await
+            .map_err(RestoreRefusal::Drive)?;
+        let drive = granted(&access).map_err(RestoreRefusal::Drive)?;
         restore_call(&receipt, folder, drive).await?;
         PurgeRecord::remove(folder)?;
         Ok(())

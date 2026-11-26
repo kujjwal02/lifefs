@@ -5,17 +5,16 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    GoogleUse, GrantToken, RecordingsKeeper, SourceConnection, SourceConnectionEvent, SourceKind,
-    UseSwitch,
+    DriveCopy, GoogleEmail, GoogleUse, GrantToken, SourceConnectionEvent, SourceKind, UseSwitch,
 };
-use lifefs_settings::{SecretSlot, SecretValue, SettingsCommand, SettingsService};
+use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
 use lifefs_source_google_calendar::OAuthClient;
-use lifefs_source_sdk::{ConnectionKey, SourceRepository as _};
+use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Store;
 use lifefs_store::google_accounts::{DriveConnectionWrite, GoogleAccount};
 
 use crate::AccountsError;
-use crate::uses::{UseHealth, use_health};
+use crate::uses::{UseHealth, keeper_health, use_health};
 
 /// One account with the health of each use.
 #[derive(Debug, Clone)]
@@ -25,6 +24,18 @@ pub struct AccountHealth {
     pub drive_playback: UseHealth,
     /// When a calendar pull for the account last finished. `None` before the first one.
     pub calendar_synced_at: Option<Timestamp>,
+}
+
+/// The Drive copy with its keeper's Drive health, for Settings.
+#[derive(Debug, Clone)]
+pub enum DriveCopyHealth {
+    Off,
+    On {
+        keeper: GoogleEmail,
+        /// The keeper's `drive.file` grant and Drive connection. Shown here because the
+        /// keeper's Drive playback may be off.
+        health: UseHealth,
+    },
 }
 
 /// A refresh token for one scope of one account, or why there is none.
@@ -43,16 +54,6 @@ pub enum OAuthClientState {
     NotSet,
 }
 
-/// What storing an OAuth client did to the signed-in accounts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClientChange {
-    /// The same client id: only its secret was stored again, and every grant stays.
-    SameClient,
-    /// Another client id: every refresh token was dropped, because Google issued them to the old
-    /// client. The accounts, their switches and the keeper stay; each needs a sign-in again.
-    NewClient,
-}
-
 /// The Google accounts over the store and the sealed secrets.
 pub struct GoogleAccounts {
     pub(crate) store: Store,
@@ -65,38 +66,54 @@ impl GoogleAccounts {
         Self { store, settings }
     }
 
-    /// Every account in match order, with each use's health, and the recordings keeper.
+    /// Every account in match order, with each use's health, and the Drive copy.
     ///
     /// # Errors
     /// [`AccountsError::Store`].
-    pub async fn accounts(&self) -> Result<(Vec<AccountHealth>, RecordingsKeeper), AccountsError> {
+    pub async fn accounts(&self) -> Result<(Vec<AccountHealth>, DriveCopyHealth), AccountsError> {
         let accounts = self.store.google_accounts().await?;
         let calendar_connections = self.store.connections().await?;
         let drive_connections = self.store.google_drive_connections().await?;
-        let keeper = self.store.recordings_keeper().await?;
+        let drive_copy = self.store.drive_copy().await?;
+        let drive_of = |account: &GoogleAccount| {
+            drive_connections
+                .iter()
+                .find(|(email, _)| account.email.is_spelled(email))
+                .map(|(_, connection)| *connection)
+        };
+        let copy_health = match drive_copy {
+            DriveCopy::Off => DriveCopyHealth::Off,
+            DriveCopy::On { keeper } => {
+                let stored = accounts.iter().find(|account| account.email == keeper);
+                DriveCopyHealth::On {
+                    health: stored.map_or(
+                        UseHealth::NeedsSignIn(lifefs_core::AuthProblem::NotSignedIn),
+                        |account| keeper_health(account, drive_of(account)),
+                    ),
+                    keeper,
+                }
+            }
+        };
         let healths = accounts
-            .into_iter()
+            .iter()
             .map(|account| {
                 let calendar = calendar_connections.iter().find(|(key, _)| {
-                    key.kind == SourceKind::GoogleCalendar && key.account == account.email
+                    key.kind == SourceKind::GoogleCalendar && account.email.is_spelled(&key.account)
                 });
-                let drive = drive_connections
-                    .iter()
-                    .find(|(email, _)| *email == account.email)
-                    .map(|(_, connection)| *connection);
+                let drive = drive_of(account);
                 AccountHealth {
                     calendar: use_health(
-                        &account,
+                        account,
                         GoogleUse::Calendar,
                         calendar.map(|(_, stored)| stored.state),
                     ),
-                    drive_playback: use_health(&account, GoogleUse::DrivePlayback, drive),
+                    drive_playback: use_health(account, GoogleUse::DrivePlayback, drive),
                     calendar_synced_at: calendar.and_then(|(_, stored)| stored.last_success_at),
-                    account,
+                    account: account.clone(),
                 }
             })
             .collect();
-        Ok((healths, keeper))
+        Ok((healths, copy_health))
     }
 
     /// The accounts the calendar source pulls and the match order: Calendar on, in order.
@@ -119,13 +136,12 @@ impl GoogleAccounts {
             .collect())
     }
 
-    /// The account that keeps new recordings. `media.archive_enabled` needs one: the route that
-    /// turns the archive on checks this first.
+    /// The Drive copy: off, or on to the keeper.
     ///
     /// # Errors
     /// [`AccountsError::Store`].
-    pub async fn recordings_keeper(&self) -> Result<RecordingsKeeper, AccountsError> {
-        Ok(self.store.recordings_keeper().await?)
+    pub async fn drive_copy(&self) -> Result<DriveCopy, AccountsError> {
+        Ok(self.store.drive_copy().await?)
     }
 
     /// The refresh token of `email` that holds `scope`: the account's own grant first, then a
@@ -153,22 +169,11 @@ impl GoogleAccounts {
             };
             return Ok(GrantLookup::Missing(problem));
         };
-        let slot = token_slot(grant.token, account.email.clone());
+        let slot = token_slot(grant.token, account.email.as_str().to_owned());
         Ok(match self.settings.secret(&slot).await? {
             Some(token) => GrantLookup::Token(token),
             None => GrantLookup::Missing(lifefs_core::AuthProblem::NotSignedIn),
         })
-    }
-
-    /// The Drive connection of `email`. `None` before its first Drive token request.
-    ///
-    /// # Errors
-    /// [`AccountsError::Store`].
-    pub async fn drive_connection(
-        &self,
-        email: &str,
-    ) -> Result<Option<SourceConnection>, AccountsError> {
-        Ok(self.store.google_drive_connection(email).await?)
     }
 
     /// Moves the Drive connection of `email`. `None` when nothing was written.
@@ -224,48 +229,6 @@ impl GoogleAccounts {
             client_id,
             client_secret.expose().to_owned(),
         )?)
-    }
-
-    /// Stores the OAuth client. `SettingsCommand::ChangeGoogleClient` validates the id (it must
-    /// end in `.apps.googleusercontent.com`) and, for another id, drops the old secret and every
-    /// refresh token with its grant. Then the secret is sealed.
-    ///
-    /// # Errors
-    /// [`AccountsError::Settings`]: `Invalid` naming `google.client_id`, or a storage failure.
-    pub async fn set_oauth_client(
-        &self,
-        client_id: String,
-        client_secret: &SecretValue,
-    ) -> Result<ClientChange, AccountsError> {
-        let current = self.settings.settings().await?.google.client_id;
-        let change = if current.as_deref() == Some(client_id.as_str()) {
-            ClientChange::SameClient
-        } else {
-            ClientChange::NewClient
-        };
-        self.settings
-            .execute(SettingsCommand::ChangeGoogleClient {
-                client_id: Some(client_id),
-            })
-            .await?;
-        self.settings
-            .put_secret(&SecretSlot::GoogleClientSecret, client_secret)
-            .await?;
-        Ok(change)
-    }
-
-    /// Records a calendar connection event for `email`.
-    pub(crate) async fn record_calendar_event(
-        &self,
-        email: &str,
-        event: &SourceConnectionEvent,
-    ) -> Result<(), AccountsError> {
-        let key = ConnectionKey {
-            kind: SourceKind::GoogleCalendar,
-            account: email.to_owned(),
-        };
-        lifefs_source_sdk::record(&self.store, &key, event).await?;
-        Ok(())
     }
 }
 

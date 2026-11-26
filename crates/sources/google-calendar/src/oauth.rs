@@ -104,6 +104,23 @@ impl OAuthClient {
         Ok((token.access_token().clone(), granted_scopes))
     }
 
+    /// The scopes Google lists for the grant behind `refresh_token`, from one refresh whose
+    /// access token is dropped. `None` when the reply lists no scopes: Google may leave the
+    /// list out, and the caller then keeps what it knew.
+    ///
+    /// # Errors
+    /// As [`Self::access_token_with_scopes`].
+    pub async fn granted_scopes(
+        &self,
+        refresh_token: &str,
+    ) -> Result<Option<Vec<String>>, SourceError> {
+        let refresh_token = RefreshToken::new(refresh_token.to_owned());
+        let token = self.refreshed(&refresh_token, None).await?;
+        Ok(token
+            .scopes()
+            .map(|scopes| scopes.iter().map(|scope| scope.to_string()).collect()))
+    }
+
     /// A fresh access token that opens `scope` only, however wide the grant is. A grant
     /// without `scope` is [`SourceError::NeedsAuth`] with [`AuthProblem::MissingScope`].
     ///

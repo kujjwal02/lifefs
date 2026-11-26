@@ -1,15 +1,15 @@
 //! Which account reads a meeting file at ticket issue. The accounts with Drive playback on are
-//! tried in match order, the account that keeps recordings first for an archived copy, until
-//! one's Drive gives the file. A faulted account is skipped. When none does, the reply names each account's failure; it names
-//! only stored accounts, never an owner the file's Drive metadata reports.
+//! tried in match order until one's Drive gives the file. For an archived copy, the account the
+//! archive step uploaded to goes first, else the keeper. A faulted account is skipped. When none
+//! does, the reply names each account's failure; it names only stored accounts, never an owner
+//! the file's Drive metadata reports.
 
-use lifefs_core::{DriveFileId, RecordingsKeeper};
+use lifefs_core::{DriveCopy, DriveFileId, GoogleEmail};
 use lifefs_media_archive::{DriveError, DriveReader, RequestedRange};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::DriveReadScope;
-use super::locate::DriveCopy;
+use super::locate::DriveFileLocation;
 use super::readers::{DriveReaders, ReadRefusal};
 use super::ticket_routes::{DriveStreamFailure, refusal_reply, stream_failure};
 use crate::api_error::ApiError;
@@ -26,7 +26,7 @@ pub struct AccountStreamFailure {
 /// The account that read the file, or why every account failed.
 pub enum Probe {
     Readable {
-        account: String,
+        account: GoogleEmail,
         file_id: DriveFileId,
     },
     Unreadable {
@@ -43,16 +43,18 @@ pub enum Probe {
 /// # Errors
 /// The store failed, or every account faulted: no account's answer says anything about the
 /// file then.
-pub async fn probe(app: &AppState, copy: &DriveCopy) -> Result<Probe, ApiError> {
-    let scope = copy.scope();
+pub async fn probe(app: &AppState, copy: &DriveFileLocation) -> Result<Probe, ApiError> {
     let readers = &app.drive_stream.readers;
     let mut failures = Vec::new();
     let mut first_fault = None;
-    for account in candidates(app, scope).await? {
+    for account in candidates(app, copy).await? {
         match try_account(readers, &account, copy).await {
             Ok(file_id) => return Ok(Probe::Readable { account, file_id }),
             Err(AccountAnswer::Unreadable(failure)) => {
-                failures.push(AccountStreamFailure { account, failure });
+                failures.push(AccountStreamFailure {
+                    account: account.as_str().to_owned(),
+                    failure,
+                });
             }
             Err(AccountAnswer::Faulted(fault)) => {
                 first_fault.get_or_insert(fault);
@@ -75,31 +77,39 @@ pub async fn probe(app: &AppState, copy: &DriveCopy) -> Result<Probe, ApiError> 
     })
 }
 
-/// The accounts with Drive playback on, in match order. The keeper uploaded the archive, so it
-/// goes first for an archived copy.
-async fn candidates(app: &AppState, scope: DriveReadScope) -> Result<Vec<String>, ApiError> {
+/// The accounts with Drive playback on, in match order. For an archived copy, the account that
+/// holds it goes first; for a copy whose account is unknown, the keeper, which uploaded every
+/// copy before the store recorded the account.
+async fn candidates(
+    app: &AppState,
+    copy: &DriveFileLocation,
+) -> Result<Vec<GoogleEmail>, ApiError> {
     let accounts = app.google.as_ref();
-    let mut playback: Vec<String> = accounts
+    let mut playback: Vec<GoogleEmail> = accounts
         .playback_accounts()
         .await
         .map_err(accounts_failure)?
         .into_iter()
         .map(|account| account.email)
         .collect();
-    match scope {
-        DriveReadScope::ArchiveFiles => {
-            let keeper = accounts
-                .recordings_keeper()
-                .await
-                .map_err(accounts_failure)?;
-            if let RecordingsKeeper::Account(keeper) = keeper
-                && let Some(position) = playback.iter().position(|email| *email == keeper)
-            {
-                let keeper = playback.remove(position);
-                playback.insert(0, keeper);
+    let holder = match copy {
+        DriveFileLocation::Imported(_) => None,
+        DriveFileLocation::Archived {
+            account: Some(account),
+            ..
+        } => Some(account.clone()),
+        DriveFileLocation::Archived { account: None, .. } => {
+            match accounts.drive_copy().await.map_err(accounts_failure)? {
+                DriveCopy::On { keeper } => Some(keeper),
+                DriveCopy::Off => None,
             }
         }
-        DriveReadScope::AnyFile => {}
+    };
+    if let Some(holder) = holder
+        && let Some(position) = playback.iter().position(|email| *email == holder)
+    {
+        let holder = playback.remove(position);
+        playback.insert(0, holder);
     }
     Ok(playback)
 }
@@ -115,8 +125,8 @@ enum AccountAnswer {
 /// One account's answer: the file's Drive id, or why its Drive gave no bytes.
 async fn try_account(
     readers: &DriveReaders,
-    account: &str,
-    copy: &DriveCopy,
+    account: &GoogleEmail,
+    copy: &DriveFileLocation,
 ) -> Result<DriveFileId, AccountAnswer> {
     let scope = copy.scope();
     let reader = match readers.reader(account, scope).await {
@@ -131,7 +141,7 @@ async fn try_account(
     match readable_file(&reader, copy.clone()).await {
         Ok(file_id) => Ok(file_id),
         Err(error) => {
-            readers.note_refusal(account, scope, &error).await;
+            readers.note_refusal(account.as_str(), scope, &error).await;
             Err(match stream_failure(&error, scope) {
                 Ok(failure) => AccountAnswer::Unreadable(failure),
                 Err(fault) => AccountAnswer::Faulted(fault),
@@ -142,9 +152,12 @@ async fn try_account(
 
 /// The Drive id of the copy, once Drive has shown it gives the account its bytes. An imported
 /// file costs a one-byte read; an archived one a folder walk that checks size and SHA-256.
-async fn readable_file(reader: &DriveReader, copy: DriveCopy) -> Result<DriveFileId, DriveError> {
+async fn readable_file(
+    reader: &DriveReader,
+    copy: DriveFileLocation,
+) -> Result<DriveFileId, DriveError> {
     match copy {
-        DriveCopy::Imported(file_id) => {
+        DriveFileLocation::Imported(file_id) => {
             let first_byte = RequestedRange::From {
                 first: 0,
                 last: Some(0),
@@ -152,6 +165,8 @@ async fn readable_file(reader: &DriveReader, copy: DriveCopy) -> Result<DriveFil
             reader.media(&file_id, Some(first_byte)).await?;
             Ok(file_id)
         }
-        DriveCopy::Archived { folder, file } => reader.archived_file(&folder, &file).await,
+        DriveFileLocation::Archived { folder, file, .. } => {
+            reader.archived_file(&folder, &file).await
+        }
     }
 }

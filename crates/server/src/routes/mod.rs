@@ -9,6 +9,7 @@ pub mod debug_bundle;
 pub mod drive_token;
 pub mod export;
 pub mod google_accounts;
+pub mod google_drive_copy;
 pub mod google_routes;
 pub mod google_sign_in;
 pub mod health;

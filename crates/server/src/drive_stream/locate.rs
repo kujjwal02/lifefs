@@ -2,7 +2,7 @@
 //! media index, or the archive folder and manifest entry of a captured call. The file must be
 //! one the meeting's recording lists, so a ticket opens nothing else in the owner's Drive.
 
-use lifefs_core::{DriveFileId, MediaFile};
+use lifefs_core::{DriveFileId, GoogleEmail, MediaFile};
 use lifefs_store::{ImportedDriveCopy, ImportedPlace, MeetingMedia};
 
 use super::DriveReadScope;
@@ -15,7 +15,7 @@ use crate::routes::meetings::library_failure;
 
 /// Where Drive keeps one meeting file.
 #[derive(Debug, Clone)]
-pub enum DriveCopy {
+pub enum DriveFileLocation {
     /// meeting-capture uploaded it; its media index names the Drive id.
     Imported(DriveFileId),
     /// lifefs archived it into the call's Drive folder; the manifest names its path, size and
@@ -23,10 +23,12 @@ pub enum DriveCopy {
     Archived {
         folder: DriveFileId,
         file: MediaFile,
+        /// The account whose Drive the archive step uploaded to. `None` when unknown.
+        account: Option<GoogleEmail>,
     },
 }
 
-impl DriveCopy {
+impl DriveFileLocation {
     pub const fn scope(&self) -> DriveReadScope {
         match self {
             Self::Imported(_) => DriveReadScope::AnyFile,
@@ -35,12 +37,15 @@ impl DriveCopy {
     }
 }
 
-/// The Drive copy of the file `binding` names.
+/// Where Drive keeps the file `binding` names.
 ///
 /// # Errors
 /// 404 when the meeting is unknown or deleted, its recording does not list the file, or Drive
 /// holds no copy of it; 503 when the database cannot be reached.
-pub async fn drive_copy(app: &AppState, binding: &TicketBinding) -> Result<DriveCopy, ApiError> {
+pub async fn drive_file(
+    app: &AppState,
+    binding: &TicketBinding,
+) -> Result<DriveFileLocation, ApiError> {
     let detail = app
         .library
         .meeting_detail(binding.meeting)
@@ -57,7 +62,10 @@ pub async fn drive_copy(app: &AppState, binding: &TicketBinding) -> Result<Drive
     }
 }
 
-async fn imported_copy(app: &AppState, binding: &TicketBinding) -> Result<DriveCopy, ApiError> {
+async fn imported_copy(
+    app: &AppState,
+    binding: &TicketBinding,
+) -> Result<DriveFileLocation, ApiError> {
     let recording = app
         .library
         .imported_recording(binding.meeting)
@@ -71,7 +79,7 @@ async fn imported_copy(app: &AppState, binding: &TicketBinding) -> Result<DriveC
         .find_map(|file| match file.place {
             ImportedPlace::Drive(ImportedDriveCopy::Linked(link))
             | ImportedPlace::MacAndDrive(ImportedDriveCopy::Linked(link)) => {
-                Some(DriveCopy::Imported(link.file_id))
+                Some(DriveFileLocation::Imported(link.file_id))
             }
             ImportedPlace::Drive(ImportedDriveCopy::IdUnreadable)
             | ImportedPlace::MacAndDrive(ImportedDriveCopy::IdUnreadable)
@@ -84,7 +92,7 @@ async fn archived_copy(
     app: &AppState,
     call: lifefs_core::CallId,
     binding: &TicketBinding,
-) -> Result<DriveCopy, ApiError> {
+) -> Result<DriveFileLocation, ApiError> {
     let record = app
         .media
         .call_media(call)
@@ -101,7 +109,11 @@ async fn archived_copy(
         .into_iter()
         .find(|file| file.relative_path == binding.file)
         .ok_or_else(no_drive_copy)?;
-    Ok(DriveCopy::Archived { folder, file })
+    Ok(DriveFileLocation::Archived {
+        folder,
+        file,
+        account: record.drive_account,
+    })
 }
 
 fn no_drive_copy() -> ApiError {

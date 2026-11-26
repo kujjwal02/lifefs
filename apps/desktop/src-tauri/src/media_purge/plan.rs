@@ -6,7 +6,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::{CallKey, CallMedia, CaptureEnd, DriveFileId, MediaManifest, PurgeKept};
+use lifefs_core::{
+    CallKey, CallMedia, CaptureEnd, DriveFileId, GoogleEmail, MediaManifest, PurgeKept,
+};
 use lifefs_settings::MediaRetention;
 use serde::Deserialize;
 
@@ -37,6 +39,9 @@ pub(super) struct PurgeDueRecord {
     pub(super) state: CallMedia,
     pub(super) manifest: MediaManifest,
     pub(super) drive_folder_id: Option<DriveFileId>,
+    /// The account whose Drive holds the copy. Absent when the server does not know it.
+    #[serde(default)]
+    pub(super) drive_account: Option<GoogleEmail>,
     /// The last restore from Drive, by this Mac's clock. The retention counts from it too.
     restored_at: Option<Timestamp>,
     #[serde(flatten)]

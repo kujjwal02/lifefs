@@ -1,7 +1,7 @@
 //! Google accounts (decision 109): any number of accounts, keyed by email. Each account has its
 //! uses as switches (Calendar, Drive playback), a refresh token sealed in the secrets table with
-//! the scopes Google granted, and a place in the calendar match order. One account, or none,
-//! keeps recordings.
+//! the scopes Google granted, and a place in the calendar match order. The Drive copy of call
+//! media is off, or on to one account, the keeper.
 //!
 //! - [`GoogleAccounts`]: reads with each use's health, refresh tokens by scope, the OAuth
 //!   client, and every write. The server and the CLI both go through it.
@@ -9,15 +9,21 @@
 //!   `lifefs_source_google_calendar::start_sign_in`, which the CLI's `sign_in` runs too.
 //! - [`sign_in_flow`]: that sign-in's lifecycle, one enum and a pure `step`.
 
+mod client;
+mod reconcile;
+mod revoke;
 mod service;
 pub mod sign_in_flow;
 mod sign_ins;
 pub mod uses;
 mod writes;
 
-pub use service::{AccountHealth, ClientChange, GoogleAccounts, GrantLookup, OAuthClientState};
+pub use client::ClientChange;
+pub use reconcile::GrantsReconciled;
+pub use revoke::RevokeOutcome;
+pub use service::{AccountHealth, DriveCopyHealth, GoogleAccounts, GrantLookup, OAuthClientState};
 pub use sign_ins::{SignIns, StartedSignIn};
-pub use writes::{AccountChange, RecordedAccount, Removal, RevokeOutcome, SignInNeeded};
+pub use writes::{AccountChange, RecordedAccount, Removal, SignInAsk, SignInNeeded};
 
 /// Every failure names its cause, never a token, a code or an email.
 #[derive(Debug, thiserror::Error)]
@@ -30,6 +36,8 @@ pub enum AccountsError {
     Listen,
     #[error("the Google OAuth client changed during the sign-in; its token was not stored")]
     ClientChanged,
+    #[error("Google named an account that is no email address; its token was not stored")]
+    NotAnEmail,
     #[error(transparent)]
     Store(#[from] lifefs_store::Error),
     #[error(transparent)]
@@ -45,6 +53,7 @@ impl AccountsError {
             Self::Client(_) => "google_accounts.client_setup",
             Self::Listen => "google_accounts.listen",
             Self::ClientChanged => "google_accounts.client_changed",
+            Self::NotAnEmail => "google_accounts.not_an_email",
             Self::Store(_) => "google_accounts.store",
             Self::Settings(_) => "google_accounts.settings",
         }

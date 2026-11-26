@@ -2,7 +2,8 @@
 //! account in through the browser for one or more uses, with the same PKCE loopback flow and
 //! the same store writes as the app's sign-in (`POST /google/sign-ins`). The refresh token is
 //! sealed into the secrets table, the account is added or found by its email, each asked use is
-//! switched on, and the first account with Drive access keeps recordings. `google-drive` asks
+//! switched on. A sign-in never turns the Drive copy on: choose its account in Settings, Storage.
+//! `google-drive` asks
 //! `drive.file` for the archive (decision 77) and `drive.readonly` to play recordings another
 //! app uploaded (decision 107).
 //!
@@ -17,6 +18,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use lifefs_core::GoogleUse;
+use lifefs_google_accounts::uses::use_of;
 use lifefs_google_accounts::{AccountsError, GoogleAccounts};
 use lifefs_source_google_calendar::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
 use lifefs_source_google_calendar::{
@@ -74,6 +77,7 @@ impl RunCommand for SourcesSignIn {
         uses.sort_unstable();
         uses.dedup();
         let grants: Vec<GoogleGrant> = uses.into_iter().map(SignInGrant::grant).collect();
+        let turn_on: Vec<GoogleUse> = grants.iter().copied().map(use_of).collect();
         let client = google_client(&accounts).await?;
         let signed_in = if let Some(account) = self.import_account {
             imported(&client, &account).await?
@@ -98,7 +102,7 @@ impl RunCommand for SourcesSignIn {
             .await?
         };
         let recorded = accounts
-            .record_sign_in(signed_in, &grants, client.client_id())
+            .record_sign_in(signed_in, &turn_on, client.client_id())
             .await
             .context("the sign-in finished, but the account was not stored")?;
         let arrival = match recorded.arrival {

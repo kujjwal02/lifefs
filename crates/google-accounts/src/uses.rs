@@ -69,6 +69,19 @@ pub enum UseHealth {
     Connection(SourceConnection),
 }
 
+/// The health of the Drive copy on its keeper: the keeper's `drive.file` grant, then the Drive
+/// connection its token requests move. Never `Off`: only a keeper has one.
+#[must_use]
+pub(crate) fn keeper_health(
+    account: &GoogleAccount,
+    connection: Option<SourceConnection>,
+) -> UseHealth {
+    match grant_problem(account, &[KEEPER_SCOPE]) {
+        Some(problem) => UseHealth::NeedsSignIn(problem),
+        None => connection.map_or(UseHealth::NotChecked, UseHealth::Connection),
+    }
+}
+
 /// The health of `google_use` on `account`, given the connection its requests move.
 #[must_use]
 pub(crate) fn use_health(

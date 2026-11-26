@@ -155,6 +155,7 @@ impl PurgeGate {
                 folder,
                 &record.manifest,
                 drive_folder_id,
+                record.drive_account.as_ref(),
             )),
             FolderLeft::RecordsOnly => Ok(()),
         };

@@ -12,7 +12,7 @@ mod tickets;
 
 use std::sync::Arc;
 
-use lifefs_core::MeetingId;
+use lifefs_core::{GoogleEmail, MeetingId};
 use lifefs_google_accounts::GoogleAccounts;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -31,7 +31,7 @@ pub struct DriveStream {
     readers: DriveReaders,
 }
 
-/// The ticket, renewal, stream and stream-access routes, each behind its own guard.
+/// The ticket, renewal and stream routes, each behind its own guard.
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(guarded(
@@ -46,10 +46,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
             ApiRoute::Drive(DriveRoute::StreamMedia),
             routes!(stream_route::stream_drive_media),
         ))
-        .merge(guarded(
-            ApiRoute::Drive(DriveRoute::StreamAccess),
-            routes!(ticket_routes::drive_stream_access),
-        ))
 }
 
 impl DriveStream {
@@ -63,7 +59,7 @@ impl DriveStream {
 
     /// Ends the streams `account` reads and drops its Drive clients: the account was removed or
     /// its Drive playback switched off.
-    pub fn forget_account(&self, account: &str) {
+    pub fn forget_account(&self, account: &GoogleEmail) {
         self.tickets.revoke_account(account);
         self.readers.forget_account(account);
     }

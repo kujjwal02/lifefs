@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use lifefs_core::{CallFolderName, DriveFileId};
+use lifefs_core::{CallFolderName, DriveFileId, GoogleEmail};
 
 use crate::drive::DriveClient;
 use crate::error::{ArchiveError, DriveError};
@@ -15,9 +15,11 @@ use crate::lock::ArchiveLock;
 pub enum ArchivedCopy<'a> {
     /// The call was never archived.
     NotArchived,
-    /// The Drive folder the call's `media_archived` line named, with a client for its account.
+    /// The Drive folder the call's `media_archived` line named, with a client. `holder` is the
+    /// account the record names; `None` when unknown, and the client is then the keeper's.
     Drive {
         drive_folder_id: &'a DriveFileId,
+        holder: Option<&'a GoogleEmail>,
         drive: &'a DriveClient,
     },
 }
@@ -54,7 +56,9 @@ pub struct ErasedMedia {
 /// held across both deletes, so no archive run can make a new Drive copy between them. With no
 /// local folder, the erase makes an empty one to hold the lock and removes it at the end. Drive
 /// goes first, so a failed run leaves the local copy and a retry finds the Drive copy gone. A copy
-/// that is gone already counts as erased, so the call can be repeated until it succeeds.
+/// that is gone already counts as erased, so the call can be repeated until it succeeds. A Drive
+/// folder missing from the client's Drive counts as gone only when the client's account is the
+/// one that holds the copy: another account's Drive never shows it.
 ///
 /// The Drive folder must be a folder named for the call, directly in the archive's root folder.
 /// A folder in the trash still counts: the erase removes it for good. The local folder must be a
@@ -62,7 +66,8 @@ pub struct ErasedMedia {
 /// [`ArchiveError::NotACallFolder`] and nothing is deleted.
 ///
 /// # Errors
-/// [`ArchiveError::NotACallFolder`], [`ArchiveError::Busy`] while an archive or restore run holds
+/// [`ArchiveError::NotACallFolder`], [`ArchiveError::HolderUnknown`] for a missing Drive folder
+/// whose account is unknown or another, [`ArchiveError::Busy`] while an archive or restore run holds
 /// the folder, Drive errors, or [`ArchiveError::LocalFile`] when `calls_dir` is missing or the
 /// folder cannot be removed.
 pub async fn erase_call_media(target: EraseTarget<'_>) -> Result<ErasedMedia, ArchiveError> {
@@ -93,8 +98,12 @@ pub async fn erase_call_media(target: EraseTarget<'_>) -> Result<ErasedMedia, Ar
         ArchivedCopy::NotArchived => Erased::NeverArchived,
         ArchivedCopy::Drive {
             drive_folder_id,
+            holder,
             drive,
-        } => erase_drive_folder(drive_folder_id, target.call_folder, drive).await?,
+        } => {
+            let is_holder = holder.is_some_and(|holder| holder == drive.account());
+            erase_drive_folder(drive_folder_id, target.call_folder, drive, is_holder).await?
+        }
     };
     tokio::fs::remove_dir_all(&folder)
         .await
@@ -106,6 +115,7 @@ async fn erase_drive_folder(
     drive_folder_id: &DriveFileId,
     call_folder: &CallFolderName,
     drive: &DriveClient,
+    is_holder: bool,
 ) -> Result<Erased, ArchiveError> {
     // With no root folder, nothing proves that the id is a call folder of this archive. The root
     // is looked up first: a grant that cannot see the root, such as one of another OAuth client,
@@ -115,7 +125,8 @@ async fn erase_drive_folder(
     };
     let stored = match drive.file(drive_folder_id).await {
         Ok(stored) => stored,
-        Err(DriveError::NotFound { .. }) => return Ok(Erased::AlreadyGone),
+        Err(DriveError::NotFound { .. }) if is_holder => return Ok(Erased::AlreadyGone),
+        Err(DriveError::NotFound { .. }) => return Err(ArchiveError::HolderUnknown),
         Err(error) => return Err(error.into()),
     };
     // A wrong id must never reach the root folder, anything outside it, or another call's folder.

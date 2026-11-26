@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE source_connections SET state = $3, updated_at = now()\n         WHERE source_kind = $1 AND account = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fec65d9d7f753210cf3b979ce22256f41d8c2b69ea2709785c59ea30e03a894b"
+}
