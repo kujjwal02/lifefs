@@ -96,8 +96,8 @@ Severity:
 ## 9. Security and privacy
 
 - No secrets, tokens, client data or personal data in commits, fixtures or logs.
-- Clients keep secrets in an owner-only file until the hardening phase moves them to the OS
-  keychain. The server keeps them in environment or a secrets file.
+- Clients keep secrets in an owner-only file, never the OS keychain. The server keeps them in
+  environment or a secrets file.
 - Every server route needs auth, including on localhost. Device tokens are per device and revocable.
 - OAuth scopes are the smallest that work. A new scope needs a reason in the PR.
 - The Chrome extension requests only the host permissions its sources need.

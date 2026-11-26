@@ -44,8 +44,6 @@ export const commands = {
 	takePendingMainView: (options?: InvokeOptions) => __TAURI_INVOKE<MainTarget | null>("take_pending_main_view", undefined, options),
 	/**  Asks for a new notes folder. `None` when the user cancels. */
 	chooseNotesFolder: (current: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_notes_folder", { current }, options),
-	/**  Which server the app talks to, as chosen at launch. */
-	serverInUse: (options?: InvokeOptions) => __TAURI_INVOKE<ServerInUse>("server_in_use", undefined, options),
 	/**
 	 *  Writes `state.json` and `desktop.log` into a new folder under `bundles/` in the data folder,
 	 *  opens it in Finder and returns its path. `state_json` is the inspector's own snapshot.
@@ -179,7 +177,7 @@ export const commands = {
 	 */
 	serverChoice: (options?: InvokeOptions) => __TAURI_INVOKE<ServerChoiceView>("server_choice", undefined, options),
 	/**
-	 *  Saves the server choice. A remote server's tokens go to the Keychain before the choice is
+	 *  Saves the server choice. A remote server's tokens go to files before the choice is
 	 *  saved; choosing the app's own server removes them. The app uses the choice from its next
 	 *  launch: the reply says `restart_needed`, or `environment_overrides` while
 	 *  `LIFEFS_SERVER_URL` is set.
@@ -187,7 +185,7 @@ export const commands = {
 	 *  # Errors
 	 * 
 	 *  A `CommandError` naming the field for a URL that is not https (or http to this Mac) or an
-	 *  empty or malformed token, and one for a Keychain or settings file that refused the write.
+	 *  empty or malformed token, and one for a token folder or settings file that refused the write.
 	 */
 	setServerChoice: (choice: ServerChoiceInput, options?: InvokeOptions) => __TAURI_INVOKE<ServerChoiceView>("set_server_choice", { choice }, options),
 	/**
@@ -350,7 +348,7 @@ export type ChoiceTakesEffect =
 export type ChosenAi = "none" | "claude_code" | "anthropic" | "openai_compatible";
 
 /**  The stored choice. The tokens never leave the app. */
-export type ChosenServer = { kind: "local" } | { kind: "remote"; url: string; tokens: KeychainTokens };
+export type ChosenServer = { kind: "local" } | { kind: "remote"; url: string; tokens: TokenFiles };
 
 /**  The browser the extension runs in. */
 export type ChromeBrowser = "chrome" | "edge" | "brave" | 
@@ -423,9 +421,6 @@ export type ExtensionVersion = { kind: "named"; version: string } |
 
 /**  What the server knows of Google. The server lists a source only once it holds a grant. */
 export type GoogleFact = { state: "not_connected" } | { state: "connected"; calendar: SourceConnection };
-
-/**  Whether the stored tokens of a remote choice are in the Keychain and usable. */
-export type KeychainTokens = "stored" | "missing";
 
 /**
  *  One model set's row. The page titles it by its `ModelSet` in plain words, so no model name
@@ -566,6 +561,9 @@ export type SourceConnection = "healthy" | "degraded" | "needs_auth" | "paused";
 
 /**  One audio side of a call, as the main window names it. */
 export type StemSide = "local" | "remote";
+
+/**  Whether the stored token files of a remote choice are there and usable. */
+export type TokenFiles = "stored" | "missing";
 
 /**  What failed in the page. */
 export type WebviewFailure = 

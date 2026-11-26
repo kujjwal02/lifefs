@@ -615,12 +615,6 @@
           "markdownDescription": "Enables the server_connection command without any pre-configured scope."
         },
         {
-          "description": "Enables the server_in_use command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-server-in-use",
-          "markdownDescription": "Enables the server_in_use command without any pre-configured scope."
-        },
-        {
           "description": "Enables the set_appearance command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-appearance",
@@ -829,12 +823,6 @@
           "type": "string",
           "const": "deny-server-connection",
           "markdownDescription": "Denies the server_connection command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the server_in_use command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-server-in-use",
-          "markdownDescription": "Denies the server_in_use command without any pre-configured scope."
         },
         {
           "description": "Denies the set_appearance command without any pre-configured scope.",

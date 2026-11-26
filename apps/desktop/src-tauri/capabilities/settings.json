@@ -26,7 +26,6 @@
     "allow-requeue-call-job",
     "allow-retry-media-purge",
     "allow-open-settings",
-    "allow-server-in-use",
     "allow-extension-status",
     "allow-extension-install-route",
     "allow-reveal-extension-folder",

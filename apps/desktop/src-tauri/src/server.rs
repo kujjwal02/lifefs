@@ -4,6 +4,7 @@
 //!
 //! Last notes come from `GET /calls/recent`.
 
+use std::path::Path;
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -11,17 +12,18 @@ use lifefs_core::ClosedSet as _;
 use reqwest::StatusCode;
 use url::Url;
 
-use lifefs_device_token::{DeviceToken, DeviceTokenFile, DeviceTokenProblem, DeviceTokenSource};
+use lifefs_device_token::{DeviceToken, DeviceTokenProblem};
 use lifefs_outbox::RowFault;
 
 use crate::server_replies::{ApiError, CallView, ErrorCode, RecentCallView, SourceHealthView};
 
-pub mod keychain;
 mod notes_settings;
 mod recent_calls;
+mod remote_tokens;
 mod setup_reads;
 mod token_file;
 use recent_calls::RECENT_CALL_WINDOW;
+pub use remote_tokens::{forget_remote_tokens, holds_both_remote_tokens, store_remote_tokens};
 use token_file::{ReadToken, TokenPlace};
 pub use token_file::{TokenFile, TokenStore, external_token_dir};
 
@@ -157,17 +159,12 @@ impl ServerClient {
             .map_err(|problem| *problem)
     }
 
-    /// The device token for the media purge and the job host, which send their own requests: its
-    /// file, which they read again before each use, or the token from the Keychain. `None` with
-    /// no token folder, or with no usable token in the Keychain.
+    /// The device token's file, for the media purge and the job host that read it themselves.
+    /// `None` with no token folder.
     #[must_use]
-    pub fn device_token_source(&self) -> Option<DeviceTokenSource> {
-        let device = self.read_token(TokenFile::Device);
-        match &device.place {
-            TokenPlace::File(path) => {
-                Some(DeviceTokenSource::File(DeviceTokenFile::at(path.clone())))
-            }
-            TokenPlace::Keychain => device.token.clone().ok().map(DeviceTokenSource::Given),
+    pub fn token_path(&self) -> Option<&Path> {
+        match &self.read_token(TokenFile::Device).place {
+            TokenPlace::File(path) => Some(path),
             TokenPlace::NoFolder => None,
         }
     }

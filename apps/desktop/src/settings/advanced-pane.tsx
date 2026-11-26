@@ -7,7 +7,7 @@ import { failureMessage } from "../server/api";
 import { RowAnchor } from "./row-anchor";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 import { ServerChoiceSetting } from "./server-choice";
-import { useServerInUse } from "./server-in-use";
+import { useServerChoice } from "./server-choice-query";
 
 function ServerRows({ server }: { readonly server: ServerInUse }) {
   switch (server.kind) {
@@ -60,21 +60,21 @@ function ServerRows({ server }: { readonly server: ServerInUse }) {
 }
 
 function ServerSetting() {
-  const server = useServerInUse();
+  const choice = useServerChoice();
   if (!isTauri()) {
     return (
       <SettingRow title="Server" subtitle="Open Settings in the lifefs app to see its server." />
     );
   }
-  if (server.isError) {
+  if (choice.isError) {
     return (
-      <SettingRow title="Server" detail={<SettingError message={failureMessage(server.error)} />} />
+      <SettingRow title="Server" detail={<SettingError message={failureMessage(choice.error)} />} />
     );
   }
-  if (server.data === undefined) {
+  if (choice.data === undefined) {
     return <SettingRow title="Server" subtitle={<Skeleton className="mt-1 h-3 w-48" />} />;
   }
-  return <ServerRows server={server.data} />;
+  return <ServerRows server={choice.data.in_use} />;
 }
 
 function LogsRow() {

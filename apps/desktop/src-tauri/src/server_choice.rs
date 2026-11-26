@@ -1,5 +1,5 @@
 //! The Advanced pane's server choice: the app's own server, or a remote one with its two tokens.
-//! The choice lives in the per-Mac settings file and the tokens in the Keychain. The app reads
+//! The choice lives in the per-Mac settings file and the tokens in two owner-only files. The app reads
 //! both at launch only: the server keeper, the job host, the webviews' HTTP grant and the
 //! drainer all start from the launch's server, so a change asks for a restart.
 //! `LIFEFS_SERVER_URL` wins over the choice at every launch from a shell that sets it.
@@ -8,6 +8,7 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use lifefs_device_token::{DeviceToken, DeviceTokenProblem};
@@ -15,15 +16,17 @@ use lifefs_settings::{RemoteServerUrl, ServerChoice};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::app_dirs::AppDirs;
 use crate::commands::CommandError;
-use crate::server::keychain;
+use crate::server::TokenStore;
+use crate::server::{forget_remote_tokens, holds_both_remote_tokens, store_remote_tokens};
 use crate::server_source::{ServerInUse, ServerSource};
 use crate::state::DesktopState;
 
-/// Whether the stored tokens of a remote choice are in the Keychain and usable.
+/// Whether the stored token files of a remote choice are there and usable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
-pub enum KeychainTokens {
+pub enum TokenFiles {
     Stored,
     Missing,
 }
@@ -33,7 +36,7 @@ pub enum KeychainTokens {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChosenServer {
     Local,
-    Remote { url: String, tokens: KeychainTokens },
+    Remote { url: String, tokens: TokenFiles },
 }
 
 /// When the stored choice takes effect.
@@ -89,6 +92,8 @@ enum SinceLaunch {
 /// The server this launch chose, and whether the user saved a choice since.
 pub struct LaunchedServer {
     in_use: ServerInUse,
+    /// The token folder this launch reads. A save keeps it, so a reconnect finds its tokens.
+    launch_token_folder: Option<PathBuf>,
     since_launch: Mutex<SinceLaunch>,
 }
 
@@ -96,13 +101,17 @@ impl LaunchedServer {
     #[must_use]
     pub fn of(source: &ServerSource) -> Self {
         let in_use = source.in_use();
+        let launch_token_folder = match &source.address().tokens {
+            TokenStore::Folder(folder) => folder.clone(),
+        };
         Self {
             in_use,
+            launch_token_folder,
             since_launch: Mutex::new(SinceLaunch::Unchanged),
         }
     }
 
-    fn view(&self, choice: &ServerChoice) -> ServerChoiceView {
+    fn view(&self, choice: &ServerChoice, dirs: &AppDirs) -> ServerChoiceView {
         let since_launch = *self
             .since_launch
             .lock()
@@ -120,10 +129,10 @@ impl LaunchedServer {
             ServerChoice::Local => ChosenServer::Local,
             ServerChoice::Remote { url } => ChosenServer::Remote {
                 url: url.as_url().as_str().to_owned(),
-                tokens: if keychain::holds_both() {
-                    KeychainTokens::Stored
+                tokens: if holds_both_remote_tokens(&dirs.remote_server(url)) {
+                    TokenFiles::Stored
                 } else {
-                    KeychainTokens::Missing
+                    TokenFiles::Missing
                 },
             },
         };
@@ -143,7 +152,7 @@ pub fn server_choice(
     state: State<'_, DesktopState>,
     launched: State<'_, LaunchedServer>,
 ) -> ServerChoiceView {
-    launched.view(&state.settings().server)
+    launched.view(&state.settings().server, state.dirs())
 }
 
 fn pasted(field: &str, token: &PastedToken) -> Result<DeviceToken, CommandError> {
@@ -159,15 +168,15 @@ fn pasted(field: &str, token: &PastedToken) -> Result<DeviceToken, CommandError>
     })
 }
 
-fn keychain_failed(error: &keychain::KeychainError) -> CommandError {
+fn token_files_not_written(error: &std::io::Error) -> CommandError {
     crate::log::warn(
-        "keychain.write_failed",
-        &format!("the server tokens were not stored: {error}"),
+        "remote_tokens.write_failed",
+        &format!("the server token files were not written: {error}"),
     );
-    CommandError::new(format!("The Keychain did not store the tokens: {error}."))
+    CommandError::new(format!("The app could not save the tokens: {error}."))
 }
 
-/// Saves the server choice. A remote server's tokens go to the Keychain before the choice is
+/// Saves the server choice. A remote server's tokens go to files before the choice is
 /// saved; choosing the app's own server removes them. The app uses the choice from its next
 /// launch: the reply says `restart_needed`, or `environment_overrides` while
 /// `LIFEFS_SERVER_URL` is set.
@@ -175,7 +184,7 @@ fn keychain_failed(error: &keychain::KeychainError) -> CommandError {
 /// # Errors
 ///
 /// A `CommandError` naming the field for a URL that is not https (or http to this Mac) or an
-/// empty or malformed token, and one for a Keychain or settings file that refused the write.
+/// empty or malformed token, and one for a token folder or settings file that refused the write.
 #[tauri::command]
 #[specta::specta]
 pub fn set_server_choice(
@@ -194,7 +203,15 @@ pub fn set_server_choice(
                 .map_err(|problem| CommandError::new(format!("url {problem}.")))?;
             let device = pasted("device_token", device_token)?;
             let main_window = pasted("main_window_token", main_window_token)?;
-            keychain::store(&device, &main_window).map_err(|error| keychain_failed(&error))?;
+            let dirs = state.dirs();
+            store_remote_tokens(
+                &dirs.remote_servers(),
+                &dirs.remote_server(&url),
+                launched.launch_token_folder.as_deref(),
+                &device,
+                &main_window,
+            )
+            .map_err(|error| token_files_not_written(&error))?;
             ServerChoice::Remote { url }
         }
     };
@@ -202,11 +219,14 @@ pub fn set_server_choice(
         .change_settings(|settings| settings.server = stored.clone())
         .map_err(|error| CommandError::new(error.to_string()))?;
     if stored == ServerChoice::Local
-        && let Err(error) = keychain::forget()
+        && let Err(error) = forget_remote_tokens(
+            &state.dirs().remote_servers(),
+            launched.launch_token_folder.as_deref(),
+        )
     {
         crate::log::warn(
-            "keychain.remove_failed",
-            &format!("the old server tokens stay in the Keychain: {error}"),
+            "remote_tokens.remove_failed",
+            &format!("some old server token files stay: {error}"),
         );
     }
     // Going back to the app's own server from a launch that runs it changes nothing.
@@ -223,5 +243,5 @@ pub fn set_server_choice(
         SinceLaunch::Saved
     };
     tracing::info!("the server choice was saved");
-    Ok(launched.view(&settings.server))
+    Ok(launched.view(&settings.server, state.dirs()))
 }

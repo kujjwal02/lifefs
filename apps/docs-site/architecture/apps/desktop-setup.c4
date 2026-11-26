@@ -14,8 +14,8 @@ model {
       summary 'Is the extension there'
     }
     server-choice = module 'Server choice' {
-      technology 'Rust, security-framework'
-      description 'server_choice and set_server_choice: the app\'s own server, or a remote one with its URL in settings.json and both app tokens in the macOS Keychain. The URL must be https, or http to this Mac. The app reads the choice at launch only, so a save answers restart_needed; LIFEFS_SERVER_URL wins at every launch from a shell that sets it, and the reply says environment_overrides. No reply carries a token. The job host gets a Keychain token as the first line of its stdin.'
+      technology 'Rust'
+      description 'server_choice and set_server_choice: the app\'s own server, or a remote one with its URL in settings.json and both app tokens as owner-only files (mode 0600) in a folder per server under the app\'s remote-servers folder; a save writes a new folder and renames it into place. The URL must be https, or http to this Mac. The app reads the choice at launch only, so a save answers restart_needed; LIFEFS_SERVER_URL wins at every launch from a shell that sets it, and the reply says environment_overrides. No reply carries a token.'
       summary 'Own or remote server'
     }
   }
@@ -32,7 +32,6 @@ model {
   lifefs.desktop.setup-facts -> lifefs.desktop.extension-status 'the extension status' { #runtime }
   lifefs.desktop.extension-status -> lifefs.outbox.extension-hellos 'reads the last hello through native-host' { #runtime }
   lifefs.desktop.server-choice -> lifefs.settings.desktop-settings 'stores the choice and the remote URL' { #runtime }
-  lifefs.desktop.job-host -> lifefs.device-token 'hands a Keychain token over stdin' { #runtime }
 }
 
 views {

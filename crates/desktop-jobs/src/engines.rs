@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use lifefs_device_token::DeviceTokenSource;
+use lifefs_device_token::DeviceTokenFile;
 use lifefs_stt::{DEEPGRAM_DEFAULT_LANGUAGE, DEEPGRAM_DEFAULT_MODEL, DeepgramProxy};
 use lifefs_stt_local::{
     ModelId, Parakeet, SpeechDetector, SpeechLoadError, installed_files, parakeet_to_load,
@@ -112,7 +112,7 @@ pub(crate) fn load_local_model(models: &Path) -> Result<LocalModel, DesktopJobEr
 /// Returns `ServerUrl`, or `Speech` when the HTTP client cannot be built.
 pub(crate) fn deepgram_proxy(
     server: &str,
-    device_token: DeviceTokenSource,
+    device_token: DeviceTokenFile,
 ) -> Result<DeepgramProxy, DesktopJobError> {
     let server_url = url::Url::parse(server).map_err(|source| DesktopJobError::ServerUrl {
         raw: server.to_owned(),

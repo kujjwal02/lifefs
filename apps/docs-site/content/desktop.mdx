@@ -189,11 +189,18 @@ built folder in Finder.
 
 `server_choice` returns the stored choice, the server this launch uses and when the choice takes
 effect. `set_server_choice` takes `local`, or `remote` with a URL and both tokens. The URL must be
-https, or http to this Mac. The tokens go to the Keychain, service `app.lifefs.desktop.server`,
-accounts `device` and `main-window`; `settings.json` holds the URL only. Choosing `local` removes
-them. No reply carries a token. The app reads the choice at launch only, so a save answers
-`restart_needed`. `LIFEFS_SERVER_URL` wins at every launch from a shell that sets it, and the
-reply then says `environment_overrides`.
+https, or http to this Mac. The URL holds no user name, password, path, query or fragment; the error
+names the part. The tokens go to `device.token` and `main-window.token` in
+`remote-servers/<server origin>/` of the app's data folder (files 0600, folders 0700). A save writes
+both files into a new folder and renames it into place, so a reader finds both new tokens or both
+old ones. Each server has its own folder, so a save for a new server never changes the tokens this
+launch sends to its own server; a save removes the folders of other servers except the launch's.
+`settings.json` holds the URL only. The app reads them back as it reads a token folder. Choosing
+`local` deletes the folders of every server except the launch's own; the next save removes that one.
+Saving the server this launch already uses still answers `restart_needed`, as its tokens may have
+changed. No reply carries a token. The app reads the choice at launch only, so a save answers
+`restart_needed`. `LIFEFS_SERVER_URL` wins at every launch from a shell that sets it, and the reply
+then says `environment_overrides`.
 
 <ArchitectureView viewId="desktop-setup" />
 
@@ -470,7 +477,8 @@ both token files first:
    Reconnect to server.
 
 A settings file that does not parse is kept as `settings.json.unreadable` next to it, and the app
-starts on defaults.
+starts on defaults. A Mac that had chosen a remote server then runs its own server until the choice
+is saved again; only the desktop log says so.
 
 ## Uninstall
 
@@ -479,8 +487,10 @@ starts on defaults.
 3. Delete `~/Library/Application Support/<browser>/NativeMessagingHosts/app.lifefs.host.json`.
 4. For a server named in `LIFEFS_SERVER_URL`, revoke both tokens with `lifefs tokens revoke`, then
    delete `~/.config/lifefs/device.token` and `~/.config/lifefs/main-window.token`. For a remote
-   server chosen in Settings, revoke both tokens, then choose the app's own server, which removes
-   them from the Keychain.
+   server chosen in Settings, revoke both tokens, then delete the folder
+   `~/Library/Application Support/app.lifefs.desktop/remote-servers` (a debug build uses
+   `app.lifefs.dev.desktop`). Choosing the app's own server removes its files too, except those
+   of the server the running launch uses.
 5. Check that no Postgres of the app still runs: `pgrep -fl 'Application Support/app.lifefs'`.
    A server the app had to kill at quit leaves its Postgres running. Stop it with
    `kill <pid>`, or restart the Mac.
@@ -499,7 +509,6 @@ by hand to remove every note.
   it grants the device scope too.
 - A remote server needs a CLI step for each token. No pairing in the app issues them.
 - A new server choice takes effect at the next launch. Settings has no restart button.
-- A debug build is signed ad hoc, so macOS asks again for Keychain access after each rebuild.
 - A page reload or a crashed main window does not stop its Ask turn; only a close does. The close
   stops running turns in the 200 newest chats only, as `GET /chats` lists no more.
 - An update restart cannot be held, so it does not ask about an unsaved draft.
@@ -521,8 +530,8 @@ by hand to remove every note.
   second call.
 - A huddle line the outbox refused after the huddle ended is lost if the app quits before the
   outbox takes it.
-- The device and main window tokens sit in files until the hardening phase moves them to the
-  Keychain.
+- The device and main window tokens sit in owner-only files, readable by any process of the
+  same user.
 - When a short window scrolls a meeting page as a whole, the page's scrollbar and the open tab's
   scrollbar share the right edge. With "Always show scrollbars" on in macOS, the two sit side by
   side.

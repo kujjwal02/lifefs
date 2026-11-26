@@ -62,7 +62,6 @@ rustix = { workspace = true, features = ["fs"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 lifefs-accessibility = { path = "../../../crates/accessibility" }
 lifefs-desktop-macos = { path = "../../../crates/desktop-macos" }
-security-framework = { workspace = true }
 
 [build-dependencies]
 lifefs-core = { path = "../../../crates/core" }

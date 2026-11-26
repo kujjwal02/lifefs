@@ -1,5 +1,5 @@
 //! Which server this Mac's app talks to: its own, which it starts and stops, or a remote one the
-//! user named. The tokens of a remote server live in the macOS Keychain, never in this file.
+//! user named. The tokens of a remote server live in files of the app, never in this file.
 //! `LIFEFS_SERVER_URL` overrides the choice for a launch from a shell.
 
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,30 @@ pub enum RemoteUrlProblem {
     PlainHttpToNetwork,
     #[error("has scheme {0:?}; valid options: https, or http to 127.0.0.1, ::1 or localhost")]
     Scheme(String),
+    #[error("must not hold {0}; valid form: scheme://host[:port]")]
+    ExtraPart(ExtraUrlPart),
+}
+
+/// A part of a URL that a server address does not carry. A password in the URL would reach
+/// `settings.json` and the job host's arguments; a path would send the two clients to different
+/// routes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtraUrlPart {
+    Userinfo,
+    Path,
+    Query,
+    Fragment,
+}
+
+impl std::fmt::Display for ExtraUrlPart {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Userinfo => "a user name or password",
+            Self::Path => "a path",
+            Self::Query => "a query",
+            Self::Fragment => "a fragment",
+        })
+    }
 }
 
 impl RemoteServerUrl {
@@ -41,6 +65,20 @@ impl RemoteServerUrl {
     pub fn parse(text: &str) -> Result<Self, RemoteUrlProblem> {
         let url =
             Url::parse(text.trim()).map_err(|error| RemoteUrlProblem::NotUrl(error.to_string()))?;
+        let extra_part = if !url.username().is_empty() || url.password().is_some() {
+            Some(ExtraUrlPart::Userinfo)
+        } else if url.path() != "/" {
+            Some(ExtraUrlPart::Path)
+        } else if url.query().is_some() {
+            Some(ExtraUrlPart::Query)
+        } else if url.fragment().is_some() {
+            Some(ExtraUrlPart::Fragment)
+        } else {
+            None
+        };
+        if let Some(part) = extra_part {
+            return Err(RemoteUrlProblem::ExtraPart(part));
+        }
         let is_loopback = match url.host() {
             Some(url::Host::Domain(domain)) => domain == "localhost",
             Some(url::Host::Ipv4(address)) => address.is_loopback(),
