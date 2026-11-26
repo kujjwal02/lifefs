@@ -102,8 +102,10 @@ pub struct OwnerSettingsView {
     pub llm: LlmView,
     /// The name that replaces the owner's speaker label in notes.
     pub my_name: Option<String>,
-    /// The IANA zone for note names and shown times. Absent: Asia/Kolkata.
+    /// The IANA zone the owner set for note names and dates. Absent: the server's default.
     pub time_zone: Option<String>,
+    /// The IANA zone notes use now: `time_zone`, else the server's default.
+    pub time_zone_in_effect: String,
     /// Copies finished call media to the Drive of the account that keeps recordings.
     pub media_archive_enabled: bool,
     /// Lets the Mac delete a call's local media after its retention, once Drive holds a copy.
@@ -159,6 +161,7 @@ fn owner_view(settings: &Settings, keeper: &RecordingsKeeper) -> OwnerSettingsVi
         },
         my_name: settings.my_name.clone(),
         time_zone: settings.time_zone.clone(),
+        time_zone_in_effect: settings.time_zone_in_effect().to_owned(),
         media_archive_enabled: settings.media.archive_enabled,
         media_purge_enabled: settings.media.purge_enabled,
         archive_account: archive_account_state(keeper),
@@ -262,7 +265,7 @@ pub async fn change_owner_setting(
     {
         return Err(ApiError::new(
             ErrorCode::Conflict,
-            "No Google account keeps recordings. Choose one in Settings, Accounts, then turn this on.",
+            "No Google account keeps recordings. Choose one in Settings, Storage, then turn this on.",
         ));
     }
     app.settings

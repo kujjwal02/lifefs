@@ -125,6 +125,23 @@ export const commands = {
 	 */
 	openDriveCopy: (driveUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_drive_copy", { driveUrl }, options),
 	/**
+	 *  Opens `consent_url`, which `POST /google/sign-ins` returned, in the default browser.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A message for the owner when the link is not Google's consent page or the browser does not
+	 *  open.
+	 */
+	openGoogleConsent: (consentUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_google_consent", { consentUrl }, options),
+	/**
+	 *  Opens the Google Cloud credentials page in the default browser.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A message for the owner when the browser does not open.
+	 */
+	openGoogleCloudCredentials: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_google_cloud_credentials", undefined, options),
+	/**
 	 *  The route of the next call in `language`. The models folder is read on a blocking thread,
 	 *  off the main thread.
 	 * 
@@ -214,6 +231,13 @@ export type Appearance = "system" | "light" | "dark";
 export type AppearanceChanged = {
 	appearance: Appearance,
 };
+
+/**  One Google account's Calendar use, as `GET /google/accounts` reports its health. */
+export type CalendarUse = { state: "off" } | 
+/**  On, but the account's grant cannot read the calendar: it signs in again. */
+{ state: "needs_sign_in" } | 
+/**  On, with the scope held; no pull has used it yet. */
+{ state: "not_checked" } | { state: "connected"; connection: SourceConnection };
 
 /**  The name of one call folder under the call media folder. */
 export type CallFolderName = string;
@@ -419,8 +443,13 @@ export type ExtensionVersion = { kind: "named"; version: string } |
 /**  An extension too old to send its version. */
 { kind: "unnamed" };
 
-/**  What the server knows of Google. The server lists a source only once it holds a grant. */
-export type GoogleFact = { state: "not_connected" } | { state: "connected"; calendar: SourceConnection };
+/**
+ *  What the server knows of Google: the Calendar use of each signed-in account, in match order.
+ *  An empty list means no account is signed in.
+ */
+export type GoogleFact = {
+	calendars: CalendarUse[],
+};
 
 /**
  *  One model set's row. The page titles it by its `ModelSet` in plain words, so no model name
@@ -516,7 +545,7 @@ export type SettingsPane = "setup" | "accounts" | "recording" | "notes" | "stora
 /**  A Settings row that something outside its pane links to. Each row lives in one pane. */
 export type SettingsRow = 
 /**  Call audio, with the microphone, system audio and screen recording rows under it. */
-"call-audio" | "meet" | "slack-huddle" | "speech-model" | "chrome-extension" | "google" | "notes-ai" | "server";
+"call-audio" | "meet" | "slack-huddle" | "speech-model" | "chrome-extension" | "google" | "notes-ai";
 
 export type SetupFacts = {
 	microphone: PermissionAnswer,

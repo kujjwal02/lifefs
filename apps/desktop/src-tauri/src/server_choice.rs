@@ -4,8 +4,10 @@
 //! drainer all start from the launch's server, so a change asks for a restart.
 //! `LIFEFS_SERVER_URL` wins over the choice at every launch from a shell that sets it.
 
-// Tauri hands commands their `State` by value.
-#![allow(clippy::needless_pass_by_value)]
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands their `State` by value"
+)]
 
 use std::fmt;
 use std::path::PathBuf;

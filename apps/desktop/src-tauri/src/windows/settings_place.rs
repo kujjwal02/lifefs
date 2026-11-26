@@ -58,7 +58,6 @@ pub enum SettingsRow {
     ChromeExtension,
     Google,
     NotesAi,
-    Server,
 }
 
 impl SettingsRow {
@@ -72,7 +71,6 @@ impl SettingsRow {
             | Self::ChromeExtension => SettingsPane::Recording,
             Self::Google => SettingsPane::Accounts,
             Self::NotesAi => SettingsPane::Notes,
-            Self::Server => SettingsPane::Advanced,
         }
     }
 
@@ -87,7 +85,6 @@ impl SettingsRow {
             Self::ChromeExtension => "chrome-extension",
             Self::Google => "google",
             Self::NotesAi => "notes-ai",
-            Self::Server => "server",
         }
     }
 }

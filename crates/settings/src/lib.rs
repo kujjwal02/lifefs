@@ -34,8 +34,8 @@ pub use call_language::CallLanguage;
 pub use command::{FieldChange, SettingsCommand};
 pub use desktop::{Appearance, DesktopSettings};
 pub use document::{
-    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
-    TranscriptionProvider, TranscriptionSettings,
+    DEFAULT_TIME_ZONE, DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings,
+    SlackSettings, TranscriptionProvider, TranscriptionSettings,
 };
 pub use import_merge::{FieldImport, SettingsField, SettingsImport};
 pub use key_file::SecretKey;

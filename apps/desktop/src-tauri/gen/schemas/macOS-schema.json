@@ -537,6 +537,18 @@
           "markdownDescription": "Enables the open_drive_copy command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_google_cloud_credentials command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-google-cloud-credentials",
+          "markdownDescription": "Enables the open_google_cloud_credentials command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_google_consent command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-google-consent",
+          "markdownDescription": "Enables the open_google_consent command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-settings",
@@ -745,6 +757,18 @@
           "type": "string",
           "const": "deny-open-drive-copy",
           "markdownDescription": "Denies the open_drive_copy command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_google_cloud_credentials command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-google-cloud-credentials",
+          "markdownDescription": "Denies the open_google_cloud_credentials command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_google_consent command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-google-consent",
+          "markdownDescription": "Denies the open_google_consent command without any pre-configured scope."
         },
         {
           "description": "Denies the open_settings command without any pre-configured scope.",
