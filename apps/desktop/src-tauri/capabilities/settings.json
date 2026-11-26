@@ -35,6 +35,7 @@
     "allow-setup-server-facts",
     "allow-reveal-logs-folder",
     "allow-open-settings-row",
+    "allow-open-main-view",
     "allow-open-google-consent",
     "allow-open-google-cloud-credentials"
   ]

@@ -170,7 +170,8 @@ An open step shows its status, one sentence on why, and one button. The button c
 `open_settings_row`, which switches to the pane that holds the row; the row scrolls into view and
 flashes once. Setup never copies a fix. The heading says how many of the four required steps are
 done, and that lifefs records calls once the first two are. A call job that waits on the owner
-shows under the required steps with the Try again its meeting page offers.
+shows under the required steps with the Try again its meeting page offers, and an Open meeting
+button that calls `open_main_view` to show that call's page in the main window.
 
 `setup_server_facts` reads the server's side with the device token: `GET /settings` for the
 chosen AI, `GET /agents/health` for its runner, and `GET /google/accounts` for each account's

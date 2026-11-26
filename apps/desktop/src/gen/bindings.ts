@@ -38,6 +38,11 @@ export const commands = {
 	/**  Opens Settings at a row, on the pane that holds it. Setup's steps link to their fixes here. */
 	openSettingsRow: (row: SettingsRow, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings_row", { row }, options),
 	/**
+	 *  Opens the main window on a view, or brings it forward. Setup's call rows open their meeting
+	 *  page here.
+	 */
+	openMainView: (target: MainTarget, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_main_view", { target }, options),
+	/**
 	 *  The view the main window was asked to show while it had no listener. The page calls this when
 	 *  it mounts and on each `ShowMainView`.
 	 */

@@ -25,6 +25,7 @@ const COMMANDS: &[&str] = &[
     "set_open_at_login",
     "open_settings",
     "open_settings_row",
+    "open_main_view",
     "take_pending_main_view",
     "choose_notes_folder",
     "write_debug_bundle",
