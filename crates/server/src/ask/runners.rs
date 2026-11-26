@@ -28,18 +28,20 @@ impl AskRunners {
     /// The runner the settings name.
     ///
     /// # Errors
-    /// [`AskFailure::NoRunner`] when no provider is set, or one with no runner yet, or
-    /// `llm.model` is not a Claude model.
+    /// [`AskFailure::NoProvider`] when no provider is set, [`AskFailure::ProviderHasNoRunner`]
+    /// for one with no runner, or [`AskFailure::UnknownModel`] when `llm.model` is not a Claude
+    /// model.
     pub fn for_settings(&self, settings: &Settings) -> Result<Arc<ClaudeCode>, AskFailure> {
         match settings.llm.provider {
             Some(LlmProvider::ClaudeCode) => {}
-            None | Some(LlmProvider::Anthropic | LlmProvider::OpenaiCompatible) => {
-                return Err(AskFailure::NoRunner);
+            None => return Err(AskFailure::NoProvider),
+            Some(provider @ (LlmProvider::Anthropic | LlmProvider::OpenaiCompatible)) => {
+                return Err(AskFailure::ProviderHasNoRunner(provider));
             }
         }
         let model = match settings.llm.model.as_deref() {
             None => ClaudeModel::default(),
-            Some(name) => name.parse().map_err(|_unknown| AskFailure::NoRunner)?,
+            Some(name) => name.parse().map_err(|_unknown| AskFailure::UnknownModel)?,
         };
         let profile = ClaudeProfile::from_config_dir(settings.llm.claude_config_dir.as_deref());
         let mut by_choice = self

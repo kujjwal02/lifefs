@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE google_accounts SET match_position = listed.position::integer\n             FROM unnest($1::text[]) WITH ORDINALITY AS listed (email, position)\n             WHERE lower(google_accounts.email) = lower(listed.email)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ac9e9056dfd93b52e7345734fe8b5f1de8c67ef89e131bf5bd122d1d8c968f34"
+}

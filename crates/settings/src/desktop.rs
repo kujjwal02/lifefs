@@ -1,5 +1,6 @@
 //! Settings that belong to one Mac, not to the server: the theme, the notifications, the
-//! language of the calls this Mac records and how long their media stays on this Mac. The
+//! language of the calls this Mac records, how long their media stays on this Mac and which
+//! server the app talks to. The
 //! desktop app writes them to a file in its data folder. The native messaging host reads the
 //! same file to tell the extension popup the theme, so it works while the server is down. The
 //! job host reads it for the call language.
@@ -11,7 +12,7 @@ use serde::de::IgnoredAny;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CallLanguage, MediaRetention, SettingsError};
+use crate::{CallLanguage, MediaRetention, ServerChoice, SettingsError};
 
 const FILE_NAME: &str = "settings.json";
 
@@ -50,6 +51,8 @@ pub struct DesktopSettings {
     /// How long a call's media stays on this Mac (decision 84). The server marks records due
     /// for purge with the number the desktop's purge pass sends in each `POST /media/purge-due`.
     pub media_retention_days: MediaRetention,
+    /// Read at launch; a change takes effect at the next one.
+    pub server: ServerChoice,
     // A file a Mac saved while the purge erased old call logs names the old app's data folder.
     // lifefs no longer touches that folder (decision 103); the key is read and dropped, so the
     // next save leaves it out.
@@ -75,6 +78,7 @@ impl Default for DesktopSettings {
             remind_calendar_events: false,
             call_language: CallLanguage::English,
             media_retention_days: MediaRetention::DEFAULT,
+            server: ServerChoice::Local,
             _meeting_capture_folder: None,
         }
     }

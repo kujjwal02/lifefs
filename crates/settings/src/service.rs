@@ -2,19 +2,17 @@
 //! with the loaded key, and runs the effects of a command that belong to settings.
 
 use crate::SettingsError;
-use crate::command::{SettingsCommand, SettingsEffect};
+use crate::api_key::{ApiKey, SecretState};
+use crate::command::SettingsCommand;
 use crate::document::Settings;
 use crate::import_merge::{self, SettingsImport};
 use crate::key_file::SecretKey;
 use crate::repository::{SettingsRepository, SettingsRevision, SettingsWrite};
-use crate::secret::{SecretKind, SecretSlot, SecretValue};
+use crate::secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
 
-/// Work a command leaves for the caller, because it belongs to another module.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FollowUp {
-    /// Queue an extraction job for each meeting whose note has none.
-    QueueMissingExtractions,
-}
+/// How many times `execute` runs a rerunnable command again after losing a race. Two lost
+/// races in a row mean a burst of writers, which the caller should see.
+const RERUNS_AFTER_STALE_WRITE: u8 = 2;
 
 /// Whether a write changed what was stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,31 +43,46 @@ impl<R: SettingsRepository> SettingsService<R> {
     }
 
     /// Applies `command`, writes the result and deletes the secrets it drops in one
-    /// revision-checked write, and returns the work left for the caller.
+    /// revision-checked write, and returns the settings as written. Every command computes its
+    /// result from the current settings, so after a lost race it runs again on the newer ones,
+    /// up to two more times.
     ///
     /// # Errors
     ///
     /// `SettingsError::Invalid` naming the field, `SettingsError::StaleWrite` when another writer
     /// won (nothing changed then, secrets included), or `SettingsError::Repository`.
-    pub async fn execute(&self, command: SettingsCommand) -> Result<Vec<FollowUp>, SettingsError> {
-        let (revision, current) = self.current().await?;
-        let (next, effects) = current.apply(command)?;
-        let mut dropped_secrets = Vec::new();
-        let mut follow_ups = Vec::new();
-        for effect in effects {
-            match effect {
-                SettingsEffect::DeleteSecrets(kind) => dropped_secrets.push(kind),
-                SettingsEffect::QueueMissingExtractions => {
-                    follow_ups.push(FollowUp::QueueMissingExtractions);
-                }
+    pub async fn execute(&self, command: SettingsCommand) -> Result<Settings, SettingsError> {
+        let mut reruns_left = RERUNS_AFTER_STALE_WRITE;
+        loop {
+            match self.execute_once(command.clone()).await {
+                Err(SettingsError::StaleWrite) if reruns_left > 0 => reruns_left -= 1,
+                outcome => return outcome,
             }
         }
+    }
+
+    async fn execute_once(&self, command: SettingsCommand) -> Result<Settings, SettingsError> {
+        let (revision, current) = self.current().await?;
+        let (next, dropped_secrets) = current.apply(command)?;
         // One revision-checked unit: a key must not outlive a moved endpoint, where it would go
         // to the new host, and a write that lost a race must not drop a key it never replaced.
         if next != current || !dropped_secrets.is_empty() {
             self.write(revision, &next, &dropped_secrets).await?;
         }
-        Ok(follow_ups)
+        Ok(next)
+    }
+
+    /// Deletes the stored key. Clearing a key that is not stored changes nothing, and the
+    /// settings revision stays: no setting moves, so no writer can lose an update.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Repository`.
+    pub async fn clear_api_key(&self, key: ApiKey) -> Result<(), SettingsError> {
+        self.repository
+            .delete_secrets(key.kind())
+            .await
+            .map_err(SettingsError::repository)
     }
 
     /// Seals `value` and stores it in `slot`. Storing the value already there is a no-op.
@@ -94,6 +107,63 @@ impl<R: SettingsRepository> SettingsService<R> {
             .await
             .map_err(SettingsError::repository)?;
         Ok(WriteOutcome::Written)
+    }
+
+    /// Checks a typed or pasted API key with [`ApiKey::entry`] and stores it. The desktop's
+    /// Settings route and `lifefs secrets set` both store keys here.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Invalid` naming the key when the text is not a key, `SettingsError::Seal`
+    /// or `SettingsError::Repository`.
+    pub async fn set_api_key(
+        &self,
+        key: ApiKey,
+        text: &str,
+    ) -> Result<WriteOutcome, SettingsError> {
+        let value = key.entry(text)?;
+        self.put_secret(&key.slot(), &value).await
+    }
+
+    /// Whether `key` is stored and opens with this key file. The value never leaves.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Repository`.
+    pub async fn api_key_state(&self, key: ApiKey) -> Result<SecretState, SettingsError> {
+        match self.secret(&key.slot()).await {
+            Ok(Some(_)) => Ok(SecretState::Set),
+            Ok(None) => Ok(SecretState::NotSet),
+            Err(SettingsError::Open { .. }) => Ok(SecretState::Unreadable),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// `value` sealed for `slot`, for a caller that stores it with other rows in one
+    /// transaction. The seal binds the slot's kind and subject, so the row must go to that slot.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Seal`.
+    pub fn seal(
+        &self,
+        slot: &SecretSlot,
+        value: &SecretValue,
+    ) -> Result<SealedSecret, SettingsError> {
+        self.key.seal(slot, value)
+    }
+
+    /// `sealed`, read with other rows by the caller, opened for `slot`.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Open` when it was not sealed for `slot` with this key.
+    pub fn open(
+        &self,
+        slot: &SecretSlot,
+        sealed: &SealedSecret,
+    ) -> Result<SecretValue, SettingsError> {
+        self.key.open(slot, sealed)
     }
 
     /// The import ledger's keyed digest of a secret. See [`SecretKey::import_ledger_digest`].

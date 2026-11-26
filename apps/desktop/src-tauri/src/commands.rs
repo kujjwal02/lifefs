@@ -13,7 +13,7 @@ use tauri_plugin_dialog::DialogExt as _;
 
 use crate::server::TokenFile;
 use crate::state::{DesktopState, apply_appearance};
-use crate::windows::{self, MainTarget, SettingsPane};
+use crate::windows::{self, MainTarget, SettingsPane, SettingsRow};
 
 /// A failed command, with a message for the user.
 #[derive(Debug, Serialize, specta::Type)]
@@ -226,6 +226,13 @@ pub fn set_open_at_login(app: AppHandle, is_on: bool) -> Result<bool, CommandErr
 #[specta::specta]
 pub fn open_settings(app: AppHandle, pane: SettingsPane) {
     windows::open_settings(&app, pane);
+}
+
+/// Opens Settings at a row, on the pane that holds it. Setup's steps link to their fixes here.
+#[tauri::command]
+#[specta::specta]
+pub fn open_settings_row(app: AppHandle, row: SettingsRow) {
+    windows::open_settings(&app, row);
 }
 
 /// The view the main window was asked to show while it had no listener. The page calls this when

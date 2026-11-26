@@ -102,6 +102,17 @@ impl SettingsRepository for &MemoryRepository {
         ready(Ok(self.sealed_rows().get(&key).cloned()))
     }
 
+    fn delete_secrets(
+        &self,
+        kind: SecretKind,
+    ) -> impl Future<Output = Result<(), Infallible>> + Send {
+        self.secrets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(stored_kind, _), _| *stored_kind != kind);
+        ready(Ok(()))
+    }
+
     fn put_sealed_secret(
         &self,
         slot: &SecretSlot,
@@ -201,49 +212,23 @@ async fn commands(key: SecretKey) -> anyhow::Result<()> {
     let anthropic = SettingsCommand::ChangeLlmEndpoint {
         provider: Some(LlmProvider::Anthropic),
         base_url: None,
+        model: None,
     };
-    say(&format!(
-        "queue with no provider: {:?}",
-        service
-            .execute(SettingsCommand::QueueMissingExtractions)
-            .await
-            .map_err(|error| error.to_string())
-    ))?;
     service.execute(anthropic).await?;
     let key_value = SecretValue::new("sample-anthropic-key".to_owned());
     service
         .put_secret(&SecretSlot::LlmApiKey, &key_value)
         .await?;
-    let mut edited = service.settings().await?;
-    edited.llm.provider = Some(LlmProvider::ClaudeCode);
-    say(&format!(
-        "save that changes llm.provider: {:?}",
-        service
-            .execute(SettingsCommand::Save(Box::new(edited)))
-            .await
-            .map_err(|error| error.to_string())
-    ))?;
-    say(&format!(
-        "api key kept after the refused save: {}",
-        service.secret(&SecretSlot::LlmApiKey).await?.is_some()
-    ))?;
     let change = SettingsCommand::ChangeLlmEndpoint {
         provider: Some(LlmProvider::ClaudeCode),
         base_url: None,
+        model: None,
     };
-    say(&format!(
-        "change-llm-endpoint to claude-code: follow-ups {:?}",
-        service.execute(change).await?
-    ))?;
+    service.execute(change).await?;
+    say("change-llm-endpoint to claude-code: written")?;
     say(&format!(
         "api key kept after the endpoint change: {}",
         service.secret(&SecretSlot::LlmApiKey).await?.is_some()
-    ))?;
-    say(&format!(
-        "queue with a provider: follow-ups {:?}",
-        service
-            .execute(SettingsCommand::QueueMissingExtractions)
-            .await?
     ))
 }
 
@@ -257,12 +242,12 @@ fn describe_mc(mc: &McSettings) -> anyhow::Result<()> {
             .transcription
             .provider
             .map(TranscriptionProvider::as_str),
-        settings.google.accounts.len(),
+        mc.google_accounts.calendar.len(),
         settings.google.client_id.is_some()
     ))?;
     say(&format!(
         "drive account set {}, root_folder {:?}, slack.min_huddle_seconds {}",
-        settings.drive.account.is_some(),
+        mc.google_accounts.drive.is_some(),
         settings.drive.root_folder,
         settings.slack.min_huddle_seconds
     ))?;

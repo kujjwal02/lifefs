@@ -82,7 +82,7 @@ async fn read_and_ask(app: AppHandle, permission: Arc<Mutex<VideoPermission>>, l
 
 /// Reads Screen Recording, and asks for it when the user never answered. Only a first ask is
 /// made: a repeat ask would open System Settings, which is the user's choice in the
-/// Permissions pane.
+/// Settings Recording pane.
 async fn first_use_answer(permissions: &Permissions) -> VideoPermission {
     let read = match permissions.status(Permission::ScreenRecording).await {
         Ok(PermissionState::NotDetermined) => {

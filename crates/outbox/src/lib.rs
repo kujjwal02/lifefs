@@ -6,6 +6,7 @@
 mod click_requests;
 mod entry;
 mod error;
+mod extension_hellos;
 mod reader_states;
 mod retention;
 mod retry;
@@ -20,6 +21,7 @@ mod tail;
 pub use click_requests::{ClickPresses, ClickRequest};
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RowFault};
 pub use error::OutboxError;
+pub use extension_hellos::ExtensionHello;
 pub use retry::{RefusedRows, StuckSession};
 pub use source_pauses::{JUDGED_STARTS_SPAN, PauseChange, is_judgeable};
 pub use stop_requests::StopRequest;

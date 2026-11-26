@@ -11,10 +11,14 @@ use std::collections::BTreeSet;
 use lifefs_core::TokenScope;
 
 mod drive;
+mod google;
 mod notes;
+mod settings;
 
 pub use drive::DriveRoute;
+pub use google::GoogleRoute;
 pub use notes::NotesRoute;
+pub use settings::SettingsRoute;
 
 /// Every route the server serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,14 +38,16 @@ pub enum ApiRoute {
     StopCall,
     SourceConnections,
     PutReaderState,
-    GetNotesSettings,
-    PutNotesSettings,
-    AgentsHealth,
+    /// The settings routes: the notes folder, the summary runner's health, the owner's
+    /// settings and the API keys.
+    Settings(SettingsRoute),
     PauseSource,
     ResumeSource,
     SttDeepgram,
     /// The Google Drive routes: the archive token, its connection, and Drive playback.
     Drive(DriveRoute),
+    /// The Google OAuth client, the app's sign-in, and the accounts.
+    Google(GoogleRoute),
     DueReminders,
     ClaimReminder,
     ReminderOutcome,
@@ -133,9 +139,7 @@ impl ApiRoute {
             | Self::RecentCalls
             | Self::CallTransitions
             | Self::SourceConnections
-            | Self::GetNotesSettings
             | Self::DueReminders
-            | Self::AgentsHealth
             | Self::CallMedia
             | Self::ImportedRecording
             | Self::MediaPurgeKept
@@ -151,8 +155,10 @@ impl ApiRoute {
             | Self::ListBackups
             | Self::GetBackup => "GET",
             Self::Notes(route) => route.method(),
-            Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
+            Self::Settings(route) => route.method(),
+            Self::PutObservation | Self::PutReaderState => "PUT",
             Self::Drive(route) => route.method(),
+            Self::Google(route) => route.method(),
             Self::RetryJob
             | Self::StopCall
             | Self::PauseSource
@@ -201,8 +207,7 @@ impl ApiRoute {
             Self::StopCall => "/calls/{call_id}/stop",
             Self::SourceConnections => "/sources",
             Self::PutReaderState => "/sources/{source}/reader-state",
-            Self::GetNotesSettings | Self::PutNotesSettings => "/settings/notes",
-            Self::AgentsHealth => "/agents/health",
+            Self::Settings(route) => route.template(),
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
@@ -224,6 +229,7 @@ impl ApiRoute {
             Self::CallMedia => "/calls/{call_id}/media",
             Self::ImportedRecording => "/meetings/{meeting_id}/imported-recording",
             Self::Drive(route) => route.template(),
+            Self::Google(route) => route.template(),
             Self::MediaPurgeDue => "/media/purge-due",
             Self::MediaPurgeKept => "/media/purge-kept",
             Self::CreateBackup | Self::ListBackups => "/backups",
@@ -252,7 +258,6 @@ impl ApiRoute {
             | Self::RetryJob
             | Self::StopCall
             | Self::PutReaderState
-            | Self::PutNotesSettings
             | Self::PauseSource
             | Self::ResumeSource
             // Reminder text holds event titles, and a claim decides what the Mac shows.
@@ -290,15 +295,15 @@ impl ApiRoute {
             | Self::MarkSpeakerUnknown
             | Self::MergeSpeakers
             | Self::ForgetVoice => &[TokenScope::MainWindow],
-            Self::Search
             // `/mcp` opens for any agent token; each tool then checks its own scope in
             // `crate::mcp::tool::MeetingTool::permits`.
-            | Self::Mcp => &[TokenScope::AgentRead],
+            Self::Search | Self::Mcp => &[TokenScope::AgentRead],
             Self::ListMeetings
             | Self::GetMeeting
             | Self::MeetingTranscript
             | Self::GetMeetingNote => LIBRARY_READER,
             Self::Notes(route) => route.accepts(),
+            Self::Settings(route) => route.accepts(),
             // The main window finds a media link's meeting by its folder, and the app checks the
             // link with its device token before it opens the window. Today in the main window
             // lists the live calls.
@@ -307,15 +312,14 @@ impl ApiRoute {
             // shows them too. Never an agent.
             Self::MediaPurgeKept => DEVICE_OR_MAIN_WINDOW,
             Self::Drive(route) => route.accepts(),
+            Self::Google(route) => route.accepts(),
             Self::ListJobs
             | Self::JobTransitions
             | Self::Journey
             | Self::SourceHealth
             | Self::RecentCalls
             | Self::CallTransitions
-            | Self::SourceConnections
-            | Self::GetNotesSettings
-            | Self::AgentsHealth => DEVICE_OR_READER,
+            | Self::SourceConnections => DEVICE_OR_READER,
             // A note edit or a title changes what every later reader sees: control agents, the
             // main window and admin.
             Self::EditMeetingNote | Self::RenameMeeting => LIBRARY_EDITOR,

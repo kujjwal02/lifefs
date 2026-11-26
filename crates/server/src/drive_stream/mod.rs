@@ -4,6 +4,7 @@
 //! server's token. The refresh token and the access tokens never leave the server.
 
 mod locate;
+mod probe;
 mod readers;
 pub mod stream_route;
 pub mod ticket_routes;
@@ -11,15 +12,13 @@ mod tickets;
 
 use std::sync::Arc;
 
-use lifefs_core::MeetingId;
-use lifefs_settings::SettingsService;
-use lifefs_store::Store;
+use lifefs_core::{GoogleEmail, MeetingId};
+use lifefs_google_accounts::GoogleAccounts;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::access::{ApiRoute, DriveRoute};
 use crate::app::{AppState, guarded};
-use crate::media::MediaStore;
 
 pub use readers::DriveReadScope;
 
@@ -32,7 +31,7 @@ pub struct DriveStream {
     readers: DriveReaders,
 }
 
-/// The ticket, renewal, stream and stream-access routes, each behind its own guard.
+/// The ticket, renewal and stream routes, each behind its own guard.
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(guarded(
@@ -47,19 +46,29 @@ pub fn routes() -> OpenApiRouter<AppState> {
             ApiRoute::Drive(DriveRoute::StreamMedia),
             routes!(stream_route::stream_drive_media),
         ))
-        .merge(guarded(
-            ApiRoute::Drive(DriveRoute::StreamAccess),
-            routes!(ticket_routes::drive_stream_access),
-        ))
 }
 
 impl DriveStream {
     #[must_use]
-    pub fn new(secrets: Arc<SettingsService<Store>>, media: Arc<dyn MediaStore>) -> Self {
+    pub fn new(accounts: Arc<GoogleAccounts>) -> Self {
         Self {
             tickets: StreamTickets::default(),
-            readers: DriveReaders::new(secrets, media),
+            readers: DriveReaders::new(accounts),
         }
+    }
+
+    /// Ends the streams `account` reads and drops its Drive clients: the account was removed or
+    /// its Drive playback switched off.
+    pub fn forget_account(&self, account: &GoogleEmail) {
+        self.tickets.revoke_account(account);
+        self.readers.forget_account(account);
+    }
+
+    /// Ends every stream and drops every Drive client: the OAuth client changed, so every token
+    /// is gone.
+    pub fn forget_every_account(&self) {
+        self.tickets.revoke_all();
+        self.readers.forget_all();
     }
 
     /// Ends the stream of every file of a deleted meeting.

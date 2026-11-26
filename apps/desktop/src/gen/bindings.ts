@@ -35,6 +35,8 @@ export const commands = {
 	/**  Turns the login item (a `LaunchAgent`) on or off and returns the state macOS now reports. */
 	setOpenAtLogin: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_open_at_login", { isOn }, options),
 	openSettings: (pane: SettingsPane, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings", { pane }, options),
+	/**  Opens Settings at a row, on the pane that holds it. Setup's steps link to their fixes here. */
+	openSettingsRow: (row: SettingsRow, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings_row", { row }, options),
 	/**
 	 *  The view the main window was asked to show while it had no listener. The page calls this when
 	 *  it mounts and on each `ShowMainView`.
@@ -123,6 +125,23 @@ export const commands = {
 	 */
 	openDriveCopy: (driveUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_drive_copy", { driveUrl }, options),
 	/**
+	 *  Opens `consent_url`, which `POST /google/sign-ins` returned, in the default browser.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A message for the owner when the link is not Google's consent page or the browser does not
+	 *  open.
+	 */
+	openGoogleConsent: (consentUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_google_consent", { consentUrl }, options),
+	/**
+	 *  Opens the Google Cloud credentials page in the default browser.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A message for the owner when the browser does not open.
+	 */
+	openGoogleCloudCredentials: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_google_cloud_credentials", undefined, options),
+	/**
 	 *  The route of the next call in `language`. The models folder is read on a blocking thread,
 	 *  off the main thread.
 	 * 
@@ -138,6 +157,62 @@ export const commands = {
 	 *  while the prompt is open waits for the user's answer.
 	 */
 	setMainWindowDraft: (draft: DraftState, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_main_window_draft", { draft }, options),
+	/**
+	 *  Whether the Chrome extension reaches the app, and its version and browser.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the outbox did not open or its row does not read.
+	 */
+	extensionStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ExtensionStatus>("extension_status", undefined, options),
+	extensionInstallRoute: (options?: InvokeOptions) => __TAURI_INVOKE<ExtensionInstallRoute>("extension_install_route", undefined, options),
+	/**
+	 *  Shows the built extension folder in Finder.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the folder is not built or Finder did not open.
+	 */
+	revealExtensionFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_extension_folder", undefined, options),
+	/**
+	 *  The local facts of the Setup checklist. Never prompts.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the permission reader failed, the model catalogue in this build is
+	 *  invalid or the outbox did not open. The window shows the failure; it is never a done step.
+	 */
+	setupFacts: (options?: InvokeOptions) => __TAURI_INVOKE<SetupFacts>("setup_facts", undefined, options),
+	/**
+	 *  The server's facts of the Setup checklist. A failed read is a fact too: the checklist shows
+	 *  it on the steps that need the server.
+	 */
+	setupServerFacts: (options?: InvokeOptions) => __TAURI_INVOKE<SetupServerFacts>("setup_server_facts", undefined, options),
+	/**
+	 *  The stored server choice, the server this launch uses, and when the choice takes effect.
+	 *  Never returns a token.
+	 */
+	serverChoice: (options?: InvokeOptions) => __TAURI_INVOKE<ServerChoiceView>("server_choice", undefined, options),
+	/**
+	 *  Saves the server choice. A remote server's tokens go to files before the choice is
+	 *  saved; choosing the app's own server removes them. The app uses the choice from its next
+	 *  launch: the reply says `restart_needed`, or `environment_overrides` while
+	 *  `LIFEFS_SERVER_URL` is set.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` naming the field for a URL that is not https (or http to this Mac) or an
+	 *  empty or malformed token, and one for a token folder or settings file that refused the write.
+	 */
+	setServerChoice: (choice: ServerChoiceInput, options?: InvokeOptions) => __TAURI_INVOKE<ServerChoiceView>("set_server_choice", { choice }, options),
+	/**
+	 *  Opens the logs folder in Finder. Telemetry creates it at launch, before any window opens.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when Finder does not open the folder.
+	 */
+	revealLogsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_logs_folder", undefined, options),
 };
 
 /** Events */
@@ -145,7 +220,7 @@ export const events = {
 	appearanceChanged: makeEvent<AppearanceChanged, AppearanceChanged>("appearance-changed"),
 	showInspectorJob: makeEvent<ShowInspectorJob, ShowInspectorJob>("show-inspector-job"),
 	showMainView: makeEvent<ShowMainView, ShowMainView>("show-main-view"),
-	showSettingsPane: makeEvent<ShowSettingsPane, ShowSettingsPane>("show-settings-pane"),
+	showSettingsPane: makeEvent<ShowSettingsPane_Serialize, ShowSettingsPane_Deserialize>("show-settings-pane"),
 };
 
 /* Types */
@@ -156,6 +231,13 @@ export type Appearance = "system" | "light" | "dark";
 export type AppearanceChanged = {
 	appearance: Appearance,
 };
+
+/**  One Google account's Calendar use, as `GET /google/accounts` reports its health. */
+export type CalendarUse = { state: "off" } | 
+/**  On, but the account's grant cannot read the calendar: it signs in again. */
+{ state: "needs_sign_in" } | 
+/**  On, with the scope held; no pull has used it yet. */
+{ state: "not_checked" } | { state: "connected"; connection: SourceConnection };
 
 /**  The name of one call folder under the call media folder. */
 export type CallFolderName = string;
@@ -274,6 +356,31 @@ export type CallStart =
 /**  The folder is named another way. */
 { state: "unknown" };
 
+/**  When the stored choice takes effect. */
+export type ChoiceTakesEffect = 
+/**  This launch uses it. */
+"in_effect" | 
+/**
+ *  Saved since launch. The server keeper, the job host and the webviews' HTTP grant start
+ *  once per launch, so the app uses it after Quit and a new start.
+ */
+"restart_needed" | 
+/**  `LIFEFS_SERVER_URL` is set, so launches from that shell keep using it. */
+"environment_overrides";
+
+/**  The AI the owner chose to write notes. */
+export type ChosenAi = "none" | "claude_code" | "anthropic" | "openai_compatible";
+
+/**  The stored choice. The tokens never leave the app. */
+export type ChosenServer = { kind: "local" } | { kind: "remote"; url: string; tokens: TokenFiles };
+
+/**  The browser the extension runs in. */
+export type ChromeBrowser = "chrome" | "edge" | "brave" | 
+/**  Another Chromium browser, such as Arc or Vivaldi. */
+"chromium" | 
+/**  An extension older than this app names no browser. */
+"unnamed";
+
 /**  A failed command, with a message for the user. */
 export type CommandError = {
 	message: string,
@@ -300,6 +407,51 @@ export type DeviceSource = "meet" | "slack-huddle";
 export type DraftState = "clear" | "unsaved";
 
 /**
+ *  Where the user gets the extension. Only an unpacked load exists until the extension is in
+ *  the Chrome Web Store.
+ */
+export type ExtensionInstallRoute = 
+/**
+ *  The built extension, for "Load unpacked" in `chrome://extensions`.
+ *  `reveal_extension_folder` shows it in Finder.
+ */
+{ route: "unpacked"; folder: string } | 
+/**  The source is here but not built: `bun run build` in `source_folder` writes it. */
+{ route: "not_built"; source_folder: string } | 
+/**  This Mac has no copy of the source the app was built from. */
+{ route: "no_source" };
+
+/**  Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows IST. */
+export type ExtensionStatus = 
+/**
+ *  The host never stored a hello on this Mac: the extension is not installed, or Chrome
+ *  cannot start the host.
+ */
+{ state: "never_seen" } | 
+/**  A hello or an open port within the last 35 minutes. */
+{ state: "connected"; version: ExtensionVersion; browser: ChromeBrowser; last_seen_at: string } | 
+/**  Nothing from the extension for 35 minutes. */
+{ state: "stale"; last_seen_at: string } | 
+/**
+ *  The last hello spoke another native protocol, so the host refused it. Updating the
+ *  extension or the app fixes it.
+ */
+{ state: "version_mismatch"; extension_version: ExtensionVersion; app_version: string };
+
+/**  The extension's version, from its manifest. */
+export type ExtensionVersion = { kind: "named"; version: string } | 
+/**  An extension too old to send its version. */
+{ kind: "unnamed" };
+
+/**
+ *  What the server knows of Google: the Calendar use of each signed-in account, in match order.
+ *  An empty list means no account is signed in.
+ */
+export type GoogleFact = {
+	calendars: CalendarUse[],
+};
+
+/**
  *  One model set's row. The page titles it by its `ModelSet` in plain words, so no model name
  *  reaches the user.
  */
@@ -319,6 +471,14 @@ export type ModelSet = "speech" | "speakers";
 
 export type ModelSetInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
 
+export type NotesAiFact = {
+	chosen: ChosenAi,
+	runner: RunnerHealth,
+};
+
+/**  A token the user pasted. `Debug` prints `<set>`. */
+export type PastedToken = string;
+
 export type PermissionAnswer = "granted" | "denied" | "not_determined" | "unknown";
 
 export type PermissionKind = "microphone" | "system_audio" | "screen_recording" | "accessibility" | "input_monitoring" | "calendar" | "notifications";
@@ -337,6 +497,21 @@ export type PlayedMedia =
 /**  The call as a whole: the player picks its file. */
 { file: "folder" };
 
+/**  The note runner's last check, as `GET /agents/health` reports it. */
+export type RunnerHealth = "ready" | "signed_out" | "missing" | "failing" | "checking";
+
+/**
+ *  What the user saves. A remote server takes both of the app's tokens: the device token opens
+ *  the menu, Settings and background routes, the main window token the main window's.
+ */
+export type ServerChoiceInput = { kind: "local" } | { kind: "remote"; url: string; device_token: PastedToken; main_window_token: PastedToken };
+
+export type ServerChoiceView = {
+	choice: ChosenServer,
+	in_use: ServerInUse,
+	takes_effect: ChoiceTakesEffect,
+};
+
 /**  How the webview reaches the server. `Debug` prints the token as `<set>`. */
 export type ServerConnection = { status: "ready"; base_url: string; token: string } | 
 /**
@@ -350,7 +525,39 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
  */
 { status: "token_file_exposed"; base_url: string; path: string };
 
-export type SettingsPane = "general" | "sources" | "permissions" | "local-models";
+/**
+ *  The server the app talks to, for the Settings Advanced pane. Paths are whole, so a copied
+ *  command works from any folder.
+ */
+export type ServerInUse = 
+/**  The app's own server, started with the app. */
+{ kind: "own"; base_url: string; folder: string; secrets_key_path: string } | 
+/**
+ *  The remote server chosen in Settings. Its secrets key lives with that server, so the app
+ *  does not know its path.
+ */
+{ kind: "remote"; base_url: string } | 
+/**  The server in `LIFEFS_SERVER_URL`, set in the shell that started the app. */
+{ kind: "environment"; base_url: string; variable: string };
+
+export type SettingsPane = "setup" | "accounts" | "recording" | "notes" | "storage" | "general" | "advanced";
+
+/**  A Settings row that something outside its pane links to. Each row lives in one pane. */
+export type SettingsRow = 
+/**  Call audio, with the microphone, system audio and screen recording rows under it. */
+"call-audio" | "meet" | "slack-huddle" | "speech-model" | "chrome-extension" | "google" | "notes-ai";
+
+export type SetupFacts = {
+	microphone: PermissionAnswer,
+	/**  `unknown` when macOS's record cannot be read and no capture has met a refusal yet. */
+	system_audio: PermissionAnswer,
+	accessibility: PermissionAnswer,
+	speech_model: ModelSetInstall,
+	extension: ExtensionStatus,
+};
+
+/**  Why the server's facts could not be read, as a sentence the checklist shows. */
+export type SetupServerFacts = { state: "read"; notes_ai: NotesAiFact; google: GoogleFact } | { state: "unread"; message: string };
 
 /**  Asks an open inspector to select a job. */
 export type ShowInspectorJob = {
@@ -363,13 +570,29 @@ export type ShowMainView = {
 	target: MainTarget,
 };
 
-/**  Asks an open Settings window to show a pane. */
-export type ShowSettingsPane = {
+/**  Asks an open Settings window to show a pane, scrolled to `row` when it names one. */
+export type ShowSettingsPane = ShowSettingsPane_Serialize | ShowSettingsPane_Deserialize;
+
+/**  Asks an open Settings window to show a pane, scrolled to `row` when it names one. */
+export type ShowSettingsPane_Deserialize = {
 	pane: SettingsPane,
+	row?: SettingsRow | null,
 };
+
+/**  Asks an open Settings window to show a pane, scrolled to `row` when it names one. */
+export type ShowSettingsPane_Serialize = {
+	pane: SettingsPane,
+	row: SettingsRow | null,
+};
+
+/**  A source's connection, as `GET /sources/health` names it. */
+export type SourceConnection = "healthy" | "degraded" | "needs_auth" | "paused";
 
 /**  One audio side of a call, as the main window names it. */
 export type StemSide = "local" | "remote";
+
+/**  Whether the stored token files of a remote choice are there and usable. */
+export type TokenFiles = "stored" | "missing";
 
 /**  What failed in the page. */
 export type WebviewFailure = 

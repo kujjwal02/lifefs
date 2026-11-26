@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_account_grants (email, token_kind, scopes, scopes_source)\n             SELECT email, $2, ARRAY[$3::text], $4 FROM google_accounts WHERE email = $1\n             ON CONFLICT (email, token_kind) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "235a80284c451e0b260e54b89138aadf3b008b6bade021f1e254eec7cd1027a8"
+}

@@ -1,5 +1,6 @@
-//! What happens to a call's media files after the call: the Drive archive and the purge of local
-//! files (decision D2). The retention period is a desktop setting (decision 84): the desktop
+//! What happens to a call's media files after the call: the purge of local files (decision D2).
+//! Whether the media is copied to Drive, and to which account, is the store's Drive copy
+//! (decision 109), not a setting. The retention period is a desktop setting (decision 84): the desktop
 //! sends it with each purge-due poll, and the server marks records due with it.
 
 use schemars::JsonSchema;
@@ -9,13 +10,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct MediaSettings {
-    /// On: once the desktop's retention period has passed after a call, the server marks its
-    /// media due for purge when Drive holds a verified copy, and the desktop then deletes the
-    /// local files. Off: nothing is marked.
+    /// On while the Drive copy is on: once the desktop's retention period has passed after a
+    /// call, the server marks its media due for purge when Drive holds a verified copy, and the
+    /// desktop then deletes the local files. Off, or with the Drive copy off: nothing is marked.
     pub purge_enabled: bool,
-    /// Uploads finalized call media to Google Drive. Starts off: the upload sends call audio and
-    /// video to Google, and that needs the owner's consent.
-    pub archive_enabled: bool,
 }
 
 /// How many days a call's media stays on the Mac after the capture ends or after a restore,

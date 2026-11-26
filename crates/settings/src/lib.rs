@@ -4,12 +4,14 @@
 //!   `deny_unknown_fields`, then `validate`, with errors that name the field and what it accepts.
 //! - `SettingsCommand` is every change a caller can ask for. Dropping a secret and queueing
 //!   extractions are commands of their own, never side effects of a save.
+//! - `ApiKey` names the keys the owner types in; callers learn only their `SecretState`.
 //! - Secrets are sealed with XChaCha20-Poly1305 under a key file of mode 0600 (decision 28).
 //! - `SettingsService` runs it all over a `SettingsRepository`, which the store implements.
-//! - `DesktopSettings` is the per-Mac file: the theme, the notifications, the call language and
-//!   the media retention.
+//! - `DesktopSettings` is the per-Mac file: the theme, the notifications, the call language, the
+//!   media retention and the server choice.
 //! - `McSettings` reads meeting-capture's settings file for `lifefs import mc`.
 
+mod api_key;
 mod call_language;
 mod command;
 mod desktop;
@@ -21,26 +23,29 @@ mod media;
 mod notes;
 mod repository;
 mod secret;
+mod server_choice;
 mod service;
 mod validate;
 
 use std::path::PathBuf;
 
+pub use api_key::{ApiKey, SecretState};
 pub use call_language::CallLanguage;
-pub use command::SettingsCommand;
+pub use command::{FieldChange, SettingsCommand};
 pub use desktop::{Appearance, DesktopSettings};
 pub use document::{
-    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
-    TranscriptionProvider, TranscriptionSettings,
+    DEFAULT_TIME_ZONE, DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings,
+    SlackSettings, TranscriptionProvider, TranscriptionSettings,
 };
 pub use import_merge::{FieldImport, SettingsField, SettingsImport};
 pub use key_file::SecretKey;
-pub use mc_import::{McDesktopSwitches, McSettings};
+pub use mc_import::{McDesktopSwitches, McGoogleAccounts, McSettings};
 pub use media::{MediaRetention, MediaRetentionError, MediaSettings};
 pub use notes::{DEFAULT_NOTES_FOLDER, NoteFileName, NotesSettings};
 pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};
 pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
-pub use service::{FollowUp, SettingsService, WriteOutcome};
+pub use server_choice::{ExtraUrlPart, RemoteServerUrl, RemoteUrlProblem, ServerChoice};
+pub use service::{SettingsService, WriteOutcome};
 
 /// Every error names its input: a settings field, a key file path, or a secret kind. None carries
 /// a secret value or an account email.

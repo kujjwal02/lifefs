@@ -33,6 +33,19 @@ impl ClosedSet for SourceKind {
     const FIELD: &'static str = "source_kind";
 }
 
+impl SourceKind {
+    /// Whether the module that keeps the source's accounts adds and removes its connections. A
+    /// pull then never adds one, so a pull that ran while the owner removed the account stores
+    /// nothing. Other sources add their connection at the first pull or event.
+    #[must_use]
+    pub const fn has_account_kept_connections(self) -> bool {
+        match self {
+            Self::GoogleCalendar => true,
+            Self::Meet | Self::SlackHuddle | Self::McLegacy | Self::CallAudio => false,
+        }
+    }
+}
+
 /// What an API token may do (decision 29).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

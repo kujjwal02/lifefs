@@ -1,6 +1,9 @@
-import { AsyncView, Button, Page, RowList, Section } from "@lifefs/ui";
+import { AsyncView, Button, Empty, Page, RowList, Section } from "@lifefs/ui";
 import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 import { useIstDayClockMs } from "../../clock";
+import { useOpenSettings } from "../../open-settings";
+import { useSetupChecklist } from "../../setup/query";
+import { requiredSteps } from "../../setup/steps";
 import { useMeetings } from "../client/queries";
 import type { MeetingPage, MeetingSummary } from "../client/schema";
 import { type AppCommand, useCommands } from "../commands";
@@ -122,6 +125,54 @@ function EarlierThisWeek({
   );
 }
 
+/**
+ * No meetings yet. While a required Setup step is open, the likely reason is that lifefs cannot
+ * record yet, so the empty state sends the user to Setup. The checklist is read only here.
+ */
+function TodayEmpty({ openMeetings }: { readonly openMeetings: () => void }) {
+  const setup = useSetupChecklist();
+  const settings = useOpenSettings();
+  const allMeetings = (
+    <Button variant="ghost" onClick={openMeetings}>
+      Open all meetings
+    </Button>
+  );
+  if (setup.state === "read" && !setup.progress.isComplete) {
+    const done = `${String(setup.progress.requiredDone)} of ${String(requiredSteps.length)} required steps are done.`;
+    return (
+      <Empty
+        title="Finish setting up lifefs"
+        action={
+          <>
+            <Button
+              variant="primary"
+              onClick={() => {
+                settings.openPane("setup");
+              }}
+            >
+              Open Setup
+            </Button>
+            {allMeetings}
+          </>
+        }
+      >
+        {done} A meeting appears here a few minutes after lifefs records its call.
+        {settings.errorMessage === null ? null : (
+          <span role="alert" className="mt-2 block text-danger">
+            {settings.errorMessage}
+          </span>
+        )}
+      </Empty>
+    );
+  }
+  return (
+    <Empty title="No meetings this week" action={allMeetings}>
+      lifefs lists a meeting here a few minutes after its call ends. Older meetings are in the
+      meetings list.
+    </Empty>
+  );
+}
+
 function useTodayCommands(openMeetings: () => void) {
   useCommands(
     useMemo(
@@ -161,27 +212,22 @@ export function TodayScreen(): ReactNode {
   return (
     <Page title="Today" aside={todayDate.format(new Date(nowMs))}>
       <LiveCallRows />
-      <AsyncView
-        state={recentState}
-        loadingLabel="Loading this week's meetings"
-        empty={{
-          title: "No meetings this week",
-          children:
-            "lifefs lists a meeting here a few minutes after its call ends. Older meetings are in the meetings list.",
-          action: (
-            <Button variant="ghost" onClick={openMeetings}>
-              Open all meetings
-            </Button>
-          ),
-        }}
-      >
-        {(recent) => (
-          <div className="flex flex-col gap-8">
-            <TodayMeetings meetings={recent.today} onOpen={openMeeting} />
-            <EarlierThisWeek meetings={recent.earlierThisWeek} nowMs={nowMs} onOpen={openMeeting} />
-          </div>
-        )}
-      </AsyncView>
+      {recentState.status === "empty" ? (
+        <TodayEmpty openMeetings={openMeetings} />
+      ) : (
+        <AsyncView state={recentState} loadingLabel="Loading this week's meetings">
+          {(recent) => (
+            <div className="flex flex-col gap-8">
+              <TodayMeetings meetings={recent.today} onOpen={openMeeting} />
+              <EarlierThisWeek
+                meetings={recent.earlierThisWeek}
+                nowMs={nowMs}
+                onOpen={openMeeting}
+              />
+            </div>
+          )}
+        </AsyncView>
+      )}
     </Page>
   );
 }

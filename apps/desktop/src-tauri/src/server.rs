@@ -4,7 +4,7 @@
 //!
 //! Last notes come from `GET /calls/recent`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -19,10 +19,13 @@ use crate::server_replies::{ApiError, CallView, ErrorCode, RecentCallView, Sourc
 
 mod notes_settings;
 mod recent_calls;
+mod remote_tokens;
+mod setup_reads;
 mod token_file;
 use recent_calls::RECENT_CALL_WINDOW;
-use token_file::ReadToken;
-pub use token_file::{TokenFile, external_token_dir};
+pub use remote_tokens::{forget_remote_tokens, holds_both_remote_tokens, store_remote_tokens};
+use token_file::{ReadToken, TokenPlace};
+pub use token_file::{TokenFile, TokenStore, external_token_dir};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Names a server the app does not run, on another port or behind a tunnel. Unset, the app runs
@@ -99,12 +102,11 @@ struct ObservationBody<'a> {
     payload: &'a serde_json::value::RawValue,
 }
 
-/// Where the server answers and where its two token files are. Chosen once at launch.
+/// Where the server answers and where its two tokens are. Chosen once at launch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerAddress {
     pub base_url: Url,
-    /// `None` when no folder could be found; the app then reads no token.
-    pub token_dir: Option<PathBuf>,
+    pub tokens: TokenStore,
 }
 
 #[derive(Clone)]
@@ -125,11 +127,10 @@ impl ServerClient {
         let http = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .build()?;
-        let folder = address.token_dir.as_deref();
         Ok(Self {
             base_url: address.base_url.clone(),
-            device: ReadToken::read(TokenFile::Device, folder),
-            main_window: ReadToken::read(TokenFile::MainWindow, folder),
+            device: ReadToken::read(TokenFile::Device, &address.tokens),
+            main_window: ReadToken::read(TokenFile::MainWindow, &address.tokens),
             http,
         })
     }
@@ -159,15 +160,19 @@ impl ServerClient {
     }
 
     /// The device token's file, for the media purge and the job host that read it themselves.
+    /// `None` with no token folder.
     #[must_use]
     pub fn token_path(&self) -> Option<&Path> {
-        self.read_token(TokenFile::Device).path.as_deref()
+        match &self.read_token(TokenFile::Device).place {
+            TokenPlace::File(path) => Some(path),
+            TokenPlace::NoFolder => None,
+        }
     }
 
-    /// `file`'s path as the user writes it, for a message.
+    /// Where `file`'s token is, as the user writes it, for a message.
     #[must_use]
     pub fn shown_token_path(&self, file: TokenFile) -> String {
-        token_file::shown_path(file, self.read_token(file).path.as_deref())
+        self.read_token(file).shown_place(file)
     }
 
     fn require_token(&self, file: TokenFile) -> Result<&DeviceToken, ServerError> {
@@ -346,28 +351,13 @@ fn status_error(status: StatusCode) -> ServerError {
 }
 
 /// The address in `LIFEFS_SERVER_URL`. The bearer token must not cross a network in clear text, so
-/// plain `http` is for this Mac only.
+/// the rule is `RemoteServerUrl`'s, the same a remote server chosen in Settings passes.
 ///
 /// # Errors
 ///
-/// When `text` is not a URL, or is plain `http` to another host.
+/// When the text breaks that rule; the message names the variable.
 pub fn external_url(text: &str) -> anyhow::Result<Url> {
-    let base_url = Url::parse(text)
-        .map_err(|error| anyhow::anyhow!("{SERVER_URL_VARIABLE} is not a URL: {error}"))?;
-    let is_loopback = match base_url.host() {
-        Some(url::Host::Domain(domain)) => domain == "localhost",
-        Some(url::Host::Ipv4(address)) => address.is_loopback(),
-        Some(url::Host::Ipv6(address)) => address.is_loopback(),
-        None => false,
-    };
-    match base_url.scheme() {
-        "https" => Ok(base_url),
-        "http" if is_loopback => Ok(base_url),
-        "http" => anyhow::bail!(
-            "{SERVER_URL_VARIABLE} must use https for a host other than this Mac (127.0.0.1, ::1 or localhost); the device token would cross the network in clear text"
-        ),
-        other => anyhow::bail!(
-            "{SERVER_URL_VARIABLE} has scheme {other:?}; valid options: https, or http to 127.0.0.1, ::1 or localhost"
-        ),
-    }
+    lifefs_settings::RemoteServerUrl::parse(text)
+        .map(|url| url.as_url().clone())
+        .map_err(|problem| anyhow::anyhow!("{SERVER_URL_VARIABLE} {problem}"))
 }

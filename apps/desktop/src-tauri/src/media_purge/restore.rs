@@ -39,9 +39,9 @@ pub async fn restore_call_media(
     let state = app.state::<DesktopState>();
     let folder = state.dirs().call_media().join(call_folder.as_str());
     let server = state.server();
-    let token_path = server.token_path().ok_or_else(|| {
-        CommandError::new("This Mac has no home folder, so it holds no device token.")
-    })?;
+    let token_path = server
+        .token_path()
+        .ok_or_else(|| CommandError::new("This Mac holds no token folder for the server."))?;
     let archive = ArchiveCheck::new(
         server.base_url().as_str(),
         DeviceTokenFile::at(token_path.to_path_buf()),
@@ -134,6 +134,9 @@ fn archive_text(error: &ArchiveError) -> &'static str {
         | ArchiveError::NoCallMedia
         | ArchiveError::NotACallFolder => {
             "The call folder's archive record is not one this app can use."
+        }
+        ArchiveError::HolderUnknown => {
+            "The Google account that holds this call's Drive copy is not known here."
         }
     }
 }

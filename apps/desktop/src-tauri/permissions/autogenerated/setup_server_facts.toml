@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-setup-server-facts"
+description = "Enables the setup_server_facts command without any pre-configured scope."
+commands.allow = ["setup_server_facts"]
+
+[[permission]]
+identifier = "deny-setup-server-facts"
+description = "Denies the setup_server_facts command without any pre-configured scope."
+commands.deny = ["setup_server_facts"]

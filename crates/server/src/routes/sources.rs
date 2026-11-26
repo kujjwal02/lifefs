@@ -25,6 +25,17 @@ pub enum AuthProblemView {
     ClientRefused,
 }
 
+impl From<AuthProblem> for AuthProblemView {
+    fn from(problem: AuthProblem) -> Self {
+        match problem {
+            AuthProblem::NotSignedIn => Self::NotSignedIn,
+            AuthProblem::Revoked => Self::Revoked,
+            AuthProblem::MissingScope => Self::MissingScope,
+            AuthProblem::ClientRefused => Self::ClientRefused,
+        }
+    }
+}
+
 /// A pull failure that clears by itself.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -61,12 +72,7 @@ impl From<SourceConnection> for ConnectionStatus {
     fn from(connection: SourceConnection) -> Self {
         match connection {
             SourceConnection::NeedsAuth { problem, since } => Self::NeedsAuth {
-                problem: match problem {
-                    AuthProblem::NotSignedIn => AuthProblemView::NotSignedIn,
-                    AuthProblem::Revoked => AuthProblemView::Revoked,
-                    AuthProblem::MissingScope => AuthProblemView::MissingScope,
-                    AuthProblem::ClientRefused => AuthProblemView::ClientRefused,
-                },
+                problem: problem.into(),
                 since,
             },
             SourceConnection::Healthy { since } => Self::Healthy { since },
@@ -142,32 +148,50 @@ impl ConnectionName {
     }
 }
 
+/// One account's connection of a source, such as one Google account's calendar.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AccountHealthView {
+    pub account: String,
+    pub connection: ConnectionName,
+    /// When a pull for the account last finished. Absent before the first one.
+    pub last_synced_at: Option<Timestamp>,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct SourceHealthView {
     #[schema(schema_with = source_kind_schema)]
     pub source: SourceKind,
+    /// The worst of the source's connections.
     pub connection: ConnectionName,
     /// The newest finished pull across the source's accounts.
     pub last_synced_at: Option<Timestamp>,
+    /// Each account's connection. Empty for a source with one connection and no account.
+    pub accounts: Vec<AccountHealthView>,
 }
 
 fn source_health(connections: &[(ConnectionKey, StoredConnection)]) -> Vec<SourceHealthView> {
     let mut sources: Vec<SourceHealthView> = Vec::new();
     for (key, stored) in connections {
         let connection = ConnectionName::of(ConnectionStatus::from(stored.state));
-        match sources.iter_mut().find(|view| view.source == key.kind) {
-            Some(view) => {
-                if connection.severity() > view.connection.severity() {
-                    view.connection = connection;
-                }
-                view.last_synced_at = view.last_synced_at.max(stored.last_success_at);
-            }
-            None => sources.push(SourceHealthView {
+        let account = (!key.account.is_empty()).then(|| AccountHealthView {
+            account: key.account.clone(),
+            connection,
+            last_synced_at: stored.last_success_at,
+        });
+        let Some(view) = sources.iter_mut().find(|view| view.source == key.kind) else {
+            sources.push(SourceHealthView {
                 source: key.kind,
                 connection,
                 last_synced_at: stored.last_success_at,
-            }),
+                accounts: account.into_iter().collect(),
+            });
+            continue;
+        };
+        if connection.severity() > view.connection.severity() {
+            view.connection = connection;
         }
+        view.last_synced_at = view.last_synced_at.max(stored.last_success_at);
+        view.accounts.extend(account);
     }
     sources
 }

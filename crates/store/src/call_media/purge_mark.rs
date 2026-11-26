@@ -81,4 +81,33 @@ impl Store {
     pub async fn media_purge_kept(&self) -> Result<Vec<CallMediaRecord>> {
         self.records_in(&[CallMedia::PurgeKept]).await
     }
+
+    /// The title of each call in `calls` that has one: the meeting's, else the call's own. The
+    /// meeting wins because the owner may have renamed it. A deleted meeting gives no title, and
+    /// a call with none is absent from the reply.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn call_titles(&self, calls: &[CallId]) -> Result<Vec<(CallId, String)>> {
+        let ids: Vec<uuid::Uuid> = calls.iter().map(|call| call.as_uuid()).collect();
+        // The meeting's stream key is the call id (see `calls/end.rs`). `calls.title` stays until
+        // the deferred erase step runs, so a deleted meeting must give no title here rather than
+        // fall back to the call's own.
+        let rows = sqlx::query!(
+            r#"SELECT c.id AS "call_id!",
+                      CASE WHEN d.meeting_id IS NULL THEN COALESCE(m.title, c.title) END AS title
+               FROM calls c
+               LEFT JOIN meetings m
+                 ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text
+               LEFT JOIN meeting_deletions d ON d.meeting_id = m.id
+               WHERE c.id = ANY($1)"#,
+            &ids,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| Some((CallId::from_uuid(row.call_id), row.title?)))
+            .collect())
+    }
 }

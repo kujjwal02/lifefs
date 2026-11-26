@@ -20,6 +20,22 @@ impl fmt::Debug for DeviceToken {
 }
 
 impl DeviceToken {
+    /// The token in `text`, with surrounding whitespace dropped.
+    ///
+    /// # Errors
+    ///
+    /// `Missing` for blank text, `Malformed` for characters an HTTP header cannot carry.
+    pub fn parse(text: &str) -> Result<Self, DeviceTokenProblem> {
+        let token = text.trim();
+        if token.is_empty() {
+            Err(DeviceTokenProblem::Missing)
+        } else if token.bytes().all(|byte| byte.is_ascii_graphic()) {
+            Ok(Self(token.to_owned()))
+        } else {
+            Err(DeviceTokenProblem::Malformed)
+        }
+    }
+
     /// The token text, for the `Authorization` header only. It holds visible ASCII only, so it
     /// always fits a header.
     #[must_use]
@@ -144,14 +160,7 @@ impl DeviceTokenFile {
         let mut text = String::new();
         file.read_to_string(&mut text)
             .map_err(|_| DeviceTokenProblem::Unreadable)?;
-        let token = text.trim();
-        if token.is_empty() {
-            Err(DeviceTokenProblem::Missing)
-        } else if token.bytes().all(|byte| byte.is_ascii_graphic()) {
-            Ok(DeviceToken(token.to_owned()))
-        } else {
-            Err(DeviceTokenProblem::Malformed)
-        }
+        DeviceToken::parse(&text)
     }
 }
 

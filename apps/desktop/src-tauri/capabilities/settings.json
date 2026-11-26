@@ -24,6 +24,18 @@
     "allow-install-local-models",
     "allow-list-call-jobs",
     "allow-requeue-call-job",
-    "allow-retry-media-purge"
+    "allow-retry-media-purge",
+    "allow-open-settings",
+    "allow-extension-status",
+    "allow-extension-install-route",
+    "allow-reveal-extension-folder",
+    "allow-setup-facts",
+    "allow-server-choice",
+    "allow-set-server-choice",
+    "allow-setup-server-facts",
+    "allow-reveal-logs-folder",
+    "allow-open-settings-row",
+    "allow-open-google-consent",
+    "allow-open-google-cloud-credentials"
   ]
 }

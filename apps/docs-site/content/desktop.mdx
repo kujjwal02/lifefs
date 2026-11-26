@@ -20,12 +20,12 @@ once, before the menu starts tracking.
 | Status (disabled) | `● Recording: <title>`, `Call detected: …` or `Paused: …` for the first live call, with `(+N)` when more are live. A second row below it reads `Since <HH:MM> IST`. `No call right now` when idle. When a read fails it names the cause: `Server unreachable`, the state of the app's own server (`Starting the lifefs server…` and the rest, see [Own server and database](/embedded-postgres)), `No device token: …`, `Device token file is readable by others: …`, `The server refused this Mac's device token`, a server error, or a reply the app does not understand |
 | Stop recording | Shows while a call is live; with several live calls, one `Stop recording: <title>` row each. Sends `POST /calls/{id}/stop` first. It then hands each session the server returns, and each the last poll listed, the press time as the Stop's instant: the capture cuts the audio there (see call audio), then gets a stop request in the outbox for each Meet tab, or a stop to the huddle reader from that instant. The server also stops the call a split moved a session into, and records the Stop on a call that already ended. When the server ends the call, its row goes at once and stays gone, even when a poll that started before the stop lands after it. When the server does not end the call, nothing stops and the row stays. A Stop from another client (`POST /calls/{id}/stop` or the MCP stop tool) reaches the session at the capture's next live read: the same stop request for a Meet tab, or the same stop to the huddle reader |
 | Reconnect to server | Shows when a server read fails or the drainer is paused. Reads both token files again, wakes the drainer and reads the server at once. The server address stays the one chosen at launch |
-| Screen Recording is off: calls record audio only | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Permissions. The app reads the answer once a minute |
+| Screen Recording is off: calls record audio only | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Recording. The app reads the answer once a minute |
 | Upload rows (disabled) | Show only when they apply: `Uploads paused: <cause> · N lines waiting`, `Uploads retrying · N lines waiting`, `Huddle capture is off: fix or remove <path>` (the next poll loads a fixed file), `Huddle not recorded: Slack huddles was paused when it started`, or `Uploads off: the outbox could not be read` |
 | Retry N rejected uploads | Shows when the server refused rows for good. Queues every rejected row again and wakes the drainer |
 | Open lifefs ⌘O | Opens the main window on Today |
 | Recent notes › | The last five meetings with their note state: Note ready, Writing note, Too short for a note, Summary failed, Note failed or Cancelled. A row opens the meeting in the main window. Open notes folder opens the server's notes folder in Finder |
-| Sources › | One row per source the server lists. A checkmark means Healthy; `(Paused)` and `(Needs attention)` say the rest. A Meet or Slack huddles row pauses or resumes new calls from that source on this Mac; any other source opens Settings at Sources. Without the server, Meet and Slack huddles still show and still switch |
+| Sources › | One row per source the server lists, without the meeting-capture import, which only the owner runs from the CLI. A checkmark means Healthy; `(Paused)` and `(Needs attention)` say the rest. A Meet or Slack huddles row pauses or resumes new calls from that source on this Mac. Call audio opens Settings at Recording, Google Calendar at Accounts. Without the server, Meet and Slack huddles still show and still switch |
 | Pause all sources | Pauses or resumes new calls from Meet and Slack huddles. A call already recording goes on. The label says when the last switch failed on this Mac |
 | Settings… ⌘, | Opens Settings |
 | Inspector ⌥⌘I | Opens the dev inspector |
@@ -57,34 +57,166 @@ Reads never overlap, so an older read never replaces a newer one.
 
 ## Settings
 
-| Pane | Setting | Stored in |
+<ArchitectureView viewId="settings-window" />
+
+Settings has one pane per question the owner asks (decision 109). The nav lists Setup, Accounts,
+Recording, Notes, Storage, General and Advanced; Cmd+1 to Cmd+7 pick them in that fixed order,
+whatever the nav shows. Once every required Setup step is done, Setup moves to the bottom of the
+nav. The order is derived on each read, so a revoked grant brings Setup back to the top.
+
+| Pane | Rows | Read from or stored in |
 |---|---|---|
-| General | Appearance: System, Light or Dark | `settings.json` in the app's data folder |
-| General | Open at login | A macOS login item (`LaunchAgent`) |
-| General | Notify when a note is ready | `settings.json` |
-| General | Remind me when a calendar event starts | `settings.json`, `remind_calendar_events` |
-| Sources | Pause or resume each source | The outbox on this Mac for Meet and Slack huddles; the server for the rest |
-| Sources | Notes folder | The server settings, `notes.folder` |
-| Sources | File names | Fixed: `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` |
-| Sources | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
-| Sources | Google Drive: the server's Drive connection and its account, read only | The server, `GET /google/drive/connection` |
-| Sources | Kept on this Mac: the calls the last purge kept, each with its reason, and Try again | The server, `GET /media/purge-kept` |
-| Permissions | Microphone, system audio, screen recording, accessibility, input monitoring, calendar, notifications | macOS. The pane only reads and requests. macOS reads system audio as unknown, so a refusal the capture helper met shows as denied |
-| Local models | The local Parakeet speech set and the optional speaker set: install and its progress | The models folder in the data folder |
+| Accounts | One row per Google account: email, status, uses, last calendar read in IST, and Sign in again when it needs you. Its detail holds the Calendar and Drive playback switches, the calendar match order and Remove | The server, `GET /google/accounts`, `PUT .../uses/{use}`, `PUT /google/accounts/match-order`, `DELETE /google/accounts/{email}` |
+| Accounts | Add Google account: starts a sign-in, opens Google in the browser and waits for it | The server, `POST /google/sign-ins` and `GET /google/sign-ins/{id}`; `open_google_consent` |
+| Accounts | Google OAuth client: the client ID, and a form for the ID and secret when none is set or Change is pressed | The server, `GET` and `PUT /google/oauth-client`; `open_google_cloud_credentials` |
+| Recording | Meet extension, Slack huddle captions and Call audio: status and pause switch, each with the macOS permissions it needs under it | The outbox on this Mac for Meet and Slack huddles; the server for call audio; macOS for permissions |
+| Recording | Chrome extension: Connected with its browser and version, Off when stale, Not set up when never seen, Needs you on a version mismatch. When never seen or mismatched, the steps to load it unpacked and Show in Finder, or the `bun run build` command when it is not built | `extension_status`, `extension_install_route` |
+| Recording | Speech recognition and speaker detection: install and its progress | The models folder in the data folder |
+| Recording | Call language | `settings.json`, `call_language` |
+| Notes | Notes folder, with the fixed file name `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` | The server settings, `notes.folder` |
+| Notes | AI for notes: Off or Claude Code | The server, `GET /settings` and `PATCH /settings` (`llm`) |
+| Notes | Claude Code: the runner's health and Check, shown while Claude Code is chosen | The server, `GET /agents/health` |
+| Notes | Deepgram key: set, not set or unreadable, with Save and Remove | The server, `GET /settings/api-keys`, `PUT` and `DELETE /settings/api-keys/transcription_api_key` |
+| Storage | Copy recordings to Google Drive: Off, or one of the accounts that granted Drive | The server, `GET /google/accounts` and `PUT /google/drive-copy` |
+| Storage | Remove recordings from this Mac after the copy | The server, `PATCH /settings` (`media_purge_enabled`) |
+| Storage | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
+| Storage | Kept on this Mac: the calls the last purge kept, each with its title or call key, IST time and reason, and Try again | The server, `GET /media/purge-kept` |
+| General | Your name and Time zone | The server, `PATCH /settings` (`my_name`, `time_zone`) |
+| General | Appearance, Open at login, Notify when a note is ready, Remind me when a calendar event starts, with the Notifications permission under it | `settings.json`; a macOS login item; macOS |
+| Advanced | The server in use: its own server with its address, folder and secrets key, the remote server chosen in Settings, or the URL in `LIFEFS_SERVER_URL`. Read only | `server_in_use`, chosen at launch |
+| Advanced | Server choice: This Mac or Remote, with the address and both tokens in password fields that clear after each save. The saved choice and when it takes effect | `server_choice`, `set_server_choice` |
+| Advanced | Logs: Open logs folder | `reveal_logs_folder` |
+| Setup | The readiness checklist: four required steps, two optional ones and the call jobs that need the owner | `setup_facts`, `setup_server_facts`, `list_call_jobs` |
 
-Cmd+1 to Cmd+4 pick a pane. The Permissions pane reads each permission through the capture
-helper with `permission_rows`, which never prompts, and reads again when the window regains
-focus. Request calls `request_permission`. The first ask may show the macOS prompt. A later ask
-opens System Settings. The Local models pane reads the pinned catalogue and the models folder
-with `local_models`, with no network. Install calls `install_local_models`, which returns at
-once. The pane then polls every second until the set is installed or failed.
+Every row with a state shows one word from one closed set, `RowStatus` in
+`settings/row-status.ts`: On, Needs you, Off, Not set up or Working. That file is the one place
+that maps each health type to it:
 
-The Call recordings group in Sources reads the server. The retention days go in each media purge
-request. When Drive needs a sign-in, the row says so. No lifefs screen or command signs in with
-the Drive scope yet. The kept list reads the server every 15 s while it holds a call. Try again
-calls `retry_media_purge`, which wakes the purge loop for a pass now; a wake during a pass queues
-one more pass. A browser page shows the retention text with no control, as the number is a
-setting of each Mac.
+| Health | On | Needs you | Off | Not set up | Working |
+|---|---|---|---|---|---|
+| Source connection | healthy, degraded (with a caption) | needs_auth | paused | | |
+| Google use | connection healthy or degraded | needs_sign_in, connection needs_auth | off, connection paused | | not_checked |
+| Google account | any use On, and none Needs you | any use Needs you | every use off | | no use On, and a use Working |
+| OAuth client | set | secret_missing | | not_set | |
+| Server choice | this Mac, or a remote choice with both tokens stored | a remote choice whose token files are missing | | | |
+| AI runner | ready | signed_out, missing, failing | | | checking |
+| macOS permission | granted; unknown system audio | denied, when a feature that is on needs it | denied, for an optional one (Screen Recording, Accessibility) | not_determined; unknown, except system audio | |
+| Model set | installed | failed | | not_installed | installing |
+| AI for notes | Claude Code | Off, or a provider with no runner | | | |
+| API key | set | unreadable, or not set while the call language needs it | | not set otherwise | |
+| Drive copy | switch on with an account that keeps recordings | switch on or refused with no such account | switch off | | |
+| Chrome extension | connected | version_mismatch | stale | never_seen | |
+| Setup step | the status of the row it opens, from the same mapping; the Google step takes the best account's Calendar, so Setup and Accounts agree | | | | |
+
+A Needs you row says why in one sentence and carries its fix. A refusal the user can live with reads
+Off, so no badge or nav dot stays that cannot clear. A refused permission offers Open System
+Settings; an unasked one offers Grant, which may show the macOS prompt. A Google account that
+needs you offers Sign in again, with its email as the login hint. When Google refused the OAuth
+client, signing in again sends the same client, so the row offers Change client and opens the
+client form. A waiting sign-in offers Cancel and Open Google again, and a sign-in the server no
+longer knows (replaced, or the server restarted) ends with Try again. A deep link to Google opens
+Accounts at the first account that needs you, or at Add account when none does. Saving a
+different client ID asks first, because it signs every account out. The
+AI row shows how to install Claude Code and sign in with `claude`. A pane that holds a Needs you row
+shows a dot in the nav.
+
+The Notes pane's AI select offers Off and Claude Code, because Claude Code is the only provider
+with a runner. With the select on Off, the row is Needs you with "Notes get a transcript only".
+The Deepgram row is Needs you when the call language sends speech to Deepgram (Hindi, Several
+languages, or a language the installed model does not cover) and no key is saved, or when the
+saved key is unreadable. Otherwise a missing key reads Not set up: a Mac-transcribed language
+needs Deepgram only for speech the Mac could not transcribe. The key text goes from the input to
+the server in one request. It is never a React state value or a query variable, the input clears
+once the server has it, and no reply or row shows it again. A refused save keeps the typed text
+in the input so the owner can fix it.
+
+The Drive copy select lists Off and each account whose grant holds `drive.file`. It is Needs you
+when the keeper's Drive needs a sign-in, or when the server answered `needs_sign_in` for the chosen
+account: its button opens Accounts. The Remove switch says the Mac deletes a call's files once the
+retention days have passed and Drive holds a checked copy, and only while the copy is on. Your name
+and Time zone save when the field loses focus or Enter is pressed. The time zone field offers the
+zones `Intl.supportedValuesOf("timeZone")` lists; an empty field clears the setting. The placeholder
+then shows `time_zone_in_effect`, the server's default, Asia/Kolkata.
+
+Permissions are read through the capture helper with `permission_rows`, which never prompts, and
+again when the window regains focus. Input Monitoring and Calendar are read but no feature uses
+them, so no row shows them. The models are read from the pinned catalogue and the models folder
+with `local_models`, with no network. Install calls `install_local_models`, which returns at once;
+the row then polls every second until the set is installed or failed.
+
+The retention days go in each media purge request. The kept list reads the server every 15 s while
+it holds a call. Try again calls `retry_media_purge`, which wakes the purge loop for a pass now; a
+wake during a pass queues one more pass. A browser page shows the retention text with no control,
+as the number is a setting of each Mac.
+
+A meeting's page shows its call's transcription job on this Mac above the tabs: the step it is on,
+or what the owner must do with Try again. The job matches the meeting by its call folder.
+
+### The Setup checklist
+
+Setup derives every step from live state on each read, in `src/setup/steps.ts`. Nothing stores
+that a step is done, so a revoked grant opens its step again.
+
+| Step | Required | Done when | Its button opens |
+|---|---|---|---|
+| Let lifefs hear calls | Yes | The microphone and system audio are granted or `unknown` | Recording, Call audio |
+| Download speech recognition | Yes | The speech model set is installed | Recording, speech recognition |
+| Connect Google | Yes | An account has Calendar on and its connection is healthy or degraded | Accounts, Add Google account |
+| Choose the AI that writes notes | Yes | `llm.provider` is `claude-code` and the runner is ready | Notes, AI |
+| Add the Chrome extension | No | The extension is connected | Recording, Chrome extension |
+| Slack huddle captions | No | Accessibility is granted | Recording, Slack huddle captions |
+
+An open step shows its status, one sentence on why, and one button. The button calls
+`open_settings_row`, which switches to the pane that holds the row; the row scrolls into view and
+flashes once. Setup never copies a fix. The heading says how many of the four required steps are
+done, and that lifefs records calls once the first two are. A call job that waits on the owner
+shows under the required steps with the Try again its meeting page offers.
+
+`setup_server_facts` reads the server's side with the device token: `GET /settings` for the
+chosen AI, `GET /agents/health` for its runner, and `GET /google/accounts` for each account's
+Calendar use. The main
+window's token cannot read those routes, so both windows ask the app and derive the same
+checklist. A failed read leaves the Google and AI steps unread, with the reason. While a required
+step is open, an empty Today in the main window says how many are done and offers Open Setup.
+
+The menu bar menu and Setup open Settings at a row: `ShowSettingsPane` carries the
+pane and an optional `SettingsRow` (`call-audio`, `meet`, `slack-huddle`, `speech-model`,
+`chrome-extension`, `google`, `notes-ai`), and a new window gets `&row=` in its URL. A
+source row in the menu opens its own row; a refused Screen Recording opens Call audio. A call job
+notification opens Setup, and a missing-permission notice opens Recording.
+
+### Setup facts and server choice
+
+`setup_facts` returns what the Setup checklist needs from this Mac: the microphone, system audio and
+accessibility answers from the permission reader, the speech model's install state and the extension
+status. It never prompts, and no "setup done" mark is stored. At each launch, when the microphone or
+system audio is denied or not asked yet, or the speech model is not installed, the app opens
+Settings on Setup. An `unknown` system audio answer counts as done, because macOS gives no system
+audio answer until a capture meets one. An `unknown` microphone answer does not.
+
+`extension_status` reads the native host's last hello: `never_seen`, `connected` with the
+version and browser, `stale` after 35 min, or `version_mismatch` when the hello spoke another
+protocol. `extension_install_route` returns `unpacked` with the built `apps/extension/dist`
+folder, `not_built` with the source folder, or `no_source`. The app bundle does not ship the
+extension, so a bundle on another Mac answers `no_source`. `reveal_extension_folder` shows the
+built folder in Finder.
+
+`server_choice` returns the stored choice, the server this launch uses and when the choice takes
+effect. `set_server_choice` takes `local`, or `remote` with a URL and both tokens. The URL must be
+https, or http to this Mac. The URL holds no user name, password, path, query or fragment; the error
+names the part. The tokens go to `device.token` and `main-window.token` in
+`remote-servers/<server origin>/` of the app's data folder (files 0600, folders 0700). A save writes
+both files into a new folder and renames it into place, so a reader finds both new tokens or both
+old ones. Each server has its own folder, so a save for a new server never changes the tokens this
+launch sends to its own server; a save removes the folders of other servers except the launch's.
+`settings.json` holds the URL only. The app reads them back as it reads a token folder. Choosing
+`local` deletes the folders of every server except the launch's own; the next save removes that one.
+Saving the server this launch already uses still answers `restart_needed`, as its tokens may have
+changed. No reply carries a token. The app reads the choice at launch only, so a save answers
+`restart_needed`. `LIFEFS_SERVER_URL` wins at every launch from a shell that sets it, and the reply
+then says `environment_overrides`.
+
+<ArchitectureView viewId="desktop-setup" />
 
 Appearance applies to every window at once. System removes `data-theme`, so the tokens follow
 macOS as it changes. The native messaging host reads the same `settings.json`, so the extension
@@ -96,8 +228,9 @@ When a note is written or its summary fails, the app posts a macOS notification.
 main window on that meeting. Clicks route only from the signed app bundle; a `cargo tauri dev` run
 shows the notification without click routing. A calendar reminder carries its own click target and
 opens the menu bar menu. A capture notice, such as a silent call, opens the menu bar menu too. A
-missing-permission notice opens Settings on Permissions. One failed reminder does not stop the
-others in the same poll, and a failed outcome report is sent once more.
+missing-permission notice opens Settings on Recording, and a call job that waits for the owner opens
+Setup. One failed reminder does not stop the others in the same poll, and a failed outcome report is
+sent once more.
 
 ### Calendar reminders
 
@@ -320,16 +453,16 @@ added to `COMMANDS` in `src-tauri/build.rs` and granted to the windows that call
 
 The app and host mode share one folder: `~/Library/Application Support/app.lifefs.desktop`
 (`app.lifefs.dev.desktop` for a debug build, or `LIFEFS_DATA_DIR`). It holds `settings.json`,
-`outbox.sqlite` and `server/`, the app's own server and its Postgres. The host and the huddle
-reader write rows and the drainer sends them. Logs go to
-`logs/`: `desktop-<date>.jsonl` for the app and `native-host-<date>.jsonl` for host mode.
+`outbox.sqlite` and `server/`, the app's own server and its Postgres. The host and the huddle reader
+write rows and the drainer sends them. Logs go to `logs/`, which Settings, Advanced, opens in
+Finder: `desktop-<date>.jsonl` for the app and `native-host-<date>.jsonl` for host mode.
 
 ## Launch modes
 
 | Launch | What runs |
 |---|---|
 | No arguments | The menu bar app. A second launch opens the main window in the first |
-| `--settings general`, `--settings sources`, `--settings permissions` or `--settings local-models` | In a running app, opens Settings on that pane. Any other pane name opens General |
+| `--settings <pane>`, where `<pane>` is `setup`, `accounts`, `recording`, `notes`, `storage`, `general` or `advanced` | Opens Settings on that pane, at the first launch and in a running app. No pane opens General; an unknown one opens General and logs a warning. At the first launch it replaces the launch check that opens Setup |
 | A `chrome-extension://` origin | The native messaging host (`lifefs-native-host`), in the app's data folder |
 | `write-bindings <path>` | Writes the TypeScript command bindings and exits |
 | `write-native-manifest <chrome user data dir>` | Writes the native host manifest for this binary into that Chrome profile and exits. `just dev` uses it |
@@ -340,10 +473,13 @@ reader write rows and the drainer sends them. Logs go to
 1. Open lifefs. The menu bar icon appears; the app has no Dock icon.
 2. The app starts its own server. The first row says `Starting the lifefs server…` while the
    server sets up its database and issues both tokens.
-3. Choose Settings… in the menu and pick the notes folder.
+3. When the microphone, system audio or the speech model is not ready, Settings opens on Setup.
+   Follow its steps; each button opens the row that holds the fix.
 
-With `LIFEFS_SERVER_URL` set, the app reaches a server it does not run, and the owner writes both
-tokens first:
+To reach a server the app does not run, issue both tokens on that server with
+`lifefs tokens issue`. Then pick the remote server in Settings with its URL and both tokens, and
+start the app again. Or set `LIFEFS_SERVER_URL`, which wins over the Settings choice, and write
+both token files first:
 
 1. Write a device token to `~/.config/lifefs/device.token` with mode 600 (`chmod 600`). The app
    refuses a file that group or others can read, or that another user owns. It opens the file
@@ -355,7 +491,8 @@ tokens first:
    Reconnect to server.
 
 A settings file that does not parse is kept as `settings.json.unreadable` next to it, and the app
-starts on defaults.
+starts on defaults. A Mac that had chosen a remote server then runs its own server until the choice
+is saved again; only the desktop log says so.
 
 ## Uninstall
 
@@ -363,7 +500,11 @@ starts on defaults.
 2. Turn off Open at login first, or delete the lifefs plist in `~/Library/LaunchAgents`.
 3. Delete `~/Library/Application Support/<browser>/NativeMessagingHosts/app.lifefs.host.json`.
 4. For a server named in `LIFEFS_SERVER_URL`, revoke both tokens with `lifefs tokens revoke`, then
-   delete `~/.config/lifefs/device.token` and `~/.config/lifefs/main-window.token`.
+   delete `~/.config/lifefs/device.token` and `~/.config/lifefs/main-window.token`. For a remote
+   server chosen in Settings, revoke both tokens, then delete the folder
+   `~/Library/Application Support/app.lifefs.desktop/remote-servers` (a debug build uses
+   `app.lifefs.dev.desktop`). Choosing the app's own server removes its files too, except those
+   of the server the running launch uses.
 5. Check that no Postgres of the app still runs: `pgrep -fl 'Application Support/app.lifefs'`.
    A server the app had to kill at quit leaves its Postgres running. Stop it with
    `kill <pid>`, or restart the Mac.
@@ -377,11 +518,17 @@ by hand to remove every note.
 - Updates are off until a release endpoint is set. `tauri.updater-test.conf.json` points a
   build at a local endpoint for testing.
 - Debug builds do not install the native messaging manifest.
-- Settings reads the Drive connection and the kept recordings with the device token. The server
-  grants those routes to the main window and admin scopes only, so the rows show a refusal until
-  it grants the device scope too.
-- With `LIFEFS_SERVER_URL` set, first run needs a CLI step for each token. No pairing in the app
-  writes them.
+- Settings reads the kept recordings with the device token. The server grants that route to the
+  main window and admin scopes only, so the row shows a refusal until it grants the device scope
+  too.
+- The Chrome extension needs the lifefs source folder and a terminal: it builds with
+  `bun run build`. It stays that way until a packaged extension ships.
+- Google returns a sign-in to the server's own loopback address, so Add Google account works only
+  when the server runs on this Mac. With a remote server, even one reached through a loopback
+  tunnel, every sign-in button is off and says why. Sign in on that machine with
+  `lifefs sources sign-in`.
+- A remote server needs a CLI step for each token. No pairing in the app issues them.
+- A new server choice takes effect at the next launch. Settings has no restart button.
 - A page reload or a crashed main window does not stop its Ask turn; only a close does. The close
   stops running turns in the 200 newest chats only, as `GET /chats` lists no more.
 - An update restart cannot be held, so it does not ask about an unsaved draft.
@@ -403,8 +550,8 @@ by hand to remove every note.
   second call.
 - A huddle line the outbox refused after the huddle ended is lost if the app quits before the
   outbox takes it.
-- The device and main window tokens sit in files until the hardening phase moves them to the
-  Keychain.
+- The device and main window tokens sit in owner-only files, readable by any process of the
+  same user.
 - When a short window scrolls a meeting page as a whole, the page's scrollbar and the open tab's
   scrollbar share the right edge. With "Always show scrollbars" on in macOS, the two sit side by
   side.

@@ -21,7 +21,7 @@ export function keptReasonText(reason: PurgeKeptReason): string {
     case "delete_failed":
       return "macOS refused to delete one of the files.";
     case "archive_off":
-      return "The Google Drive archive is off, so the recording's copy cannot be checked.";
+      return "The copy to Google Drive is off, so the recording's copy cannot be checked.";
     case "drive_needs_consent":
       return "Google Drive needs you to sign in again before the copy can be checked.";
     case "other_drive_folder":

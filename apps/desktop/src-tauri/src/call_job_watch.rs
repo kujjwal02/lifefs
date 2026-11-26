@@ -1,8 +1,8 @@
 //! Tells the owner when a call job starts to wait on them: a missing device token, a server
 //! with no Deepgram key, an unreadable settings file, or a language that needs the multilingual
 //! model. It also tells them when a job finished without speakers because the speaker models
-//! did not read. One notification per alert, once per job and alert, and a click opens Settings
-//! on the Local models pane, where the job's row says what to do. The announced alerts are kept
+//! did not read. One notification per alert, once per job and alert, and a click opens Setup,
+//! which lists the job and its Try again. The announced alerts are kept
 //! in the queue file, so an app start does not announce one again.
 
 use std::collections::BTreeSet;
@@ -93,7 +93,7 @@ fn note(alert: OwnerAlert) -> NoteAlert {
     NoteAlert {
         title: text.title.to_owned(),
         body: text.instruction.to_owned(),
-        click_target: notifications::LOCAL_MODELS_ALERT_ID.to_owned(),
+        click_target: notifications::CALL_JOB_ALERT_ID.to_owned(),
     }
 }
 

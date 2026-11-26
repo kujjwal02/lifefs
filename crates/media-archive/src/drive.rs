@@ -12,6 +12,8 @@ use oauth2::AccessToken;
 use reqwest::{RequestBuilder, Response, StatusCode};
 use serde::Deserialize;
 
+use lifefs_core::GoogleEmail;
+
 use crate::error::DriveError;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -49,14 +51,27 @@ pub struct DriveClient<Root = ArchiveFolder> {
     pub(crate) root: Root,
 }
 
-/// The archive's top folder in My Drive, the setting `drive.root_folder`. Only a client that
-/// writes the archive has one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArchiveFolder(String);
+/// The archive's top folder in My Drive, the setting `drive.root_folder`, in the Drive of the
+/// account the token opens. Only a client that writes the archive has one. `Debug` leaves the
+/// account out, so no log line carries it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ArchiveFolder {
+    name: String,
+    account: GoogleEmail,
+}
 
 impl ArchiveFolder {
     pub(crate) fn name(&self) -> &str {
-        &self.0
+        &self.name
+    }
+}
+
+impl std::fmt::Debug for ArchiveFolder {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ArchiveFolder")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
     }
 }
 
@@ -100,7 +115,9 @@ struct ErrorReason {
 
 impl DriveClient {
     /// `access_token` is the short-lived token the server's `POST /google/drive/token`
-    /// returned; `root_folder` is the setting `drive.root_folder`. When Drive refuses the token,
+    /// returned for `account`; `root_folder` is the setting `drive.root_folder`. A receipt names
+    /// `account`, and an erase reads a missing folder as erased only in the Drive that holds
+    /// it. When Drive refuses the token,
     /// the client asks `token_source` for a new one and sends the request once more. No request
     /// is sent here.
     ///
@@ -110,6 +127,7 @@ impl DriveClient {
     pub fn with_access_token(
         access_token: String,
         root_folder: String,
+        account: GoogleEmail,
         token_source: Arc<dyn AccessTokenSource>,
     ) -> Result<Self, DriveError> {
         if access_token.trim().is_empty() {
@@ -120,7 +138,17 @@ impl DriveClient {
                 message: "drive.root_folder must not be blank".to_owned(),
             });
         }
-        Self::build(access_token, ArchiveFolder(root_folder), token_source)
+        let root = ArchiveFolder {
+            name: root_folder,
+            account,
+        };
+        Self::build(access_token, root, token_source)
+    }
+
+    /// The account whose Drive the token opens.
+    #[must_use]
+    pub const fn account(&self) -> &GoogleEmail {
+        &self.root.account
     }
 }
 

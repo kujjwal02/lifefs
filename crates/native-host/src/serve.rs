@@ -12,6 +12,7 @@ use crate::event::decode_event;
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
 use crate::message::{ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason};
+use crate::presence::{SeenNote, note_alive, note_hello};
 use crate::settings::read_appearance;
 use crate::video::TabVideos;
 
@@ -54,6 +55,8 @@ struct Port {
     last_relay: Option<Instant>,
     /// The Meet tab videos this port writes into call folders.
     tab_videos: TabVideos,
+    /// When this port last told the outbox the extension is there.
+    seen: SeenNote,
     /// Sessions this port refused as unjudged. The worker drops a session's queue at the first
     /// refusal, but events already in flight are refused too, and one log line per session says
     /// it all. A new host logs a session again.
@@ -131,6 +134,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         last_relay: None,
         tab_videos: TabVideos::new(data_dir),
         unjudged_sessions: HashSet::new(),
+        seen: SeenNote::NotYet,
     };
     loop {
         let wait = port
@@ -157,6 +161,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         if port.is_welcomed && port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
             relay_stops(to_extension, outbox, &mut port)?;
             port.last_relay = Some(Instant::now());
+            port.seen = note_alive(outbox, port.seen);
         }
     }
 }
@@ -229,8 +234,19 @@ fn answer(
     Ok(Some(match message {
         ExtensionMessage::Ping => HostMessage::Pong,
         ExtensionMessage::Hello {
-            protocol, sessions, ..
-        } => port.greet(protocol, &sessions),
+            protocol,
+            extension_version,
+            sessions,
+            browser,
+        } => {
+            port.seen = note_hello(
+                outbox,
+                protocol,
+                extension_version.as_deref(),
+                browser.as_deref(),
+            );
+            port.greet(protocol, &sessions)
+        }
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
             appearance: read_appearance(data_dir),
         },

@@ -159,7 +159,7 @@ impl MeetingPipeline {
                     .await?;
             }
             JobKind::MatchCalendar => {
-                calendar::run(&self.store, meeting, revision, &step_settings.settings).await?;
+                calendar::run(&self.store, meeting, revision).await?;
                 self.advance(meeting, JobKind::Extract, revision, WhenDone::Leave)
                     .await?;
             }

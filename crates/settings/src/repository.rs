@@ -34,8 +34,8 @@ pub trait SettingsRepository: Send + Sync {
 
     /// Writes the row when its revision still equals `expected`; `None` means no row exists yet.
     /// In the same transaction it deletes every secret of each kind in `dropped_secrets`,
-    /// whatever its subject, and with a Drive refresh token the scopes its sign-in recorded. A
-    /// stale write deletes nothing.
+    /// whatever its subject, and for a refresh token kind every Google account grant whose token
+    /// that kind held. A stale write deletes nothing.
     fn put_settings_row(
         &self,
         expected: Option<SettingsRevision>,
@@ -54,5 +54,11 @@ pub trait SettingsRepository: Send + Sync {
         &self,
         slot: &SecretSlot,
         sealed: &SealedSecret,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+
+    /// Deletes every secret of `kind`, whatever its subject. No settings row is touched.
+    fn delete_secrets(
+        &self,
+        kind: SecretKind,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send;
 }

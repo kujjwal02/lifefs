@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_accounts (email, calendar_use, drive_playback_use, match_position)\n                 SELECT $1, 'off', 'off', COALESCE(max(match_position), 0) + 1 FROM google_accounts\n                 ON CONFLICT ((lower(email))) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fd6681812335dcb73041ae808642c69757bc41117e6fa5f6f107436a70a13d1d"
+}

@@ -140,7 +140,31 @@ makes `lfs_` plus 32 random bytes in base64url, and a `SecretHash`: the SHA-256 
 
 The `settings` table has one row: the settings document and a revision. A write names the
 revision it read and raises it by one, so a write that lost a race changes nothing. The secret
-kinds a write drops are deleted in the same transaction, after the revision check.
+kinds a write drops are deleted in the same transaction, after the revision check. The Google
+account grants whose refresh token kind it drops go in that transaction too.
+
+## Google accounts
+
+Four tables hold the [Google accounts](/google-accounts):
+
+| Table | Rows |
+|---|---|
+| `google_accounts` | One per account, keyed by email and unique on `lower(email)`: `calendar_use` and `drive_playback_use` (`on` or `off`) and `match_position` |
+| `google_account_grants` | One per account and refresh token kind, with its scopes and `scopes_source` (`google_reply` or `assumed`). A deferred foreign key to the token's secret deletes the grant with the secret |
+| `google_drive_copy` | None while the Drive copy is off, or one: the keeper, the account whose Drive gets new recordings |
+| `google_drive_connections` | One per account after its first Drive token request: its `SourceConnection` |
+
+A finished sign-in writes the account, its sealed token, its grant and its uses in one
+transaction, with its calendar connection events, after it checks the settings still hold the
+sign-in's client id. It never turns the Drive copy on. A use switch and its calendar connection
+event share one transaction too. `calendar_match_order` lists the accounts with Calendar on, in
+order; the calendar match reads it. Removing an account deletes its tokens, grants, Drive copy row,
+Drive connection and calendar connection with it, so removing the keeper turns the copy off. The
+accounts module adds the calendar connection with the account; the generic connection write never
+inserts one, so a pull that ends after the removal stores nothing.
+
+`call_media.drive_account` names the account whose Drive holds a call's copy, from the
+`media_archived` line. The migration `drive_copy` set it to the keeper of then for older copies.
 
 Secrets are stored per kind and subject as a 24-byte nonce and the ciphertext. Sealing and the key
 file stay in `lifefs-settings`, so the store never sees a secret in the clear.

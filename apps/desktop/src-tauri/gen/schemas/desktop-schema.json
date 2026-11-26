@@ -501,6 +501,18 @@
           "markdownDescription": "Enables the desktop_preferences command without any pre-configured scope."
         },
         {
+          "description": "Enables the extension_install_route command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-extension-install-route",
+          "markdownDescription": "Enables the extension_install_route command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the extension_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-extension-status",
+          "markdownDescription": "Enables the extension_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the install_local_models command without any pre-configured scope.",
           "type": "string",
           "const": "allow-install-local-models",
@@ -525,10 +537,28 @@
           "markdownDescription": "Enables the open_drive_copy command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_google_cloud_credentials command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-google-cloud-credentials",
+          "markdownDescription": "Enables the open_google_cloud_credentials command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_google_consent command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-google-consent",
+          "markdownDescription": "Enables the open_google_consent command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-settings",
           "markdownDescription": "Enables the open_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_settings_row command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-settings-row",
+          "markdownDescription": "Enables the open_settings_row command without any pre-configured scope."
         },
         {
           "description": "Enables the paused_device_sources command without any pre-configured scope.",
@@ -571,6 +601,24 @@
           "type": "string",
           "const": "allow-retry-media-purge",
           "markdownDescription": "Enables the retry_media_purge command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the reveal_extension_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-reveal-extension-folder",
+          "markdownDescription": "Enables the reveal_extension_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the reveal_logs_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-reveal-logs-folder",
+          "markdownDescription": "Enables the reveal_logs_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the server_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-server-choice",
+          "markdownDescription": "Enables the server_choice command without any pre-configured scope."
         },
         {
           "description": "Enables the server_connection command without any pre-configured scope.",
@@ -627,6 +675,24 @@
           "markdownDescription": "Enables the set_remind_calendar_events command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_server_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-server-choice",
+          "markdownDescription": "Enables the set_server_choice command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the setup_facts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-setup-facts",
+          "markdownDescription": "Enables the setup_facts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the setup_server_facts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-setup-server-facts",
+          "markdownDescription": "Enables the setup_server_facts command without any pre-configured scope."
+        },
+        {
           "description": "Enables the take_pending_main_view command without any pre-configured scope.",
           "type": "string",
           "const": "allow-take-pending-main-view",
@@ -657,6 +723,18 @@
           "markdownDescription": "Denies the desktop_preferences command without any pre-configured scope."
         },
         {
+          "description": "Denies the extension_install_route command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-extension-install-route",
+          "markdownDescription": "Denies the extension_install_route command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the extension_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-extension-status",
+          "markdownDescription": "Denies the extension_status command without any pre-configured scope."
+        },
+        {
           "description": "Denies the install_local_models command without any pre-configured scope.",
           "type": "string",
           "const": "deny-install-local-models",
@@ -681,10 +759,28 @@
           "markdownDescription": "Denies the open_drive_copy command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_google_cloud_credentials command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-google-cloud-credentials",
+          "markdownDescription": "Denies the open_google_cloud_credentials command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_google_consent command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-google-consent",
+          "markdownDescription": "Denies the open_google_consent command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_settings command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-settings",
           "markdownDescription": "Denies the open_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_settings_row command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-settings-row",
+          "markdownDescription": "Denies the open_settings_row command without any pre-configured scope."
         },
         {
           "description": "Denies the paused_device_sources command without any pre-configured scope.",
@@ -727,6 +823,24 @@
           "type": "string",
           "const": "deny-retry-media-purge",
           "markdownDescription": "Denies the retry_media_purge command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the reveal_extension_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-reveal-extension-folder",
+          "markdownDescription": "Denies the reveal_extension_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the reveal_logs_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-reveal-logs-folder",
+          "markdownDescription": "Denies the reveal_logs_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the server_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-server-choice",
+          "markdownDescription": "Denies the server_choice command without any pre-configured scope."
         },
         {
           "description": "Denies the server_connection command without any pre-configured scope.",
@@ -781,6 +895,24 @@
           "type": "string",
           "const": "deny-set-remind-calendar-events",
           "markdownDescription": "Denies the set_remind_calendar_events command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_server_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-server-choice",
+          "markdownDescription": "Denies the set_server_choice command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the setup_facts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-setup-facts",
+          "markdownDescription": "Denies the setup_facts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the setup_server_facts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-setup-server-facts",
+          "markdownDescription": "Denies the setup_server_facts command without any pre-configured scope."
         },
         {
           "description": "Denies the take_pending_main_view command without any pre-configured scope.",

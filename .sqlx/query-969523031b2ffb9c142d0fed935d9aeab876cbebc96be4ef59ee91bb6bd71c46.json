@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO source_connections (source_kind, account, state) VALUES ($1, $2, $3)\n             ON CONFLICT (source_kind, account) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "969523031b2ffb9c142d0fed935d9aeab876cbebc96be4ef59ee91bb6bd71c46"
+}

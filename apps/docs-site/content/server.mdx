@@ -42,9 +42,14 @@ without a matching scope gets 403.
 | `GET /calls/recent?limit=` | 200 with the newest calls and each one's note state. `limit` 1 to 100, default 5 |
 | `GET /calls/{call_id}/transitions` | 200 with every state change of the call, oldest first. 404 for an unknown call |
 | `POST /calls/{call_id}/stop` | 200 with the call, ended with `user_stopped`. It also stops each call a session of it is in now, as after a split moved the live tab into the next meeting. A call that already ended for another reason takes the Stop at its own end time (a drop end inside the rejoin window settles to the Stop's time). A second Stop keeps the first Stop's time and stops only each next call, started before the first Stop, that the first left running (decision 104). `session_ids` lists every session the Stop ended, which the tray tells to stop |
-| `GET /sources/health` | 200 with one row per source: its worst connection state, for the tray |
+| `GET /sources/health` | 200 with one row per source: its worst connection state, for the tray. A row also lists each account's connection and last finished pull, such as each Google account's calendar |
 | `GET /settings/notes` | 200 with the absolute notes folder and the file name pattern |
 | `PUT /settings/notes` | 200 after storing `{ folder }`. 422 when the folder is not absolute. Notes already written stay put |
+| `GET /settings` | 200 with the owner's settings for notes, storage and the owner (see Settings). Device or admin token |
+| `PATCH /settings` | 200 with the settings after one closed `SettingChange`. 409 on a stale write. 422 names the field that does not validate |
+| `GET /settings/api-keys` | 200 with `set`, `not_set` or `unreadable` per API key. Never a value |
+| `PUT /settings/api-keys/{api_key}` | 200 with the key states after storing `{ value }`. 422 for a blank key or one with whitespace inside |
+| `DELETE /settings/api-keys/{api_key}` | 200 with the key states after the delete |
 | `GET /agents/health` | 200 with the summary runner's last check (`ready`, `signed_out`, `missing`, `failing`), at most 5 min old, for the model and profile the settings name now; a notes folder change or a panicked check clears it. The check is one model call that runs in the background, one at a time; until the first one ends, the state is `checking` |
 | `GET /debug/bundle` | 200 with the inspector's debug bundle: every open call and the 20 newest, the jobs queued, leased, waiting or failed and every job of a listed call, each with its transitions, each source's state without its account, and the server's log lines of the last 30 min (at most 1000). One read-only database snapshot. Ids, states, counts, times and fault kinds only. Device or admin token; agents get 403 |
 | `GET /sources` | 200 with each source connection's state. A desktop source (`meet`, `slack-huddle`) with no stored connection is listed as healthy, so every switch shows |

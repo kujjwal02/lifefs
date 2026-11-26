@@ -9,25 +9,36 @@ the store only, never Google (decision 13).
 ## Sign-in
 
 The OAuth client is a Google Cloud "Desktop app" client. Its id is the setting
-`google.client_id`. Its secret is the sealed secret `google_client_secret`. Both are stored with
-`lifefs secrets set`, which reads the value from stdin only.
+`google.client_id`. Its secret is the sealed secret `google_client_secret`. The app stores both
+through `PUT /google/oauth-client`. `lifefs secrets set` stores them too, from stdin only.
 
-`lifefs sources sign-in google-calendar` runs the authorization code flow with PKCE. It listens on
-`127.0.0.1` on a free port, opens the consent page and waits up to 5 minutes for the redirect. A
-redirect with the wrong state gets 404 and the wait goes on. The scopes are
-`calendar.events.readonly`, `openid` and `email`. A sign-in without the calendar box ticked fails.
+This crate holds the one Google sign-in. Calendar, Drive playback and the recordings keeper all
+use it. [Google accounts](/google-accounts) decides which uses a sign-in asks for and stores the
+result.
 
-The refresh token is sealed as `google_refresh_token` for the account. The account joins
-`google.accounts`, whose order breaks match ties. The connection becomes `Healthy`.
+`start_sign_in` binds a listener on `127.0.0.1` on a free port and makes the consent URL.
+`PendingSignIn::finish` waits up to 5 minutes for the redirect, trades the code for tokens and
+reads the account's email. A redirect with the wrong state gets 404 and the wait goes on. The
+server runs the two apart, so the app gets the URL at once. `sign_in` runs both for the CLI.
+
+A `SignInRequest` names the scope groups to ask (`Calendar`, `Drive`) and an optional login hint.
+The sign-in asks those scopes plus `openid` and `email`, with `include_granted_scopes=true`. The
+new refresh token thus holds every scope the account granted this client. With a hint the URL
+sends `prompt=consent`, else `prompt=select_account consent`. A grant without some asked scope
+still signs in: the owner may untick a box, and the use then needs a sign-in.
+
+`OAuthClient::revoke` revokes a refresh token at Google when the owner removes an account. Google
+ends the whole grant of that account and client.
 
 The consent screen must be "In production". In "Testing", Google ends refresh tokens after 7 days.
 
 ## Events as observations
 
-Each account is one source connection. A pull lists the primary calendar from 30 days back (or 1
-day before the last pull) to 7 days ahead, recurring events expanded and cancellations included.
-It lists the whole window each time, because an old event enters the window unchanged. Unchanged
-versions are no-ops in the store.
+Each account with Calendar on is one source connection. A pull narrows its access token to
+`calendar.events.readonly`, since the account's token may also open Drive. It lists the primary
+calendar from 30 days back (or 1 day before the last pull) to 7 days ahead, recurring events
+expanded and cancellations included. It lists the whole window each time, because an old event
+enters the window unchanged. Unchanged versions are no-ops in the store.
 
 | Field | Value |
 |---|---|
@@ -47,7 +58,8 @@ overlap the call:
 1. The same Meet code as the call's link.
 2. The longest overlap.
 3. An event with a Meet link.
-4. The account listed first in `google.accounts`.
+4. The account first in the calendar match order. The caller passes the order, which the store
+   keeps for the accounts with Calendar on.
 
 Huddles never match. All-day, cancelled and self-declined events are skipped. The result carries
 the winning observation id and the rank parts of the winner and the runner-up, with no titles or

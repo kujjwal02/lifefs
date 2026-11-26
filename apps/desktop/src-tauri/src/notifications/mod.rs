@@ -27,20 +27,21 @@ pub const UPDATE_ALERT_ID: &str = "lifefs-update";
 /// (`NotificationCenter::submit`), so two reminders never replace each other.
 pub const REMINDER_ALERT_ID: &str = "lifefs-reminder";
 
-/// The click target of a call job that waits for the owner. A click opens Settings on the
-/// Local models pane, which lists the job.
-pub const LOCAL_MODELS_ALERT_ID: &str = "lifefs-local-models";
+/// The click target of a call job that waits for the owner. A click opens Setup, which lists
+/// the job and its Try again. Notifications already in Notification Center carry this value,
+/// so it does not follow the pane's name.
+pub const CALL_JOB_ALERT_ID: &str = "lifefs-local-models";
 
 /// The click target of a capture notice, such as a silent call. A click opens the menu bar menu,
 /// whose first row shows the live call.
 pub const CAPTURE_ALERT_ID: &str = "lifefs-capture";
 
-/// The click target of a missing-permission notice. A click opens Settings on the Permissions
+/// The click target of a missing-permission notice. A click opens Settings on the Recording
 /// pane.
 pub const PERMISSIONS_ALERT_ID: &str = "lifefs-permissions";
 
 /// One notification. `click_target` is where a click goes: a meeting id, [`UPDATE_ALERT_ID`],
-/// [`REMINDER_ALERT_ID`], [`LOCAL_MODELS_ALERT_ID`], [`CAPTURE_ALERT_ID`],
+/// [`REMINDER_ALERT_ID`], [`CALL_JOB_ALERT_ID`], [`CAPTURE_ALERT_ID`],
 /// [`PERMISSIONS_ALERT_ID`] or [`job_target`].
 #[derive(Debug, Clone)]
 pub struct NoteAlert {
@@ -56,11 +57,11 @@ pub enum Click {
     Update,
     /// A calendar reminder: the menu bar menu, whose first row shows the live call or its absence.
     Reminder,
-    /// Settings, on the Local models pane.
-    LocalModelsSettings,
+    /// Settings, on Setup, which lists each call job that needs the owner.
+    CallJobSettings,
     /// A capture notice: the menu bar menu, whose first row shows the live call.
     Capture,
-    /// Settings, on the Permissions pane.
+    /// Settings, on the call audio row of the Recording pane.
     PermissionSettings,
     /// The main window, on this meeting.
     Note { meeting_id: String },
@@ -78,7 +79,7 @@ fn parse_click(target: String) -> Click {
     match target.as_str() {
         UPDATE_ALERT_ID => return Click::Update,
         REMINDER_ALERT_ID => return Click::Reminder,
-        LOCAL_MODELS_ALERT_ID => return Click::LocalModelsSettings,
+        CALL_JOB_ALERT_ID => return Click::CallJobSettings,
         CAPTURE_ALERT_ID => return Click::Capture,
         PERMISSIONS_ALERT_ID => return Click::PermissionSettings,
         _ => {}

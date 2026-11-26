@@ -11,10 +11,11 @@ pub fn route(app: &tauri::AppHandle) {
                     crate::tray::open_menu(&app);
                 }
                 super::Click::PermissionSettings => {
-                    crate::windows::open_settings(&app, crate::windows::SettingsPane::Permissions);
+                    crate::windows::open_settings(&app, crate::windows::SettingsRow::CallAudio);
                 }
-                super::Click::LocalModelsSettings => {
-                    crate::windows::open_settings(&app, crate::windows::SettingsPane::LocalModels);
+                // Setup lists every job that needs the owner, with its fix.
+                super::Click::CallJobSettings => {
+                    crate::windows::open_settings(&app, crate::windows::SettingsPane::Setup);
                 }
                 super::Click::Note { meeting_id } => open_meeting(&app, meeting_id),
                 super::Click::Job { job_id } => {

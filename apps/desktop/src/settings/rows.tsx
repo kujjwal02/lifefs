@@ -1,5 +1,7 @@
 import { cn } from "@lifefs/ui";
 import type { ReactNode } from "react";
+import type { RowStatus } from "./row-status";
+import { StatusBadge } from "./status-badge";
 
 /** A pane's heading and the one sentence under it. */
 export function PaneHeading({
@@ -38,23 +40,77 @@ export function SettingList({
   );
 }
 
-/** Title and subtitle on the left, the control on the right. */
-export function SettingRow({
+/** The title with its status badge after it, when the row has a status. */
+function RowTitle({
+  title,
+  status,
+}: {
+  readonly title: ReactNode;
+  readonly status?: RowStatus | undefined;
+}) {
+  if (status === undefined) return <span className="font-medium">{title}</span>;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+      {title}
+      <StatusBadge status={status} />
+    </span>
+  );
+}
+
+export interface SettingRowProps {
+  readonly title: ReactNode;
+  /** One or two sentences. Wraps, so a reason or an error is never cut. */
+  readonly subtitle?: ReactNode;
+  /** The row's state. A `needs_you` row also needs a subtitle that says why and a control that fixes it. */
+  readonly status?: RowStatus | undefined;
+  readonly control?: ReactNode;
+  /** Full-width content under the row, such as the steps a fix takes. */
+  readonly detail?: ReactNode;
+}
+
+/** Title, status and subtitle on the left, the control on the right, any detail below. */
+export function SettingRow({ title, subtitle, status, control, detail }: SettingRowProps) {
+  return (
+    <div className="flex flex-col gap-2 px-3 py-2.5">
+      <div className="flex min-h-7 items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <RowTitle title={title} status={status} />
+          {subtitle === undefined ? null : (
+            <span className="text-caption text-pretty text-muted">{subtitle}</span>
+          )}
+        </div>
+        {control === undefined ? null : (
+          <div className="flex shrink-0 items-center gap-2">{control}</div>
+        )}
+      </div>
+      {detail === undefined ? null : detail}
+    </div>
+  );
+}
+
+/**
+ * A macOS permission or other need of the feature row above it, indented under that row so the
+ * two read as one feature.
+ */
+export function RequirementRow({
   title,
   subtitle,
+  status,
   control,
 }: {
   readonly title: ReactNode;
   readonly subtitle?: ReactNode;
+  readonly status: RowStatus;
   readonly control?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
+    <div className="flex items-center justify-between gap-4 py-1.5 pr-3 pl-7 text-caption">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="font-medium">{title}</span>
-        {subtitle === undefined ? null : (
-          <span className="truncate text-caption text-muted">{subtitle}</span>
-        )}
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-medium text-ink">{title}</span>
+          <StatusBadge status={status} />
+        </span>
+        {subtitle === undefined ? null : <span className="text-pretty text-muted">{subtitle}</span>}
       </div>
       {control === undefined ? null : (
         <div className="flex shrink-0 items-center gap-2">{control}</div>

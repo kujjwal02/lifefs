@@ -41,7 +41,7 @@ impl CaptureNotice {
         }
     }
 
-    /// A missing permission or a missing stem opens Settings on the Permissions pane, where an
+    /// A missing permission or a missing stem opens Settings on the Recording pane, where an
     /// unreadable permission shows; the rest open the menu bar menu, whose first row shows the
     /// live call.
     const fn click_target(self) -> &'static str {

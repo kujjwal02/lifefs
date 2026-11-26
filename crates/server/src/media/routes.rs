@@ -9,8 +9,8 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use jiff::Timestamp;
 use lifefs_core::{
-    CallFolderName, CallMedia, CallMediaEvent, CaptureEnd, ClosedSet, DriveFileId, PurgeKept,
-    VariantArray,
+    CallFolderName, CallMedia, CallMediaEvent, CaptureEnd, ClosedSet, DriveFileId, GoogleEmail,
+    PurgeKept, VariantArray,
 };
 use lifefs_settings::MediaRetention;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use utoipa::openapi::{RefOr, Schema};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::erase_list::{EraseOrder, PurgeDueReply};
+use super::erase_list::{EraseOrder, PurgeDueReply, purge_enabled};
 use super::manifest_view::MediaManifestView;
 use super::{CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, LocalFiles};
 use crate::api_error::{ApiError, ErrorCode, body_refused};
@@ -113,6 +113,10 @@ pub struct CallMediaView {
     pub call_id: Uuid,
     /// The Meet code or the huddle id. With `media_at` it names the call folder's capture.
     pub call_key: String,
+    /// The meeting's title, else the call's. Set by `GET /media/purge-kept` only, and absent
+    /// when the call has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// The end of the capture's last sample: the `at` of the call's media lines.
     #[schema(value_type = String, format = DateTime)]
     pub media_at: CaptureEnd,
@@ -128,6 +132,12 @@ pub struct CallMediaView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
     pub drive_folder_id: Option<DriveFileId>,
+    /// The Google account whose Drive holds the copy. Absent with no copy, or for a copy whose
+    /// account is unknown: the desktop then asks the keeper's token, and an erase never reads a
+    /// missing folder as erased.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub drive_account: Option<GoogleEmail>,
     /// The name of the call's folder on the Mac. Absent for a record whose finalize line did not
     /// carry it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -158,10 +168,12 @@ impl From<CallMediaRecord> for CallMediaView {
         Self {
             call_id: record.call_id.as_uuid(),
             call_key: record.call_key,
+            title: None,
             media_at: record.media_at,
             state: record.state,
             manifest,
             drive_folder_id: record.drive_folder_id,
+            drive_account: record.drive_account,
             call_folder: record.call_folder,
             finalized_at,
             archived_at: record.archived_at,
@@ -271,8 +283,8 @@ pub struct PurgeDueRequest {
 /// Marks every `archived` record whose capture ended, and whose last restore happened,
 /// `retention_days` ago or longer as due for purge, then lists the records due whose delete the
 /// desktop has not reported, and the copies the desktop must erase. Marks nothing and lists no
-/// record while `media.purge_enabled` is off, also for a record marked before the switch went
-/// off: off means no file is deleted for the retention. A repeat with the same days marks nothing
+/// record while `media.purge_enabled` or the Drive copy is off, also for a record marked before
+/// then: off means no file is deleted for the retention. A repeat with the same days marks nothing
 /// new. It is a POST because the mark moves records.
 #[utoipa::path(
     post,
@@ -341,7 +353,7 @@ pub async fn media_purge_due(
 
 /// The records due for purge whose files the desktop kept, oldest first, for the Settings list
 /// of refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while
-/// `media.purge_enabled` is off.
+/// `media.purge_enabled` or the Drive copy is off.
 #[utoipa::path(
     get,
     path = "/media/purge-kept",
@@ -360,16 +372,7 @@ pub async fn media_purge_kept(
     if !purge_enabled(&app).await? {
         return Ok(Json(Vec::new()));
     }
-    let records = app.media.media_purge_kept().await.map_err(call_failure)?;
-    Ok(Json(records.into_iter().map(CallMediaView::from).collect()))
-}
-
-async fn purge_enabled(app: &AppState) -> Result<bool, ApiError> {
-    let settings = app.settings.settings().await.map_err(|_unreadable| {
-        // The desktop asks again on its next pass.
-        ApiError::new(ErrorCode::Unavailable, "The settings cannot be read.")
-    })?;
-    Ok(settings.media.purge_enabled)
+    Ok(Json(super::kept_list::titled_kept(&app).await?))
 }
 
 fn log_voice_erases_unread(failure: CallStoreError) {

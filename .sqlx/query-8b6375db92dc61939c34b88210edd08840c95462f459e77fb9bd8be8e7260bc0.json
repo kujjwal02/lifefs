@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT secrets.kind, secrets.subject, secrets.nonce, secrets.ciphertext,\n                      accounts.email AS \"account?\"\n               FROM secrets\n               LEFT JOIN google_accounts AS accounts\n                 ON lower(accounts.email) = lower(secrets.subject)\n               WHERE secrets.kind = ANY($1::text[])\n                 AND NOT EXISTS (SELECT 1 FROM google_accounts WHERE email = secrets.subject)\n               ORDER BY secrets.kind, secrets.subject",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "secrets",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "secrets",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "nonce",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "secrets",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ciphertext",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "secrets",
+            "name": "ciphertext"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "account?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_accounts",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8b6375db92dc61939c34b88210edd08840c95462f459e77fb9bd8be8e7260bc0"
+}

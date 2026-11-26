@@ -2861,6 +2861,7 @@ checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",
@@ -3264,6 +3265,7 @@ dependencies = [
  "lifefs-core",
  "lifefs-device-token",
  "lifefs-extraction",
+ "lifefs-google-accounts",
  "lifefs-import-mc",
  "lifefs-meetings",
  "lifefs-projector",
@@ -3442,6 +3444,23 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "lifefs-google-accounts"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "lifefs-core",
+ "lifefs-settings",
+ "lifefs-source-google-calendar",
+ "lifefs-source-sdk",
+ "lifefs-store",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -3650,6 +3669,7 @@ dependencies = [
  "lifefs-device-token",
  "lifefs-embedded-postgres",
  "lifefs-extraction",
+ "lifefs-google-accounts",
  "lifefs-media-archive",
  "lifefs-meetings",
  "lifefs-projector",
@@ -3670,6 +3690,7 @@ dependencies = [
  "serde_json",
  "serde_path_to_error",
  "sha2 0.11.1",
+ "strum",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -3678,6 +3699,7 @@ dependencies = [
  "utoipa",
  "utoipa-axum",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -9249,6 +9271,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

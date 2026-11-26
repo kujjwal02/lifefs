@@ -84,6 +84,7 @@ pub async fn rebuild_receipt(
     }
     Ok(ArchiveReceipt {
         drive_folder_id: drive_folder_id.clone(),
+        drive_account: Some(drive.account().clone()),
         files,
     })
 }

@@ -6,7 +6,7 @@
 //! the extension never takes the command as a stop. At most 3 presses per request and 1 per 3 s.
 //! The extension's notification stays the fallback whenever a press cannot go out.
 //!
-//! It needs the Accessibility grant, which the user gives in the Permissions pane; the presser
+//! It needs the Accessibility grant, which the user gives in Settings, Recording; the presser
 //! never raises the prompt. The key event, the grant check and the pid lookup are unsafe calls,
 //! so they live in `lifefs-desktop-macos::key_press`; this module holds the policy.
 
@@ -197,7 +197,7 @@ impl Presser<'_> {
     }
 
     fn press(&self, request: &ClickRequest) -> Result<(), Skip> {
-        // The grant only, never the prompt: the Permissions pane asks.
+        // The grant only, never the prompt: Settings asks.
         if !lifefs_accessibility::is_trusted() {
             return Err(Skip::AccessibilityMissing);
         }

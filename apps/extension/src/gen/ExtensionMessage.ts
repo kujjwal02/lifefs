@@ -9,7 +9,13 @@ export type ExtensionMessage = { "type": "ping" } | { "type": "hello", protocol:
 /**
  * The sessions the worker has open. Older extensions leave it out.
  */
-sessions: Array<string> | undefined, } | { "type": "event", seq: bigint, session_id: string, 
+sessions: Array<string> | undefined, 
+/**
+ * The browser's name as the extension sends it, for the app's Settings. Older
+ * extensions leave it out. It stays text here so a name this host lacks never fails the
+ * hello; `note_hello` maps it to an `ExtensionBrowser`.
+ */
+browser?: string, } | { "type": "event", seq: bigint, session_id: string, 
 /**
  * An object with a `kind` such as `caption`, `chat` or `roster`. serde cannot hold a raw
  * value inside a tagged enum, so the host stores it re-encoded, keys sorted.

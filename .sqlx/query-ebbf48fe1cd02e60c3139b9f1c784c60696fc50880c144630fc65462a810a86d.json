@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"call_id!\",\n                      CASE WHEN d.meeting_id IS NULL THEN COALESCE(m.title, c.title) END AS title\n               FROM calls c\n               LEFT JOIN meetings m\n                 ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text\n               LEFT JOIN meeting_deletions d ON d.meeting_id = m.id\n               WHERE c.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "call_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "ebbf48fe1cd02e60c3139b9f1c784c60696fc50880c144630fc65462a810a86d"
+}

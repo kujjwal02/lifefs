@@ -11,6 +11,7 @@ pub mod call_media;
 pub mod chat;
 mod closed_set;
 pub mod connection;
+mod google_account;
 mod ids;
 mod job;
 mod kinds;
@@ -47,6 +48,9 @@ pub use connection::{
     AuthProblem, PullFault, SOURCE_CONNECTION_TRANSITIONS, SourceConnection, SourceConnectionEvent,
     SourceConnectionEventKind, SourceConnectionState, SourceConnectionTransitionError,
     SourceConnectionTransitionRule,
+};
+pub use google_account::{
+    DriveCopy, GoogleEmail, GoogleEmailError, GoogleUse, GrantScopes, GrantToken, UseSwitch,
 };
 pub use ids::{
     CallId, ChatId, DeviceId, DriveFileId, DriveFileIdError, InputRevision, InvalidId, JobId,

@@ -24,13 +24,11 @@ export function useServerApi(): ServerApi {
 /** How often an open window rereads the server. The menu bar icon polls on its own. */
 const REFRESH_MS = 5_000;
 
-const keys = {
+export const keys = {
   liveCalls: ["calls", "live"],
   sourcesHealth: ["sources", "health"],
   notesSettings: ["settings", "notes"],
   agentHealth: ["agents", "health"],
-  driveConnection: ["google", "drive", "connection"],
-  driveStreamAccess: ["google", "drive", "stream-access"],
   keptRecordings: ["media", "purge-kept"],
 } as const;
 
@@ -98,22 +96,6 @@ export function useNotesSettings() {
   return useQuery({
     queryKey: keys.notesSettings,
     queryFn: ({ signal }) => api.notesSettings(null, signal),
-  });
-}
-
-export function useDriveConnection() {
-  const api = useServerApi();
-  return useQuery({
-    queryKey: keys.driveConnection,
-    queryFn: ({ signal }) => api.driveConnection(null, signal),
-  });
-}
-
-export function useDriveStreamAccess() {
-  const api = useServerApi();
-  return useQuery({
-    queryKey: keys.driveStreamAccess,
-    queryFn: ({ signal }) => api.driveStreamAccess(null, signal),
   });
 }
 

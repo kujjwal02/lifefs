@@ -101,6 +101,10 @@ pub enum ArchiveError {
     /// An erase refuses a folder that is no call folder, so it never removes another folder.
     #[error("the folder to erase is not a call folder")]
     NotACallFolder,
+    /// The Drive folder is not in the client's Drive, and nothing names the account that holds
+    /// it, so a missing folder proves no erase.
+    #[error("the Drive folder is not in this account's Drive, and no record names its account")]
+    HolderUnknown,
 }
 
 /// The log fields of an [`ArchiveError`]: `error.kind` and, when one file is at fault, the
@@ -125,6 +129,7 @@ impl ArchiveError {
             Self::ReceiptIncomplete => ("archive.receipt_incomplete", None),
             Self::Busy => ("archive.busy", None),
             Self::NotACallFolder => ("archive.not_a_call_folder", None),
+            Self::HolderUnknown => ("archive.holder_unknown", None),
         };
         ArchiveLogFields {
             error_kind,

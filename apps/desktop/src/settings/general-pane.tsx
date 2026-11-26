@@ -4,8 +4,34 @@ import { IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react";
 import type { Appearance } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { filledState } from "../server/queries";
+import { useOwnerSettings } from "../server/settings-queries";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
+import { type PermissionNeed, PermissionNeeds, permissionStatuses } from "./permission-rows";
+import { usePermissionRows } from "./permissions-query";
+import type { RowStatus } from "./row-status";
+import { SavedTextRow } from "./saved-text-row";
 import { PaneHeading, SettingCell, SettingError, SettingList, SettingRow } from "./rows";
+
+/** A refused notification permission breaks the two alert switches, so it matters only when one is on. */
+function notificationNeeds(preferences: DesktopPreferences): readonly PermissionNeed[] {
+  const isAlertOn = preferences.notify_note_ready || preferences.remind_calendar_events;
+  return [
+    {
+      permission: "notifications",
+      purpose: "Note ready alerts and calendar reminders",
+      importance: isAlertOn ? "required" : "optional",
+    },
+  ];
+}
+
+/** Every General row's status, for the pane's Needs you dot. */
+export function useGeneralStatuses(): RowStatus[] {
+  const preferences = usePreferences().data;
+  const permissions = usePermissionRows().data;
+  return preferences === undefined
+    ? []
+    : permissionStatuses(permissions, notificationNeeds(preferences));
+}
 
 const appearances = [
   {
@@ -93,21 +119,58 @@ function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences
           label="Open at login"
           hint="Starts lifefs in the menu bar"
         />
-        <PreferenceSwitch
-          preferences={preferences}
-          setting="notify_note_ready"
-          label="Notify when a note is ready"
-          hint="Click the notification to open the note"
-        />
-        <PreferenceSwitch
-          preferences={preferences}
-          setting="remind_calendar_events"
-          label="Remind me when a calendar event starts"
-          hint="Only when no recording of it runs. Needs notifications on in System Settings"
-        />
+        <div className="flex flex-col">
+          <PreferenceSwitch
+            preferences={preferences}
+            setting="notify_note_ready"
+            label="Notify when a note is ready"
+            hint="Click the notification to open the note"
+          />
+          <PreferenceSwitch
+            preferences={preferences}
+            setting="remind_calendar_events"
+            label="Remind me when a calendar event starts"
+            hint="Only when no recording of it runs"
+          />
+          <PermissionNeeds needs={notificationNeeds(preferences)} />
+        </div>
       </SettingList>
       <SettingError message={change.isError ? failureMessage(change.error) : null} />
     </div>
+  );
+}
+
+/** Every zone the browser engine knows, so the field offers real names as the user types. */
+const timeZones: readonly string[] = Intl.supportedValuesOf("timeZone");
+
+function IdentityRows() {
+  const settings = useOwnerSettings();
+  return (
+    <AsyncView
+      state={filledState(settings)}
+      loadingLabel="Loading your name and time zone"
+      loading={<Skeleton className="h-24 w-full rounded-md" />}
+    >
+      {(owner) => (
+        <SettingList label="You">
+          <SavedTextRow
+            field="my_name"
+            title="Your name"
+            subtitle="Notes show this name where your voice is."
+            savedValue={owner.my_name ?? null}
+            placeholder="Your name"
+          />
+          <SavedTextRow
+            field="time_zone"
+            title="Time zone"
+            subtitle="The zone for dates and times written in note files and their names. The app shows IST. Clear it to use the server default."
+            savedValue={owner.time_zone ?? null}
+            placeholder={`${owner.default_time_zone} (server default)`}
+            suggestions={timeZones}
+          />
+        </SettingList>
+      )}
+    </AsyncView>
   );
 }
 
@@ -116,6 +179,7 @@ export function GeneralPane() {
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="General" />
+      <IdentityRows />
       <AsyncView
         state={filledState(preferences)}
         loadingLabel="Loading settings"

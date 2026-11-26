@@ -14,7 +14,7 @@ use std::sync::{Mutex, PoisonError};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::{DriveFileId, MediaPath, MeetingId};
+use lifefs_core::{DriveFileId, GoogleEmail, MediaPath, MeetingId};
 use sha2::{Digest as _, Sha256};
 
 use super::DriveReadScope;
@@ -44,9 +44,12 @@ pub struct TicketBinding {
     pub file: MediaPath,
 }
 
-/// The Drive file behind a ticket, resolved once at issue, and the token scope that reads it.
+/// The Drive file behind a ticket, resolved once at issue, and the account and token scope that
+/// read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveSource {
+    /// The account whose token read the file at issue.
+    pub account: GoogleEmail,
     pub file_id: DriveFileId,
     pub scope: DriveReadScope,
 }
@@ -144,6 +147,18 @@ impl StreamTickets {
     pub fn revoke_meeting(&self, meeting: MeetingId) {
         self.lock()
             .retain(|_hash, entry| entry.binding.meeting != meeting);
+    }
+
+    /// Ends every ticket `account` read, so a removed account or one with Drive playback off
+    /// stops streaming at its next `Range`.
+    pub fn revoke_account(&self, account: &GoogleEmail) {
+        self.lock()
+            .retain(|_hash, entry| entry.source.account != *account);
+    }
+
+    /// Ends every ticket, as an OAuth client change does.
+    pub fn revoke_all(&self) {
+        self.lock().clear();
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<TicketHash, TicketEntry>> {

@@ -55,19 +55,7 @@ impl SettingsRepository for Store {
         let Some(revision) = written else {
             return Ok(SettingsWrite::Stale);
         };
-        let dropped_kinds: Vec<&str> = dropped_secrets.iter().map(|kind| kind.as_str()).collect();
-        sqlx::query!(
-            "DELETE FROM secrets WHERE kind = ANY($1::text[])",
-            &dropped_kinds as &[&str],
-        )
-        .execute(&mut *transaction)
-        .await?;
-        // The scopes of a Drive sign-in name its account, so they go with its refresh token.
-        if dropped_secrets.contains(&SecretKind::DriveRefreshToken) {
-            sqlx::query!("DELETE FROM drive_grant_scopes")
-                .execute(&mut *transaction)
-                .await?;
-        }
+        delete_secrets_of_kinds(&mut transaction, dropped_secrets).await?;
         transaction.commit().await?;
         Ok(SettingsWrite::Written(SettingsRevision(revision)))
     }
@@ -100,4 +88,25 @@ impl SettingsRepository for Store {
         .await?;
         Ok(())
     }
+
+    async fn delete_secrets(&self, kind: SecretKind) -> Result<()> {
+        let mut transaction = self.pool.begin().await?;
+        delete_secrets_of_kinds(&mut transaction, &[kind]).await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+}
+
+async fn delete_secrets_of_kinds(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    kinds: &[SecretKind],
+) -> Result<()> {
+    let kind_names: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
+    sqlx::query!(
+        "DELETE FROM secrets WHERE kind = ANY($1::text[])",
+        &kind_names as &[&str],
+    )
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }

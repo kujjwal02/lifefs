@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO secrets (kind, subject, nonce, ciphertext) VALUES ($1, $2, $3, $4)\n         ON CONFLICT (kind, subject) DO UPDATE\n             SET nonce = excluded.nonce, ciphertext = excluded.ciphertext, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "45420089c13299fd31d535c29f7a0c81a87b15f2773bc58853f4c90890875a2c"
+}

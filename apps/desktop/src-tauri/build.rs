@@ -24,6 +24,7 @@ const COMMANDS: &[&str] = &[
     "call_language_route",
     "set_open_at_login",
     "open_settings",
+    "open_settings_row",
     "take_pending_main_view",
     "choose_notes_folder",
     "write_debug_bundle",
@@ -38,8 +39,18 @@ const COMMANDS: &[&str] = &[
     "retry_media_purge",
     "restore_call_media",
     "open_drive_copy",
+    "open_google_consent",
+    "open_google_cloud_credentials",
     "report_webview_failure",
     "set_main_window_draft",
+    "extension_status",
+    "extension_install_route",
+    "reveal_extension_folder",
+    "setup_facts",
+    "server_choice",
+    "set_server_choice",
+    "setup_server_facts",
+    "reveal_logs_folder",
 ];
 
 /// The server's API description, which `just check` keeps equal to what the server's routes

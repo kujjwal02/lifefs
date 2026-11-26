@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM google_drive_copy",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a75019855d92cd65b23938ed9c394f4e8fc49d56930b802bf9320430235ece1f"
+}

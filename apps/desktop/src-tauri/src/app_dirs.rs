@@ -90,6 +90,30 @@ impl AppDirs {
         self.data_dir.join("server")
     }
 
+    /// The token folders of the remote servers chosen in Settings, one folder per server.
+    #[must_use]
+    pub fn remote_servers(&self) -> PathBuf {
+        self.data_dir.join("remote-servers")
+    }
+
+    /// The two token files of `server`, as files only the owner can read. The folder is named
+    /// for the server's origin, so tokens saved for one server are never read for another.
+    #[must_use]
+    pub fn remote_server(&self, server: &lifefs_settings::RemoteServerUrl) -> PathBuf {
+        let origin = server.as_url().origin().ascii_serialization();
+        let name: String = origin
+            .chars()
+            .map(|letter| {
+                if letter.is_ascii_alphanumeric() || letter == '.' || letter == '-' {
+                    letter
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        self.remote_servers().join(name)
+    }
+
     /// The installed local models: the speech set and the speaker set.
     #[must_use]
     pub fn models(&self) -> PathBuf {

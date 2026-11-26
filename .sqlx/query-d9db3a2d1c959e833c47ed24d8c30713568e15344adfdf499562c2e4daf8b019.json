@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT keeper FROM google_drive_copy WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "keeper",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "google_drive_copy",
+            "name": "keeper"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d9db3a2d1c959e833c47ed24d8c30713568e15344adfdf499562c2e4daf8b019"
+}

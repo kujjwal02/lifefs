@@ -287,7 +287,9 @@ async fn deepgram_authorization(app: &AppState) -> Result<reqwest::header::Heade
         .ok_or_else(|| {
             ApiError::new(
                 ErrorCode::Conflict,
-                format!("The {KEY_SECRET_NAME} secret is not set, so Deepgram cannot be called."),
+                format!(
+                    "No Deepgram key ({KEY_SECRET_NAME}) is set. Add it in Settings, Notes, or with `lifefs secrets set {KEY_SECRET_NAME}`."
+                ),
             )
         })?;
     let mut authorization = reqwest::header::HeaderValue::from_str(&format!(

@@ -1,0 +1,57 @@
+// The desktop's setup facts, the extension's presence and the server choice: the Rust side of the
+// Settings Setup checklist and the Advanced pane. The desktop's other elements live in desktop.c4.
+
+model {
+  extend lifefs.desktop {
+    setup-facts = module 'Setup facts' {
+      technology 'Rust, Tauri commands'
+      description 'setup_facts returns the facts of this Mac the Setup checklist needs and the server cannot know: the microphone, system audio and accessibility answers as the Permissions rows read them, the speech model install state and the extension status. setup_server_facts reads the server\'s side with the device token for both Settings and the main window: the chosen AI from GET /settings, its runner from GET /agents/health and each Google account\'s Calendar use from GET /google/accounts; a failed read is returned as unread with a reason. Nothing stores an onboarding mark. At each launch with no --settings flag, when the microphone or system audio is denied or not asked yet, or the speech model is not installed, the app opens Settings on Setup. An unknown answer counts as done, because macOS gives no system audio answer to read until a capture meets one.'
+      summary 'Local facts for Setup'
+    }
+    extension-status = module 'Extension status' {
+      technology 'Rust, Tauri commands'
+      description 'extension_status reads the hello the native host stored and returns never_seen, connected with the version and browser, stale after 35 min with no hello or open port, or version_mismatch when the hello spoke another protocol. extension_install_route returns unpacked with the built folder, not_built with the source folder, or no_source; the app bundle does not ship the extension. reveal_extension_folder shows the built folder in Finder.'
+      summary 'Is the extension there'
+    }
+    server-choice = module 'Server choice' {
+      technology 'Rust'
+      description 'server_choice and set_server_choice: the app\'s own server, or a remote one with its URL in settings.json and both app tokens as owner-only files (mode 0600) in a folder per server under the app\'s remote-servers folder; a save writes a new folder and renames it into place. The URL must be https, or http to this Mac. The app reads the choice at launch only, so a save answers restart_needed; LIFEFS_SERVER_URL wins at every launch from a shell that sets it, and the reply says environment_overrides. No reply carries a token.'
+      summary 'Own or remote server'
+    }
+  }
+
+  lifefs.desktop.settings-window.setup-pane -> lifefs.desktop.setup-facts 'setup_facts, setup_server_facts' { #runtime }
+  lifefs.desktop.main-window -> lifefs.desktop.setup-facts 'setup_facts, setup_server_facts, for the empty Today' { #runtime }
+  lifefs.desktop.setup-facts -> lifefs.server 'GET /settings, /agents/health, /google/accounts' { #runtime }
+  lifefs.desktop.settings-window.setup-pane -> lifefs.desktop.shell 'open_settings_row' { #runtime }
+  lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.shell 'reveal_logs_folder' { #runtime }
+  lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.extension-status 'extension_status, extension_install_route, reveal_extension_folder' { #runtime }
+  lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.server-choice 'server_choice, set_server_choice' { #runtime }
+  lifefs.desktop.setup-facts -> lifefs.permissions 'reads the microphone, system audio and accessibility answers' { #runtime }
+  lifefs.desktop.setup-facts -> lifefs.stt-local 'speech model state on disk' { #runtime }
+  lifefs.desktop.setup-facts -> lifefs.desktop.extension-status 'the extension status' { #runtime }
+  lifefs.desktop.extension-status -> lifefs.outbox.extension-hellos 'reads the last hello through native-host' { #runtime }
+  lifefs.desktop.server-choice -> lifefs.settings.desktop-settings 'stores the choice and the remote URL' { #runtime }
+}
+
+views {
+  view desktop-setup of lifefs.desktop {
+    title 'Setup facts and server choice'
+    description 'What the Setup checklist and the Advanced pane read from this Mac, and where each fact comes from.'
+    include lifefs.desktop.setup-facts, lifefs.desktop.extension-status, lifefs.desktop.server-choice,
+      lifefs.desktop.settings-window, lifefs.desktop.main-window, lifefs.desktop.job-host, lifefs.server, lifefs.permissions, lifefs.stt-local,
+      lifefs.outbox.extension-hellos, lifefs.settings.desktop-settings, lifefs.device-token
+    autoLayout LeftRight
+  }
+
+  dynamic view extension-presence {
+    title 'Extension presence'
+    description 'How the app learns that the extension reaches it. The worker checks in every 15 min and at install and browser start; an open port moves the time on every 5 min.'
+    lifefs.extension.worker -> lifefs.native-host.host-serve 'hello with the version and the browser'
+    lifefs.native-host.host-serve -> lifefs.native-host.host-presence 'note_hello, at any protocol'
+    lifefs.native-host.host-presence -> lifefs.outbox.extension-hellos 'replace the one row'
+    lifefs.native-host.host-serve -> lifefs.extension.worker 'welcome; the worker closes an idle port'
+    lifefs.desktop.settings-window -> lifefs.desktop.extension-status 'extension_status'
+    lifefs.desktop.extension-status -> lifefs.outbox.extension-hellos 'the last hello and when it was seen'
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO google_drive_connections (email, state)\n         SELECT email, $2 FROM google_accounts WHERE lower(email) = lower($1)\n         ON CONFLICT (email) DO UPDATE SET state = EXCLUDED.state, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9477066ed7d8386e7a487d9026daf278823087fd20166404eec5df856cb338a6"
+}

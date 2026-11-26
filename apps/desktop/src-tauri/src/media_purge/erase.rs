@@ -19,7 +19,7 @@
 use std::path::Path;
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallFolderName, CallKey, CaptureEnd, DriveFileId};
+use lifefs_core::{CallAudioLine, CallFolderName, CallKey, CaptureEnd, DriveFileId, GoogleEmail};
 use lifefs_desktop_jobs::{JobRow, VoiceErase, erase_diarized_voices};
 use serde::Deserialize;
 
@@ -37,6 +37,9 @@ pub(super) enum EraseOrder {
         media_at: CaptureEnd,
         call_folder: Option<CallFolderName>,
         drive_folder_id: Option<DriveFileId>,
+        /// Absent when the server does not know the account that holds the copy.
+        #[serde(default)]
+        drive_account: Option<GoogleEmail>,
     },
     Voice {
         call_key: CallKey,
@@ -98,6 +101,7 @@ pub(super) async fn erase_meetings(
                 media_at,
                 call_folder,
                 drive_folder_id,
+                drive_account,
             } => {
                 let Some(call_folder) = call_folder else {
                     crate::log::warn(
@@ -112,7 +116,10 @@ pub(super) async fn erase_meetings(
                     gate,
                     call_key,
                     call_folder,
-                    drive_folder_id.as_ref(),
+                    DriveCopyAt {
+                        drive_folder_id: drive_folder_id.as_ref(),
+                        holder: drive_account.as_ref(),
+                    },
                 )
                 .await
                 {
@@ -134,6 +141,13 @@ pub(super) async fn erase_meetings(
     }
 }
 
+/// Where the record says the Drive copy is.
+#[derive(Clone, Copy)]
+struct DriveCopyAt<'order> {
+    drive_folder_id: Option<&'order DriveFileId>,
+    holder: Option<&'order GoogleEmail>,
+}
+
 /// Erases both copies when this Mac holds or held the call folder. Gives whether both are gone.
 /// A Mac that never held the folder leaves the order to the Mac that did: it cannot tell a
 /// folder erased from one it never had.
@@ -142,7 +156,7 @@ async fn erase_meeting(
     gate: &PurgeGate,
     call_key: &CallKey,
     call_folder: &CallFolderName,
-    drive_folder_id: Option<&DriveFileId>,
+    copy: DriveCopyAt<'_>,
 ) -> bool {
     // A server fault must not erase another call's folder.
     if lifefs_capture_supervisor::call_key_of_folder(call_folder.as_str()).as_ref()
@@ -175,7 +189,7 @@ async fn erase_meeting(
     }
     if let Err(refusal) = gate
         .archive
-        .erase(calls_dir, call_folder, drive_folder_id)
+        .erase(calls_dir, call_folder, copy.drive_folder_id, copy.holder)
         .await
     {
         crate::log::warn(refusal.kind(), "a purged meeting's media is not erased now");

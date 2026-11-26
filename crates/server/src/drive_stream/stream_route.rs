@@ -116,14 +116,16 @@ pub async fn stream_drive_media(
         .and_then(|value| value.to_str().ok())
         .and_then(RequestedRange::of_header);
     let readers = &app.drive_stream.readers;
-    let reader = match readers.reader(source.scope).await {
+    let reader = match readers.reader(&source.account, source.scope).await {
         Ok(reader) => reader,
         Err(refusal) => return refusal_reply(refusal).into_response(),
     };
     match reader.media(&source.file_id, range).await {
         Ok(media) => media_reply(media),
         Err(error) => {
-            readers.note_refusal(source.scope, &error).await;
+            readers
+                .note_refusal(source.account.as_str(), source.scope, &error)
+                .await;
             log_stream_refused(&error);
             drive_refusal_reply(&error, source.scope)
         }

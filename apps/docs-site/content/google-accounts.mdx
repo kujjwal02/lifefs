@@ -1,0 +1,171 @@
+# Google accounts
+
+`crates/google-accounts` (package `lifefs-google-accounts`) holds the owner's Google accounts
+(decision 109). The server routes and the CLI read and change accounts through it. The store
+owns the SQL.
+
+<ArchitectureView viewId="google-accounts" />
+
+## Accounts and uses
+
+lifefs keeps any number of Google accounts. An email names each account. Google treats an
+address case-insensitively, so lifefs does too: the same address in another case is the same
+account. The account keeps the spelling it was first stored with.
+
+Each account has two uses, each a switch that is on or off:
+
+| Use | What it does | Scopes it needs |
+|---|---|---|
+| Calendar | The calendar source pulls the account's events | `calendar.events.readonly` |
+| Drive playback | The player streams recordings from the account's Drive | `drive.file` and `drive.readonly` |
+
+The accounts have one order, the calendar match order. When two events match a call equally,
+the event of the account first in the order names the call. Only accounts with Calendar on take
+part.
+
+Turning Calendar off pauses the account's pulls and takes it out of the match. Turning it on
+resumes the pulls. The observations an account brought in stay in either case.
+
+## Grants
+
+Each account has one refresh token, sealed in the secrets table as `google_refresh_token`. The
+store keeps the scopes Google granted with each token. A use whose scopes the stored grant lacks
+needs a sign-in. `docs/oauth-scopes.md` lists each scope.
+
+A grant names the secret that holds its token, so it goes when that secret goes. Each grant also
+records where its scope list came from: `google_reply`, the scopes Google listed at the sign-in,
+or `assumed`, the scopes an older sign-in asked, from the migration or the meeting-capture import.
+At start the server settles older data once. A refresh token stored under no account's spelling
+moves to the account with the same address in another case, sealed again for that spelling, or
+becomes a new account with both uses off, last in the order. Each `assumed` grant is checked with
+one token refresh, and the scopes Google lists replace the assumed ones. A refresh that fails keeps
+the assumed scopes, and the next start checks again.
+
+An account from the old split Drive sign-in also keeps its Drive token (`drive_refresh_token`).
+A request picks the account's own token when it holds the scope, else that Drive token. The
+account's next sign-in replaces both with one token.
+
+## The Drive copy
+
+The Drive copy of call recordings is one closed value: off, or on to one keeper. The call media
+archive uploads to the keeper's Drive. The keeper needs `drive.file`. A change of keeper applies to
+new copies only: each copy records the account whose Drive holds it, and old copies stay there and
+still play.
+
+- The owner turns the copy on by choosing a keeper. A sign-in never turns it on.
+- Removing the keeper's account turns the copy off, in the same transaction.
+- The purge setting `media.purge_enabled` applies only while the copy is on.
+
+## Sign-in
+
+A sign-in asks the scopes of every use it names, plus `openid` and `email`. It uses the
+authorization code flow with PKCE and a loopback redirect, from the
+[Google Calendar source](/source-google-calendar). The consent URL sets
+`include_granted_scopes=true`, so the new refresh token holds every scope the account granted
+this client before.
+
+A sign-in switches on each use it asked for. When the owner unticks a scope on Google's page, the
+use stays on and needs a sign-in, with the problem `missing_scope`. The same email signed in again
+updates its account: the same row, switches and place in the order.
+
+A finished sign-in stores everything in one transaction: the account, the sealed token, the grant
+and the switched uses. The transaction first checks that the settings still hold the client id
+the sign-in ran with. When the client changed meanwhile, nothing is stored and the sign-in is
+refused with `client_changed`. A new token drops the old split Drive grant only when its scopes
+cover that grant's.
+
+The app starts a sign-in through the server. The server binds the listener on `127.0.0.1` on a
+free port and checks the redirect's `state`. One sign-in runs at a time: a new start stops the
+open one. The sign-in lifecycle is one enum with a pure `step`:
+
+| State | When |
+|---|---|
+| `waiting` | The consent URL is out and the listener waits |
+| `signed_in` | The account is stored, with the scopes Google granted |
+| `refused` | The sign-in ended with a reason: `denied`, `google_error`, `token_exchange_failed`, `no_refresh_token`, `email_unreadable`, `not_stored` or `client_changed` |
+| `expired` | No redirect came within 5 minutes |
+
+<ArchitectureView viewId="google-sign-in" />
+
+The CLI runs the same flow and the same store write: see [CLI](/cli).
+
+## Health
+
+Each use of each account has one health:
+
+| Health | Meaning |
+|---|---|
+| `off` | The switch is off |
+| `needs_sign_in` | The switch is on, and the grant cannot serve it: `not_signed_in` or `missing_scope` |
+| `not_checked` | The grant holds the scopes, and no request has used it yet |
+| `connection` | The state the last request left: the calendar source connection, or the account's Drive connection |
+
+Turning a use on, or choosing a keeper, whose scopes the grant lacks changes nothing. The reply
+names the sign-in to start: the account as the login hint, `uses` to switch on, and `scopes_only`
+to ask without switching a use on. A keeper's sign-in asks Drive as `scopes_only`, so it leaves
+Drive playback as it is.
+
+A switch and its calendar connection event commit in one transaction, and so does a sign-in with
+its connection events. The accounts module adds an account's calendar connection when it adds the
+account and deletes it with the account; a pull never adds one.
+
+## Routes
+
+Every route needs a bearer token. The reads take the device or the main window token. The writes
+and the sign-in start take the device token only.
+
+[Create the Google OAuth client](/google-oauth-client) gives the steps in Google Cloud. Settings,
+Accounts asks for the client when none is set.
+
+| Route | What it does |
+|---|---|
+| `GET /google/oauth-client` | `set`, `secret_missing` or `not_set`, with the client id when one is set. The secret never leaves the server |
+| `PUT /google/oauth-client` | Stores the client id and secret. A new id drops the client secret, every refresh token and every grant; accounts, switches, order and the Drive copy stay. It also stops a waiting sign-in and ends every Drive stream. Then it revokes the dropped tokens at Google and replies `new_client` with how the revoke went, or `same_client` |
+| `POST /google/sign-ins` | Starts a sign-in for the asked `uses` and `scopes_only`, with an optional login hint. Replies with the sign-in id, the consent URL and `expires_at`, when the server stops waiting. 409 when the client is not set |
+| `GET /google/sign-ins/{sign_in_id}` | The sign-in's state. 404 for an id that is not the latest sign-in |
+| `GET /google/accounts` | The accounts in match order, each with the health of both uses, the last calendar pull and the granted scopes, and the Drive copy with the keeper's Drive health |
+| `PUT /google/accounts/{email}/uses/{google_use}` | Switches one use on or off. Replies `changed` or `needs_sign_in`. Drive playback off ends the account's Drive streams |
+| `PUT /google/accounts/match-order` | Sets the match order. 422 unless the list holds every account once |
+| `DELETE /google/accounts/{email}` | Deletes the account's tokens, grants and connections in one transaction, then revokes the deleted tokens at Google. Replies the worst revoke outcome of `revoked`, `already_invalid`, `no_token`, `client_not_set` or `google_failed`, with the Drive copy after the removal. Its pulls and Drive streams stop. Observations stay |
+| `PUT /google/drive-copy` | Turns the Drive copy off, or on to a keeper. Replies `changed` or `needs_sign_in` |
+
+A removal deletes first and revokes after, so a token a sign-in stored during the removal is
+either deleted and revoked, or kept with its account:
+
+<ArchitectureView viewId="google-account-removal" />
+
+The Drive routes read the accounts too. See [Drive playback](/drive-playback) and
+[Call media](/call-media).
+
+## From the settings document
+
+The store migration `google_accounts` builds the accounts from the settings document and drops
+the old keys:
+
+1. Each calendar account becomes an account with Calendar on, in its old order.
+2. The Drive account gets Drive playback on, matched in any case. When it was no calendar
+   account, it is added last with Calendar off.
+3. Each stored refresh token becomes a grant. A calendar token holds `calendar.events.readonly`.
+   A Drive token holds the scopes its Drive sign-in recorded, else `drive.file`.
+4. The Drive account becomes the keeper, and its Drive connection moves with it. The store
+   migration `drive_copy` keeps that keeper, and the copy on, only when `media.archive_enabled`
+   was true, and records the keeper as the account of every copy made before.
+
+The secrets stay as they were, since each seal binds its kind and account. `lifefs import mc`
+writes meeting-capture's accounts in the same shape, only into an empty accounts table. A server
+that already has accounts keeps them as they are.
+
+## Known limits
+
+- One sign-in runs at a time. A second start stops the first, whose id then gets 404.
+- A sign-in lives in server memory. A server restart forgets it, and the app starts a new one.
+- A removal while Google cannot be reached, or refuses the revoke, still deletes the account and
+  replies `google_failed`. The token stays valid at Google until the owner revokes lifefs at
+  `myaccount.google.com/connections`.
+- The loopback listener runs on the server's host. A sign-in from the app works only when the
+  server runs on the same Mac as the browser.
+- A meeting-capture import stores meeting-capture's own refresh tokens, on the same OAuth client.
+  Google ends the whole grant of a client and user on a revoke, so removing an imported account
+  also signs meeting-capture out of that account.
+- A migrated account with Drive playback on and no `drive.readonly` needs a sign-in before it
+  plays meeting-capture uploads.

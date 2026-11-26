@@ -155,6 +155,7 @@ impl PurgeGate {
                 folder,
                 &record.manifest,
                 drive_folder_id,
+                record.drive_account.as_ref(),
             )),
             FolderLeft::RecordsOnly => Ok(()),
         };
@@ -297,7 +298,7 @@ fn purge_gate(server: &ServerClient, queue_file: &Path) -> Option<PurgeGate> {
     let Some(token_path) = server.token_path() else {
         crate::log::debug(
             "media_purge.no_token_path",
-            "no home folder, so no media purge",
+            "no token folder, so no media purge",
         );
         return None;
     };

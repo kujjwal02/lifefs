@@ -28,6 +28,8 @@ pub enum OutboxError {
     },
     #[error("the click request of session {session_id} has an invalid column")]
     CorruptClickRequest { session_id: String },
+    #[error("the stored extension hello has an invalid {field} column")]
+    CorruptExtensionHello { field: &'static str },
     #[error("a Meet session judgement has an invalid admission column")]
     CorruptJudgement,
     #[error("the reader state of source {source_kind} is not JSON")]

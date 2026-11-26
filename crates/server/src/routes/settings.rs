@@ -9,7 +9,7 @@ use axum::extract::rejection::JsonRejection;
 use jiff::Timestamp;
 use lifefs_agents::{ClaudeModel, ClaudeProfile, Failure, HealthOutcome};
 use lifefs_meetings::notes_folder;
-use lifefs_settings::{NoteFileName, Settings, SettingsCommand, SettingsError};
+use lifefs_settings::{FieldChange, NoteFileName, Settings, SettingsCommand, SettingsError};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -45,7 +45,7 @@ fn notes_view(settings: &Settings) -> Result<NotesSettingsView, ApiError> {
     })
 }
 
-fn settings_failure(error: &SettingsError) -> ApiError {
+pub(crate) fn settings_failure(error: &SettingsError) -> ApiError {
     match error {
         SettingsError::Invalid { field, reason } => {
             ApiError::new(ErrorCode::InvalidParams, format!("{field}: {reason}"))
@@ -111,14 +111,10 @@ pub async fn put_notes(
     body: Result<Json<NotesFolderChange>, JsonRejection>,
 ) -> Result<Json<NotesSettingsView>, ApiError> {
     let Json(change) = body.map_err(|rejection| body_refused(&rejection))?;
-    let mut settings = app
-        .settings
-        .settings()
-        .await
-        .map_err(|error| settings_failure(&error))?;
-    settings.notes.folder = Some(PathBuf::from(change.folder));
     app.settings
-        .execute(SettingsCommand::Save(Box::new(settings)))
+        .execute(SettingsCommand::SetField(FieldChange::NotesFolder(
+            PathBuf::from(change.folder),
+        )))
         .await
         .map_err(|error| settings_failure(&error))?;
     app.agent_health.reset();

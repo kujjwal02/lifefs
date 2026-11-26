@@ -209,7 +209,8 @@ plan in [engineering-standards.md](engineering-standards.md). Add the telemetry 
 | Media archive: FLAC step, hourly sweep and CLI commands | mc F24 |
 | Playback audio muting for echo | mrec 4.8 |
 | Today screen: calendar "Up next", dictation, record button, a clickable live call row | phase 4 window |
-| In-app Google Drive sign-in: Settings starts the OAuth flow and stores the grant and its scopes, so a `needs_sign_in` grant needs no CLI command or secrets key file | decision 107 review |
+| Google sign-in and revoke detectors: a detector on `google_sign_in.*`, `google_revoke.*` and `google_accounts.*` kinds, with the capture detectors | settings UX review G-14 |
+| A `google-oauth` crate for the OAuth client, scopes, sign-in and revoke, used by the calendar source and `google-accounts`, so a Drive change no longer edits the calendar source | settings UX review G-25 |
 | Ask streams tokens: Ask replies as Markdown or one JSON tool-call line with no schema, so text streams as it arrives; one runner session lives across the moves of one turn. Plan: [ask-streaming-plan.md](ask-streaming-plan.md) | phase 4 Ask |
 
 Not ported: the Wispr Flow provider (mc F17, against Wispr's terms) and mrec's pi extension
@@ -221,7 +222,7 @@ Not ported: the Wispr Flow provider (mc F17, against Wispr's terms) and mrec's p
 |---|---|---|---|
 | 6 | Messages and mail | Slack messages (Web API, user token), Gmail (history id), Outlook and Teams chat (Graph delta) | A week of mail and Slack ingests in under 10 min; a second run fetches only new items |
 | 7 | Context layer | People, organisations, projects and threads across sources. Hybrid search (Postgres FTS + pgvector). Daily digest | "Everything about project X this week" returns meetings, mail and Slack in one view |
-| 8 | Agent runners | codex and pi runners beside claude-code, plus an API runner | Each runner passes the same extraction run |
+| 8 | Agent runners | codex and pi runners beside claude-code, plus an API runner. The API runner brings back the `anthropic` and `openai-compatible` choices on `PATCH /settings`, the `llm_api_key` route and `lifefs secrets set llm_api_key` | Each runner passes the same extraction run |
 | 9 | Remote server | Linux VPS: TLS, backups, device enrolment and revocation | Desktop on two Macs reads the same data; a revoked device gets 401 |
 | 10 | iOS | Voice notes, share sheet capture, search, meeting notes | A voice note on the phone shows on the Mac within 1 min |
 | 11 | Windows | WASAPI capture, Windows tray | Phase 3 checks pass on a PC |

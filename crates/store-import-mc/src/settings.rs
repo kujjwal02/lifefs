@@ -12,29 +12,48 @@ use lifefs_settings::{
     TranscriptionSettings,
 };
 
+use lifefs_core::GrantToken;
 use lifefs_store::{Error, Result, Store};
 
+/// The settings document, then mc's Google accounts, which lifefs keeps in the store.
 pub(super) async fn write_settings(
+    store: &Store,
     service: &SettingsService<Store>,
     record: &SettingsRecord,
 ) -> Result<SettingsImport> {
-    Ok(service.import(&settings_document(record)?).await?)
+    let merge = service.import(&settings_document(record)?).await?;
+    store
+        .import_google_accounts(&record.google_accounts, record.drive.account.as_deref())
+        .await?;
+    Ok(merge)
 }
 
+/// The secret, and for a refresh token the grant that names it. The settings come first, so
+/// the token's account is stored by now.
 pub(super) async fn write_secret(
+    store: &Store,
     service: &SettingsService<Store>,
     record: &SecretRecord,
 ) -> Result<()> {
     let slot = secret_slot(record)?;
     let value = secret_value(record);
     match service.secret(&slot).await? {
-        Some(stored) if stored == value => Ok(()),
-        Some(_) => Err(Error::ImportedSecretConflict { kind: slot.kind() }),
+        Some(stored) if stored == value => {}
+        Some(_) => return Err(Error::ImportedSecretConflict { kind: slot.kind() }),
         None => {
             service.put_secret(&slot, &value).await?;
-            Ok(())
         }
     }
+    let token = match &slot {
+        SecretSlot::GoogleRefreshToken { .. } => GrantToken::Account,
+        SecretSlot::DriveRefreshToken { .. } => GrantToken::SplitDrive,
+        SecretSlot::GoogleClientSecret
+        | SecretSlot::LlmApiKey
+        | SecretSlot::TranscriptionApiKey => {
+            return Ok(());
+        }
+    };
+    store.import_google_grant(slot.subject(), token).await
 }
 
 pub(super) fn secret_value(record: &SecretRecord) -> SecretValue {
@@ -74,7 +93,6 @@ fn settings_document(record: &SettingsRecord) -> Result<Settings> {
         notes: NotesSettings::default(),
         google: GoogleSettings {
             client_id: record.google_client_id.clone(),
-            accounts: record.google_accounts.clone(),
         },
         llm: LlmSettings {
             provider: record.llm.provider.map(llm_provider),
@@ -95,13 +113,12 @@ fn settings_document(record: &SettingsRecord) -> Result<Settings> {
             language: record.transcription.language.clone(),
         },
         drive: DriveSettings {
-            account: record.drive.account.clone(),
             root_folder: record.drive.root_folder.clone(),
         },
         slack: SlackSettings {
             min_huddle_seconds: record.slack.min_huddle_seconds,
         },
-        // An mc record holds no consent for lifefs to upload media, so the archive stays off.
+        // An mc record holds no consent for lifefs to upload media, and the Drive copy is no setting.
         // meeting-capture has no purge switch: an import leaves the purge off.
         media: lifefs_settings::MediaSettings::default(),
     })

@@ -5,6 +5,7 @@ use std::str::FromStr;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::SettingsError;
 
@@ -17,9 +18,10 @@ use crate::SettingsError;
 pub enum SecretKind {
     /// The Google OAuth client secret, one per client.
     GoogleClientSecret,
-    /// A calendar account's refresh token, one per account.
+    /// A Google account's refresh token, one per account, with every scope the account granted.
     GoogleRefreshToken,
-    /// The Drive account's refresh token.
+    /// A Drive-only refresh token from the old split Drive sign-in. The account's next sign-in
+    /// replaces it with its `GoogleRefreshToken`.
     DriveRefreshToken,
     /// The key for `llm.provider` `anthropic` or `openai-compatible`.
     LlmApiKey,
@@ -109,14 +111,22 @@ impl SecretSlot {
 }
 
 /// A secret in clear text. `Debug` prints a marker, and there is no `Display`, so a stray log
-/// line cannot print it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SecretValue(String);
+/// line cannot print it. The text is zeroized when the value drops.
+#[derive(Clone)]
+pub struct SecretValue(Zeroizing<String>);
+
+impl PartialEq for SecretValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.expose() == other.expose()
+    }
+}
+
+impl Eq for SecretValue {}
 
 impl SecretValue {
     #[must_use]
     pub fn new(value: String) -> Self {
-        Self(value)
+        Self(Zeroizing::new(value))
     }
 
     /// The clear text, for the one request that sends it.

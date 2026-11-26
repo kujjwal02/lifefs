@@ -1,15 +1,16 @@
 //! The archive step: a verified copy of the finalized files in Google Drive. It deletes no local
 //! file; the purge is another module's step and needs this step's line first.
 //!
-//! The server decides whether the step runs: it answers the token request with "archive off"
-//! while the setting `media.archive_enabled` is off.
+//! The server decides whether the step runs and where: it answers the token request with "copy
+//! off" while the Drive copy is off, and otherwise with the keeper's token. The run keeps that
+//! account; a keeper change mid-run ends the run, and the retry starts in the new keeper's Drive.
 
 use call_finalize::HeldFolder;
 use lifefs_core::{CallAudioLine, CaptureEnd, MediaManifest};
 use lifefs_media_archive::{ArchiveReceipt, archive_call};
 use lifefs_outbox::Outbox;
 
-use crate::drive_grant::{DriveAccess, DriveGrantClient};
+use crate::drive_grant::{DriveAccess, DriveGrantClient, DrivePurpose};
 use crate::error::DesktopJobError;
 use crate::live_call::is_call_recording;
 use crate::queue::ClaimedJob;
@@ -57,11 +58,12 @@ pub(crate) fn archive_finalized_call(
         call_key: job.call_key.clone(),
         at: CaptureEnd::of_last_sample(capture.ended_at),
         drive_folder_id: receipt.drive_folder_id.to_string(),
+        drive_account: receipt.drive_account,
     };
     enqueue_line(outbox, &line, capture.ended_at)
 }
 
-/// The verified receipt, or `None` when the archive setting is off. The access token lives in
+/// The verified receipt, or `None` when the Drive copy is off. The access token lives in
 /// this call's memory only.
 async fn upload_call(
     job: &ClaimedJob,
@@ -69,8 +71,13 @@ async fn upload_call(
     manifest: &MediaManifest,
     grants: &DriveGrantClient,
 ) -> Result<Option<ArchiveReceipt>, DesktopJobError> {
-    match grants.drive().await? {
-        DriveAccess::ArchiveOff => Ok(None),
+    match grants.drive(&DrivePurpose::NewUpload).await? {
+        DriveAccess::CopyOff => Ok(None),
+        // Only a renewal hears this; a first grant names the keeper of now.
+        DriveAccess::KeeperChanged => Err(lifefs_media_archive::ArchiveError::Drive(
+            lifefs_media_archive::DriveError::AccessTokenExpired,
+        )
+        .into()),
         DriveAccess::NeedsConsent { reason } => Err(DesktopJobError::DriveNeedsConsent { reason }),
         DriveAccess::Granted(drive) => {
             if call_finalize::has_media_newer_than_call_file(held) {

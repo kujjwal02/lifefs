@@ -11,11 +11,23 @@ import type {
 } from "./inspector-schema";
 import type {
   AgentHealth,
-  DriveConnection,
-  DriveStreamAccess,
+  ApiKeyName,
+  ApiKeys,
+  AccountChange,
+  GoogleAccounts,
+  GoogleUse,
   KeptRecording,
+  OAuthClient,
+  OAuthClientChange,
+  DriveCopyChoice,
+  RemovedAccount,
+  SignInState,
+  StartedSignIn,
+  UseSwitch,
   LiveCall,
   NotesSettings,
+  OwnerSettings,
+  SettingChange,
   SourceHealth,
   SourceKind,
 } from "./schema";
@@ -34,9 +46,55 @@ export interface ServerOperations {
     readonly params: { readonly folder: string };
     readonly output: NotesSettings;
   };
+  readonly ownerSettings: { readonly params: null; readonly output: OwnerSettings };
+  readonly changeSetting: {
+    readonly params: SettingChange;
+    readonly output: OwnerSettings;
+  };
+  readonly apiKeys: { readonly params: null; readonly output: ApiKeys };
+  /** The key text goes to the server and nowhere else; the reply holds only each key's state. */
+  readonly setApiKey: {
+    readonly params: { readonly key: ApiKeyName; readonly value: string };
+    readonly output: ApiKeys;
+  };
+  readonly clearApiKey: { readonly params: { readonly key: ApiKeyName }; readonly output: ApiKeys };
   readonly agentHealth: { readonly params: null; readonly output: AgentHealth };
-  readonly driveConnection: { readonly params: null; readonly output: DriveConnection };
-  readonly driveStreamAccess: { readonly params: null; readonly output: DriveStreamAccess };
+  readonly googleAccounts: { readonly params: null; readonly output: GoogleAccounts };
+  readonly oauthClient: { readonly params: null; readonly output: OAuthClient };
+  /** The secret goes to the server and nowhere else; the reply says only what the change did. */
+  readonly setOauthClient: {
+    readonly params: { readonly clientId: string; readonly clientSecret: string };
+    readonly output: OAuthClientChange;
+  };
+  readonly startSignIn: {
+    readonly params: {
+      readonly uses: readonly GoogleUse[];
+      readonly scopesOnly: readonly GoogleUse[];
+      readonly loginHint: string | null;
+    };
+    readonly output: StartedSignIn;
+  };
+  readonly signInState: {
+    readonly params: { readonly signInId: string };
+    readonly output: SignInState;
+  };
+  readonly setAccountUse: {
+    readonly params: { readonly email: string; readonly use: GoogleUse; readonly turn: UseSwitch };
+    readonly output: AccountChange;
+  };
+  /** Every account's email once, first match first. */
+  readonly setMatchOrder: {
+    readonly params: { readonly emails: readonly string[] };
+    readonly output: null;
+  };
+  readonly removeAccount: {
+    readonly params: { readonly email: string };
+    readonly output: RemovedAccount;
+  };
+  readonly setDriveCopy: {
+    readonly params: DriveCopyChoice;
+    readonly output: AccountChange;
+  };
   /** The calls due for purge whose files this Mac kept, oldest first. */
   readonly keptRecordings: { readonly params: null; readonly output: KeptRecording[] };
   /** Live and recent calls, the live ones first. */

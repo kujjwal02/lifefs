@@ -1,6 +1,8 @@
-//! Sign-in through the browser: authorization code with PKCE and a loopback redirect. From mc
-//! `crates/pipeline/src/google.rs` (`sign_in`:253, `await_redirect`), with axum serving the
-//! redirect in place of mc's hand-written HTTP reader.
+//! Sign-in through the browser: authorization code with PKCE and a loopback redirect on
+//! 127.0.0.1. From mc `crates/pipeline/src/google.rs` (`sign_in`:253, `await_redirect`), with
+//! axum serving the redirect in place of mc's hand-written HTTP reader. [`start_sign_in`] binds
+//! the listener and makes the consent URL; [`PendingSignIn::finish`] waits for the redirect. The
+//! server runs the two apart, so the app gets the URL at once; the CLI runs [`sign_in`].
 
 use std::time::Duration;
 
@@ -9,8 +11,8 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use oauth2::{
-    AuthorizationCode, CsrfToken, PkceCodeChallenge, RedirectUrl, RefreshToken, Scope,
-    TokenResponse as _,
+    AuthorizationCode, CsrfToken, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken,
+    Scope, TokenResponse as _,
 };
 use serde::Deserialize;
 use subtle::ConstantTimeEq as _;
@@ -18,12 +20,13 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use url::Url;
 
-use crate::oauth::OAuthClient;
+use crate::oauth::{ConfiguredClient, OAuthClient};
 use crate::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
 
 const IDENTITY_SCOPES: [&str; 2] = ["openid", "email"];
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
-const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
+/// How long the listener waits for Google's redirect.
+pub const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// A finished sign-in. The caller stores the refresh token as a secret. `Debug` hides it.
 pub struct SignedIn {
@@ -46,44 +49,35 @@ impl std::fmt::Debug for SignedIn {
     }
 }
 
-/// What a sign-in asks Google for, beside the account's email. Each grant is its own sign-in
-/// with its own refresh token, so the calendar sign-in never asks for Drive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One group of scopes a sign-in asks Google for, beside the account's email.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum GoogleGrant {
     /// Read the calendar's events.
     Calendar,
     /// Read and write the files lifefs made in Drive (the call media archive), and read the rest
-    /// of Drive to play recordings stored there.
+    /// of Drive to play recordings stored there (decision 107: every Drive sign-in asks both).
     Drive,
 }
 
 impl GoogleGrant {
-    /// Every scope the sign-in asks for, beside the identity scopes.
-    const fn scopes(self) -> &'static [&'static str] {
+    /// Every scope the grant asks for.
+    #[must_use]
+    pub const fn scopes(self) -> &'static [&'static str] {
         match self {
             Self::Calendar => &[CALENDAR_EVENTS_READONLY],
             Self::Drive => &[DRIVE_FILE, DRIVE_READONLY],
         }
     }
-
-    /// The scope without which the sign-in fails. The owner may untick the others: without
-    /// `drive.readonly` the archive still works, and only playback from Drive asks for a new
-    /// sign-in.
-    const fn required_scope(self) -> &'static str {
-        match self {
-            Self::Calendar => CALENDAR_EVENTS_READONLY,
-            Self::Drive => DRIVE_FILE,
-        }
-    }
 }
 
-impl std::fmt::Display for GoogleGrant {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Calendar => "calendar",
-            Self::Drive => "Drive",
-        })
-    }
+/// What one sign-in asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignInRequest {
+    /// The scope groups to ask. Google's incremental consent adds them to what the account
+    /// already granted this client, so the new refresh token holds every scope.
+    pub grants: Vec<GoogleGrant>,
+    /// The address Google's account chooser starts on, for a sign-in again or a missing scope.
+    pub login_hint: Option<String>,
 }
 
 /// Messages carry no token, code or account email.
@@ -103,8 +97,6 @@ pub enum SignInError {
         "Google sent no refresh token; remove lifefs at myaccount.google.com/connections and sign in again"
     )]
     NoRefreshToken,
-    #[error("Google did not grant {0} access; sign in again and tick the {0} box")]
-    NotGranted(GoogleGrant),
     #[error("could not read the account email: {0}")]
     UserInfo(String),
     /// A refresh token given to [`account_of`] could not be used. Names the fault, not the token.
@@ -112,16 +104,34 @@ pub enum SignInError {
     RefreshRefused(lifefs_source_sdk::SourceError),
 }
 
-/// Signs one account in for `grant`. `open_browser` gets the consent URL; the caller also shows
-/// it, so a sign-in works when no browser opens. Waits up to 5 minutes for the redirect.
+/// A sign-in waiting for Google's redirect: the listener is bound and the consent URL made. The
+/// caller shows the URL, then awaits [`PendingSignIn::finish`]. Dropping it stops the listener.
+pub struct PendingSignIn {
+    consent_url: Url,
+    listener: TcpListener,
+    expected_state: CsrfToken,
+    pkce_verifier: PkceCodeVerifier,
+    oauth: ConfiguredClient,
+    client: OAuthClient,
+}
+
+impl std::fmt::Debug for PendingSignIn {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PendingSignIn")
+            .finish_non_exhaustive()
+    }
+}
+
+/// Binds the loopback listener on 127.0.0.1 and makes the consent URL. The URL holds the client
+/// id, the PKCE challenge and the state, none of them secret.
 ///
 /// # Errors
-/// [`SignInError`] when the user refuses, the time runs out, or a request fails.
-pub async fn sign_in(
+/// [`SignInError::Listen`] when no loopback port can be bound.
+pub async fn start_sign_in(
     client: &OAuthClient,
-    grant: GoogleGrant,
-    open_browser: impl FnOnce(&Url) -> Result<(), String>,
-) -> Result<SignedIn, SignInError> {
+    request: &SignInRequest,
+) -> Result<PendingSignIn, SignInError> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
         .map_err(SignInError::Listen)?;
@@ -129,53 +139,90 @@ pub async fn sign_in(
     let redirect_url = RedirectUrl::new(format!("http://127.0.0.1:{port}/"))
         .map_err(|error| SignInError::Listen(std::io::Error::other(error)))?;
     let oauth = client.oauth.clone().set_redirect_uri(redirect_url);
-
     let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
-    let scopes = grant
-        .scopes()
+    let scopes = request
+        .grants
         .iter()
-        .copied()
+        .flat_map(|grant| grant.scopes().iter().copied())
         .chain(IDENTITY_SCOPES)
         .map(|scope| Scope::new(scope.to_owned()));
-    let (auth_url, state) = oauth
+    let mut authorize = oauth
         .authorize_url(CsrfToken::new_random)
         .add_scopes(scopes)
         .add_extra_param("access_type", "offline")
-        // Consent each time, so Google sends a refresh token even for an account it has seen.
-        .add_extra_param("prompt", "select_account consent")
-        .set_pkce_challenge(pkce_challenge)
-        .url();
-    open_browser(&auth_url).map_err(SignInError::OpenBrowser)?;
-    let code = await_redirect(listener, state.secret().clone()).await?;
-
-    let token = oauth
-        .exchange_code(AuthorizationCode::new(code))
-        .set_pkce_verifier(pkce_verifier)
-        .request_async(&client.http)
-        .await
-        .map_err(|error| SignInError::TokenRequest(error.to_string()))?;
-    // Google's consent screen lets the user untick the box and still sign in.
-    let granted_scopes: Vec<String> = token
-        .scopes()
-        .map(|scopes| scopes.iter().map(|scope| scope.to_string()).collect())
-        .unwrap_or_default();
-    let is_granted = granted_scopes
-        .iter()
-        .any(|scope| scope == grant.required_scope());
-    if !is_granted {
-        return Err(SignInError::NotGranted(grant));
-    }
-    let refresh_token = token
-        .refresh_token()
-        .ok_or(SignInError::NoRefreshToken)?
-        .secret()
-        .clone();
-    let account = account_email(client, token.access_token().secret()).await?;
-    Ok(SignedIn {
-        account,
-        refresh_token,
-        granted_scopes,
+        .add_extra_param("include_granted_scopes", "true")
+        .set_pkce_challenge(pkce_challenge);
+    // Consent each time, so Google sends a refresh token even for an account it has seen.
+    authorize = match &request.login_hint {
+        Some(email) => authorize
+            .add_extra_param("login_hint", email.clone())
+            .add_extra_param("prompt", "consent"),
+        None => authorize.add_extra_param("prompt", "select_account consent"),
+    };
+    let (consent_url, expected_state) = authorize.url();
+    Ok(PendingSignIn {
+        consent_url,
+        listener,
+        expected_state,
+        pkce_verifier,
+        oauth,
+        client: client.clone(),
     })
+}
+
+impl PendingSignIn {
+    /// Google's consent page for this sign-in.
+    #[must_use]
+    pub const fn consent_url(&self) -> &Url {
+        &self.consent_url
+    }
+
+    /// Waits up to 5 minutes for the redirect, then trades its code for the tokens and reads the
+    /// account's email. A grant without some asked scope still signs in: the owner may untick a
+    /// box, and the caller reports that use as needing a sign-in.
+    ///
+    /// # Errors
+    /// [`SignInError`] when the user refuses, the time runs out, or a request fails.
+    pub async fn finish(self) -> Result<SignedIn, SignInError> {
+        let code = await_redirect(self.listener, self.expected_state.secret().clone()).await?;
+        let token = self
+            .oauth
+            .exchange_code(AuthorizationCode::new(code))
+            .set_pkce_verifier(self.pkce_verifier)
+            .request_async(&self.client.http)
+            .await
+            .map_err(|error| SignInError::TokenRequest(error.to_string()))?;
+        let granted_scopes: Vec<String> = token
+            .scopes()
+            .map(|scopes| scopes.iter().map(|scope| scope.to_string()).collect())
+            .unwrap_or_default();
+        let refresh_token = token
+            .refresh_token()
+            .ok_or(SignInError::NoRefreshToken)?
+            .secret()
+            .clone();
+        let account = account_email(&self.client, token.access_token().secret()).await?;
+        Ok(SignedIn {
+            account,
+            refresh_token,
+            granted_scopes,
+        })
+    }
+}
+
+/// Signs one account in. `open_browser` gets the consent URL; the caller also shows it, so a
+/// sign-in works when no browser opens.
+///
+/// # Errors
+/// [`SignInError`] when the user refuses, the time runs out, or a request fails.
+pub async fn sign_in(
+    client: &OAuthClient,
+    request: &SignInRequest,
+    open_browser: impl FnOnce(&Url) -> Result<(), String>,
+) -> Result<SignedIn, SignInError> {
+    let pending = start_sign_in(client, request).await?;
+    open_browser(pending.consent_url()).map_err(SignInError::OpenBrowser)?;
+    pending.finish().await
 }
 
 /// The account a refresh token belongs to and the scopes of its grant: one refresh, whose reply
@@ -250,7 +297,7 @@ async fn await_redirect(
             finished,
         });
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(async move {
+    let mut server = tokio::spawn(async move {
         axum::serve(listener, router)
             .with_graceful_shutdown(async move {
                 // A dropped sender also stops the server.
@@ -258,7 +305,20 @@ async fn await_redirect(
             })
             .await
     });
-    let received = tokio::time::timeout(SIGN_IN_TIMEOUT, outcome.recv()).await;
+    // A listener that ends before the stop can never hear the redirect, so the sign-in fails now
+    // instead of waiting out the timeout.
+    let received = tokio::select! {
+        biased;
+        received = tokio::time::timeout(SIGN_IN_TIMEOUT, outcome.recv()) => received,
+        ended = &mut server => {
+            let error = match ended {
+                Ok(Ok(())) => std::io::Error::other("the redirect listener stopped early"),
+                Ok(Err(error)) => error,
+                Err(join) => std::io::Error::other(join),
+            };
+            return Err(SignInError::Listen(error));
+        }
+    };
     // The browser already has its page; the server only needs to stop.
     stop.send(()).ok();
     server.await.ok();
@@ -290,7 +350,7 @@ async fn answer_redirect(
     let reply = match &outcome {
         Ok(_) => (
             StatusCode::OK,
-            "Signed in to lifefs. You can close this tab.",
+            "Google sent the sign-in to lifefs. Go back to lifefs to see the result.",
         ),
         Err(_) => (
             StatusCode::BAD_REQUEST,

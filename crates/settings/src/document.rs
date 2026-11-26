@@ -29,16 +29,26 @@ pub struct Settings {
     pub media: MediaSettings,
 }
 
-/// The Google OAuth client and the signed-in calendar accounts. The client secret and refresh
-/// tokens are secrets. `client_id` changes only through `SettingsCommand::ChangeGoogleClient`.
+/// The zone notes use while `time_zone` is absent: IST, never the host zone.
+pub const DEFAULT_TIME_ZONE: &str = "Asia/Kolkata";
+
+impl Settings {
+    /// The IANA zone notes use now: the stored one, else `DEFAULT_TIME_ZONE`.
+    #[must_use]
+    pub fn time_zone_in_effect(&self) -> &str {
+        self.time_zone.as_deref().unwrap_or(DEFAULT_TIME_ZONE)
+    }
+}
+
+/// The Google OAuth client. Its secret is a secret. `client_id` changes only through
+/// `SettingsCommand::ChangeGoogleClient`. The signed-in accounts live in the store's
+/// `google_accounts` table, not here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct GoogleSettings {
     /// The "Desktop app" OAuth client id, ending in `.apps.googleusercontent.com`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
-    /// Signed-in accounts, in tie-break order: on an equal calendar match the first one wins.
-    pub accounts: Vec<String>,
 }
 
 /// The model that writes the notes. `provider` and `base_url` change only through
@@ -96,15 +106,6 @@ impl LlmProvider {
             Self::Anthropic => Some("claude-haiku-5-5"),
             Self::ClaudeCode => Some("sonnet"),
             Self::OpenaiCompatible => None,
-        }
-    }
-
-    /// Whether the provider sends the `llm_api_key` secret. Claude Code signs in on its own.
-    #[must_use]
-    pub const fn takes_api_key(self) -> bool {
-        match self {
-            Self::Anthropic | Self::OpenaiCompatible => true,
-            Self::ClaudeCode => false,
         }
     }
 }
@@ -165,14 +166,11 @@ impl TranscriptionProvider {
     }
 }
 
-/// The Drive account that keeps call media. It signs in apart from the calendar accounts, for the
-/// `drive.file` scope only. Its refresh token is the `drive_refresh_token` secret.
+/// Where the call media archive puts files in Drive. The Google account that keeps recordings is
+/// the store's `google_drive_copy`, not a setting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct DriveSettings {
-    /// Written by the Drive sign-in. `media.archive_enabled` needs it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub account: Option<String>,
     /// The top folder in My Drive for everything lifefs uploads.
     pub root_folder: String,
 }
@@ -180,7 +178,6 @@ pub struct DriveSettings {
 impl Default for DriveSettings {
     fn default() -> Self {
         Self {
-            account: None,
             // meeting-capture's name, so imported media and new uploads share one folder.
             root_folder: "Meeting capture".to_owned(),
         }

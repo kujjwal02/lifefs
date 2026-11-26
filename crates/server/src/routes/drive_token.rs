@@ -1,32 +1,35 @@
-//! `POST /google/drive/token`: a short-lived Google access token for the `drive.file` scope, so
-//! the desktop's archive step can upload while the refresh token and the OAuth client secret
-//! stay on the server. The token is never stored or logged: it passes through memory only, and a
-//! failure reply never carries Google's error text. Each answer moves the Drive connection
-//! (decision 77), which `GET /google/drive/connection` shows for Settings.
+//! `POST /google/drive/token`: a short-lived Google access token for the `drive.file` scope of
+//! one account, so the desktop's archive, erase and restore steps reach Drive while the refresh
+//! token and the OAuth client secret stay on the server. A new copy goes to the keeper; a run
+//! keeps the account it started with; a stored copy is read in the account that holds it. The
+//! token is never stored or logged: it passes through memory only, and a failure reply never
+//! carries Google's error text. Each answer moves that account's Drive connection (decision 77),
+//! which `GET /google/accounts` shows for Settings.
 
 use std::num::NonZeroU32;
 
 use axum::Json;
 use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
 use axum::http::HeaderValue;
 use axum::http::header::CACHE_CONTROL;
 use axum::response::{IntoResponse as _, Response};
 use governor::{DefaultDirectRateLimiter, Quota};
 use jiff::Timestamp;
-use lifefs_core::{AuthProblem, PullFault, SourceConnection, SourceConnectionEvent};
-use lifefs_settings::{SecretKind, SecretSlot, SecretValue, Settings, SettingsService};
+use lifefs_core::{
+    AuthProblem, DriveCopy, GoogleEmail, PullFault, SourceConnection, SourceConnectionEvent,
+};
+use lifefs_google_accounts::{GoogleAccounts, GrantLookup};
+use lifefs_settings::SecretValue;
 use lifefs_source_google_calendar::scopes::DRIVE_FILE;
 use lifefs_source_google_calendar::{NarrowedAccessToken, OAuthClient};
 use lifefs_source_sdk::SourceError;
-use lifefs_store::Store;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::sources::ConnectionStatus;
-use crate::api_error::{ApiError, ErrorCode};
+use super::google_routes::accounts_failure;
+use crate::api_error::{ApiError, ErrorCode, body_refused};
 use crate::app::AppState;
-use crate::call_port::call_failure;
-use crate::media::MediaStore;
 
 /// Token requests per minute, all callers together. An archive run asks once per call, and a
 /// token lasts an hour, so this is far above real use. It stops a leaked device token from
@@ -44,21 +47,40 @@ impl Default for DriveTokenLimit {
     }
 }
 
-/// What the desktop's archive step may do now. No `Debug`: one variant holds a token.
+/// What the token is for, which names the account whose Drive it opens.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(tag = "purpose", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DriveTokenPurpose {
+    /// The first token of an archive run: the keeper's, while the Drive copy is on.
+    NewUpload,
+    /// A renewal in an archive run that started with `account`'s token. Refused once `account`
+    /// is no longer the keeper, so one run never spans two Drives.
+    ContinueUpload { account: String },
+    /// An erase, restore or verify of a copy that `account`'s Drive holds, whether or not the
+    /// Drive copy is on now.
+    StoredFiles { account: String },
+}
+
+/// What the desktop's Drive step may do now. No `Debug`: one variant holds a token.
 #[derive(Serialize, ToSchema)]
 #[serde(tag = "grant", rename_all = "snake_case")]
 pub enum DriveTokenReply {
     Granted {
         /// Opens `drive.file` only. Never stored; sent to Google's Drive API as a bearer token.
         access_token: String,
+        /// The account whose Drive the token opens. An archive run records it with the copy.
+        account: String,
         /// Seconds until Google refuses the token. Absent when Google did not say.
         #[serde(skip_serializing_if = "Option::is_none")]
         expires_in_s: Option<u64>,
         /// The setting `drive.root_folder`: the top folder in My Drive for the uploads.
         root_folder: String,
     },
-    /// The setting `media.archive_enabled` is off. No secret was read.
-    ArchiveOff,
+    /// A new copy or a renewal while the Drive copy is off. No secret was read.
+    CopyOff,
+    /// A renewal for an account that is no longer the keeper. The run starts again from the top
+    /// with a new copy token. No secret was read.
+    KeeperChanged,
     /// The owner must sign in to Google with Drive access before a call can be archived.
     NeedsConsent { reason: DriveConsentProblem },
 }
@@ -67,7 +89,7 @@ pub enum DriveTokenReply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DriveConsentProblem {
-    /// No refresh token is stored for the Drive account or a calendar account.
+    /// No account has the address, or no refresh token is stored for it.
     NotSignedIn,
     /// The stored grant does not include `drive.file`.
     MissingScope,
@@ -88,49 +110,68 @@ impl From<AuthProblem> for DriveConsentProblem {
     }
 }
 
-/// A short-lived Drive access token for the archive step. Device tokens open it.
+/// A short-lived Drive access token for the desktop's Drive steps. Device tokens open it.
 #[utoipa::path(
     post,
     path = "/google/drive/token",
     tag = "google",
     security(("bearer" = [])),
+    request_body = DriveTokenPurpose,
     responses(
-        (status = 200, description = "A token, or why there is none: the archive is off or the owner must sign in with Drive access", body = DriveTokenReply),
+        (status = 200, description = "A token, or why there is none: the copy is off, the keeper changed, or the account must sign in with Drive access", body = DriveTokenReply),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no device scope", body = ApiError),
         (status = 409, description = "The Google OAuth client id or secret is not set", body = ApiError),
+        (status = 422, description = "The body names no purpose, or an account that is no email", body = ApiError),
         (status = 429, description = "Too many token requests in the last minute", body = ApiError),
         (status = 503, description = "Google's token endpoint cannot be reached", body = ApiError),
     )
 )]
-pub async fn drive_token(State(app): State<AppState>) -> Result<Response, ApiError> {
+pub async fn drive_token(
+    State(app): State<AppState>,
+    body: Result<Json<DriveTokenPurpose>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Json(purpose) = body.map_err(|rejection| body_refused(&rejection))?;
     if app.drive_tokens.0.check().is_err() {
         return Err(ApiError::new(
             ErrorCode::Busy,
             "Too many Drive token requests. Try again in a minute.",
         ));
     }
+    let accounts = app.google.as_ref();
+    let account = match token_account(accounts, purpose).await? {
+        Ok(account) => account,
+        Err(refused) => return Ok(not_stored(refused)),
+    };
     let settings =
         app.settings.settings().await.map_err(|_error| {
             ApiError::new(ErrorCode::Internal, "The settings could not be read.")
         })?;
-    if !settings.media.archive_enabled {
-        return Ok(not_stored(DriveTokenReply::ArchiveOff));
-    }
-    let grant = drive_grant(&app.settings, &settings).await?;
-    let account = grant.account.as_deref();
-    let media = app.media.as_ref();
-    let Some(stored) = grant.stored else {
-        record(media, account, auth_lost(AuthProblem::NotSignedIn)).await;
-        return Ok(not_stored(DriveTokenReply::NeedsConsent {
-            reason: DriveConsentProblem::NotSignedIn,
-        }));
+    let lookup = accounts
+        .refresh_token_for(account.as_str(), DRIVE_FILE)
+        .await
+        .map_err(accounts_failure)?;
+    let refresh_token = match lookup {
+        GrantLookup::Token(refresh_token) => refresh_token,
+        GrantLookup::Missing(problem) => {
+            record(accounts, account.as_str(), auth_lost(problem)).await;
+            return Ok(not_stored(DriveTokenReply::NeedsConsent {
+                reason: problem.into(),
+            }));
+        }
     };
-    let client = google_client(&app.settings, settings.google.client_id).await?;
-    let narrowed = recorded_token(media, account, &client, &stored.refresh_token, DRIVE_FILE);
+    let client = accounts.oauth_client().await.map_err(accounts_failure)?;
+    let narrowed = recorded_token(
+        accounts,
+        account.as_str(),
+        &client,
+        &refresh_token,
+        DRIVE_FILE,
+    );
     let reply = match narrowed.await {
         Ok(token) => DriveTokenReply::Granted {
             access_token: token.access_token.secret().clone(),
+            account: account.as_str().to_owned(),
             expires_in_s: token.expires_in.map(|lifetime| lifetime.as_secs()),
             root_folder: settings.drive.root_folder,
         },
@@ -142,6 +183,34 @@ pub async fn drive_token(State(app): State<AppState>) -> Result<Response, ApiErr
     Ok(not_stored(reply))
 }
 
+/// The account whose Drive `purpose` opens, or the reply that refuses it before any secret is
+/// read.
+async fn token_account(
+    accounts: &GoogleAccounts,
+    purpose: DriveTokenPurpose,
+) -> Result<Result<GoogleEmail, DriveTokenReply>, ApiError> {
+    let parse = |account: &str| {
+        GoogleEmail::parse(account)
+            .map_err(|error| ApiError::new(ErrorCode::InvalidParams, error.to_string()))
+    };
+    let copy = || async { accounts.drive_copy().await.map_err(accounts_failure) };
+    Ok(match purpose {
+        DriveTokenPurpose::StoredFiles { account } => Ok(parse(&account)?),
+        DriveTokenPurpose::NewUpload => match copy().await? {
+            DriveCopy::On { keeper } => Ok(keeper),
+            DriveCopy::Off => Err(DriveTokenReply::CopyOff),
+        },
+        DriveTokenPurpose::ContinueUpload { account } => {
+            let account = parse(&account)?;
+            match copy().await? {
+                DriveCopy::On { keeper } if keeper == account => Ok(keeper),
+                DriveCopy::On { .. } => Err(DriveTokenReply::KeeperChanged),
+                DriveCopy::Off => Err(DriveTokenReply::CopyOff),
+            }
+        }
+    })
+}
+
 /// Why Google gave no narrowed token.
 pub(crate) enum TokenRefusal {
     /// Only a new sign-in fixes the grant.
@@ -150,11 +219,11 @@ pub(crate) enum TokenRefusal {
     Unreachable,
 }
 
-/// A token narrowed to `scope`, with the Drive connection moved by Google's answer. The
-/// archive's token route and the stream's Drive clients both ask through here.
+/// A token narrowed to `scope`, with the account's Drive connection moved by Google's answer.
+/// The archive's token route and the stream's Drive clients both ask through here.
 pub(crate) async fn recorded_token(
-    media: &dyn MediaStore,
-    account: Option<&str>,
+    accounts: &GoogleAccounts,
+    account: &str,
     client: &OAuthClient,
     refresh_token: &SecretValue,
     scope: &str,
@@ -167,11 +236,11 @@ pub(crate) async fn recorded_token(
             let authorized = SourceConnectionEvent::Authorized {
                 at: Timestamp::now(),
             };
-            record(media, account, authorized).await;
+            record(accounts, account, authorized).await;
             Ok(token)
         }
         Err(SourceError::NeedsAuth { problem }) => {
-            record(media, account, auth_lost(problem)).await;
+            record(accounts, account, auth_lost(problem)).await;
             Err(TokenRefusal::NeedsAuth(problem))
         }
         // The detail can quote Google's reply, so it stays out of the message.
@@ -180,7 +249,7 @@ pub(crate) async fn recorded_token(
                 fault: PullFault::Network,
                 at: Timestamp::now(),
             };
-            record(media, account, failed).await;
+            record(accounts, account, failed).await;
             Err(TokenRefusal::Unreachable)
         }
         // A token refresh reads no cursor, so this says nothing about the grant.
@@ -202,15 +271,11 @@ pub(crate) fn auth_lost(problem: AuthProblem) -> SourceConnectionEvent {
     }
 }
 
-/// Moves the Drive connection. A failed write does not change the token reply: the archive
-/// step and the player need the token more than Settings needs the state, and the next request
-/// writes again.
-pub(crate) async fn record(
-    media: &dyn MediaStore,
-    account: Option<&str>,
-    event: SourceConnectionEvent,
-) {
-    match media.apply_drive_event(account, &event).await {
+/// Moves the account's Drive connection. A failed write does not change the token reply: the
+/// archive step and the player need the token more than Settings needs the state, and the next
+/// request writes again.
+pub(crate) async fn record(accounts: &GoogleAccounts, account: &str, event: SourceConnectionEvent) {
+    match accounts.record_drive_event(account, &event).await {
         Ok(Some(write)) if write.before.kind() != write.after.kind() => {
             log_drive_moved(write.before, write.after);
         }
@@ -233,151 +298,6 @@ fn log_drive_unrecorded(kind: &'static str) {
         error.kind = kind,
         "the Google Drive connection state was not written; the next token request writes it"
     );
-}
-
-/// The Drive connection for Settings: whether Drive needs a new sign-in ("Reconnect Google
-/// Drive"). Absent state means no token was asked for yet.
-#[derive(Serialize, ToSchema)]
-#[serde(tag = "drive", rename_all = "snake_case")]
-pub enum DriveConnectionReply {
-    /// No Drive token was asked for yet.
-    NotChecked,
-    Known {
-        /// The account whose grant the last token request used, or the one the owner must
-        /// sign in with. Absent when no Google account is set.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        account: Option<String>,
-        connection: ConnectionStatus,
-    },
-}
-
-/// The Google Drive connection of the media archive (decision 77).
-#[utoipa::path(
-    get,
-    path = "/google/drive/connection",
-    tag = "google",
-    security(("bearer" = [])),
-    responses(
-        (status = 200, description = "The Drive connection", body = DriveConnectionReply),
-        (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token's scopes do not open this route", body = ApiError),
-        (status = 503, description = "The database or the settings cannot be read", body = ApiError),
-    )
-)]
-pub async fn drive_connection(
-    State(app): State<AppState>,
-) -> Result<Json<DriveConnectionReply>, ApiError> {
-    let Some(drive) = app.media.drive_connection().await.map_err(call_failure)? else {
-        return Ok(Json(DriveConnectionReply::NotChecked));
-    };
-    Ok(Json(DriveConnectionReply::Known {
-        account: drive.account,
-        connection: drive.connection.into(),
-    }))
-}
-
-/// The Google account whose grant the archive uses, and the grant if one is stored.
-pub(crate) struct DriveGrant {
-    /// `None` when no Google account is set.
-    pub account: Option<String>,
-    /// `None` when no grant is stored for the account.
-    pub stored: Option<StoredGrant>,
-}
-
-/// A stored refresh token and the sign-in that made it.
-pub(crate) struct StoredGrant {
-    pub refresh_token: SecretValue,
-    /// [`SecretKind::DriveRefreshToken`] for a Drive sign-in, which records its scopes;
-    /// [`SecretKind::GoogleRefreshToken`] for a calendar sign-in.
-    pub kind: SecretKind,
-}
-
-/// The refresh token of the Drive account: `drive.account`, else the first calendar account.
-/// For `drive.account`, its Drive grant, else its calendar grant: that grant gives a Drive token
-/// only when the owner signed in with `drive.file`. Another account's grant is never used, so
-/// the archive uploads only to the account the owner picked.
-pub(crate) async fn drive_grant(
-    secrets: &SettingsService<Store>,
-    settings: &Settings,
-) -> Result<DriveGrant, ApiError> {
-    let slots = drive_slots(settings);
-    for (account, slot) in &slots {
-        let stored = secrets.secret(slot).await.map_err(|_error| {
-            ApiError::new(
-                ErrorCode::Internal,
-                format!("The {} secret could not be read.", slot.kind()),
-            )
-        })?;
-        if let Some(refresh_token) = stored {
-            return Ok(DriveGrant {
-                account: Some(account.clone()),
-                stored: Some(StoredGrant {
-                    refresh_token,
-                    kind: slot.kind(),
-                }),
-            });
-        }
-    }
-    Ok(DriveGrant {
-        account: slots.into_iter().next().map(|(account, _slot)| account),
-        stored: None,
-    })
-}
-
-/// The secret slots that may hold the Drive grant, in the order to try them.
-fn drive_slots(settings: &Settings) -> Vec<(String, SecretSlot)> {
-    match (&settings.drive.account, settings.google.accounts.first()) {
-        (Some(account), _) => vec![
-            (
-                account.clone(),
-                SecretSlot::DriveRefreshToken {
-                    account: account.clone(),
-                },
-            ),
-            (
-                account.clone(),
-                SecretSlot::GoogleRefreshToken {
-                    account: account.clone(),
-                },
-            ),
-        ],
-        (None, Some(account)) => vec![(
-            account.clone(),
-            SecretSlot::GoogleRefreshToken {
-                account: account.clone(),
-            },
-        )],
-        (None, None) => Vec::new(),
-    }
-}
-
-pub(crate) async fn google_client(
-    secrets: &SettingsService<Store>,
-    client_id: Option<String>,
-) -> Result<OAuthClient, ApiError> {
-    let not_set = || {
-        ApiError::new(
-            ErrorCode::Conflict,
-            "The Google OAuth client id or its google_client_secret secret is not set.",
-        )
-    };
-    let client_id = client_id.ok_or_else(not_set)?;
-    let client_secret = secrets
-        .secret(&SecretSlot::GoogleClientSecret)
-        .await
-        .map_err(|_error| {
-            ApiError::new(
-                ErrorCode::Internal,
-                "The google_client_secret secret could not be read.",
-            )
-        })?
-        .ok_or_else(not_set)?;
-    OAuthClient::new(client_id, client_secret.expose().to_owned()).map_err(|_error| {
-        ApiError::new(
-            ErrorCode::Internal,
-            "The Google OAuth client could not be set up.",
-        )
-    })
 }
 
 /// The reply with `Cache-Control: no-store`, so no proxy or client cache keeps a token.

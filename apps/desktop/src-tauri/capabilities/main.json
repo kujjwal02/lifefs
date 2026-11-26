@@ -13,6 +13,10 @@
     "allow-report-webview-failure",
     "allow-set-main-window-draft",
     "allow-restore-call-media",
-    "allow-open-drive-copy"
+    "allow-open-drive-copy",
+    "allow-list-call-jobs",
+    "allow-requeue-call-job",
+    "allow-setup-facts",
+    "allow-setup-server-facts"
   ]
 }

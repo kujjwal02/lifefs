@@ -17,6 +17,11 @@ model {
         description 'Decides whether a Meet session that starts while Meet is paused rejoins a call this Mac records: another recorded session of the same meeting code dropped, or has not ended, within the 10 min rejoin window of its start (decisions 55 and 72). It reads that session from its stored lines.'
         summary 'Rejoin keeps recording'
       }
+      host-presence = module 'Presence' {
+        technology 'Rust'
+        description 'Stores each hello, at any protocol version, with the extension version and browser, and moves its last-seen time on every 5 min while the port stays open. extension_presence reads it back for the app. A failed write is logged and the port goes on.'
+        summary 'Last hello for the app'
+      }
       host-serve = module 'Serve loop' {
         technology 'Rust'
         description 'Maps each message to a reply. An event gets its ack only after the outbox commit returned. An outbox failure ends the port, so the extension resends what it holds. A known frame that does not decode is skipped, and an event is answered rejected. A hello on another protocol version is answered protocol_mismatch and the host ends. Stop requests go out only for sessions this host holds, once per host, and are removed when the worker confirms it stored the stop. A session is judged once, at its call_started (decision 72): a call that started while Meet was paused is declined, stored as declined in the outbox, and every event of it is answered rejected; a call that started before the pause is stored to its end.'
@@ -31,6 +36,8 @@ model {
   lifefs.native-host -> lifefs.meet.meet-parser 'decodes each event as a Meet call event'
   lifefs.native-host -> lifefs.video-capture 'writes tab video fragments with TabVideoWriter'
   lifefs.native-host.host-serve -> lifefs.native-host.host-frames 'reads and writes through' { #runtime }
+  lifefs.native-host.host-serve -> lifefs.native-host.host-presence 'notes each hello and an open port' { #runtime }
+  lifefs.native-host.host-presence -> lifefs.outbox.extension-hellos 'writes the last hello' { #runtime }
   lifefs.native-host.host-serve -> lifefs.outbox.outbox-store 'enqueues events into' { #runtime }
   lifefs.native-host.host-serve -> lifefs.native-host.host-continuation 'judges a paused start by' { #runtime }
   lifefs.native-host.host-serve -> lifefs.outbox.click-requests 'asks for a shortcut press while the tab video needs a click' { #runtime }

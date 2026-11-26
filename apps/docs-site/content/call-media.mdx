@@ -97,7 +97,7 @@ are installed, the host queues those jobs again, and the rerun only diarises. A 
 are gone, as after a purge, is marked `media_gone` instead and not queued. A speaker models
 folder that does not read, or a catalogue entry the step cannot use, skips the step as
 `models_unreadable`: speakers are an extra, so the transcript and the archive still go out. The
-host logs the cause. The Local models pane lists the job with what to do, the app sends one
+host logs the cause. The call's meeting page shows the job with what to do, the app sends one
 notification for it, and the host queues the job again once the models read.
 
 A queue row whose state this build cannot read, such as one a newer build wrote, stays as it is.
@@ -134,20 +134,20 @@ a character other than a letter, a digit, `-` or `_`. The table's CHECK holds th
 resend of a finalize or archive line changes nothing. Intake also refuses a manifest file whose path
 is no `MediaPath` (absolute, or with an empty, `.` or `..` part) or whose hash is no `Sha256Hex`.
 
-A `media_purged`, `media_purge_kept`, `media_restored` or `media_erased` line applies on every
-send, also when its bytes differ from a line stored before. `media_purged` moves a `purge_due` or
+A `media_purged`, `media_purge_kept`, `media_restored` or `media_erased` line applies on every send,
+also when its bytes differ from a line stored before. `media_purged` moves a `purge_due` or
 `purge_kept` record to `purged`. `media_purge_kept` moves it to `purge_kept` and stores why the
-desktop kept the files and when its pass ran (decision 79). `GET /calls/{call_id}/media` then
-shows `local_files: kept` with the reason, and `GET /media/purge-kept` lists those records for
-Settings. `media_restored` moves a record back to `archived` with its files on disk, and the
-retention counts again from the restore. `media_erased` moves an `erase_due` record to `erased`.
-Each of these lines carries `reported_at`, the Mac's time of the report, and its external id holds
-the capture end and that time, so each report is a new observation. A `media_purged` line from a
-desktop older than this field has none; it keeps its old id and the server's time. The store
-compares only Mac times with Mac times: it keeps the newest keep report and the newest restore. A
-keep or delete report no newer than the last restore changes nothing, and nor does a restore no
-newer than the last keep or delete report. A body that differs from the stored line under the same
-id changes nothing.
+desktop kept the files and when its pass ran (decision 79). `GET /calls/{call_id}/media` then shows
+`local_files: kept` with the reason, and `GET /media/purge-kept` lists those records for Settings,
+each with `title` (the meeting's title, else the call's, absent when it has none). `media_restored`
+moves a record back to `archived` with its files on disk, and the retention counts again from the
+restore. `media_erased` moves an `erase_due` record to `erased`. Each of these lines carries
+`reported_at`, the Mac's time of the report, and its external id holds the capture end and that
+time, so each report is a new observation. A `media_purged` line from a desktop older than this
+field has none; it keeps its old id and the server's time. The store compares only Mac times with
+Mac times: it keeps the newest keep report and the newest restore. A keep or delete report no newer
+than the last restore changes nothing, and nor does a restore no newer than the last keep or delete
+report. A body that differs from the stored line under the same id changes nothing.
 
 The server's replay job runs every hour. It applies the stored `media_finalize_failed`,
 `media_finalized`, `media_archived`, `media_restored` and `media_erased` lines that their record has
@@ -169,15 +169,14 @@ the desktop reports the delete again. `GET /calls/{call_id}/media` returns the r
 
 ## Drive connection
 
-Google Drive is its own connection, apart from the calendar accounts (decision 77). Each answer of
-`POST /google/drive/token` steps it with core's `SourceConnection` lifecycle: `granted` is
-`Authorized`, `needs_consent` is `AuthLost` with the reason, and an unreachable Google is a failed
-check. A revoked Drive grant marks only Drive. The state belongs to the account whose grant the
-request used: `drive.account` when it is set, else the first calendar account. For that account the
-server uses its Drive grant, else its calendar grant, and never another account's. A change of
-account starts the state again from "not signed in". A failed check for an account with no state
-writes nothing, since it says nothing about the grant. `GET /google/drive/connection` returns the
-state and that account for Settings, or `not_checked` before the first state is written.
+Each [Google account](/google-accounts) has a Drive connection, apart from its calendar
+connection (decision 77). A revoked Drive grant marks only Drive. Each answer of
+`POST /google/drive/token` steps the connection of the account it names, with core's
+`SourceConnection` lifecycle: `granted` is `Authorized`, `needs_consent` is `AuthLost` with the
+reason, and an unreachable Google is a failed check. The route uses that account's refresh token
+that holds `drive.file`, and never another account's. A failed check for an account with no state
+writes nothing, since it says nothing about the grant. `GET /google/accounts` shows each account's
+Drive connection as its Drive playback health, and the Drive copy with the keeper's Drive health.
 
 ## Archive
 
@@ -222,23 +221,36 @@ the folder between them. With no local folder, it makes an empty one to hold the
 the call's Drive folder, then the local call folder by its name under the calls folder. The Drive id
 must name a folder with the call folder's name, directly in the archive root folder; one in the
 trash counts. It always looks the id up: with no root folder, or any other id, the erase is refused
-and deletes nothing. A copy that is gone already counts as erased. A missing calls folder, such as
-an unmounted volume, fails the erase.
+and deletes nothing. A copy that is gone already counts as erased. A Drive folder that is not found
+counts as gone only when the client's account is the one the record names as the copy's holder;
+otherwise the erase is refused with `holder_unknown`, since another account's Drive never shows the
+folder. A missing calls folder, such as an unmounted volume, fails the erase.
 
-The setting `media.archive_enabled` gates the archive. It starts off, and a settings write that
-turns it on with no `drive.account` is refused.
+The Drive copy is one closed value: off, or on to one keeper, the account whose Drive gets new
+recordings (decision 109). It starts off. The owner turns it on by choosing a keeper with
+`PUT /google/drive-copy` and `{ "copy": "on", "keeper": "<email>" }`; a sign-in never turns it on.
+A keeper whose grant lacks `drive.file` changes nothing, and the reply is `needs_sign_in`. Removing
+the keeper's account turns the copy off in the same transaction. A new keeper applies to new copies
+only: each `media_archived` line names the account whose Drive holds the copy as `drive_account`,
+and the erase, the restore, the purge check and the stream all ask that account's Drive. A copy
+made before the account was recorded is read through the keeper.
 
-The archive step gets its Google token from `POST /google/drive/token`, with the device token.
-The server answers with one of three replies. `granted` holds a short-lived `drive.file` access
-token and the Drive root folder. `archive_off` means the archive setting is off. `needs_consent`
-holds the reason. When Drive refuses the access token, as when a run outlives the token's hour,
-the Drive client asks the server for a new one through the same route and sends the request once
-more. The refresh token and the client secret
-stay on the server. The route stores nothing, logs nothing and sends `Cache-Control: no-store`.
-It answers 409 when the OAuth client is not set and 503 when Google cannot be reached. It answers
-429 after 6 requests in one minute, from all callers together. The server narrows the token to
-the `drive.file` scope itself. The step
-skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_consent`.
+The archive step gets its Google token from `POST /google/drive/token`, with the device token. The
+body names the purpose: `{ "purpose": "new_upload" }` for a run's first token, which is the
+keeper's; `continue_upload` with the run's `account` for a renewal; `stored_files` with `account`
+for an erase, restore or check of a stored copy. The server answers with one of four replies.
+`granted` holds a short-lived `drive.file` access token, the `account` it opens, and the Drive root
+folder. `copy_off` means the copy is off, for a new upload or its renewal. `keeper_changed` answers
+a renewal whose account is no longer the keeper. `needs_consent` holds the reason: `not_signed_in`
+when the account has no Drive grant. When Drive refuses the access token, as when a run outlives
+the token's hour, the Drive client asks the server for a new one for the same account and sends the
+request once more, so one run never writes to two Drives. The refresh token and the client secret
+stay on the server. The route stores nothing, logs nothing and sends `Cache-Control: no-store`. It
+answers 409 when the OAuth client is not set and 503 when Google cannot be reached. It answers 429
+after 6 requests in one minute, from all callers together. The server narrows the token to the
+`drive.file` scope itself. The step skips the call on `copy_off`, ends the run on `keeper_changed`
+so the retry starts in the new keeper's Drive, and fails with `DriveNeedsConsent` on
+`needs_consent`.
 
 A grant request that fails is a `GrantFailure`: a status code, a timeout, no connection, or a reply
 that does not read. The run log carries it as `error.type`, with `http.response.status_code` for a
@@ -264,10 +276,11 @@ delete report to `purged`.
 
 The retention is the desktop setting `media_retention_days`, 1 to 3650 days, 90 by default (decision
 84). The desktop sends it as `{"retention_days": n}` in each `POST /media/purge-due`. The route is a
-POST because the mark moves records. While the setting `media.purge_enabled` is on, the server then
+POST because the mark moves records. While the setting `media.purge_enabled` is on and the Drive
+copy is on, the server then
 marks every `archived` record whose capture ended, and whose last restore happened, that many days
 ago. It replies `{"records": [...], "erase": [...]}`: `records` holds every `purge_due` and
-`purge_kept` record, with `restored_at`, and is empty while the setting is off. The setting starts
+`purge_kept` record, with `restored_at`, and is empty while either is off. The setting starts
 off. The server deletes no file. The mark reads only `archived` records, which `step` always moves;
 a refusal means the table and the lifecycle disagree, so the mark fails.
 
@@ -287,12 +300,13 @@ transcript record, the diarisation, the pinned language and the saved replies, e
 The `media_purged` line goes out only when every delete succeeded. The finalize record stays, so a
 run killed before the line finds the folder again.
 
-A marked record the desktop keeps gets a `media_purge_kept` line with the reason: `too_recent`
-by the Mac's clock, `no_archive_folder`, `duplicate_path`, `no_media`, `no_matching_folder`,
-`archive_off`, `drive_needs_consent`, `other_drive_folder` when the receipt names another Drive
-folder, `archive_not_verified` when Drive does not hold the files, `job_open`, `local_fault` when
-the job queue or the receipt on this Mac cannot be read or written, or `delete_failed` when a media
-file stays. A pass sends no line when the server already holds the same reason. These give no
+A marked record the desktop keeps gets a `media_purge_kept` line with the reason: `too_recent` by
+the Mac's clock, `no_archive_folder`, `duplicate_path`, `no_media`, `no_matching_folder`,
+`archive_off` when no account's Drive can be asked (the record names no account and the copy is off,
+or the keeper changed), `drive_needs_consent`, `other_drive_folder` when the receipt names another
+Drive folder, `archive_not_verified` when Drive does not hold the files, `job_open`, `local_fault`
+when the job queue or the receipt on this Mac cannot be read or written, or `delete_failed` when a
+media file stays. A pass sends no line when the server already holds the same reason. These give no
 line: a busy `archive.lock`, a Drive network fault or expired token, a fault of the job side that
 may pass by itself, such as a failed Drive grant, a purge record that cannot be written, and a job
 record that cannot be deleted after the media went. Each is logged with its kind, and the next pass
@@ -418,9 +432,6 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 - Meetings purged before `stray_stems_erases` existed have no row.
 - A desktop built before `stray_stems` fails to read the whole erase list. Later desktops skip an
   erase kind they do not know and run the rest.
-- Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
-  for `drive.file` and `drive.readonly`, stores the Drive grant and sets `drive.account`. No screen
-  does it yet.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the
   meeting purge then waits for it. An erase also waits while the archive is off or Drive needs
   consent. Neither wait shows in the app yet.
@@ -429,8 +440,8 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 - The voice erase does not reach the outbox's copy of the sent `diarization` line, which keeps
   every vector until the outbox prunes it, 48 hours after the line was queued.
 - A refused purge shows in the desktop log and as a `media_purge_kept` line. It refuses while the
-  archive setting is off, while Drive needs consent, and while the call's job has not finished.
-- No Settings screen shows the Drive connection or the kept records yet.
+  Drive copy is off for a record that names no account, while Drive needs consent, and while the
+  call's job has not finished.
 - A `media_purged` line from an older desktop carries no `reported_at`, so its `purged_at` is the
   server's time. A Mac clock ahead of the server holds off the next purge mark, which compares
   `restored_at` with the server's clock.

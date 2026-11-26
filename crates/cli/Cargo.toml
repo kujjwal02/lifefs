@@ -20,6 +20,7 @@ lifefs-agents = { path = "../agents" }
 lifefs-backup = { path = "../backup" }
 lifefs-core = { path = "../core" }
 lifefs-extraction = { path = "../pipelines/extraction" }
+lifefs-google-accounts = { path = "../google-accounts" }
 lifefs-import-mc = { path = "../import-mc" }
 lifefs-meetings = { path = "../pipelines/meetings" }
 lifefs-projector = { path = "../projector" }
