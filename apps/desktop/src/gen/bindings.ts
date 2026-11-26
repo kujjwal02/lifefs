@@ -28,6 +28,16 @@ export const commands = {
 	 */
 	setMediaRetentionDays: (days: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_media_retention_days", { days }, options),
 	/**
+	 *  Turns the video purge with no Drive copy on or off (decision 112). The purge sends it with
+	 *  its next check; off withdraws every video purge not yet done.
+	 */
+	setMediaVideoPurgeWithoutDriveCopy: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_media_video_purge_without_drive_copy", { isOn }, options),
+	/**
+	 *  Shows or hides Meet's caption box during a call. The native host sends the change to an open
+	 *  call within a second.
+	 */
+	setMeetHideCaptions: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_meet_hide_captions", { isOn }, options),
+	/**
 	 *  Sets the language of this Mac's calls. A call whose job has started keeps the language it
 	 *  pinned; the next call reads this one.
 	 */
@@ -399,6 +409,10 @@ export type DesktopPreferences = {
 	call_language: CallLanguage,
 	/**  Days after a call before its media leaves this Mac, once Drive holds a copy (decision 84). */
 	media_retention_days: number,
+	/**  Decision 112: the purge may delete a call's video with no Drive copy; the stems stay. */
+	media_video_purge_without_drive_copy: boolean,
+	/**  The Meet extension hides Meet's caption box while lifefs reads the captions. */
+	meet_hide_captions: boolean,
 	open_at_login: boolean,
 };
 

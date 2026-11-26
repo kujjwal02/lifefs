@@ -40,6 +40,11 @@ impl Appearance {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one independent Settings switch, not a hidden state; the native host \
+              reads `meet_hide_captions` as a flat key of this file"
+)]
 pub struct DesktopSettings {
     pub appearance: Appearance,
     /// A notification fires when a note is written. Clicking it opens the tray on the note.
@@ -51,6 +56,15 @@ pub struct DesktopSettings {
     /// How long a call's media stays on this Mac (decision 84). The server marks records due
     /// for purge with the number the desktop's purge pass sends in each `POST /media/purge-due`.
     pub media_retention_days: MediaRetention,
+    /// Off by default. On: once the retention period has passed after a call that Drive holds
+    /// no copy of, the server marks its video due for purge, and the desktop deletes `call.mp4`
+    /// and keeps the WAV stems (decision 112). The purge pass sends it in each
+    /// `POST /media/purge-due`. A call with a verified Drive copy is purged as before, stems
+    /// included.
+    pub media_video_purge_without_drive_copy: bool,
+    /// On by default: the Meet extension hides Meet's own caption box while lifefs reads the
+    /// captions. The native host reads it once a second and sends a change to the extension.
+    pub meet_hide_captions: bool,
     /// Read at launch; a change takes effect at the next one.
     pub server: ServerChoice,
     // A file a Mac saved while the purge erased old call logs names the old app's data folder.
@@ -78,6 +92,8 @@ impl Default for DesktopSettings {
             remind_calendar_events: false,
             call_language: CallLanguage::English,
             media_retention_days: MediaRetention::DEFAULT,
+            media_video_purge_without_drive_copy: false,
+            meet_hide_captions: true,
             server: ServerChoice::Local,
             _meeting_capture_folder: None,
         }

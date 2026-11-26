@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AsyncView, Segmented, Skeleton, Switch } from "@lifefs/ui";
+import { AsyncView, Segmented, Skeleton } from "@lifefs/ui";
 import { IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react";
 import type { Appearance } from "../gen/bindings";
 import { failureMessage } from "../server/api";
@@ -10,7 +10,8 @@ import { type PermissionNeed, PermissionNeeds, permissionStatuses } from "./perm
 import { usePermissionRows } from "./permissions-query";
 import type { RowStatus } from "./row-status";
 import { SavedTextRow } from "./saved-text-row";
-import { PaneHeading, SettingCell, SettingError, SettingList, SettingRow } from "./rows";
+import { PreferenceSwitch } from "./preference-switch";
+import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
 /** A refused notification permission breaks the two alert switches, so it matters only when one is on. */
 function notificationNeeds(preferences: DesktopPreferences): readonly PermissionNeed[] {
@@ -62,37 +63,6 @@ const appearances = [
     ),
   },
 ] as const satisfies readonly { value: Appearance; label: ReactNode }[];
-
-type SwitchSetting = "open_at_login" | "notify_note_ready" | "remind_calendar_events";
-
-/** One switch with its own save, so a press waits for that save and no other. */
-function PreferenceSwitch({
-  preferences,
-  setting,
-  label,
-  hint,
-}: {
-  readonly preferences: DesktopPreferences;
-  readonly setting: SwitchSetting;
-  readonly label: string;
-  readonly hint: string;
-}) {
-  const change = useChangePreference();
-  return (
-    <SettingCell>
-      <Switch
-        label={label}
-        hint={hint}
-        checked={preferences[setting]}
-        isPending={change.isPending}
-        onCheckedChange={(isOn) => {
-          change.mutate({ setting, isOn });
-        }}
-      />
-      <SettingError message={change.isError ? failureMessage(change.error) : null} />
-    </SettingCell>
-  );
-}
 
 function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences }) {
   const change = useChangePreference();

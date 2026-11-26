@@ -22,6 +22,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::set_notify_note_ready,
             commands::set_remind_calendar_events,
             commands::set_media_retention_days,
+            commands::set_media_video_purge_without_drive_copy,
+            commands::set_meet_hide_captions,
             commands::set_call_language,
             commands::set_open_at_login,
             commands::open_settings,

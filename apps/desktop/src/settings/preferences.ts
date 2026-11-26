@@ -24,6 +24,8 @@ type Change =
   | { readonly setting: "notify_note_ready"; readonly isOn: boolean }
   | { readonly setting: "remind_calendar_events"; readonly isOn: boolean }
   | { readonly setting: "media_retention_days"; readonly days: number }
+  | { readonly setting: "media_video_purge_without_drive_copy"; readonly isOn: boolean }
+  | { readonly setting: "meet_hide_captions"; readonly isOn: boolean }
   | { readonly setting: "call_language"; readonly language: CallLanguage };
 
 /** Saves one setting and returns the field as the app now holds it. */
@@ -41,6 +43,12 @@ async function save(change: Change): Promise<Partial<DesktopPreferences>> {
     case "media_retention_days":
       await commands.setMediaRetentionDays(change.days);
       return { media_retention_days: change.days };
+    case "media_video_purge_without_drive_copy":
+      await commands.setMediaVideoPurgeWithoutDriveCopy(change.isOn);
+      return { media_video_purge_without_drive_copy: change.isOn };
+    case "meet_hide_captions":
+      await commands.setMeetHideCaptions(change.isOn);
+      return { meet_hide_captions: change.isOn };
     case "call_language":
       await commands.setCallLanguage(change.language);
       return { call_language: change.language };
