@@ -4,11 +4,44 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect } from "react";
-import { commands } from "../gen/bindings";
+import { commands, type ServerInUse } from "../gen/bindings";
 import { failureMessage, ServerFailure } from "../server/api";
 import { rereadGoogleViews } from "../server/google-queries";
 import { useServerApi } from "../server/queries";
+import { useServerChoice } from "./server-choice-query";
 import type { GoogleUse, RefusalReason, SignInState, StartedSignIn } from "../server/schema";
+
+const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/** Whether this app can finish a sign-in on the server in use. */
+export type CanSignIn =
+  | { readonly kind: "yes" }
+  | { readonly kind: "server_elsewhere"; readonly reason: string };
+
+const serverElsewhere: CanSignIn = {
+  kind: "server_elsewhere",
+  reason:
+    "This server runs on another machine, and Google returns each sign-in to that machine. Sign in there with lifefs sources sign-in, or use the server on this Mac.",
+};
+
+/**
+ * Google sends the browser back to the server's own machine, so a server on another machine
+ * cannot finish a sign-in started here. A remote choice always counts as another machine, even
+ * through a loopback tunnel.
+ */
+function canSignInOn(server: ServerInUse | undefined): CanSignIn {
+  if (server === undefined) return { kind: "yes" };
+  switch (server.kind) {
+    case "own":
+      return { kind: "yes" };
+    case "remote":
+      return serverElsewhere;
+    case "environment":
+      return URL.canParse(server.base_url) && loopbackHosts.has(new URL(server.base_url).hostname)
+        ? { kind: "yes" }
+        : serverElsewhere;
+  }
+}
 
 /** Fast enough that the account shows soon after Google's page closes. */
 const POLL_MS = 1_500;
@@ -34,7 +67,7 @@ export type SignInStage =
   | { readonly stage: "signed_in"; readonly email: string }
   | { readonly stage: "refused"; readonly reason: RefusalReason }
   | { readonly stage: "expired" }
-  /** Another sign-in started after this one, so the server stopped waiting for it. */
+  /** The server answers 404: another sign-in replaced this one, or the server restarted. */
   | { readonly stage: "superseded" }
   | { readonly stage: "unread"; readonly message: string };
 
@@ -84,13 +117,25 @@ function signInStage(start: Start, poll: Poll): SignInStage {
   }
 }
 
+/**
+ * Whether a failed poll ends the sign-in. A 404 means the server dropped it, and a first poll that
+ * fails has nothing to show. Any other failure after a reply is a blip: the last reply stands and
+ * the next poll retries.
+ */
+function isPollLost(hasReply: boolean, error: unknown): boolean {
+  return !hasReply || (error instanceof ServerFailure && error.kind === "not_found");
+}
+
 function pollOf(
   status: "pending" | "error" | "success",
   reply: SignInState | undefined,
   error: unknown,
 ): Poll {
+  if (status === "error" && isPollLost(reply !== undefined, error)) {
+    return { status: "error", error };
+  }
   if (reply !== undefined) return { status: "success", reply };
-  return status === "error" ? { status: "error", error } : { status: "pending" };
+  return { status: "pending" };
 }
 
 function startOf(status: "idle" | "pending" | "error" | "success", error: unknown): Start {
@@ -106,6 +151,7 @@ function openConsent(started: StartedSignIn): Promise<null> {
 export function useGoogleSignIn() {
   const api = useServerApi();
   const client = useQueryClient();
+  const canSignIn = canSignInOn(useServerChoice().data?.in_use);
   const open = useMutation({ mutationFn: openConsent });
   const start = useMutation({
     mutationFn: (request: SignInRequest) =>
@@ -127,7 +173,14 @@ export function useGoogleSignIn() {
     enabled: signInId !== null,
     retry: false,
     gcTime: 0,
-    refetchInterval: (query) => (query.state.data?.state === "waiting" ? POLL_MS : false),
+    // The poll is bounded by the server's expiry, and the sign-in finishes in another window, so
+    // an occluded Settings window must keep polling.
+    refetchIntervalInBackground: true,
+    refetchInterval: (query) => {
+      const { data, status, error } = query.state;
+      if (status === "error" && isPollLost(data !== undefined, error)) return false;
+      return data?.state === "waiting" ? POLL_MS : false;
+    },
   });
   const stage = signInStage(
     startOf(start.status, start.error),
@@ -139,11 +192,17 @@ export function useGoogleSignIn() {
   }, [isSignedIn, client]);
   return {
     stage,
+    canSignIn,
     /** The last request, so a row knows the sign-in is its own and Try again repeats it. */
     request: start.variables ?? null,
     begin: (request: SignInRequest) => {
       open.reset();
       start.mutate(request);
+    },
+    /** Drops the sign-in from view. The server's waiter ends on its own or when the next one starts. */
+    cancel: () => {
+      open.reset();
+      start.reset();
     },
     /** Opens Google's page again, for a browser tab the user closed while the server waits. */
     reopen: () => {

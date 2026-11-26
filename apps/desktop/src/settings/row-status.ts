@@ -2,6 +2,7 @@
 // maps to it. A row shows only these words; a `needs_you` row also shows a reason and a fix.
 import type { BadgeTone } from "@lifefs/ui";
 import type {
+  CalendarUse,
   ChosenServer,
   ExtensionStatus,
   ModelSetInstall,
@@ -64,7 +65,7 @@ export function sourceStatus(connection: SourceConnection): RowStatus {
   }
 }
 
-/** A use that holds its scopes but has not been used yet is on: the first pull or play checks it. */
+/** A use that holds its scopes but has not been used yet is working: the first pull or play checks it. */
 export function googleUseStatus(health: UseHealth): RowStatus {
   switch (health.health) {
     case "off":
@@ -72,17 +73,52 @@ export function googleUseStatus(health: UseHealth): RowStatus {
     case "needs_sign_in":
       return "needs_you";
     case "not_checked":
-      return "on";
+      return "working";
     case "connection":
       return sourceStatus(health.status.state);
   }
 }
 
-/** An account needs the user when any of its uses does, and is on when any use is on. */
+/**
+ * An account needs the user when any of its uses does. Otherwise it is on when any use is on,
+ * working when a use is still checking, and off when every use is off.
+ */
 export function googleAccountStatus(account: GoogleAccount): RowStatus {
   const statuses = [googleUseStatus(account.calendar), googleUseStatus(account.drive_playback)];
   if (statuses.includes("needs_you")) return "needs_you";
-  return statuses.includes("on") ? "on" : "off";
+  if (statuses.includes("on")) return "on";
+  return statuses.includes("working") ? "working" : "off";
+}
+
+/** The Calendar use of one account, on the same scale as `googleUseStatus`. */
+function calendarUseStatus(calendar: CalendarUse): RowStatus {
+  switch (calendar.state) {
+    case "off":
+      return "off";
+    case "needs_sign_in":
+      return "needs_you";
+    case "not_checked":
+      return "working";
+    case "connected":
+      return sourceStatus(calendar.connection);
+  }
+}
+
+/**
+ * The Setup step for Google: done when any account reads its calendar, so the best account
+ * decides and a second account that needs a sign-in shows in Accounts. No account is not set up.
+ */
+export function calendarSetupStatus(calendars: readonly CalendarUse[]): RowStatus {
+  if (calendars.length === 0) return "not_set_up";
+  const statuses = calendars.map(calendarUseStatus);
+  if (statuses.includes("on")) return "on";
+  if (statuses.includes("working")) return "working";
+  return statuses.includes("needs_you") ? "needs_you" : "off";
+}
+
+/** The Add account row: not set up until one account is signed in, then it has no status. */
+export function googleAccountsStatus(hasAccounts: boolean): RowStatus | undefined {
+  return hasAccounts ? undefined : "not_set_up";
 }
 
 /** No sign-in starts without the client. A stored id whose secret is gone needs it again. */

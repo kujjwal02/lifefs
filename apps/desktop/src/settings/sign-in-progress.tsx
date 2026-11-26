@@ -43,7 +43,7 @@ function stageText(stage: Exclude<SignInStage, { stage: "idle" }>): string {
     case "expired":
       return "No answer came from Google's page within 5 minutes, so the sign-in stopped.";
     case "superseded":
-      return "A newer sign-in replaced this one.";
+      return "The server no longer knows this sign-in. Start it again.";
     case "start_failed":
       return stage.message;
     case "unread":
@@ -91,9 +91,14 @@ export function SignInProgress({
           {stageText(stage)}
         </p>
         {stage.stage === "waiting" ? (
-          <Button size="sm" variant="tinted" onClick={signIn.reopen}>
-            Open Google again
-          </Button>
+          <div className="flex shrink-0 gap-2">
+            <Button size="sm" variant="quiet" onClick={signIn.cancel}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="tinted" onClick={signIn.reopen}>
+              Open Google again
+            </Button>
+          </div>
         ) : null}
         {isFailed ? (
           <Button

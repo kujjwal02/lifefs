@@ -31,6 +31,31 @@ function problemText(use: GoogleUse, problem: AuthProblem): string {
   }
 }
 
+/** The problem that keeps a use from working, or null when it has none. */
+function useAuthProblem(health: UseHealth): AuthProblem | null {
+  switch (health.health) {
+    case "off":
+    case "not_checked":
+      return null;
+    case "needs_sign_in":
+      return health.problem;
+    case "connection":
+      return health.status.state === "needs_auth" ? health.status.problem : null;
+  }
+}
+
+/** A refused client is fixed in the client form: signing in again sends the same client. */
+export function isClientRefused(account: GoogleAccount): boolean {
+  return accountUses(account).some(([, health]) => useAuthProblem(health) === "client_refused");
+}
+
+/** What fixes a use that has a problem. */
+export function googleUseFix(health: UseHealth): string {
+  return useAuthProblem(health) === "client_refused"
+    ? "Change the OAuth client to fix it."
+    : "Sign in again to fix it.";
+}
+
 /** Why a use needs a sign-in, or null when it does not. */
 export function googleUseProblem(use: GoogleUse, health: UseHealth): string | null {
   switch (health.health) {

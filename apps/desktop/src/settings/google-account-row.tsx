@@ -8,6 +8,7 @@ import {
   accountSummary,
   accountUses,
   googleUseProblem,
+  isClientRefused,
   usesNeedingSignIn,
 } from "./google-account-words";
 import { GoogleAccountDetail } from "./google-account-detail";
@@ -26,11 +27,16 @@ function problemLine(account: GoogleAccount): string | null {
 function AccountSubtitle({
   account,
   isKeeper,
+  signIn,
 }: {
   readonly account: GoogleAccount;
   readonly isKeeper: boolean;
+  readonly signIn: GoogleSignIn;
 }) {
   const problem = problemLine(account);
+  const { canSignIn } = signIn;
+  const elsewhereReason =
+    canSignIn.kind === "server_elsewhere" && !isClientRefused(account) ? canSignIn.reason : null;
   return (
     <>
       {accountSummary(account, isKeeper)}
@@ -38,6 +44,7 @@ function AccountSubtitle({
         <>
           <br />
           {problem}
+          {elsewhereReason === null ? null : ` ${elsewhereReason}`}
         </>
       )}
     </>
@@ -51,6 +58,7 @@ function RowControl({
   detailId,
   signIn,
   onToggle,
+  onChangeClient,
 }: {
   readonly account: GoogleAccount;
   readonly isNeedingYou: boolean;
@@ -58,13 +66,19 @@ function RowControl({
   readonly detailId: string;
   readonly signIn: GoogleSignIn;
   readonly onToggle: () => void;
+  readonly onChangeClient: () => void;
 }) {
   return (
     <>
-      {isNeedingYou ? (
+      {isNeedingYou && isClientRefused(account) ? (
+        <Button size="sm" variant="primary" onClick={onChangeClient}>
+          Change client
+        </Button>
+      ) : isNeedingYou ? (
         <Button
           size="sm"
           variant="primary"
+          disabled={signIn.canSignIn.kind === "server_elsewhere"}
           isPending={
             isSignInFor(signIn, { kind: "account", email: account.email }) &&
             (signIn.stage.stage === "starting" || signIn.stage.stage === "waiting")
@@ -86,8 +100,8 @@ function RowControl({
             aria-hidden
             className={
               isOpen
-                ? "rotate-180 transition-transform motion-reduce:transition-none"
-                : "transition-transform motion-reduce:transition-none"
+                ? "rotate-180 transition-transform duration-(--duration-change) ease-(--ease-out) motion-reduce:transition-none"
+                : "transition-transform duration-(--duration-change) ease-(--ease-out) motion-reduce:transition-none"
             }
           />
         }
@@ -107,12 +121,14 @@ export function GoogleAccountRow({
   isKeeper,
   signIn,
   onRemove,
+  onChangeClient,
 }: {
   readonly account: GoogleAccount;
   readonly emails: readonly string[];
   readonly isKeeper: boolean;
   readonly signIn: GoogleSignIn;
   readonly onRemove: () => void;
+  readonly onChangeClient: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const detailId = useId();
@@ -123,7 +139,7 @@ export function GoogleAccountRow({
     <SettingRow
       title={<span className="break-all">{account.email}</span>}
       status={status}
-      subtitle={<AccountSubtitle account={account} isKeeper={isKeeper} />}
+      subtitle={<AccountSubtitle account={account} isKeeper={isKeeper} signIn={signIn} />}
       control={
         <RowControl
           account={account}
@@ -134,6 +150,7 @@ export function GoogleAccountRow({
           onToggle={() => {
             setIsOpen(!isOpen);
           }}
+          onChangeClient={onChangeClient}
         />
       }
       detail={

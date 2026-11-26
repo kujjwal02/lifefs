@@ -1,6 +1,6 @@
 // The Google OAuth client (decision 109): the owner pastes the id and secret of a Desktop app
 // client from their own Google Cloud project, once. No sign-in starts without it.
-import { Button, Field, Input } from "@lifefs/ui";
+import { Button, Confirm, Field, Input } from "@lifefs/ui";
 import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { type RefObject, type SyntheticEvent, useRef, useState } from "react";
@@ -123,31 +123,44 @@ function ClientFields({
  */
 export function OAuthClientForm({
   client,
+  accountCount,
   onSaved,
 }: {
   readonly client: OAuthClient;
+  /** How many accounts a different client signs out. */
+  readonly accountCount: number;
   readonly onSaved?: () => void;
 }) {
   const idInput = useRef<HTMLInputElement>(null);
   const secretInput = useRef<HTMLInputElement>(null);
   const [idProblem, setIdProblem] = useState<string | null>(null);
+  const [isConfirmingChange, setIsConfirmingChange] = useState(false);
   const save = useSetOauthClient(() => ({
     clientId: inputText(idInput.current),
     clientSecret: inputText(secretInput.current),
   }));
-  const submit = (event: SyntheticEvent) => {
-    event.preventDefault();
-    if (!inputText(idInput.current).endsWith(CLIENT_ID_SUFFIX)) {
-      setIdProblem(`The client ID ends in ${CLIENT_ID_SUFFIX}. Copy it from Google Cloud again.`);
-      return;
-    }
-    setIdProblem(null);
+  const send = () => {
     save.mutate(undefined, {
       onSuccess: () => {
         if (secretInput.current !== null) secretInput.current.value = "";
         onSaved?.();
       },
     });
+  };
+  const submit = (event: SyntheticEvent) => {
+    event.preventDefault();
+    const typedId = inputText(idInput.current);
+    if (!typedId.endsWith(CLIENT_ID_SUFFIX)) {
+      setIdProblem(`The client ID ends in ${CLIENT_ID_SUFFIX}. Copy it from Google Cloud again.`);
+      return;
+    }
+    setIdProblem(null);
+    // A different id drops every refresh token, which only a new sign-in brings back.
+    if (client.client === "set" && client.client_id !== typedId && accountCount > 0) {
+      setIsConfirmingChange(true);
+      return;
+    }
+    send();
   };
   return (
     <form
@@ -173,6 +186,15 @@ export function OAuthClientForm({
         Save client
       </Button>
       <SettingError message={save.isError ? failureMessage(save.error) : null} />
+      <Confirm
+        open={isConfirmingChange}
+        onOpenChange={setIsConfirmingChange}
+        title="Use a different client?"
+        description={`This signs out ${accountCount === 1 ? "1 account" : `${String(accountCount)} accounts`}. Each signs in again with the new client.`}
+        action="Change client"
+        tone="danger"
+        onConfirm={send}
+      />
     </form>
   );
 }
