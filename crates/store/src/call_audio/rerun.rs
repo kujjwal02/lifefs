@@ -127,6 +127,7 @@ pub(super) async fn rerun_transcript_in(
     connection: &mut PgConnection,
     call: CallId,
 ) -> Result<TranscriptRerun> {
+    // Joins a call to its meeting by the key `calls::read::meeting_of` states.
     let meeting = sqlx::query_scalar!(
         "SELECT m.id FROM calls c
          JOIN meetings m ON m.source_id = c.source_kind AND m.stream_key = c.id::text

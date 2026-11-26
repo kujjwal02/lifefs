@@ -34,7 +34,8 @@
 ## Recording
 
 {% if recording.video_url %}
-- [Video]({{ recording.video_url }}) ({{ recording.video_length }})
+- [Video]({{ recording.video_url }}){% if recording.video_length %} ({{ recording.video_length }}){% endif %}{% if recording.video_is_on_drive %} (on Google Drive){% endif %}
+
 {% elif recording.video_purged_on %}
 - Video: purged {{ recording.video_purged_on }} (audio kept)
 {% endif %}
@@ -43,6 +44,9 @@
 
 {% endfor %}
 - [Call folder]({{ recording.folder_url }})
+{% if recording.drive_folder_url %}
+- [Google Drive folder]({{ recording.drive_folder_url }})
+{% endif %}
 {% endif %}
 %% mc:end recording %%
 

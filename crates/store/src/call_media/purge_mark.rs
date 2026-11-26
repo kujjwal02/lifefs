@@ -213,7 +213,8 @@ impl Store {
     /// [`crate::Error::Database`].
     pub async fn call_titles(&self, calls: &[CallId]) -> Result<Vec<(CallId, String)>> {
         let ids: Vec<uuid::Uuid> = calls.iter().map(|call| call.as_uuid()).collect();
-        // The meeting's stream key is the call id (see `calls/end.rs`). `calls.title` stays until
+        // The meeting's stream key is the call id: the query joins by the key
+        // `calls::read::meeting_of` states. `calls.title` stays until
         // the deferred erase step runs, so a deleted meeting must give no title here rather than
         // fall back to the call's own.
         let rows = sqlx::query!(

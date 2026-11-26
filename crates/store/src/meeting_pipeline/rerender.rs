@@ -1,8 +1,8 @@
 //! A render that runs again on its revision when a fact it reads beside its input changes: the
-//! meeting's title, set by the owner or by a retried title call after the note was written, or
-//! the owner's own notes.
+//! meeting's title, set by the owner or by a retried title call after the note was written, the
+//! owner's own notes, or where the call's media files are.
 
-use lifefs_core::{ClosedSet as _, JobEvent, JobKind, JobState, MeetingId};
+use lifefs_core::{CallId, ClosedSet as _, JobEvent, JobKind, JobState, MeetingId};
 use sqlx::PgConnection;
 
 use super::chain::{is_held, lock_meeting};
@@ -50,4 +50,16 @@ pub(crate) async fn rerender_note_in(
         .await?;
     }
     Ok(())
+}
+
+/// [`rerender_note_in`] for the meeting made from `call`. A call with no meeting yet queues
+/// nothing: its first render reads the media record anyway.
+pub(crate) async fn rerender_note_of_call_in(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<()> {
+    match crate::calls::read::meeting_of(&mut *connection, call).await? {
+        Some(meeting) => rerender_note_in(connection, meeting).await,
+        None => Ok(()),
+    }
 }

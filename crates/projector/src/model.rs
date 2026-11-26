@@ -18,7 +18,7 @@ pub struct NoteModel {
     pub my_name: Option<String>,
     /// The zone the file name and the frontmatter dates use.
     pub time_zone: TimeZone,
-    /// `None` when the meeting has no recording to link, which is every meeting in phase 2.
+    /// `None` when the meeting has no recording to link.
     pub recording: Option<RecordingLinks>,
     pub transcription: TranscriptionSource,
     /// The title the library gave the meeting after capture.
@@ -141,21 +141,28 @@ pub struct CaptionFix {
     pub citations: Vec<Citation>,
 }
 
-/// Links to the call's recording, built by whoever owns the media index.
+/// Links to the call's recording, built by whoever owns the media index (decision 115). Each
+/// file link is a `lifefs://call/...` link, which the app opens on the file on the Mac or on the
+/// Drive stream, so a purge or a restore changes only the "(on Google Drive)" labels.
 #[derive(Debug, Clone)]
 pub struct RecordingLinks {
     pub video: Option<VideoLink>,
     /// The date the video was purged, in the note's zone, when it was and no copy remains.
     pub video_purged_on: Option<String>,
     pub parts: Vec<RecordingPart>,
+    /// The `lifefs://call/<folder>/folder` link: the meeting page of the call.
     pub folder_url: String,
+    /// The call's folder on Google Drive, once the call is archived.
+    pub drive_folder_url: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct VideoLink {
     pub url: String,
-    /// Shown in brackets, such as `24 min, 69 MB`.
-    pub length_label: String,
+    /// Shown in brackets, such as `24 min, 69 MB`. `None` when the size is not known.
+    pub length_label: Option<String>,
+    /// Only the Drive copy holds the file.
+    pub is_on_drive: bool,
 }
 
 #[derive(Debug, Clone)]

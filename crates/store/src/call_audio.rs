@@ -211,15 +211,8 @@ pub(crate) async fn capture_starts_in(
 /// # Errors
 /// [`Error::Database`].
 pub async fn call_of_meeting(store: &Store, meeting: MeetingId) -> Result<Option<CallId>> {
-    let id = sqlx::query_scalar!(
-        "SELECT c.id FROM meetings m
-         JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key
-         WHERE m.id = $1",
-        meeting.as_uuid(),
-    )
-    .fetch_optional(&store.pool)
-    .await?;
-    Ok(id.map(CallId::from_uuid))
+    let mut connection = store.pool.acquire().await?;
+    calls::read::call_of(&mut connection, meeting).await
 }
 
 /// [`diarization_lines`] as the crate reads them. The one order of "newest" for the speakers

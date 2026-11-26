@@ -26,7 +26,7 @@ use crate::{Error, Result, Store};
 
 use chain::{Queue, cancel, is_held, lock_meeting, queue_on, retry, submit};
 pub(crate) use chain::{cancel_active_jobs, submit_input_in};
-pub(crate) use rerender::rerender_note_in;
+pub(crate) use rerender::{rerender_note_in, rerender_note_of_call_in};
 
 pub use guard::MeetingHold;
 pub use mc_imported::{ImportedNoteSource, InputOrigin};

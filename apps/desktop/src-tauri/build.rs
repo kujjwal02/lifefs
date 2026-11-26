@@ -54,6 +54,8 @@ const COMMANDS: &[&str] = &[
     "set_server_choice",
     "setup_server_facts",
     "reveal_logs_folder",
+    "note_template_row",
+    "open_note_template",
 ];
 
 /// The server's API description, which `just check` keeps equal to what the server's routes

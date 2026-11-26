@@ -34,6 +34,34 @@ section marker gets a backslash in front.
 `changes_only_section_text` is the note's rule for a text correction. A correction may change
 text inside the sections, except `your-notes`, whose text comes from the owner's saves.
 
+## Recording section
+
+The `recording` section holds `lifefs://call/<folder>/<target>` links (decision 115): `video`,
+`mic/<segment>`, `remote/<segment>` and `folder`. The app opens each on the main window's player,
+which plays the file on the Mac or streams the Drive copy (decision 107). A file only Drive holds
+gets "(on Google Drive)". Once the call is archived, the section adds the call's Drive folder link.
+The meetings pipeline builds `RecordingLinks` from the call's media record: files on the Mac until
+the purge, Drive only after it, the Mac again after a restore, and a video purged on a date after
+the video purge (decision 112). An imported meeting's links come from the import's media index and
+carry no Drive folder. lifefs keeps no Drive id per file.
+
+The store renders the note again when a finalize, archive, purge or restore line moves the call's
+media record. The rerun is the render job's `OutputStale`, as for a title or an owner's notes
+change, so it keeps the owner's edits and replays the stored corrections (decision 76).
+
+## The owner's template
+
+`owner_template_path` is the one place of the owner's template (decision 116):
+`~/Library/Application Support/app.lifefs.desktop/note.md.j2` on the Mac. The server reads it at
+each render and Settings, Notes opens it, both through this function, so no setting holds a path.
+While the file is absent, notes use `BUILT_IN_TEMPLATE`. Open writes the built-in template there
+first, then opens it in the default text editor.
+
+A template that cannot be read, fails to parse, fails to render or whose markers do not pair up
+never costs the note: the render uses the built-in template and logs
+`pipeline.outcome=owner_template_failed` or `owner_template_unreadable`. Settings runs
+`check_template` (parse and marker pairs) on the file and shows its error under the row.
+
 ## Edits survive
 
 A write splices the fresh render into the file on disk.
@@ -66,7 +94,9 @@ next day does not touch the file.
 
 ## Known limits
 
-- The template is built in. meeting-capture let the user override it from a file.
+- Settings checks the template's syntax and markers only. A template that fails at render time,
+  such as on a filter it calls wrongly, shows only in the log.
+- A server that is not on the Mac reads the template under its own user's home.
 - The staging file sits in the note's folder under a dot name, so a sync tool may see it for a
   moment. meeting-capture staged outside the vault.
 - A note the user deleted is written again when the caller still holds its hashes. Nothing records

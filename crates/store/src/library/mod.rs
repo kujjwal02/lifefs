@@ -284,6 +284,7 @@ async fn summary_rows(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<SummaryRow>> {
+    // Joins a call to its meeting by the key `calls::read::meeting_of` states.
     Ok(sqlx::query_as!(
         SummaryRow,
         r#"SELECT m.id, m.source_kind, m.title, m.title_source, m.started_at,

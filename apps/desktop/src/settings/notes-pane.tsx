@@ -11,6 +11,7 @@ import { useChangeSetting, useOwnerSettings } from "../server/settings-queries";
 import { DeepgramKeyRow, useDeepgramStatus } from "./deepgram-key";
 import { type FixStep, FixSteps } from "./fix-steps";
 import { agentStatus, type NotesAi, notesAiStatus, type RowStatus } from "./row-status";
+import { TemplateRow } from "./note-template-row";
 import { RowAnchor } from "./row-anchor";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
@@ -241,10 +242,12 @@ export function NotesPane() {
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="Notes">
-        Where notes go, the AI that writes their summaries, and the key for speech to text.
+        Where notes go, their layout, the AI that writes their summaries, and the key for speech to
+        text.
       </PaneHeading>
       <SettingList label="Notes">
         <FolderRow />
+        <TemplateRow />
         <RowAnchor row="notes-ai">
           <AiChoiceRow />
         </RowAnchor>

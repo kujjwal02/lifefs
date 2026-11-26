@@ -36,6 +36,8 @@
     "allow-set-server-choice",
     "allow-setup-server-facts",
     "allow-reveal-logs-folder",
+    "allow-note-template-row",
+    "allow-open-note-template",
     "allow-open-settings-row",
     "allow-open-main-view",
     "allow-open-google-consent",
