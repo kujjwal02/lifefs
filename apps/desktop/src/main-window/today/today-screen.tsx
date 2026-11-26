@@ -1,7 +1,7 @@
 import { AsyncView, Button, Empty, Page, RowList, Section } from "@lifefs/ui";
 import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 import { useIstDayClockMs } from "../../clock";
-import { commands as appCommands } from "../../gen/bindings";
+import { useOpenSettings } from "../../open-settings";
 import { useSetupChecklist } from "../../setup/query";
 import { requiredSteps } from "../../setup/steps";
 import { useMeetings } from "../client/queries";
@@ -131,6 +131,7 @@ function EarlierThisWeek({
  */
 function TodayEmpty({ openMeetings }: { readonly openMeetings: () => void }) {
   const setup = useSetupChecklist();
+  const settings = useOpenSettings();
   const allMeetings = (
     <Button variant="ghost" onClick={openMeetings}>
       Open all meetings
@@ -146,7 +147,7 @@ function TodayEmpty({ openMeetings }: { readonly openMeetings: () => void }) {
             <Button
               variant="primary"
               onClick={() => {
-                void appCommands.openSettings("setup");
+                settings.openPane("setup");
               }}
             >
               Open Setup
@@ -156,6 +157,11 @@ function TodayEmpty({ openMeetings }: { readonly openMeetings: () => void }) {
         }
       >
         {done} A meeting appears here a few minutes after lifefs records its call.
+        {settings.errorMessage === null ? null : (
+          <span role="alert" className="mt-2 block text-danger">
+            {settings.errorMessage}
+          </span>
+        )}
       </Empty>
     );
   }

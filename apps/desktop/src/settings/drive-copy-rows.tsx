@@ -2,10 +2,10 @@
 // Google Drive, and remove it from this Mac once Drive holds the copy.
 import { Button, Switch } from "@lifefs/ui";
 import { useEffect } from "react";
+import { useOpenSettings } from "../open-settings";
 import { failureMessage } from "../server/api";
 import type { OwnerSettings } from "../server/schema";
 import { useChangeSetting, useOwnerSettings } from "../server/settings-queries";
-import { openSettingsPane } from "./open-pane";
 import { archiveNeedsAccount, archiveStatus, type RowStatus } from "./row-status";
 import { SettingCell, SettingError } from "./rows";
 import { StatusBadge } from "./status-badge";
@@ -21,6 +21,7 @@ const accountReason =
 
 function ArchiveSwitch({ owner }: { readonly owner: OwnerSettings }) {
   const change = useChangeSetting();
+  const openSettings = useOpenSettings();
   const { reset } = change;
   // The refusal names a missing account. Once an account keeps recordings, it no longer holds.
   useEffect(() => {
@@ -53,7 +54,7 @@ function ArchiveSwitch({ owner }: { readonly owner: OwnerSettings }) {
             size="sm"
             variant="primary"
             onClick={() => {
-              void openSettingsPane("accounts");
+              openSettings.openRow("google");
             }}
           >
             Open Accounts
@@ -62,17 +63,25 @@ function ArchiveSwitch({ owner }: { readonly owner: OwnerSettings }) {
       ) : (
         <SettingError message={change.isError ? failureMessage(change.error) : null} />
       )}
+      <SettingError message={openSettings.errorMessage} />
     </SettingCell>
   );
 }
 
 function PurgeSwitch({ owner }: { readonly owner: OwnerSettings }) {
   const change = useChangeSetting();
+  // A Remove switch that is already on stays reachable, so the user can turn it off.
+  const needsCopyFirst = !owner.media_archive_enabled && !owner.media_purge_enabled;
   return (
     <SettingCell>
       <Switch
         label="Remove recordings from this Mac after the copy"
-        hint="Once the time below has passed and Drive holds a checked copy, this Mac deletes the call's files. Needs the copy to Drive."
+        hint={
+          needsCopyFirst
+            ? "Turn on the copy to Drive first."
+            : "Once the time below has passed and Drive holds a checked copy, this Mac deletes the call's files. Needs the copy to Drive."
+        }
+        disabled={needsCopyFirst}
         checked={owner.media_purge_enabled}
         isPending={change.isPending}
         onCheckedChange={(isOn) => {

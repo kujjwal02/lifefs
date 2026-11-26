@@ -11,6 +11,7 @@ import {
   type CallJobSpeakers,
   type CallJobStep,
   commands,
+  type SettingsRow,
 } from "./gen/bindings";
 
 const jobsKey = ["desktop", "call-jobs"] as const;
@@ -51,18 +52,44 @@ function stepText(step: CallJobStep): string {
   }
 }
 
+/** A button that fixes a job: queue it again, or open the Settings row that holds the cause. */
+export type JobFix =
+  | { readonly kind: "requeue" }
+  | { readonly kind: "open_row"; readonly row: SettingsRow; readonly label: string };
+type OpenRowFix = Extract<JobFix, { kind: "open_row" }>;
+
+const requeueFix: JobFix = { kind: "requeue" };
+const installModelsFix: OpenRowFix = { kind: "open_row", row: "speech-model", label: "Install" };
+
+/** The buttons of a job that failed, in the order they help. */
+function failureFixes(reason: CallJobFailure): readonly [JobFix, ...JobFix[]] {
+  switch (reason) {
+    case "refused":
+    case "local":
+    case "retries_spent":
+    case "drive_needs_consent":
+      return [requeueFix];
+    case "model_not_installed":
+    case "models_unreadable":
+      return [installModelsFix, requeueFix];
+  }
+}
+
 /** Where a job stands. `null` leaves it out. */
 export type JobRow =
   | {
       readonly group: "needs_you";
       readonly text: string;
-      readonly canRequeue: boolean;
+      /** At least one: a Needs you row always has a button that fixes it. */
+      readonly fixes: readonly [JobFix, ...JobFix[]];
     }
   | {
       readonly group: "on_its_way";
       readonly text: string;
       readonly isWaiting: boolean;
     }
+  /** Nothing the owner can do here: the job waits on a lifefs update. */
+  | { readonly group: "off"; readonly text: string }
   | null;
 
 export function jobRowOf(progress: CallJobProgress): JobRow {
@@ -72,20 +99,17 @@ export function jobRowOf(progress: CallJobProgress): JobRow {
         group: "needs_you",
         // The host words the instruction once, for this row and the notification alike.
         text: progress.instruction,
-        canRequeue: true,
+        fixes: [requeueFix],
       };
     case "failed":
       return {
         group: "needs_you",
         text: failureReason(progress.reason),
-        canRequeue: true,
+        fixes: failureFixes(progress.reason),
       };
     case "unreadable":
-      return {
-        group: "needs_you",
-        text: "A newer lifefs wrote this job. Update lifefs to run it.",
-        canRequeue: false,
-      };
+      // lifefs has no in-app updater yet, so no button could fix this: it is Off, not Needs you.
+      return { group: "off", text: "A newer lifefs wrote this job. Update lifefs to run it." };
     case "running":
       return {
         group: "on_its_way",
@@ -110,7 +134,11 @@ function doneRowOf(speakers: CallJobSpeakers): JobRow {
   switch (speakers.outcome) {
     case "skipped_models_unreadable":
       // The host runs the job again once the models read, so Try again has nothing to do.
-      return { group: "needs_you", text: speakers.instruction, canRequeue: false };
+      return {
+        group: "needs_you",
+        text: speakers.instruction,
+        fixes: [{ ...installModelsFix, label: "Install again" }],
+      };
     case "diarized":
     case "skipped_models_not_installed":
     case "skipped_media_gone":
@@ -152,17 +180,19 @@ export function useCallJobs() {
   });
 }
 
-/**
- * The jobs that need the owner, for Setup's Needs you rows.
- * @public The Setup checklist reads it.
- */
+/** The jobs that need the owner, for Setup's Needs you rows. */
 export function jobsNeedingYou(jobs: readonly CallJob[]): CallJob[] {
   return jobs.filter((job) => jobRowOf(job.progress)?.group === "needs_you");
 }
 
-/** The jobs of one call. A job names its call folder by path; the meeting names the folder alone. */
+/** A job names its call folder by path; a meeting names the folder alone. */
+export function callFolderName(job: CallJob): string {
+  return job.folder.split("/").at(-1) ?? job.folder;
+}
+
+/** The jobs of one call. */
 export function jobsOfCall(jobs: readonly CallJob[], folderName: string): CallJob[] {
-  return jobs.filter((job) => job.folder.split("/").at(-1) === folderName);
+  return jobs.filter((job) => callFolderName(job) === folderName);
 }
 
 /** Queues a job again by its folder; the job list rereads after. */
