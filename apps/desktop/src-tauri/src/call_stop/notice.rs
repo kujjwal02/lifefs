@@ -43,6 +43,7 @@ fn stopped_body(title: &str, server: ServerStop) -> String {
         ServerStop::Refused => format!(
             "{title}: stopped on this Mac. The server did not record the Stop; see the inspector."
         ),
+        ServerStop::Resumed => format!("{title}: stopped, then resumed from the menu."),
     }
 }
 

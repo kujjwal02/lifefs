@@ -12,8 +12,10 @@
 //! so it is the server's stop time; a Mac clock behind the server's keeps that much audio after
 //! the Stop, and one ahead cuts that much before it.
 
+pub mod mac_sessions;
 mod notice;
 pub mod owed_stops;
+mod resume;
 pub mod server_stop;
 
 use std::sync::Arc;
@@ -21,6 +23,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_core::{ClosedSet as _, SourceKind};
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
@@ -32,16 +35,73 @@ use crate::server_replies::{CallTransitionView, CallTransitionViewCause, CallTra
 use crate::uploads::SharedOutbox;
 use server_stop::ServerStop;
 
+pub use resume::{ResumePress, resume};
+
 /// How long the Stop's notice waits for the server, so the owner hears of the stop on this Mac
 /// at once even when the server is slow.
 const NOTICE_WAIT: Duration = Duration::from_secs(2);
 
-/// What Stop needs: the server's call, and the sessions on this Mac that capture it.
+/// A live call of the server's read, and the sessions on this Mac that capture it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StopTarget {
     pub call_id: String,
     pub source: SourceKind,
     pub session_ids: Vec<String>,
+}
+
+/// What a menu Stop names on the server: a call it listed, or a capture session on this Mac it
+/// has not listed, such as a call that started while it was down (decision 118).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "named", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StopKey {
+    Call { call_id: String },
+    Session { session_id: String },
+}
+
+/// One press of a Stop row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StopPress {
+    pub key: StopKey,
+    pub source: SourceKind,
+    /// The sessions on this Mac the Stop stops at the press.
+    pub session_ids: Vec<String>,
+    /// The call's title, for the notice and the menu row only.
+    pub title: Option<String>,
+}
+
+impl StopPress {
+    /// A Stop of a call the server listed.
+    #[must_use]
+    pub fn of_call(target: &StopTarget, title: Option<String>) -> Self {
+        Self {
+            key: StopKey::Call {
+                call_id: target.call_id.clone(),
+            },
+            source: target.source,
+            session_ids: target.session_ids.clone(),
+            title,
+        }
+    }
+}
+
+impl StopKey {
+    /// The menu item id part that names the call or the session of `source`.
+    #[must_use]
+    pub fn menu_name(&self, source: SourceKind) -> String {
+        match self {
+            Self::Call { call_id } => format!("call:{call_id}"),
+            Self::Session { session_id } => format!("session:{}:{session_id}", source.as_str()),
+        }
+    }
+
+    /// Whether this Stop names the live call `target`, or one of its sessions.
+    #[must_use]
+    pub fn names(&self, target: &StopTarget) -> bool {
+        match self {
+            Self::Call { call_id } => *call_id == target.call_id,
+            Self::Session { session_id } => target.session_ids.contains(session_id),
+        }
+    }
 }
 
 /// Whether every capture of the call on this Mac was told to stop.
@@ -56,17 +116,18 @@ pub enum MacStop {
 /// time, and tells the owner what happened. The server's reply may name sessions the last live
 /// read missed (a tab that joined since, or one a split moved into the next meeting); they stop
 /// from the press too. A server that does not answer gets the Stop at its next answered read.
-pub async fn stop(app: &AppHandle, target: &StopTarget, title: Option<String>) {
+pub async fn stop(app: &AppHandle, press: StopPress) {
     let pressed_at = Timestamp::now();
     let mac = relay_stop(
         app,
-        target.source,
+        press.source,
         Repeat::Write,
         pressed_at,
-        target.session_ids.clone(),
+        press.session_ids.clone(),
     )
     .await;
-    owed_stops::owe(app, target, title.clone(), pressed_at);
+    let (key, source, title) = (press.key.clone(), press.source, press.title.clone());
+    owed_stops::owe(app, press, pressed_at);
     // The delivery runs on, so a slow server still gets the Stop; the notice waits for it only
     // briefly.
     let delivery = tauri::async_runtime::spawn({
@@ -74,11 +135,11 @@ pub async fn stop(app: &AppHandle, target: &StopTarget, title: Option<String>) {
         async move { owed_stops::deliver(&app).await }
     });
     let server = match tokio::time::timeout(NOTICE_WAIT, delivery).await {
-        Ok(Ok(tried)) => tried.get(&target.call_id).copied(),
+        Ok(Ok(tried)) => tried.get(&key).copied(),
         Ok(Err(_)) | Err(_) => None,
     }
-    .unwrap_or(ServerStop::pressed(pressed_at));
-    let alert = notice::of_stop(title.as_deref(), target.source, mac, server);
+    .unwrap_or(ServerStop::PRESSED);
+    let alert = notice::of_stop(title.as_deref(), source, mac, server);
     // The submission logs its own failure; the menu row says the same.
     crate::notifications::send(app, alert).await.ok();
 }

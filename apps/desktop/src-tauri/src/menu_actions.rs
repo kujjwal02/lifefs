@@ -16,9 +16,15 @@ pub fn run(app: &AppHandle, action: TrayAction) {
     let span = span_of(&action);
     let _entered = span.enter();
     match action {
-        TrayAction::StopCall { target, title } => {
+        TrayAction::StopCall(press) => {
             spawn(app, span.clone(), move |app| async move {
-                call_stop::stop(&app, &target, title).await;
+                call_stop::stop(&app, press).await;
+                server_watch::refresh(&app).await;
+            });
+        }
+        TrayAction::ResumeCall(press) => {
+            spawn(app, span.clone(), move |app| async move {
+                call_stop::resume(&app, press).await;
                 server_watch::refresh(&app).await;
             });
         }
@@ -77,7 +83,8 @@ where
 )]
 fn span_of(action: &TrayAction) -> Span {
     match action {
-        TrayAction::StopCall { .. } => tracing::info_span!("tray.stop_call"),
+        TrayAction::StopCall(_) => tracing::info_span!("tray.stop_call"),
+        TrayAction::ResumeCall(_) => tracing::info_span!("tray.resume_call"),
         TrayAction::Reconnect => tracing::info_span!("tray.reconnect"),
         TrayAction::RetryUploads => tracing::info_span!("tray.retry_uploads"),
         TrayAction::RetryFailedJobs => tracing::info_span!("tray.retry_failed_jobs"),

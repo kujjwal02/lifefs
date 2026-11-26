@@ -1,6 +1,7 @@
 //! What the menu bar menu shows (decision 71), as a pure function of one `TrayState`. The menu is
 //! rebuilt from this model whenever the model changes, so no menu item keeps state of its own.
 
+mod action;
 mod call_rows;
 mod feed;
 mod own_server;
@@ -20,12 +21,14 @@ use crate::server_replies::ConnectionName;
 use crate::uploads::UploadsStatus;
 use crate::windows::{SettingsPlace, SettingsRow};
 
-use self::call_rows::StoppedCall;
+pub use self::action::{SwitchTo, TrayAction};
 pub use self::call_rows::{AudioRow, CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
 pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;
-use crate::call_stop::StopTarget;
+use crate::call_stop::StopKey;
+use crate::call_stop::mac_sessions::MacSession;
+use crate::call_stop::owed_stops::MenuStop;
 use crate::server::NoteProgress;
 
 /// macOS widens a menu to its longest row, so long titles are cut to keep the menu narrow.
@@ -59,10 +62,12 @@ pub struct TrayState {
     pub notes: Feed<Vec<NoteRow>>,
     pub sources: Feed<Vec<(SourceKind, ConnectionName)>>,
     pub uploads: Feed<UploadsStatus>,
-    /// Calls stopped from this menu, by call id. A poll that read the live calls before a stop can
-    /// land after it, and the server may not know of the stop yet, so their rows stay hidden for
-    /// the app's life.
-    stopped_here: BTreeMap<String, StoppedCall>,
+    /// Calls stopped from this menu, by what each Stop names. A poll that read the live calls
+    /// before a stop can land after it, and the server may not know of the stop yet, so their
+    /// rows stay hidden until a Resume.
+    stopped_here: BTreeMap<StopKey, MenuStop>,
+    /// The capture sessions on this Mac, read without the server (decision 118).
+    mac_sessions: Vec<MacSession>,
     /// Jobs in `failed` at the last read, for Retry failed.
     failed_jobs: u32,
     pub paused_here: BTreeSet<SourceKind>,
@@ -84,75 +89,13 @@ impl Default for TrayState {
             sources: Feed::Loading,
             uploads: Feed::Loading,
             stopped_here: BTreeMap::new(),
+            mac_sessions: Vec::new(),
             failed_jobs: 0,
             paused_here: BTreeSet::new(),
             pause: PauseLabel::PauseAll,
             screen_recording: PermissionState::Unknown,
             update: UpdateOffer::NoneReady,
             own_server: OwnServerShown::NotRun,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SwitchTo {
-    Pause,
-    Resume,
-}
-
-/// What a click on a menu row does.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TrayAction {
-    StopCall {
-        target: StopTarget,
-        title: Option<String>,
-    },
-    Reconnect,
-    RetryUploads,
-    RetryFailedJobs,
-    OpenMain,
-    OpenMeeting(MeetingId),
-    OpenNotesFolder,
-    SwitchSource {
-        source: SourceKind,
-        to: SwitchTo,
-    },
-    /// Settings, scrolled to the row that holds the fix.
-    OpenSettingsAt(SettingsPlace),
-    SwitchAll(SwitchTo),
-    OpenSettings,
-    OpenInspector,
-    InstallUpdate,
-    Quit,
-}
-
-impl TrayAction {
-    /// The menu item id. It names the action, not the row's place, so a click on a menu built
-    /// before a rebuild still finds the same action.
-    #[must_use]
-    pub fn menu_id(&self) -> String {
-        match self {
-            Self::StopCall { target, .. } => format!("stop:{}", target.call_id),
-            Self::Reconnect => "reconnect".to_owned(),
-            Self::RetryUploads => "retry-uploads".to_owned(),
-            Self::RetryFailedJobs => "retry-failed-jobs".to_owned(),
-            Self::OpenMain => "main".to_owned(),
-            Self::OpenMeeting(meeting_id) => format!("meeting:{}", meeting_id.as_str()),
-            Self::OpenNotesFolder => "notes-folder".to_owned(),
-            Self::SwitchSource { source, to } => {
-                let verb = match to {
-                    SwitchTo::Pause => "pause",
-                    SwitchTo::Resume => "resume",
-                };
-                format!("source:{verb}:{source}")
-            }
-            Self::OpenSettingsAt(place) => format!("settings-{}", place.menu_name()),
-            Self::SwitchAll(SwitchTo::Pause) => "pause-all".to_owned(),
-            Self::SwitchAll(SwitchTo::Resume) => "resume-all".to_owned(),
-            Self::OpenSettings => "settings".to_owned(),
-            Self::OpenInspector => "inspector".to_owned(),
-            Self::InstallUpdate => "install-update".to_owned(),
-            Self::Quit => "quit".to_owned(),
         }
     }
 }

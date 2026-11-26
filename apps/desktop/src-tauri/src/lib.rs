@@ -309,6 +309,7 @@ fn setup(
     tauri::async_runtime::spawn(server_watch::run(handle.clone()));
     tauri::async_runtime::spawn(live_calls::run(handle.clone()));
     call_stop::owed_stops::start(&handle);
+    call_stop::mac_sessions::start(&handle);
     start_drainer(&handle);
     jobs::start(&handle);
     permission_rows::start(&handle);

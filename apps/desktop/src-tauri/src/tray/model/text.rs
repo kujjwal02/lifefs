@@ -13,6 +13,9 @@ pub(super) const CHECKING_FOR_CALL: &str = "Checking for a call…";
 pub(super) const NO_CALL: &str = "No call right now";
 pub(super) const UNTITLED_CALL: &str = "Untitled call";
 pub(super) const STOP_RECORDING: &str = "Stop recording";
+pub(super) const RESUME_RECORDING: &str = "Resume recording";
+/// A huddle row's name: the huddle reader keeps no channel name.
+pub(super) const SLACK_HUDDLE: &str = "Slack huddle";
 pub(super) const RECONNECT: &str = "Reconnect to server";
 pub(super) const SCREEN_RECORDING_REFUSED: &str =
     "Screen Recording is off: calls record audio only";
@@ -231,4 +234,18 @@ pub(super) fn stop_owed(title: &str) -> String {
 /// A call stopped on this Mac whose Stop the server would not record.
 pub(super) fn stop_refused(title: &str) -> String {
     format!("Stopped: {title} · the server did not record the Stop")
+}
+
+pub(super) fn resume_recording_of(title: &str) -> String {
+    format!("{RESUME_RECORDING}: {title}")
+}
+
+/// A call stopped here whose Stop the server recorded, while its source still holds it.
+pub(super) fn stop_recorded(title: &str) -> String {
+    format!("Stopped: {title}")
+}
+
+/// A call whose Resume the source did not take: the inspector names why.
+pub(super) fn resume_failed(title: &str) -> String {
+    format!("Stopped: {title} · Resume did not start; see the inspector")
 }

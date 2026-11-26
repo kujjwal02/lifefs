@@ -1,14 +1,18 @@
-//! The call rows at the top: the status line, the calls stopped here that the server has not
-//! recorded, Stop for each live call, and Reconnect when the server does not answer or the
-//! drainer waits for the user.
+//! The call rows at the top: the status line, the calls stopped here with Resume while their
+//! source still holds them, Stop for each live call and for each capture session on this Mac
+//! the server has not listed, and Reconnect when the server does not answer or the drainer waits
+//! for the user.
 
 use super::{
     Feed, MenuEntry, OwnServerShown, STATUS_TITLE_CHARS, TrayAction, TrayState, action, shorten,
     text,
 };
-use crate::call_stop::StopTarget;
+use crate::call_stop::mac_sessions::MacSession;
+use crate::call_stop::owed_stops::MenuStop;
 use crate::call_stop::server_stop::ServerStop;
+use crate::call_stop::{ResumePress, StopKey, StopPress, StopTarget};
 use crate::uploads::{UploadsNow, UploadsStatus};
+use lifefs_core::SourceKind;
 use std::collections::BTreeMap;
 
 use jiff::Timestamp;
@@ -82,12 +86,12 @@ impl CallNow {
         }
     }
 
-    /// The calls left without `stopped`.
+    /// The calls left without those a Stop in `stopped` names.
     #[must_use]
-    fn without(&self, stopped: &BTreeMap<String, StoppedCall>) -> Self {
+    fn without(&self, stopped: &BTreeMap<StopKey, MenuStop>) -> Self {
         Self::of(
             self.calls()
-                .filter(|live| !stopped.contains_key(&live.stop.call_id))
+                .filter(|live| !stopped.keys().any(|key| key.names(&live.stop)))
                 .cloned()
                 .collect(),
         )
@@ -100,13 +104,6 @@ impl CallNow {
         };
         first.into_iter().chain(others)
     }
-}
-
-/// A call stopped from this menu, and the server's record of the Stop.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct StoppedCall {
-    title: Option<String>,
-    server: ServerStop,
 }
 
 impl TrayState {
@@ -124,14 +121,22 @@ impl TrayState {
         };
     }
 
-    /// Hides `call_id`'s rows now, before the server is read again, and shows where the
+    /// Hides the stopped call's rows now, before the server is read again, and shows where the
     /// server's record of the Stop stands.
-    pub fn show_stop(&mut self, call_id: String, title: Option<String>, server: ServerStop) {
-        self.stopped_here
-            .insert(call_id, StoppedCall { title, server });
+    pub fn show_stop(&mut self, stop: MenuStop) {
+        self.stopped_here.insert(stop.key.clone(), stop);
         self.last_live = self.last_live.without(&self.stopped_here);
         let shown = std::mem::replace(&mut self.call, Feed::Loading);
         self.show_calls(shown);
+    }
+
+    /// Drops a resumed Stop. Its call shows again from the next read of the live calls.
+    pub fn forget_stop(&mut self, key: &StopKey) {
+        self.stopped_here.remove(key);
+    }
+
+    pub fn show_mac_sessions(&mut self, sessions: Vec<MacSession>) {
+        self.mac_sessions = sessions;
     }
 
     pub const fn show_failed_jobs(&mut self, count: u32) {
@@ -189,25 +194,68 @@ fn audio_rows<'a>(
         })
 }
 
-/// A disabled row for each call stopped here whose Stop the server has not recorded, or would
-/// not record. A recorded Stop needs no row: the call is over.
+/// For each call stopped here: a disabled row while the server owes or refused the Stop, or
+/// while the source still holds the session, then Resume while it does. meeting-capture offered
+/// Resume for as long as the stopped call lasted (`crates/app/src/tray.rs:228-247` at 9ea7e3a).
+/// A recorded Stop of a call that is gone needs no row.
 pub(super) fn stopped_entries(state: &TrayState) -> Vec<MenuEntry> {
-    state
+    let resumable: Vec<&MenuStop> = state
         .stopped_here
         .values()
-        .filter_map(|stopped| {
-            let title = shorten(
-                stopped.title.as_deref().unwrap_or(text::UNTITLED_CALL),
-                STATUS_TITLE_CHARS,
-            );
-            match stopped.server {
-                ServerStop::Owed { .. } => Some(text::stop_owed(&title)),
-                ServerStop::Refused => Some(text::stop_refused(&title)),
-                ServerStop::Recorded => None,
-            }
-        })
-        .map(MenuEntry::Status)
-        .collect()
+        .filter(|stopped| is_held_here(stopped, &state.mac_sessions))
+        .collect();
+    let is_named = resumable.len() > 1;
+    let mut entries = Vec::new();
+    for stopped in state.stopped_here.values() {
+        let title = shorten(title_of_stop(stopped), STATUS_TITLE_CHARS);
+        let is_resumable = resumable.contains(&stopped);
+        let status = match (stopped.server, is_resumable) {
+            (ServerStop::Owed { .. }, _) => Some(text::stop_owed(&title)),
+            (ServerStop::Refused, _) => Some(text::stop_refused(&title)),
+            (ServerStop::Recorded, true) => Some(text::stop_recorded(&title)),
+            (ServerStop::Resumed, true) => Some(text::resume_failed(&title)),
+            (ServerStop::Recorded | ServerStop::Resumed, false) => None,
+        };
+        entries.extend(status.map(MenuEntry::Status));
+        if is_resumable {
+            entries.push(MenuEntry::Action {
+                text: if is_named {
+                    text::resume_recording_of(&title)
+                } else {
+                    text::RESUME_RECORDING.to_owned()
+                },
+                action: TrayAction::ResumeCall(ResumePress {
+                    stop: stopped.clone(),
+                }),
+                accelerator: None,
+            });
+        }
+    }
+    entries
+}
+
+/// Whether the source on this Mac still holds a session the Stop stopped.
+fn is_held_here(stopped: &MenuStop, sessions: &[MacSession]) -> bool {
+    sessions.iter().any(|session| {
+        session.source == stopped.source && stopped.session_ids.contains(&session.session_id)
+    })
+}
+
+fn title_of_stop(stopped: &MenuStop) -> &str {
+    stopped
+        .title
+        .as_deref()
+        .unwrap_or_else(|| untitled(stopped.source))
+}
+
+const fn untitled(source: SourceKind) -> &'static str {
+    match source {
+        SourceKind::SlackHuddle => text::SLACK_HUDDLE,
+        SourceKind::Meet
+        | SourceKind::GoogleCalendar
+        | SourceKind::McLegacy
+        | SourceKind::CallAudio => text::UNTITLED_CALL,
+    }
 }
 
 /// Stop under each live call. While a server read fails, Stop for each call of the last
@@ -216,14 +264,16 @@ pub(super) fn stopped_entries(state: &TrayState) -> Vec<MenuEntry> {
 /// fix the token or the address.
 pub(super) fn call_entries(state: &TrayState) -> Vec<MenuEntry> {
     let mut entries = Vec::new();
+    let unlisted = unlisted_stops(state);
     match &state.call {
-        Feed::Read(CallNow::Live { first, others }) if others.is_empty() => {
+        Feed::Read(CallNow::Live { first, others }) if others.is_empty() && unlisted.is_empty() => {
             entries.push(action(text::STOP_RECORDING, stop_action(first), None));
         }
         Feed::Read(live @ CallNow::Live { .. }) => entries.extend(named_stops(live)),
         Feed::Failed(_) => entries.extend(named_stops(&state.last_live)),
         Feed::Loading | Feed::Read(CallNow::Idle) => {}
     }
+    entries.extend(unlisted);
     let is_server_failing = matches!(state.call, Feed::Failed(failure) if failure.is_server_side());
     let is_drainer_paused = matches!(
         state.uploads,
@@ -246,11 +296,48 @@ fn named_stops(calls: &CallNow) -> impl Iterator<Item = MenuEntry> {
     })
 }
 
+/// Stop for each capture session on this Mac that no call the menu lists or stopped holds:
+/// a call that started while the server was down, or one it has not read yet (decision 118).
+fn unlisted_stops(state: &TrayState) -> Vec<MenuEntry> {
+    let listed = match &state.call {
+        Feed::Read(call) => call,
+        Feed::Loading | Feed::Failed(_) => &state.last_live,
+    };
+    state
+        .mac_sessions
+        .iter()
+        .filter(|session| {
+            !listed
+                .calls()
+                .any(|live| live.stop.session_ids.contains(&session.session_id))
+                && !state
+                    .stopped_here
+                    .values()
+                    .any(|stopped| stopped.session_ids.contains(&session.session_id))
+        })
+        .map(|session| {
+            let title = session
+                .title
+                .as_deref()
+                .unwrap_or_else(|| untitled(session.source));
+            MenuEntry::Action {
+                text: text::stop_recording_of(&shorten(title, STATUS_TITLE_CHARS)),
+                action: TrayAction::StopCall(StopPress {
+                    key: StopKey::Session {
+                        session_id: session.session_id.clone(),
+                    },
+                    source: session.source,
+                    session_ids: vec![session.session_id.clone()],
+                    title: session.title.clone(),
+                }),
+                accelerator: None,
+            }
+        })
+        .collect()
+}
+
 fn stop_action(live: &LiveCallRow) -> TrayAction {
-    TrayAction::StopCall {
-        target: live.stop.clone(),
-        title: live.title.clone(),
-    }
+    TrayAction::StopCall(StopPress::of_call(&live.stop, live.title.clone()))
 }
 
 fn title_of(live: &LiveCallRow) -> &str {
