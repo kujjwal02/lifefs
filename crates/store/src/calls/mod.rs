@@ -33,6 +33,15 @@ pub use read::{NoteProgress, RecentCall};
 /// The lock every call book write holds. Any constant works; this one spells "call" in ASCII.
 const CALL_BOOK_LOCK: i64 = 0x6361_6c6c;
 
+/// What a Stop named by its session found (decision 118).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionStop {
+    /// The call that held the session at the press took the Stop, as [`Store::stop_call`] does.
+    Stopped(CallRecord),
+    /// No line of the session has reached the server yet.
+    NoCall,
+}
+
 /// Since when the server could store lines, for the idle sweep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntakeOpen {
@@ -186,15 +195,41 @@ impl Store {
         let now = clock::now_after_wait(&mut transaction).await?;
         let at = match pressed_at {
             None => now,
-            Some(pressed_at) => {
-                let started_at = clock::from_db(row.started_at, "started_at")?;
-                pressed_at.min(now).max(started_at)
-            }
+            Some(pressed_at) => stop::stop_time(&row, pressed_at, now)?,
         };
         let record =
             stop::stop_with_next(&mut transaction, &row, at, version, self.call_limits).await?;
         transaction.commit().await?;
         Ok(record)
+    }
+
+    /// A user Stop at `pressed_at` of the call that held the session `stream_key` of `source` at
+    /// the press, for a call the Stop's client never saw listed: the Mac's menu during a server
+    /// outage (decision 118). A split or a Resume since then may have moved the session into a
+    /// later call; the Stop ends the call it was in, and a later call that started after the
+    /// press stays open. The Stop then works as [`Store::stop_call`] with the press time.
+    ///
+    /// # Errors
+    /// [`Error::Database`] or a stored-value error.
+    pub async fn stop_session(
+        &self,
+        (source, stream_key): (SourceKind, &str),
+        pressed_at: Timestamp,
+        version: &PipelineVersion,
+    ) -> Result<SessionStop> {
+        let mut transaction = self.pool.begin().await?;
+        lock(&mut transaction).await?;
+        let Some(row) = row::held_at(&mut transaction, (source, stream_key), pressed_at).await?
+        else {
+            return Ok(SessionStop::NoCall);
+        };
+        // Taken after the lock: a line committed while the Stop waited is said before it.
+        let now = clock::now_after_wait(&mut transaction).await?;
+        let at = stop::stop_time(&row, pressed_at, now)?;
+        let record =
+            stop::stop_with_next(&mut transaction, &row, at, version, self.call_limits).await?;
+        transaction.commit().await?;
+        Ok(SessionStop::Stopped(record))
     }
 
     /// Ends every open call whose newest line is older than the idle timeout

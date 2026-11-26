@@ -8,7 +8,7 @@ pub use lifefs_source_sdk::{ConnectionKey, StoredConnection};
 pub use lifefs_store::call_audio::AudioLineWrite;
 pub use lifefs_store::{
     CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress,
-    NoteState as StoredNoteState, RecentCall,
+    NoteState as StoredNoteState, RecentCall, SessionStop,
 };
 
 use crate::api_error::{ApiError, ErrorCode};
@@ -95,6 +95,17 @@ pub trait CallStore: Send + Sync + 'static {
         pressed_at: Option<Timestamp>,
         version: &PipelineVersion,
     ) -> Result<CallRecord, CallStoreError>;
+
+    /// A user Stop at `pressed_at` of the call that held a session of `source` at the press, for
+    /// a client that never saw the call listed (decision 118). A later call the session moved
+    /// into stays open.
+    async fn stop_session(
+        &self,
+        source: SourceKind,
+        session_id: &str,
+        pressed_at: Timestamp,
+        version: &PipelineVersion,
+    ) -> Result<SessionStop, CallStoreError>;
 
     /// Ends open calls idle for the configured idle timeout while the intake was open that long too.
     async fn end_idle_calls(

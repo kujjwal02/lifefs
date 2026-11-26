@@ -27,6 +27,7 @@ pub mod owner_settings;
 pub mod people;
 pub mod reminders;
 pub mod search;
+pub mod session_stop;
 pub mod settings;
 pub mod source_pause;
 pub mod sources;

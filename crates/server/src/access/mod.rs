@@ -36,6 +36,8 @@ pub enum ApiRoute {
     RecentCalls,
     CallTransitions,
     StopCall,
+    /// The Mac menu's Stop of a capture session the server may not have listed (decision 118).
+    StopSession,
     SourceConnections,
     PutReaderState,
     /// The settings routes: the notes folder, the summary runner's health, the owner's
@@ -161,6 +163,7 @@ impl ApiRoute {
             Self::Google(route) => route.method(),
             Self::RetryJob
             | Self::StopCall
+            | Self::StopSession
             | Self::PauseSource
             | Self::ResumeSource
             | Self::ClaimReminder
@@ -205,6 +208,7 @@ impl ApiRoute {
             Self::RecentCalls => "/calls/recent",
             Self::CallTransitions => "/calls/{call_id}/transitions",
             Self::StopCall => "/calls/{call_id}/stop",
+            Self::StopSession => "/sessions/{source}/{session_id}/stop",
             Self::SourceConnections => "/sources",
             Self::PutReaderState => "/sources/{source}/reader-state",
             Self::Settings(route) => route.template(),
@@ -257,6 +261,7 @@ impl ApiRoute {
             Self::PutObservation
             | Self::RetryJob
             | Self::StopCall
+            | Self::StopSession
             | Self::PutReaderState
             | Self::PauseSource
             | Self::ResumeSource

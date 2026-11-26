@@ -22,6 +22,14 @@ use super::row::{self, CallRow};
 use super::{CallRecord, read, sessions, split};
 use crate::{Error, Result, clock};
 
+/// When a Stop pressed at `pressed_at` takes effect on `row`: the press, capped at the database
+/// clock `now` and floored at the call's start. A press before the start is clock skew between
+/// the client and the server, since the client saw the call or its session capture at the press.
+pub(super) fn stop_time(row: &CallRow, pressed_at: Timestamp, now: Timestamp) -> Result<Timestamp> {
+    let started_at = clock::from_db(row.started_at, "started_at")?;
+    Ok(pressed_at.min(now).max(started_at))
+}
+
 /// Stops `row` at `at`, then each call one of its sessions is in now. Returns the record
 /// of `row`, with every session the Stop ended in any of those calls, so the caller relays the
 /// Stop to each.

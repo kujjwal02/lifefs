@@ -51,6 +51,7 @@ pub use access::{
 };
 pub use calls::{
     CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress, RecentCall,
+    SessionStop,
 };
 pub use chats::{
     ChatDeletion, ChatListScope, ChatOwner, ChatStep, ChatStepKind, ChatSummary, ChatTurnChange,
