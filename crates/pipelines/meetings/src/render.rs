@@ -11,8 +11,9 @@ use jiff::tz::TimeZone;
 use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
-    EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate,
-    ProjectorError, WriteOutcome, WriteScope, changes_only_section_text, plan_note,
+    EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, NoteTemplate,
+    OwnershipUpdate, ProjectorError, WriteOutcome, WriteScope, changes_only_section_text,
+    plan_note,
 };
 use lifefs_settings::Settings;
 use lifefs_store::{
@@ -110,7 +111,7 @@ async fn plan(
         Timestamp::now(),
         &correct,
     )
-    .map_err(|error| projector_fault(&error))
+    .map_err(|error| projector_fault(&error, &model.template))
 }
 
 struct NoteOnDisk {
@@ -203,6 +204,8 @@ async fn note(
         transcription,
         library_title,
         owner_notes_markdown,
+        // The settings have no key for the owner's template file yet.
+        template: NoteTemplate::BuiltIn,
     })
 }
 
@@ -261,7 +264,9 @@ fn path_text(path: &std::path::Path) -> Result<String, StepFault> {
         .ok_or_else(|| StepFault::needs_user("the note path is not valid UTF-8".to_owned()))
 }
 
-/// An edit inside a marked section waits for the user; a failed read or write may pass.
+/// An edit inside a marked section waits for the user; a failed read or write may pass. A
+/// template fault is in the built-in template: `plan` falls back to it from a failing owner
+/// template, and `commit` renders nothing.
 fn projector_fault(error: &ProjectorError) -> StepFault {
     let kind = match error {
         ProjectorError::NoteEdited { .. } | ProjectorError::NoteNameTaken { .. } => {
@@ -271,8 +276,8 @@ fn projector_fault(error: &ProjectorError) -> StepFault {
         | ProjectorError::WriteNote { .. }
         | ProjectorError::EraseNote { .. } => FailureKind::Transient,
         ProjectorError::Template(_)
-        | ProjectorError::Frontmatter(_)
-        | ProjectorError::TemplateMarkers(_) => FailureKind::NeedsCodeFix,
+        | ProjectorError::TemplateMarkers(_)
+        | ProjectorError::Frontmatter(_) => FailureKind::NeedsCodeFix,
     };
     StepFault::of_kind(kind, error.to_string())
 }
