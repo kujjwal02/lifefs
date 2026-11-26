@@ -36,11 +36,8 @@ runner sends no `--effort` flag, and Claude Code uses its own default for the mo
 the title call, the echo pass, Ask and the agent health check pass it. `lifefs agents check`
 takes the same level as `--effort low|medium|high` and parses it as the setting's own type.
 
-`ClaudeBinary` names the `claude` a runner starts. `FromLoginPath`, the default, takes the first
-`claude` in the login `PATH`, then in the standard install folders. `At(path)` takes that file,
-and a path that is not a file fails with `NotInstalled`: it never falls back to the login `PATH`,
-because another install can hold another sign-in. No setting names a path yet, so every runner
-uses the login `PATH`.
+A runner starts the first `claude` in the login `PATH`, then in the standard install folders. No
+setting names another path (decision 117); none found fails with `NotInstalled`.
 
 ## Timeouts
 
