@@ -6,9 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use jiff::SignedDuration;
 use jiff::Timestamp;
-use jiff::tz::{Offset, TimeZone};
+use jiff::tz::TimeZone;
 use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
@@ -180,12 +179,9 @@ async fn note(
         },
         None => Extraction::Partial,
     };
-    let time_zone = match settings.time_zone.as_deref() {
-        Some(name) => TimeZone::get(name)
-            .map_err(|error| StepFault::needs_user(format!("time_zone: {error}")))?,
-        // Never the host zone: a render on Linux and on the Mac must give the same bytes.
-        None => TimeZone::fixed(Offset::constant(5).saturating_add(SignedDuration::from_mins(30))),
-    };
+    // Never the host zone: a render on Linux and on the Mac must give the same bytes.
+    let time_zone = TimeZone::get(settings.time_zone_in_effect())
+        .map_err(|error| StepFault::needs_user(format!("time_zone: {error}")))?;
     let library_title = library_title(store, meeting).await?;
     let (legacy_meeting_id, transcription) =
         imported::note_source(store, meeting, revision).await?;
