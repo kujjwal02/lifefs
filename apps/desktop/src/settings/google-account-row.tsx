@@ -51,6 +51,44 @@ function AccountSubtitle({
   );
 }
 
+/** The one fix of an account that needs the user. */
+function FixButton({
+  account,
+  signIn,
+  onChangeClient,
+}: {
+  readonly account: GoogleAccount;
+  readonly signIn: GoogleSignIn;
+  readonly onChangeClient: () => void;
+}) {
+  if (isClientRefused(account)) {
+    return (
+      <Button size="sm" variant="primary" onClick={onChangeClient}>
+        Change client
+      </Button>
+    );
+  }
+  return (
+    <Button
+      size="sm"
+      variant="primary"
+      disabled={signIn.canSignIn.kind === "server_elsewhere"}
+      isPending={
+        isSignInFor(signIn, { kind: "account", email: account.email }) &&
+        (signIn.stage.stage === "starting" || signIn.stage.stage === "waiting")
+      }
+      onClick={() => {
+        signIn.begin({
+          target: { kind: "account", email: account.email },
+          uses: usesNeedingSignIn(account),
+        });
+      }}
+    >
+      Sign in again
+    </Button>
+  );
+}
+
 function RowControl({
   account,
   isNeedingYou,
@@ -70,28 +108,8 @@ function RowControl({
 }) {
   return (
     <>
-      {isNeedingYou && isClientRefused(account) ? (
-        <Button size="sm" variant="primary" onClick={onChangeClient}>
-          Change client
-        </Button>
-      ) : isNeedingYou ? (
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={signIn.canSignIn.kind === "server_elsewhere"}
-          isPending={
-            isSignInFor(signIn, { kind: "account", email: account.email }) &&
-            (signIn.stage.stage === "starting" || signIn.stage.stage === "waiting")
-          }
-          onClick={() => {
-            signIn.begin({
-              target: { kind: "account", email: account.email },
-              uses: usesNeedingSignIn(account),
-            });
-          }}
-        >
-          Sign in again
-        </Button>
+      {isNeedingYou ? (
+        <FixButton account={account} signIn={signIn} onChangeClient={onChangeClient} />
       ) : null}
       <IconButton
         label={isOpen ? `Hide ${account.email}` : `Show ${account.email}`}

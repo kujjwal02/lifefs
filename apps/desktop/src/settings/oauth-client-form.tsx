@@ -116,21 +116,41 @@ function ClientFields({
   );
 }
 
+function ChangeClientConfirm({
+  open,
+  accountCount,
+  onOpenChange,
+  onConfirm,
+}: {
+  readonly open: boolean;
+  readonly accountCount: number;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onConfirm: () => void;
+}) {
+  const accounts = accountCount === 1 ? "1 account" : `${String(accountCount)} accounts`;
+  return (
+    <Confirm
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Use a different client?"
+      description={`This signs out ${accounts}. Each signs in again with the new client.`}
+      action="Change client"
+      tone="danger"
+      onConfirm={onConfirm}
+    />
+  );
+}
+
 /**
- * The id is checked here before it is sent, so a wrong paste fails at once. The secret lives in
- * its input only: it is read when the request goes out and cleared after, so no React state,
+ * The id is checked before it is sent, so a wrong paste fails at once. The secret lives in its
+ * input only: it is read when the request goes out and cleared after, so no React state,
  * mutation variable or query cache holds it.
  */
-export function OAuthClientForm({
-  client,
-  accountCount,
-  onSaved,
-}: {
-  readonly client: OAuthClient;
-  /** How many accounts a different client signs out. */
-  readonly accountCount: number;
-  readonly onSaved?: () => void;
-}) {
+function useClientSubmit(
+  client: OAuthClient,
+  accountCount: number,
+  onSaved: (() => void) | undefined,
+) {
   const idInput = useRef<HTMLInputElement>(null);
   const secretInput = useRef<HTMLInputElement>(null);
   const [idProblem, setIdProblem] = useState<string | null>(null);
@@ -162,9 +182,32 @@ export function OAuthClientForm({
     }
     send();
   };
+  return {
+    idInput,
+    secretInput,
+    idProblem,
+    isConfirmingChange,
+    setIsConfirmingChange,
+    save,
+    send,
+    submit,
+  };
+}
+
+export function OAuthClientForm({
+  client,
+  accountCount,
+  onSaved,
+}: {
+  readonly client: OAuthClient;
+  /** How many accounts a different client signs out. */
+  readonly accountCount: number;
+  readonly onSaved?: () => void;
+}) {
+  const form = useClientSubmit(client, accountCount, onSaved);
   return (
     <form
-      onSubmit={submit}
+      onSubmit={form.submit}
       aria-label="Google OAuth client"
       className="flex flex-col gap-3 px-3 py-2.5"
     >
@@ -172,28 +215,25 @@ export function OAuthClientForm({
       <GuideSteps />
       <ClientFields
         client={client}
-        idProblem={idProblem}
-        idInput={idInput}
-        secretInput={secretInput}
+        idProblem={form.idProblem}
+        idInput={form.idInput}
+        secretInput={form.secretInput}
       />
       <Button
         type="submit"
         size="sm"
         variant="primary"
         className="self-start"
-        isPending={save.isPending}
+        isPending={form.save.isPending}
       >
         Save client
       </Button>
-      <SettingError message={save.isError ? failureMessage(save.error) : null} />
-      <Confirm
-        open={isConfirmingChange}
-        onOpenChange={setIsConfirmingChange}
-        title="Use a different client?"
-        description={`This signs out ${accountCount === 1 ? "1 account" : `${String(accountCount)} accounts`}. Each signs in again with the new client.`}
-        action="Change client"
-        tone="danger"
-        onConfirm={send}
+      <SettingError message={form.save.isError ? failureMessage(form.save.error) : null} />
+      <ChangeClientConfirm
+        open={form.isConfirmingChange}
+        accountCount={accountCount}
+        onOpenChange={form.setIsConfirmingChange}
+        onConfirm={form.send}
       />
     </form>
   );
