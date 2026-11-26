@@ -4,7 +4,9 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile, HealthOutcome, RunnerHealth, check};
+use lifefs_agents::{
+    ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile, HealthOutcome, RunnerHealth, check,
+};
 
 use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
@@ -18,6 +20,26 @@ pub(crate) struct AgentsCheck {
     /// profile.
     #[arg(long, value_parser = parse_config_dir)]
     claude_config_dir: Option<PathBuf>,
+    /// The `--effort` the call sends, as `llm.effort` sets it: low, medium or high. Absent: no
+    /// flag, Claude Code's own default.
+    #[arg(long, value_enum)]
+    effort: Option<EffortArg>,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum EffortArg {
+    Low,
+    Medium,
+    High,
+}
+
+const fn claude_effort(effort: Option<EffortArg>) -> ClaudeEffort {
+    match effort {
+        None => ClaudeEffort::Default,
+        Some(EffortArg::Low) => ClaudeEffort::Low,
+        Some(EffortArg::Medium) => ClaudeEffort::Medium,
+        Some(EffortArg::High) => ClaudeEffort::High,
+    }
 }
 
 fn parse_model(text: &str) -> Result<ClaudeModel, lifefs_agents::UnknownClaudeModel> {
@@ -36,11 +58,12 @@ fn parse_config_dir(text: &str) -> Result<PathBuf, String> {
 
 impl RunCommand for AgentsCheck {
     async fn run(self, _context: &Context) -> anyhow::Result<ExitCode> {
-        let health = check(&ClaudeCode::new(
+        let runner = ClaudeCode::new(
             self.model,
             ClaudeProfile::from_config_dir(self.claude_config_dir.as_deref()),
-        ))
-        .await;
+        )
+        .with_effort(claude_effort(self.effort));
+        let health = check(&runner).await;
         writeln!(std::io::stdout().lock(), "{}", health_line(&health))?;
         Ok(match health.outcome {
             HealthOutcome::Ready => ExitCode::SUCCESS,

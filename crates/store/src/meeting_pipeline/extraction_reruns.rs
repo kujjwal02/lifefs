@@ -1,7 +1,7 @@
-//! Re-extractions the transcript-hash migration recorded in `extraction_reruns_due`: meetings
-//! whose newest complete run kept no hash of the transcript it read. Each is queued as the
-//! meeting's extract job on its current revision, so the run goes through the job chain like
-//! any other.
+//! Re-extractions recorded in `extraction_reruns_due`: meetings whose newest complete run kept
+//! no hash of the transcript it read (the transcript-hash migration), and transcript-only notes
+//! once the owner sets a model provider. Each is queued as the meeting's extract job on its
+//! current revision, so the run goes through the job chain like any other.
 
 use lifefs_core::{ClosedSet as _, JobEvent, JobKind, JobState, MeetingId};
 use sqlx::PgConnection;
@@ -26,6 +26,39 @@ enum RerunStep {
 }
 
 impl Store {
+    /// Records every transcript-only note as due for extraction: each meeting not deleted whose
+    /// current revision has a kept transcript, no complete extraction of that transcript, and an
+    /// extract job that succeeded on that revision, as one that ran with no model does. A failed
+    /// job waits for the owner's retry instead. The pipeline sweep drains the rows into extract
+    /// jobs. Returns how many meetings it recorded.
+    /// Behaviour from meeting-capture `crates/jobs/src/lib.rs:556-569` at 9ea7e3a.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn mark_transcript_only_notes_due(&self) -> Result<u64> {
+        let recorded = sqlx::query!(
+            "INSERT INTO extraction_reruns_due (meeting_id)
+             SELECT m.id
+             FROM meetings m
+             JOIN meeting_transcripts t
+               ON t.meeting_id = m.id AND t.input_revision = m.input_revision
+                  AND t.verdict = 'kept'
+             JOIN jobs j
+               ON j.meeting_id = m.id AND j.kind = $1 AND j.state = $2
+                  AND j.input_revision = m.input_revision
+             WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
+               AND NOT EXISTS (SELECT 1 FROM extractions e
+                               WHERE e.meeting_id = m.id AND e.status = 'complete'
+                                 AND e.transcript_sha256 = t.transcript_sha256)
+             ON CONFLICT DO NOTHING",
+            JobKind::Extract.as_str(),
+            JobState::Succeeded.as_str(),
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(recorded.rows_affected())
+    }
+
     /// Queues the extract job of up to `limit` meetings in `extraction_reruns_due` and removes
     /// each one it settled. A held meeting stays due. Returns how many jobs it queued.
     ///

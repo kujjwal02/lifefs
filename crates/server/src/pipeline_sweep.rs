@@ -202,7 +202,7 @@ fn log_repaired(count: u64) {
 fn log_reruns_queued(count: u64) {
     tracing::info!(
         job.count = count,
-        "pipeline sweep queued extractions whose notes kept no transcript hash"
+        "pipeline sweep queued the extractions recorded as due"
     );
 }
 

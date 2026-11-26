@@ -109,6 +109,13 @@ impl ServerStore for PostgresStore {
             .map_err(StoreError::from)
     }
 
+    async fn mark_transcript_only_notes_due(&self) -> Result<u64, StoreError> {
+        self.0
+            .mark_transcript_only_notes_due()
+            .await
+            .map_err(StoreError::from)
+    }
+
     async fn fail(
         &self,
         lease: &JobLease,

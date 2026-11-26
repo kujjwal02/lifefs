@@ -190,13 +190,18 @@ pub(crate) fn claude_code(settings: &Settings) -> Result<ClaudeCode, StepFault> 
             .map_err(|error| StepFault::needs_user(format!("llm.model: {error}")))?,
     };
     let profile = ClaudeProfile::from_config_dir(settings.llm.claude_config_dir.as_deref());
-    let effort = match settings.llm.effort {
+    Ok(ClaudeCode::new(model, profile).with_effort(claude_effort(settings)))
+}
+
+/// The `--effort` that `llm.effort` names, for every Claude Code runner the settings start.
+#[must_use]
+pub const fn claude_effort(settings: &Settings) -> ClaudeEffort {
+    match settings.llm.effort {
         None => ClaudeEffort::Default,
         Some(Effort::Low) => ClaudeEffort::Low,
         Some(Effort::Medium) => ClaudeEffort::Medium,
         Some(Effort::High) => ClaudeEffort::High,
-    };
-    Ok(ClaudeCode::new(model, profile).with_effort(effort))
+    }
 }
 
 fn log_extraction(extraction_use: ExtractionUse) {

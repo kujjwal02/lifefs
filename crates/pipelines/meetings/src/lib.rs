@@ -30,7 +30,7 @@ use lifefs_store::{
     Advance, ChainLink, ChainScope, StepTarget, Store, TranscriptVerdict, WhenDone,
 };
 
-pub use extract::ExtractionUse;
+pub use extract::{ExtractionUse, claude_effort};
 pub use fault::StepFault;
 pub use lifefs_projector::EditPolicy;
 pub use reprocess::{ReprocessError, ReprocessReport};

@@ -214,14 +214,51 @@ pub async fn change_owner_setting(
     let Json(change) =
         body.map_err(|rejection| body_refused_among(&rejection, &closed_inputs()))?;
     let changes_runner = matches!(change, SettingChange::Llm(_));
+    let command = command(change);
+    let sets_provider = matches!(
+        command,
+        SettingsCommand::ChangeLlmEndpoint {
+            provider: Some(_),
+            ..
+        }
+    );
     let saved = app
         .settings
-        .execute(command(change))
+        .execute(command)
         .await
         .map_err(|error| settings_failure(&error))?
         .settings;
     if changes_runner {
         app.agent_health.reset();
     }
+    if sets_provider {
+        queue_transcript_only_notes(&app).await;
+    }
     Ok(Json(owner_view(&saved)))
+}
+
+/// A note written while no model was set holds the transcript alone. Once a provider is set,
+/// each such note is due for extraction, and the pipeline sweep queues it. The setting is saved
+/// already, so a failure here is logged and the owner can retry the meeting's job.
+/// Behaviour from meeting-capture `crates/jobs/src/lib.rs:556-569` at 9ea7e3a.
+async fn queue_transcript_only_notes(app: &AppState) {
+    match app.store.mark_transcript_only_notes_due().await {
+        Ok(0) => {}
+        Ok(count) => log_notes_due(count),
+        Err(error) => log_notes_not_marked(error.kind()),
+    }
+}
+
+fn log_notes_due(count: u64) {
+    tracing::info!(
+        meeting.count = count,
+        "a model provider was set; transcript-only notes are due for extraction"
+    );
+}
+
+fn log_notes_not_marked(kind: &str) {
+    tracing::warn!(
+        error.kind = kind,
+        "the transcript-only notes could not be marked for extraction"
+    );
 }

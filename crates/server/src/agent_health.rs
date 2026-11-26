@@ -6,18 +6,20 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile, RunnerKind, check};
+use lifefs_agents::{ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile, RunnerKind, check};
 use tokio::time::Instant;
 
 use crate::routes::settings::{AgentHealthView, AgentStatus, agent_status};
 
 const FRESH_FOR: Duration = Duration::from_mins(5);
 
-/// What a check runs: the model and the profile it signs in with. A result for one target never
-/// answers for another, so a profile change shows "checking" until its own check finishes.
+/// What a check runs: the model, the effort the pipeline sends, and the profile it signs in
+/// with. A result for one target never answers for another, so a profile change shows "checking"
+/// until its own check finishes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HealthTarget {
     pub model: ClaudeModel,
+    pub effort: ClaudeEffort,
     pub profile: ClaudeProfile,
 }
 
@@ -138,7 +140,8 @@ impl AgentHealthCache {
             let cache = Arc::clone(self);
             let task = tokio::spawn(async move {
                 let runner =
-                    ClaudeCode::new(checking_target.model, checking_target.profile.clone());
+                    ClaudeCode::new(checking_target.model, checking_target.profile.clone())
+                        .with_effort(checking_target.effort);
                 let health = check(&runner).await;
                 let view = AgentHealthView {
                     runner: health.runner.as_str().to_owned(),
