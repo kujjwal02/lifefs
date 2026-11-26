@@ -143,23 +143,9 @@ impl MeetingPipeline {
         }
         match kind {
             JobKind::Transcribe => {
-                let verdict = transcribe::run(
-                    &self.store,
-                    &self.pipeline_version,
-                    meeting,
-                    revision,
-                    &step_settings.settings,
-                )
-                .await?;
-                match verdict {
-                    TranscriptVerdict::TooShort => return Ok(StepOutcome::TooShort),
-                    TranscriptVerdict::Kept => {}
-                }
-                self.advance(meeting, JobKind::MatchCalendar, revision, WhenDone::Leave)
-                    .await?;
-                // Beside the chain: the note waits for neither judgement (decisions 90, 122).
-                self.advance(meeting, JobKind::CaptionCheck, revision, WhenDone::Leave)
-                    .await?;
+                return self
+                    .run_transcribe(meeting, revision, &step_settings.settings)
+                    .await;
             }
             JobKind::CaptionCheck => {
                 self.run_caption_check(meeting, revision, &step_settings.settings)
@@ -192,6 +178,34 @@ impl MeetingPipeline {
                 .await?;
             }
         }
+        Ok(StepOutcome::Done)
+    }
+
+    /// Runs the transcribe step, then queues the calendar match and, beside the chain, the
+    /// caption check. A call too short for a note queues nothing.
+    async fn run_transcribe(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+        settings: &Settings,
+    ) -> Result<StepOutcome, StepFault> {
+        let verdict = transcribe::run(
+            &self.store,
+            &self.pipeline_version,
+            meeting,
+            revision,
+            settings,
+        )
+        .await?;
+        match verdict {
+            TranscriptVerdict::TooShort => return Ok(StepOutcome::TooShort),
+            TranscriptVerdict::Kept => {}
+        }
+        self.advance(meeting, JobKind::MatchCalendar, revision, WhenDone::Leave)
+            .await?;
+        // Beside the chain: the note waits for neither judgement (decisions 90, 122).
+        self.advance(meeting, JobKind::CaptionCheck, revision, WhenDone::Leave)
+            .await?;
         Ok(StepOutcome::Done)
     }
 
