@@ -4,11 +4,11 @@
 use std::io::{IsTerminal as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::Context as _;
-use lifefs_settings::{
-    ApiKey, SecretKey, SecretSlot, SecretValue, SettingsCommand, SettingsService,
-};
+use lifefs_google_accounts::{ClientChangeRevoke, ClientWrite, GoogleAccounts, RevokeOutcome};
+use lifefs_settings::{ApiKey, SecretKey, SecretSlot, SecretValue, SettingsService};
 use lifefs_store::Store;
 
 use crate::registry::{Context, RunCommand};
@@ -32,14 +32,19 @@ pub(crate) struct SecretsSet {
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 enum CredentialName {
     /// The "Desktop app" OAuth client id, into settings `google.client_id`. A new id drops the
-    /// stored client secret and every Google refresh token, so set it first.
+    /// stored client secret and every Google refresh token, so set it first. It then revokes at
+    /// Google each account's grant, except a grant meeting-capture shares under the old client
+    /// (from `lifefs import mc` or `sources sign-in --import-account`), which stays so
+    /// meeting-capture keeps its access. The first id drops nothing. A running server keeps its
+    /// cached Drive access tokens until they expire, up to an hour; restart it to drop them at
+    /// once.
     #[value(name = "google.client_id")]
     GoogleClientId,
     /// The OAuth client secret, sealed into the secrets table as `google_client_secret`.
     #[value(name = "google.client_secret")]
     GoogleClientSecret,
     /// Deepgram's key, sealed as `transcription_api_key`. The desktop Settings sets it too.
-    #[value(name = "transcription_api_key")]
+    #[value(name = ApiKey::Transcription.as_str())]
     TranscriptionApiKey,
 }
 
@@ -50,12 +55,15 @@ impl RunCommand for SecretsSet {
         let mut out = std::io::stdout().lock();
         match self.name {
             CredentialName::GoogleClientId => {
-                settings
-                    .execute(SettingsCommand::ChangeGoogleClient {
-                        client_id: Some(value.expose().to_owned()),
-                    })
+                let accounts = GoogleAccounts::new(context.store().await?, Arc::new(settings))?;
+                let written = accounts
+                    .set_oauth_client_id(value.expose().to_owned())
                     .await?;
                 writeln!(out, "stored google.client_id in settings")?;
+                match written {
+                    ClientWrite::SameClient | ClientWrite::FirstClient => {}
+                    ClientWrite::NewClient(revoked) => write_revoke(&mut out, revoked)?,
+                }
             }
             CredentialName::GoogleClientSecret => {
                 let outcome = settings
@@ -71,6 +79,54 @@ impl RunCommand for SecretsSet {
             }
         }
         Ok(ExitCode::SUCCESS)
+    }
+}
+
+fn write_revoke(out: &mut impl std::io::Write, revoked: ClientChangeRevoke) -> std::io::Result<()> {
+    let ClientChangeRevoke {
+        revoke,
+        unrevoked_accounts,
+        dropped_token_count,
+        left_at_google_count,
+    } = revoked;
+    writeln!(
+        out,
+        "dropped {dropped_token_count} Google refresh tokens of the old client; \
+         revoke at Google: {}",
+        revoke_words(revoke)
+    )?;
+    if !unrevoked_accounts.is_empty() {
+        writeln!(
+            out,
+            "not revoked at Google: {}",
+            unrevoked_accounts.join(", ")
+        )?;
+    }
+    if left_at_google_count > 0 {
+        writeln!(
+            out,
+            "left {left_at_google_count} accounts' grants at Google, because meeting-capture \
+             shares them, so meeting-capture keeps its access"
+        )?;
+    }
+    writeln!(
+        out,
+        "a running lifefs server keeps its cached Drive access tokens for up to an hour; \
+         restart it to drop them now"
+    )
+}
+
+const fn revoke_words(outcome: RevokeOutcome) -> &'static str {
+    match outcome {
+        RevokeOutcome::NoToken => "no grant was revoked",
+        RevokeOutcome::AlreadyInvalid => "Google no longer knew them",
+        RevokeOutcome::Unreadable => {
+            "a token did not open with this key file; revoke at myaccount.google.com/connections"
+        }
+        RevokeOutcome::GoogleFailed => {
+            "Google failed or could not be reached; revoke at myaccount.google.com/connections"
+        }
+        RevokeOutcome::Revoked => "revoked",
     }
 }
 

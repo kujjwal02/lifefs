@@ -1,0 +1,22 @@
+[package]
+name = "lifefs-google-oauth"
+description = "The Google OAuth client: scopes, PKCE loopback sign-in, token refresh and revoke"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = { workspace = true }
+lifefs-source-sdk = { path = "../source-sdk" }
+oauth2 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+
+[lints]
+workspace = true

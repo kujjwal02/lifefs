@@ -6,6 +6,7 @@ import { JobFixButtons } from "../call-job-fixes";
 import { callFolderName, jobRowOf, jobsNeedingYou, useCallJobs } from "../call-jobs";
 import { istStamp } from "../format";
 import type { CallJob } from "../gen/bindings";
+import { useOpenMain } from "../open-main";
 import { useOpenSettings } from "../open-settings";
 import { useSetupChecklist } from "../setup/query";
 import { type StepReadiness, stepRowStatus } from "../setup/readiness";
@@ -102,13 +103,29 @@ function callTitle(job: CallJob): string {
 /** A call job that needs the owner, with the same buttons its meeting page offers. */
 function JobRow({ job }: { readonly job: CallJob }) {
   const row = jobRowOf(job.progress);
+  const main = useOpenMain();
   if (row?.group !== "needs_you") return null;
   return (
     <SettingRow
       title={callTitle(job)}
       status="needs_you"
       subtitle={row.text}
-      control={<JobFixButtons job={job} fixes={row.fixes} variant="primary" />}
+      control={
+        <div className="flex items-start gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label={`Open meeting: ${callTitle(job)}`}
+            onClick={() => {
+              main.openCall(callFolderName(job));
+            }}
+          >
+            Open meeting
+          </Button>
+          <JobFixButtons job={job} fixes={row.fixes} variant="primary" />
+        </div>
+      }
+      detail={main.errorMessage === null ? undefined : <SettingError message={main.errorMessage} />}
     />
   );
 }

@@ -1,0 +1,52 @@
+# Google OAuth
+
+`crates/google-oauth` (package `lifefs-google-oauth`) holds the one Google OAuth client, the
+scopes lifefs asks for, the sign-in and the revoke. Calendar pulls, the Drive archive, Drive
+playback and [Google accounts](/google-accounts) all use it. It is not a source: the
+[Google Calendar source](/source-google-calendar) depends on it like the other users, so a Drive
+change leaves the calendar source alone.
+
+<ArchitectureView viewId="google-oauth" />
+
+## The client
+
+The OAuth client is a Google Cloud "Desktop app" client. Its id is the setting
+`google.client_id`. Its secret is the sealed secret `google_client_secret`. The app stores both
+through `PUT /google/oauth-client`. `lifefs secrets set` stores them too, from stdin only.
+[Create the Google OAuth client](/google-oauth-client) shows how to make one.
+
+`OAuthClient` also holds the HTTP client every Google call uses. It follows no redirects, so a
+code or a refresh token never goes to another host, and it times out after 30 seconds.
+
+`narrowed_access_token` refreshes an access token that opens one scope, however wide the grant
+is. A grant without that scope is `NeedsAuth` with `MissingScope`. A refused grant is `Revoked`, a
+refused client is `ClientRefused`, and a dropped network is a `Network` fault.
+
+The `scopes` module names each scope once: `calendar.events.readonly`, `drive.file` and
+`drive.readonly`.
+
+## Sign-in
+
+`start_sign_in` binds a listener on `127.0.0.1` on a free port and makes the consent URL.
+`PendingSignIn::finish` waits up to 5 minutes for the redirect, trades the code for tokens and
+reads the account's email. A redirect with the wrong state gets 404 and the wait goes on. The
+server runs the two apart, so the app gets the URL at once. `sign_in` runs both for the CLI.
+
+A `SignInRequest` names the scope groups to ask (`Calendar`, `Drive`) and an optional login hint.
+The sign-in asks those scopes plus `openid` and `email`, with `include_granted_scopes=true`. The
+new refresh token thus holds every scope the account granted this client. With a hint the URL
+sends `prompt=consent`, else `prompt=select_account consent`. A grant without some asked scope
+still signs in: the owner may untick a box, and the use then needs a sign-in.
+
+`account_of` reads the account and the granted scopes of an imported refresh token.
+
+The consent screen must be "In production". In "Testing", Google ends refresh tokens after 7 days.
+
+## Revoke
+
+`RevokeEndpoint::revoke` revokes a refresh token at Google. Google ends the whole grant of that
+account and client. Google's endpoint takes the token alone, with no client credentials, so a token
+is revoked even after its client is gone. oauth2's RFC 7009 request needs a configured client, so
+this request is hand-written. The token goes in the form body, never the URL. `invalid_token` means
+Google no longer knew it. A network failure or any other reply is an error that names the fault,
+never the token.

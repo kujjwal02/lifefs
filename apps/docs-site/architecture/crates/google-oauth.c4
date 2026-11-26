@@ -1,0 +1,41 @@
+model {
+  extend lifefs {
+    google-oauth = module 'google-oauth' {
+      #crate
+      technology 'Rust, oauth2, axum'
+      description 'The Google OAuth client every Google use shares: Calendar pulls, the Drive archive, Drive playback and the Google accounts. Not a source, so the calendar source and google-accounts both depend on it and a Drive change leaves the calendar source alone. The caller seals each refresh token into the secrets table.'
+      summary 'OAuth client, scopes, sign-in, revoke'
+      metadata { cargo 'lifefs-google-oauth' }
+
+      client = module 'OAuth client' {
+        technology 'oauth2, reqwest'
+        description 'OAuthClient: the Desktop app OAuth client and the one HTTP client every Google call uses, with no redirects and a 30 s timeout. narrowed_access_token refreshes a token that opens one scope; a grant without it is NeedsAuth MissingScope. granted_scopes reads the scopes Google lists for a grant. invalid_grant gives NeedsAuth Revoked, invalid_client ClientRefused, and a dropped network a Network fault. The scopes module names each Google scope once.'
+        summary 'Refresh, one-scope tokens, scopes'
+      }
+      sign-in = module 'Sign-in' {
+        technology 'oauth2, axum'
+        description 'Authorization code with PKCE and a loopback redirect on 127.0.0.1. start_sign_in binds the listener and makes the consent URL with include_granted_scopes, so one refresh token holds every scope the account granted; PendingSignIn::finish waits up to 5 min for the redirect, trades the code and reads the email. sign_in runs both for the CLI. A SignInRequest names the scope groups (Calendar, Drive) and an optional login hint. account_of reads the account and scopes of an imported refresh token.'
+        summary 'PKCE, loopback, consent URL'
+      }
+      revoke = module 'Revoke' {
+        technology 'oauth2'
+        description 'RevokeEndpoint::revoke sends a refresh token alone to Google\'s revoke endpoint in the form body, with no client credentials, on the shared HTTP client. Google ends the whole grant of that account and client. invalid_token is AlreadyInvalid; a network failure is Unreachable and any other reply Refused.'
+        summary 'Ends a grant at Google'
+      }
+    }
+  }
+
+  lifefs.google-oauth -> lifefs.source-sdk 'SourceError and AuthProblem for a refused refresh'
+  lifefs.check -> lifefs.google-oauth 'clippy, cargo deny' { #runtime }
+  lifefs.google-oauth.sign-in -> lifefs.google-oauth.client 'the code exchange and the userinfo read' { #runtime }
+  lifefs.google-oauth.revoke -> lifefs.google-oauth.client 'the HTTP client' { #runtime }
+}
+
+views {
+  view google-oauth of lifefs.google-oauth {
+    title 'Google OAuth'
+    description 'The OAuth client, the sign-in and the revoke, and the crates that use them.'
+    include *, lifefs.source-sdk, lifefs.source-google-calendar, lifefs.google-accounts, lifefs.server, lifefs.cli
+    autoLayout LeftRight
+  }
+}

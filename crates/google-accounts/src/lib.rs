@@ -6,7 +6,7 @@
 //! - [`GoogleAccounts`]: reads with each use's health, refresh tokens by scope, the OAuth
 //!   client, and every write. The server and the CLI both go through it.
 //! - [`SignIns`]: the sign-in the app starts through the server. The PKCE loopback flow is
-//!   `lifefs_source_google_calendar::start_sign_in`, which the CLI's `sign_in` runs too.
+//!   `lifefs_google_oauth::start_sign_in`, which the CLI's `sign_in` runs too.
 //! - [`sign_in_flow`]: that sign-in's lifecycle, one enum and a pure `step`.
 
 mod client;
@@ -18,7 +18,7 @@ mod sign_ins;
 pub mod uses;
 mod writes;
 
-pub use client::ClientChange;
+pub use client::{ClientChangeRevoke, ClientWrite};
 pub use reconcile::GrantsReconciled;
 pub use revoke::RevokeOutcome;
 pub use service::{AccountHealth, DriveCopyHealth, GoogleAccounts, GrantLookup, OAuthClientState};
@@ -31,7 +31,7 @@ pub enum AccountsError {
     #[error("the Google OAuth client id or its google_client_secret secret is not set")]
     ClientNotSet,
     #[error("the Google OAuth client could not be set up: {0}")]
-    Client(#[from] lifefs_source_google_calendar::OAuthClientError),
+    Client(#[from] lifefs_google_oauth::OAuthClientError),
     #[error("could not listen for Google's redirect on 127.0.0.1")]
     Listen,
     #[error("the Google OAuth client changed during the sign-in; its token was not stored")]

@@ -78,7 +78,10 @@ pub struct LlmSettings {
     pub glossary: Vec<String>,
 }
 
+/// The provider that writes notes, as `llm.provider` stores it. Claude Code is the only one with
+/// a runner; a settings import can store the other two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(as = LlmProviderName))]
 #[serde(rename_all = "kebab-case")]
 pub enum LlmProvider {
     /// The Anthropic API, with the `llm_api_key` secret.

@@ -10,9 +10,9 @@ use jiff::Timestamp;
 use lifefs_core::GoogleUse;
 use lifefs_google_accounts::sign_in_flow::{RefusalReason, SignInState};
 use lifefs_google_accounts::uses::grant_of;
-use lifefs_google_accounts::{ClientChange, OAuthClientState};
+use lifefs_google_accounts::{ClientWrite, OAuthClientState};
+use lifefs_google_oauth::SignInRequest;
 use lifefs_settings::SecretValue;
-use lifefs_source_google_calendar::SignInRequest;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -54,13 +54,25 @@ pub struct OAuthClientInput {
 #[serde(tag = "change", rename_all = "snake_case")]
 pub enum OAuthClientChangeView {
     /// The same id: the secret was stored again, and every grant stays.
-    SameClient,
+    #[serde(rename = "same_client")]
+    Same,
+    /// No client was stored before: nothing was dropped.
+    #[serde(rename = "first_client")]
+    First,
     /// Another id: every refresh token was dropped with its grant, because Google issued them
-    /// to the old client, then revoked at Google. The accounts, their uses and the Drive copy
-    /// stay; each account signs in again.
-    NewClient {
-        /// How the revoke of the dropped tokens went.
+    /// to the old client, then each account's grant was revoked at Google, except a grant
+    /// meeting-capture shares. The accounts, their uses and the Drive copy stay; each account
+    /// signs in again.
+    #[serde(rename = "new_client")]
+    New {
+        /// How the revoke went: the worst account's outcome.
         revoke: RevokeView,
+        /// The accounts whose grant may still be valid at Google. The owner removes lifefs for
+        /// each at myaccount.google.com/connections.
+        unrevoked_accounts: Vec<String>,
+        /// Accounts whose grant meeting-capture shares under the old client, dropped here but
+        /// left at Google: a revoke would end meeting-capture's access.
+        left_at_google_count: usize,
     },
 }
 
@@ -95,6 +107,8 @@ pub async fn get_oauth_client(
 }
 
 /// Stores the OAuth client. Another id drops every refresh token.
+///
+/// It then revokes each grant at Google, except a grant meeting-capture shares.
 #[utoipa::path(
     put,
     path = "/google/oauth-client",
@@ -122,22 +136,19 @@ pub async fn put_oauth_client(
         ));
     }
     let secret = SecretValue::new(input.client_secret.to_string());
-    let change = app
+    let written = app
         .google
         .set_oauth_client(input.client_id, &secret)
         .await
         .map_err(accounts_failure)?;
-    Ok(Json(match change {
-        ClientChange::SameClient => OAuthClientChangeView::SameClient,
-        ClientChange::NewClient { revoke } => {
-            // Every token is gone: a waiting sign-in on the old client and every cached Drive
-            // access token stop too.
-            app.sign_ins.stop();
-            app.drive_stream.forget_every_account();
-            OAuthClientChangeView::NewClient {
-                revoke: revoke.into(),
-            }
-        }
+    Ok(Json(match written {
+        ClientWrite::SameClient => OAuthClientChangeView::Same,
+        ClientWrite::FirstClient => OAuthClientChangeView::First,
+        ClientWrite::NewClient(revoked) => OAuthClientChangeView::New {
+            revoke: revoked.revoke.into(),
+            unrevoked_accounts: revoked.unrevoked_accounts,
+            left_at_google_count: revoked.left_at_google_count,
+        },
     }))
 }
 

@@ -403,7 +403,10 @@ export interface paths {
         };
         /** The Google OAuth client the server signs in with. */
         get: operations["get_oauth_client"];
-        /** Stores the OAuth client. Another id drops every refresh token. */
+        /**
+         * Stores the OAuth client. Another id drops every refresh token.
+         * @description It then revokes each grant at Google, except a grant meeting-capture shares.
+         */
         put: operations["put_oauth_client"];
         post?: never;
         delete?: never;
@@ -1294,7 +1297,10 @@ export interface components {
             /** @description Zeroized when the request ends, so the key text does not stay in freed memory. */
             value: string;
         };
-        /** @enum {string} */
+        /**
+         * @description Whether a one-per-server secret is stored. Never carries the value.
+         * @enum {string}
+         */
         ApiKeyState: "set" | "not_set" | "unreadable";
         ApiKeysView: {
             transcription_api_key: components["schemas"]["ApiKeyState"];
@@ -1932,10 +1938,15 @@ export interface components {
              * @description When a calendar pull for the account last finished. Absent before the first one.
              */
             calendar_synced_at?: string | null;
+            /** @description Whether the account can be chosen for the Drive copy: a grant allows writing to its Drive. */
+            can_keep_recordings: boolean;
             drive_playback: components["schemas"]["UseHealthView"];
             email: string;
-            /** @description Every scope the account's stored grants hold. */
-            granted_scopes: string[];
+            /**
+             * @description Whether meeting-capture shares the account's grant under the stored OAuth client: removing
+             *     the account revokes it, which ends meeting-capture's access too.
+             */
+            shares_grant_with_meeting_capture: boolean;
         };
         GoogleAccountsView: {
             /** @description In calendar match order: on an equal match the first names the call. */
@@ -2083,11 +2094,11 @@ export interface components {
             provider: "claude-code";
         };
         /**
-         * @description The provider that writes notes, as `llm.provider` stores it. A settings import can store
-         *     `anthropic` or `openai-compatible`; the routes here cannot choose them.
+         * @description The provider that writes notes, as `llm.provider` stores it. Claude Code is the only one with
+         *     a runner; a settings import can store the other two.
          * @enum {string}
          */
-        LlmProviderName: "claude-code" | "anthropic" | "openai-compatible";
+        LlmProviderName: "anthropic" | "openai-compatible" | "claude-code";
         /** @description The model that writes notes, as stored. */
         LlmView: {
             /** @description Set only by an imported `openai-compatible` provider. */
@@ -2323,9 +2334,22 @@ export interface components {
             change: "same_client";
         } | {
             /** @enum {string} */
+            change: "first_client";
+        } | {
+            /** @enum {string} */
             change: "new_client";
-            /** @description How the revoke of the dropped tokens went. */
+            /**
+             * @description Accounts whose grant meeting-capture shares under the old client, dropped here but
+             *     left at Google: a revoke would end meeting-capture's access.
+             */
+            left_at_google_count: number;
+            /** @description How the revoke went: the worst account's outcome. */
             revoke: components["schemas"]["RevokeView"];
+            /**
+             * @description The accounts whose grant may still be valid at Google. The owner removes lifefs for
+             *     each at myaccount.google.com/connections.
+             */
+            unrevoked_accounts: string[];
         };
         /** @description A Desktop-app OAuth client from the owner's Google Cloud project. */
         OAuthClientInput: {
@@ -2533,7 +2557,7 @@ export interface components {
          * @description How the revoke at Google went.
          * @enum {string}
          */
-        RevokeView: "revoked" | "already_invalid" | "no_token" | "client_not_set" | "google_failed";
+        RevokeView: "revoked" | "already_invalid" | "no_token" | "unreadable" | "google_failed";
         SearchHitView: {
             /** @description Matches in `snippet` as `[start, end)` Unicode scalar offsets. */
             highlights: number[][];

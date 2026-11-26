@@ -5,10 +5,10 @@ import { useState } from "react";
 import { failureMessage } from "../server/api";
 import { filledState } from "../server/queries";
 import { useGoogleAccounts, useOauthClient, useRemoveAccount } from "../server/google-queries";
-import type { GoogleAccounts, OAuthClient } from "../server/schema";
+import type { GoogleAccounts, OAuthClient, OAuthClientChange } from "../server/schema";
 import { AddAccountRow, ClientRow } from "./add-google-account";
 import { GoogleAccountRow } from "./google-account-row";
-import { removedText } from "./google-account-words";
+import { clientChangedText, removedText } from "./google-account-words";
 import { type GoogleSignIn, useGoogleSignIn } from "./google-sign-in";
 import { OAuthClientForm } from "./oauth-client-form";
 import { googleAccountStatus, oauthClientStatus, type RowStatus } from "./row-status";
@@ -54,7 +54,7 @@ function AccountList({
             signIn={signIn}
             onChangeClient={onChangeClient}
             onRemove={() => {
-              remove.mutate({ email: account.email, keptRecordings: isKeeper(account.email) });
+              remove.mutate({ email: account.email, copyBefore: copy });
             }}
           />
         );
@@ -73,7 +73,8 @@ function AccountList({
               {removedText(
                 remove.variables.email,
                 remove.data.revoke,
-                remove.variables.keptRecordings,
+                remove.variables.copyBefore,
+                remove.data.drive_copy,
               )}
             </p>
           ) : (
@@ -91,6 +92,7 @@ function AddOrClient({
   accountCount,
   signIn,
   isChangingClient,
+  changedText,
   onToggleClient,
   onClientSaved,
 }: {
@@ -98,13 +100,17 @@ function AddOrClient({
   readonly accountCount: number;
   readonly signIn: GoogleSignIn;
   readonly isChangingClient: boolean;
+  /** How the last client change went, kept after the form closes. */
+  readonly changedText: string | null;
   readonly onToggleClient: () => void;
-  readonly onClientSaved: () => void;
+  readonly onClientSaved: (change: OAuthClientChange) => void;
 }) {
   switch (client.client) {
     case "not_set":
     case "secret_missing":
-      return <OAuthClientForm client={client} accountCount={accountCount} />;
+      return (
+        <OAuthClientForm client={client} accountCount={accountCount} onSaved={onClientSaved} />
+      );
     case "set":
       return (
         <div className="flex flex-col divide-y divide-line">
@@ -113,6 +119,11 @@ function AddOrClient({
           {isChangingClient ? (
             <OAuthClientForm client={client} accountCount={accountCount} onSaved={onClientSaved} />
           ) : null}
+          {changedText === null ? null : (
+            <p role="status" className="px-3 py-2.5 text-caption text-pretty text-muted">
+              {changedText}
+            </p>
+          )}
         </div>
       );
   }
@@ -138,6 +149,7 @@ function AccountsBody({
 }) {
   const signIn = useGoogleSignIn();
   const [isChangingClient, setIsChangingClient] = useState(false);
+  const [changedText, setChangedText] = useState<string | null>(null);
   const anchoredEmail = anchoredAccountEmail(accounts, client);
   const addOrClient = (
     <AddOrClient
@@ -145,10 +157,13 @@ function AccountsBody({
       accountCount={accounts.accounts.length}
       signIn={signIn}
       isChangingClient={isChangingClient}
+      changedText={changedText}
       onToggleClient={() => {
+        setChangedText(null);
         setIsChangingClient(!isChangingClient);
       }}
-      onClientSaved={() => {
+      onClientSaved={(change) => {
+        setChangedText(clientChangedText(change));
         setIsChangingClient(false);
       }}
     />

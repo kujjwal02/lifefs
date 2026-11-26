@@ -8,13 +8,63 @@ use crate::secret::{SecretKind, SecretSlot, SecretValue};
 /// The longest key accepted. Provider keys are under 200 bytes.
 const MAX_KEY_BYTES: usize = 4096;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Each key's wire name is its secret kind's name, `SecretKind::as_str`, alone: serde, the
+/// `OpenAPI` enum, a refusal's options and the CLI's value name all read [`ApiKey::as_str`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize, strum::VariantArray)]
+#[serde(try_from = "String")]
 pub enum ApiKey {
     /// Deepgram's key, for `transcription.provider` and the desktop's speech proxy.
     Transcription,
 }
 
+impl TryFrom<String> for ApiKey {
+    type Error = SettingsError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        <Self as strum::VariantArray>::VARIANTS
+            .iter()
+            .copied()
+            .find(|key| key.as_str() == text)
+            .ok_or_else(|| SettingsError::Invalid {
+                field: "api_key".to_owned(),
+                reason: format!(
+                    "{text:?} is not an API key; valid options: {}",
+                    Self::names().join(", ")
+                ),
+            })
+    }
+}
+
+#[cfg(feature = "utoipa")]
+impl utoipa::PartialSchema for ApiKey {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
+        utoipa::openapi::ObjectBuilder::new()
+            .schema_type(utoipa::openapi::schema::Type::String)
+            .enum_values(Some(Self::names()))
+            .build()
+            .into()
+    }
+}
+
+#[cfg(feature = "utoipa")]
+impl utoipa::ToSchema for ApiKey {}
+
 impl ApiKey {
+    /// The wire name: the secret kind's name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        self.kind().as_str()
+    }
+
+    /// Every key's wire name.
+    #[must_use]
+    pub fn names() -> Vec<&'static str> {
+        <Self as strum::VariantArray>::VARIANTS
+            .iter()
+            .map(|key| key.as_str())
+            .collect()
+    }
+
     pub(crate) const fn slot(self) -> SecretSlot {
         match self {
             Self::Transcription => SecretSlot::TranscriptionApiKey,
@@ -60,7 +110,9 @@ impl ApiKey {
 }
 
 /// Whether a one-per-server secret is stored. Never carries the value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(as = ApiKeyState))]
 pub enum SecretState {
     Set,
     NotSet,

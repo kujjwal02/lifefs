@@ -1898,6 +1898,7 @@
       "put": {
         "tags": ["google"],
         "summary": "Stores the OAuth client. Another id drops every refresh token.",
+        "description": "It then revokes each grant at Google, except a grant meeting-capture shares.",
         "operationId": "put_oauth_client",
         "requestBody": {
           "content": {
@@ -6524,6 +6525,7 @@
       },
       "ApiKeyState": {
         "type": "string",
+        "description": "Whether a one-per-server secret is stored. Never carries the value.",
         "enum": ["set", "not_set", "unreadable"]
       },
       "ApiKeysView": {
@@ -8159,7 +8161,13 @@
       },
       "GoogleAccountView": {
         "type": "object",
-        "required": ["email", "calendar", "drive_playback", "granted_scopes"],
+        "required": [
+          "email",
+          "calendar",
+          "drive_playback",
+          "can_keep_recordings",
+          "shares_grant_with_meeting_capture"
+        ],
         "properties": {
           "calendar": {
             "$ref": "#/components/schemas/UseHealthView"
@@ -8169,18 +8177,19 @@
             "format": "date-time",
             "description": "When a calendar pull for the account last finished. Absent before the first one."
           },
+          "can_keep_recordings": {
+            "type": "boolean",
+            "description": "Whether the account can be chosen for the Drive copy: a grant allows writing to its Drive."
+          },
           "drive_playback": {
             "$ref": "#/components/schemas/UseHealthView"
           },
           "email": {
             "type": "string"
           },
-          "granted_scopes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Every scope the account's stored grants hold."
+          "shares_grant_with_meeting_capture": {
+            "type": "boolean",
+            "description": "Whether meeting-capture shares the account's grant under the stored OAuth client: removing\nthe account revokes it, which ends meeting-capture's access too."
           }
         }
       },
@@ -8561,8 +8570,8 @@
       },
       "LlmProviderName": {
         "type": "string",
-        "description": "The provider that writes notes, as `llm.provider` stores it. A settings import can store\n`anthropic` or `openai-compatible`; the routes here cannot choose them.",
-        "enum": ["claude-code", "anthropic", "openai-compatible"]
+        "description": "The provider that writes notes, as `llm.provider` stores it. Claude Code is the only one with\na runner; a settings import can store the other two.",
+        "enum": ["anthropic", "openai-compatible", "claude-code"]
       },
       "LlmView": {
         "type": "object",
@@ -9176,16 +9185,39 @@
           },
           {
             "type": "object",
-            "description": "Another id: every refresh token was dropped with its grant, because Google issued them\nto the old client, then revoked at Google. The accounts, their uses and the Drive copy\nstay; each account signs in again.",
-            "required": ["revoke", "change"],
+            "description": "No client was stored before: nothing was dropped.",
+            "required": ["change"],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": ["first_client"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Another id: every refresh token was dropped with its grant, because Google issued them\nto the old client, then each account's grant was revoked at Google, except a grant\nmeeting-capture shares. The accounts, their uses and the Drive copy stay; each account\nsigns in again.",
+            "required": ["revoke", "unrevoked_accounts", "left_at_google_count", "change"],
             "properties": {
               "change": {
                 "type": "string",
                 "enum": ["new_client"]
               },
+              "left_at_google_count": {
+                "type": "integer",
+                "description": "Accounts whose grant meeting-capture shares under the old client, dropped here but\nleft at Google: a revoke would end meeting-capture's access.",
+                "minimum": 0
+              },
               "revoke": {
                 "$ref": "#/components/schemas/RevokeView",
-                "description": "How the revoke of the dropped tokens went."
+                "description": "How the revoke went: the worst account's outcome."
+              },
+              "unrevoked_accounts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The accounts whose grant may still be valid at Google. The owner removes lifefs for\neach at myaccount.google.com/connections."
               }
             }
           }
@@ -9613,7 +9645,7 @@
       "RevokeView": {
         "type": "string",
         "description": "How the revoke at Google went.",
-        "enum": ["revoked", "already_invalid", "no_token", "client_not_set", "google_failed"]
+        "enum": ["revoked", "already_invalid", "no_token", "unreadable", "google_failed"]
       },
       "SearchHitView": {
         "type": "object",

@@ -51,6 +51,8 @@ pub enum ServeError {
     EmbeddedDatabase(#[from] lifefs_embedded_postgres::PostgresError),
     #[error("the desktop app's tokens could not be issued: {0}")]
     AppTokens(#[from] crate::app_tokens::AppTokenError),
+    #[error("the Google accounts did not start: {0}")]
+    GoogleAccounts(#[from] lifefs_google_accounts::AccountsError),
 }
 
 /// Starts telemetry, the database, the store and the app's tokens, then serves until a stop.
@@ -246,8 +248,15 @@ fn app_state(
     let google = Arc::new(lifefs_google_accounts::GoogleAccounts::new(
         meetings.clone(),
         settings.clone(),
-    ));
+    )?);
     tokio::spawn(Arc::clone(&google).reconcile_at_start());
+    let sign_ins = Arc::<lifefs_google_accounts::SignIns>::default();
+    let drive_stream = Arc::new(crate::drive_stream::DriveStream::new(google.clone()));
+    tokio::spawn(crate::google_client_change::forget_on_client_change(
+        google.subscribe_client_changes(),
+        Arc::clone(&sign_ins),
+        Arc::clone(&drive_stream),
+    ));
     Ok(AppState {
         store: store.clone(),
         jobs: store.clone(),
@@ -275,9 +284,9 @@ fn app_state(
         )),
         speaker_store: meetings.clone(),
         drive_tokens: Arc::default(),
-        drive_stream: Arc::new(crate::drive_stream::DriveStream::new(google.clone())),
+        drive_stream,
         google,
-        sign_ins: Arc::default(),
+        sign_ins,
     })
 }
 

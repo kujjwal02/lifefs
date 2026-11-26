@@ -167,7 +167,15 @@ inserts one, so a pull that ends after the removal stores nothing.
 `media_archived` line. The migration `drive_copy` set it to the keeper of then for older copies.
 
 Secrets are stored per kind and subject as a 24-byte nonce and the ciphertext. Sealing and the key
-file stay in `lifefs-settings`, so the store never sees a secret in the clear.
+file stay in `lifefs-settings`, so the store never sees a secret in the clear. A refresh token is
+written only with its grant, by a sign-in, the mc import or the start reconcile; the settings
+write refuses a token slot. Each of those writes holds the settings row, so a client change and a
+token write never interleave.
+
+`meeting_capture_grants` records that meeting-capture holds a Google grant for an account
+(`email`, matched on `lower(email)`) under an OAuth client (`client_id`). The account listing and
+the delete that drops tokens compare it with the client id stored, or replaced, and say whether
+each grant is shared. Removing an account deletes its rows.
 
 ## Errors
 

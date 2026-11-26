@@ -142,11 +142,18 @@ function MatchOrder({
   );
 }
 
-function removeDescription(email: string, isKeeper: boolean): string {
+function removeDescription(
+  email: string,
+  isKeeper: boolean,
+  sharesGrantWithMeetingCapture: boolean,
+): string {
+  const sharedNote = sharesGrantWithMeetingCapture
+    ? " meeting-capture may use this account's sign-in too. If it does, Google also ends meeting-capture's access, and meeting-capture needs a new sign-in."
+    : "";
   const keeper = isKeeper
     ? " It keeps recordings now, so the copy to Drive turns off until you choose another account in Storage."
     : "";
-  return `lifefs revokes its access at Google and stops reading ${email}'s calendar and Drive. Meetings, events and notes it already brought in stay. If meeting-capture signed in to this account with the same OAuth client, Google ends its access too, and it needs a new sign-in.${keeper}`;
+  return `lifefs revokes its access at Google and stops reading ${email}'s calendar and Drive. Meetings, events and notes it already brought in stay.${sharedNote}${keeper}`;
 }
 
 function KeeperNote() {
@@ -175,10 +182,12 @@ function KeeperNote() {
 function RemoveAccount({
   email,
   isKeeper,
+  sharesGrantWithMeetingCapture,
   onRemove,
 }: {
   readonly email: string;
   readonly isKeeper: boolean;
+  readonly sharesGrantWithMeetingCapture: boolean;
   readonly onRemove: () => void;
 }) {
   const [isConfirming, setIsConfirming] = useState(false);
@@ -198,7 +207,7 @@ function RemoveAccount({
         open={isConfirming}
         onOpenChange={setIsConfirming}
         title={`Remove ${email}?`}
-        description={removeDescription(email, isKeeper)}
+        description={removeDescription(email, isKeeper, sharesGrantWithMeetingCapture)}
         action="Remove account"
         tone="danger"
         onConfirm={onRemove}
@@ -232,7 +241,12 @@ export function GoogleAccountDetail({
       />
       {isKeeper ? <KeeperNote /> : null}
       {emails.length > 1 ? <MatchOrder email={account.email} emails={emails} /> : null}
-      <RemoveAccount email={account.email} isKeeper={isKeeper} onRemove={onRemove} />
+      <RemoveAccount
+        email={account.email}
+        isKeeper={isKeeper}
+        sharesGrantWithMeetingCapture={account.shares_grant_with_meeting_capture}
+        onRemove={onRemove}
+      />
     </div>
   );
 }

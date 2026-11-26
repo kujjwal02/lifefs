@@ -68,7 +68,7 @@ nav. The order is derived on each read, so a revoked grant brings Setup back to 
 |---|---|---|
 | Accounts | One row per Google account: email, status, uses, last calendar read in IST, and Sign in again when it needs you. Its detail holds the Calendar and Drive playback switches, the calendar match order and Remove | The server, `GET /google/accounts`, `PUT .../uses/{use}`, `PUT /google/accounts/match-order`, `DELETE /google/accounts/{email}` |
 | Accounts | Add Google account: starts a sign-in, opens Google in the browser and waits for it | The server, `POST /google/sign-ins` and `GET /google/sign-ins/{id}`; `open_google_consent` |
-| Accounts | Google OAuth client: the client ID, and a form for the ID and secret when none is set or Change is pressed | The server, `GET` and `PUT /google/oauth-client`; `open_google_cloud_credentials` |
+| Accounts | Google OAuth client: the client ID, and a form for the ID and secret when none is set or Change is pressed. After a client change, a line under the client row says how the revoke at Google went, names each account to finish at `myaccount.google.com/connections`, and counts the sign-ins left at Google for meeting-capture | The server, `GET` and `PUT /google/oauth-client`; `open_google_cloud_credentials` |
 | Recording | Meet extension, Slack huddle captions and Call audio: status and pause switch, each with the macOS permissions it needs under it | The outbox on this Mac for Meet and Slack huddles; the server for call audio; macOS for permissions |
 | Recording | Chrome extension: Connected with its browser and version, Off when stale, Not set up when never seen, Needs you on a version mismatch. When never seen or mismatched, the steps to load it unpacked and Show in Finder, or the `bun run build` command when it is not built | `extension_status`, `extension_install_route` |
 | Recording | Speech recognition and speaker detection: install and its progress | The models folder in the data folder |
@@ -170,7 +170,8 @@ An open step shows its status, one sentence on why, and one button. The button c
 `open_settings_row`, which switches to the pane that holds the row; the row scrolls into view and
 flashes once. Setup never copies a fix. The heading says how many of the four required steps are
 done, and that lifefs records calls once the first two are. A call job that waits on the owner
-shows under the required steps with the Try again its meeting page offers.
+shows under the required steps with the Try again its meeting page offers, and an Open meeting
+button that calls `open_main_view` to show that call's page in the main window.
 
 `setup_server_facts` reads the server's side with the device token: `GET /settings` for the
 chosen AI, `GET /agents/health` for its runner, and `GET /google/accounts` for each account's

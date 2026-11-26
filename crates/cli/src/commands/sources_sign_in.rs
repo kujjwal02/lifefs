@@ -8,9 +8,11 @@
 //! app uploaded (decision 107).
 //!
 //! `--account <email>` presets Google's account chooser. `--import-account <email>` skips the
-//! browser and stores a refresh token piped into stdin, for an account another app on the same
-//! OAuth client already signed in. The token is refreshed once and its account email read
-//! first; a token of another account is refused and nothing is stored.
+//! browser and stores a refresh token piped into stdin, for an account meeting-capture already
+//! signed in on the same OAuth client. The token is refreshed once and its account email read
+//! first; a token of another account is refused and nothing is stored. The store records that
+//! meeting-capture shares the account's grant under this client, so a later client change
+//! leaves the grant at Google, and Remove warns that it ends meeting-capture's access.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -21,11 +23,9 @@ use anyhow::Context as _;
 use lifefs_core::GoogleUse;
 use lifefs_google_accounts::uses::use_of;
 use lifefs_google_accounts::{AccountsError, GoogleAccounts};
-use lifefs_source_google_calendar::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
-use lifefs_source_google_calendar::{
-    GoogleGrant, OAuthClient, SignInRequest, SignedIn, account_of, sign_in,
-};
-use lifefs_store::google_accounts::AccountArrival;
+use lifefs_google_oauth::scopes::{CALENDAR_EVENTS_READONLY, DRIVE_FILE, DRIVE_READONLY};
+use lifefs_google_oauth::{GoogleGrant, OAuthClient, SignInRequest, SignedIn, account_of, sign_in};
+use lifefs_store::google_accounts::{AccountArrival, TokenSource};
 
 use crate::commands::secrets_set::{read_stdin_value, settings_service};
 use crate::registry::{Context, RunCommand};
@@ -41,7 +41,8 @@ pub(crate) struct SourcesSignIn {
     /// Open Google's account chooser on this account.
     #[arg(long, value_name = "EMAIL", conflicts_with = "import_account")]
     account: Option<String>,
-    /// Store a refresh token read from stdin for this account, instead of opening the browser.
+    /// Store meeting-capture's refresh token for this account, read from stdin, instead of
+    /// opening the browser. A later client change leaves its grant at Google.
     #[arg(long, value_name = "EMAIL")]
     import_account: Option<String>,
 }
@@ -79,14 +80,17 @@ impl RunCommand for SourcesSignIn {
         let grants: Vec<GoogleGrant> = uses.into_iter().map(SignInGrant::grant).collect();
         let turn_on: Vec<GoogleUse> = grants.iter().copied().map(use_of).collect();
         let client = google_client(&accounts).await?;
-        let signed_in = if let Some(account) = self.import_account {
-            imported(&client, &account).await?
+        let (signed_in, source) = if let Some(account) = self.import_account {
+            (
+                imported(&client, &account).await?,
+                TokenSource::MeetingCapture,
+            )
         } else {
             let request = SignInRequest {
                 grants: grants.clone(),
                 login_hint: self.account,
             };
-            sign_in(&client, &request, |url| {
+            let signed_in = sign_in(&client, &request, |url| {
                 // The URL holds the client id, the PKCE challenge and the state, none of
                 // them secret.
                 let mut out = std::io::stdout().lock();
@@ -99,10 +103,11 @@ impl RunCommand for SourcesSignIn {
                 open::that_detached(url.as_str()).ok();
                 Ok(())
             })
-            .await?
+            .await?;
+            (signed_in, TokenSource::LifefsSignIn)
         };
         let recorded = accounts
-            .record_sign_in(signed_in, &turn_on, client.client_id())
+            .record_sign_in(signed_in, &turn_on, client.client_id(), source)
             .await
             .context("the sign-in finished, but the account was not stored")?;
         let arrival = match recorded.arrival {
@@ -161,7 +166,7 @@ pub(crate) async fn google_accounts(
     Ok(GoogleAccounts::new(
         context.store().await?,
         Arc::new(settings),
-    ))
+    )?)
 }
 
 /// The OAuth client from settings `google.client_id` and the `google_client_secret` secret.

@@ -1,12 +1,13 @@
 //! What a caller can ask of the settings, as values. Each command computes its result from the
 //! settings read inside the write, so a lost race runs it again on the newer settings and keeps
-//! both writes. The commands that drop a secret name it: `Settings::apply` returns the kinds.
+//! both writes. The commands that drop or store a secret name it: `Settings::apply` returns the
+//! secret edits, which the settings write makes in its own transaction.
 
 use std::path::PathBuf;
 
 use crate::SettingsError;
 use crate::document::{LlmProvider, Settings};
-use crate::secret::SecretKind;
+use crate::secret::{SecretKind, SecretSlot, SecretValue};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsCommand {
@@ -21,8 +22,13 @@ pub enum SettingsCommand {
         model: Option<String>,
     },
     /// Use another Google OAuth client. Google issued the stored secret and every refresh token
-    /// to the old client, and they fail with a new one, so a change drops them.
-    ChangeGoogleClient { client_id: Option<String> },
+    /// to the old client, and they fail with a new one, so a change drops them. The first client
+    /// replaces none and drops nothing. A `client_secret` is stored in the same write, so no
+    /// write follows the drop.
+    ChangeGoogleClient {
+        client_id: Option<String>,
+        client_secret: Option<SecretValue>,
+    },
     /// Change one field of the settings read inside the write, so a change made by another
     /// writer since the caller last read stays.
     SetField(FieldChange),
@@ -47,8 +53,29 @@ const fn keeps_claude_code_fields(provider: Option<LlmProvider>) -> bool {
     }
 }
 
+/// The secrets a command changes: every secret of each `dropped` kind goes, then each `stored`
+/// value is sealed into its slot.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SecretEdits {
+    pub(crate) dropped: Vec<SecretKind>,
+    pub(crate) stored: Vec<(SecretSlot, SecretValue)>,
+}
+
+impl SecretEdits {
+    fn dropping(dropped: Vec<SecretKind>) -> Self {
+        Self {
+            dropped,
+            stored: Vec::new(),
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.dropped.is_empty() && self.stored.is_empty()
+    }
+}
+
 impl Settings {
-    /// The settings after `command`, and the kinds of secret the write deletes. Pure.
+    /// The settings after `command`, and the secrets the write changes. Pure.
     ///
     /// # Errors
     ///
@@ -56,31 +83,43 @@ impl Settings {
     pub(crate) fn apply(
         &self,
         command: SettingsCommand,
-    ) -> Result<(Self, Vec<SecretKind>), SettingsError> {
-        let (next, dropped_secrets) = match command {
+    ) -> Result<(Self, SecretEdits), SettingsError> {
+        let (next, edits) = match command {
             SettingsCommand::ChangeLlmEndpoint {
                 provider,
                 base_url,
                 model,
-            } => self.with_llm_endpoint(provider, base_url, model),
-            SettingsCommand::ChangeGoogleClient { client_id } => {
-                let dropped_secrets = if client_id == self.google.client_id {
-                    Vec::new()
-                } else {
+            } => {
+                let (next, dropped) = self.with_llm_endpoint(provider, base_url, model);
+                (next, SecretEdits::dropping(dropped))
+            }
+            SettingsCommand::ChangeGoogleClient {
+                client_id,
+                client_secret,
+            } => {
+                let is_other_client =
+                    self.google.client_id.is_some() && client_id != self.google.client_id;
+                let dropped = if is_other_client {
                     vec![
                         SecretKind::GoogleClientSecret,
                         SecretKind::GoogleRefreshToken,
                         SecretKind::DriveRefreshToken,
                     ]
+                } else {
+                    Vec::new()
                 };
+                let stored = client_secret
+                    .map(|secret| (SecretSlot::GoogleClientSecret, secret))
+                    .into_iter()
+                    .collect();
                 let mut next = self.clone();
                 next.google.client_id = client_id;
-                (next, dropped_secrets)
+                (next, SecretEdits { dropped, stored })
             }
-            SettingsCommand::SetField(change) => (self.with_field(change), Vec::new()),
+            SettingsCommand::SetField(change) => (self.with_field(change), SecretEdits::default()),
         };
         next.validate()?;
-        Ok((next, dropped_secrets))
+        Ok((next, edits))
     }
 
     fn with_field(&self, change: FieldChange) -> Self {

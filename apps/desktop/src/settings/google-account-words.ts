@@ -1,9 +1,12 @@
-// The words of a Google account row: its uses, why a use needs the user, and how a removal went.
+// The words of a Google account row: its uses, why a use needs the user, and how a removal or a
+// client change went.
 import { istDayClock } from "../format";
 import type {
   AuthProblem,
+  DriveCopyChoice,
   GoogleAccount,
   GoogleUse,
+  OAuthClientChange,
   RevokeOutcome,
   UseHealth,
 } from "../server/schema";
@@ -98,10 +101,17 @@ export function accountSummary(account: GoogleAccount, isKeeper: boolean): strin
   return parts.filter((part) => part !== null).join(" · ");
 }
 
-export function removedText(email: string, revoke: RevokeOutcome, keptRecordings: boolean): string {
-  const kept = keptRecordings
-    ? " It kept recordings, so the copy to Drive is off and new recordings stay on this Mac. Choose another account in Storage."
-    : "";
+/** `copyBefore` and `copyAfter` are the Drive copy around the removal, from the list and the reply. */
+export function removedText(
+  email: string,
+  revoke: RevokeOutcome,
+  copyBefore: DriveCopyChoice,
+  copyAfter: DriveCopyChoice,
+): string {
+  const kept =
+    copyBefore.copy === "on" && copyAfter.copy === "off"
+      ? " It kept recordings, so the copy to Drive is off and new recordings stay on this Mac. Choose another account in Storage."
+      : "";
   switch (revoke) {
     case "revoked":
       return `Removed ${email}. Google access is revoked.${kept}`;
@@ -109,8 +119,54 @@ export function removedText(email: string, revoke: RevokeOutcome, keptRecordings
       return `Removed ${email}. Google had already ended its access.${kept}`;
     case "no_token":
       return `Removed ${email}.${kept}`;
-    case "client_not_set":
+    case "unreadable":
     case "google_failed":
       return `Removed ${email}. Google did not confirm the revoke, so remove lifefs at myaccount.google.com/connections.${kept}`;
+  }
+}
+
+/** Why the sign-ins meeting-capture shares stay at Google. */
+function leftAtGoogleText(count: number): string {
+  const stays =
+    count === 1
+      ? "1 sign-in stays at Google because meeting-capture uses it too."
+      : `${String(count)} sign-ins stay at Google because meeting-capture uses them too.`;
+  return `${stays} meeting-capture keeps working.`;
+}
+
+function revokeText(change: NewClientChange): string {
+  switch (change.revoke) {
+    case "revoked":
+      return "lifefs revoked its old access at Google.";
+    case "already_invalid":
+      return "Google had already ended lifefs's old access.";
+    case "no_token":
+      return "";
+    case "unreadable":
+    case "google_failed":
+      return `Google did not confirm the revoke for ${change.unrevoked_accounts.join(", ")}. Remove lifefs for each at myaccount.google.com/connections.`;
+  }
+}
+
+type NewClientChange = Extract<OAuthClientChange, { change: "new_client" }>;
+
+/** How the revoke of a client change went, or null when the change dropped nothing. */
+export function clientChangedText(change: OAuthClientChange): string | null {
+  switch (change.change) {
+    case "same_client":
+    case "first_client":
+      return null;
+    case "new_client": {
+      const left =
+        change.left_at_google_count === 0 ? "" : leftAtGoogleText(change.left_at_google_count);
+      return [
+        "Client saved. Every account is signed out.",
+        revokeText(change),
+        left,
+        "Sign in to each account again.",
+      ]
+        .filter((part) => part !== "")
+        .join(" ");
+    }
   }
 }

@@ -7,12 +7,15 @@ import { type RefObject, type SyntheticEvent, useRef, useState } from "react";
 import { commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { useSetOauthClient } from "../server/google-queries";
-import type { OAuthClient } from "../server/schema";
+import type { OAuthClient, OAuthClientChange } from "../server/schema";
 import { oauthClientStatus } from "./row-status";
 import { SettingError } from "./rows";
 import { StatusBadge } from "./status-badge";
 
-/** Every Google OAuth client id ends with this. */
+/**
+ * Every Google OAuth client id ends with this. The server holds the same rule and is the
+ * authority; this copy only spares a round trip for a wrong paste.
+ */
 const CLIENT_ID_SUFFIX = ".apps.googleusercontent.com";
 
 function inputText(input: HTMLInputElement | null): string {
@@ -133,7 +136,7 @@ function ChangeClientConfirm({
       open={open}
       onOpenChange={onOpenChange}
       title="Use a different client?"
-      description={`This signs out ${accounts}. Each signs in again with the new client.`}
+      description={`This signs out ${accounts}. lifefs revokes their old access at Google, except sign-ins meeting-capture also uses. Each account signs in again with the new client.`}
       action="Change client"
       tone="danger"
       onConfirm={onConfirm}
@@ -149,7 +152,7 @@ function ChangeClientConfirm({
 function useClientSubmit(
   client: OAuthClient,
   accountCount: number,
-  onSaved: (() => void) | undefined,
+  onSaved: (change: OAuthClientChange) => void,
 ) {
   const idInput = useRef<HTMLInputElement>(null);
   const secretInput = useRef<HTMLInputElement>(null);
@@ -161,9 +164,9 @@ function useClientSubmit(
   }));
   const send = () => {
     save.mutate(undefined, {
-      onSuccess: () => {
+      onSuccess: (change) => {
         if (secretInput.current !== null) secretInput.current.value = "";
-        onSaved?.();
+        onSaved(change);
       },
     });
   };
@@ -202,7 +205,8 @@ export function OAuthClientForm({
   readonly client: OAuthClient;
   /** How many accounts a different client signs out. */
   readonly accountCount: number;
-  readonly onSaved?: () => void;
+  /** Gets the reply, which says how the revoke of a client change went. */
+  readonly onSaved: (change: OAuthClientChange) => void;
 }) {
   const form = useClientSubmit(client, accountCount, onSaved);
   return (

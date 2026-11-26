@@ -549,6 +549,12 @@
           "markdownDescription": "Enables the open_google_consent command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_main_view command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-main-view",
+          "markdownDescription": "Enables the open_main_view command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-settings",
@@ -769,6 +775,12 @@
           "type": "string",
           "const": "deny-open-google-consent",
           "markdownDescription": "Denies the open_google_consent command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_main_view command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-main-view",
+          "markdownDescription": "Denies the open_main_view command without any pre-configured scope."
         },
         {
           "description": "Denies the open_settings command without any pre-configured scope.",

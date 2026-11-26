@@ -6,7 +6,7 @@
 use lifefs_core::{ClosedSet as _, GoogleEmail, GrantScopes, GrantToken, VariantArray as _};
 use lifefs_settings::SealedSecret;
 
-use super::stored_email;
+use super::{GrantSharing, stored_email};
 use crate::{Result, Store};
 
 /// The secret kinds that hold a Google refresh token.
@@ -37,13 +37,15 @@ pub struct StrayToken {
     pub account: Option<GoogleEmail>,
 }
 
-/// One stored refresh token, for a caller that revokes it.
+/// One deleted refresh token, for a caller that revokes it.
 #[derive(Debug, Clone)]
 pub struct SealedGoogleToken {
     pub token: GrantToken,
     /// The address the seal binds.
     pub subject: String,
     pub sealed: SealedSecret,
+    /// Whether meeting-capture shares the grant under the OAuth client that issued the token.
+    pub sharing: GrantSharing,
 }
 
 /// Where a stray token goes.
@@ -61,33 +63,6 @@ pub enum StrayHome {
 }
 
 impl Store {
-    /// Every stored Google refresh token, for the revoke before an OAuth client change drops
-    /// them.
-    ///
-    /// # Errors
-    /// [`crate::Error::Database`] or [`crate::Error::StoredVariant`].
-    pub async fn sealed_google_tokens(&self) -> Result<Vec<SealedGoogleToken>> {
-        let token_kinds = token_kinds();
-        let rows = sqlx::query!(
-            "SELECT kind, subject, nonce, ciphertext FROM secrets WHERE kind = ANY($1::text[])",
-            &token_kinds as &[&str],
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(SealedGoogleToken {
-                    token: row.kind.parse()?,
-                    subject: row.subject,
-                    sealed: SealedSecret {
-                        nonce: row.nonce,
-                        ciphertext: row.ciphertext,
-                    },
-                })
-            })
-            .collect()
-    }
-
     /// Every Google refresh token whose subject no account spells exactly.
     ///
     /// # Errors
@@ -135,6 +110,7 @@ impl Store {
         home: &StrayHome,
     ) -> Result<()> {
         let mut transaction = self.pool.begin().await?;
+        lock_client_in(&mut transaction).await?;
         sqlx::query!("LOCK TABLE google_accounts IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut *transaction)
             .await?;
@@ -180,29 +156,92 @@ impl Store {
         Ok(())
     }
 
-    /// Records the grant of a refresh token meeting-capture signed in, once its secret is
-    /// stored, with the one scope mc's sign-in of that kind asked, marked assumed. The address
-    /// matches the account in any case; a secret stored under another spelling is moved to the
-    /// account's at the server's start. No such account, or a grant already stored, writes
-    /// nothing.
+    /// Stores a refresh token meeting-capture signed in, with its grant: the one scope mc's
+    /// sign-in of that kind asked, marked assumed, in one transaction. The address matches the
+    /// account in any case; a secret stored under another spelling is moved to the account's at
+    /// the server's start. A token already stored for the slot stays, and with no such account,
+    /// or a grant already stored, no grant is written. [`Self::record_meeting_capture_grants`]
+    /// records that meeting-capture shares the grant.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
-    pub async fn import_google_grant(&self, email: &str, token: GrantToken) -> Result<()> {
+    pub async fn import_google_token(
+        &self,
+        token: GrantToken,
+        subject: &str,
+        sealed: &SealedSecret,
+    ) -> Result<()> {
+        let mut transaction = self.pool.begin().await?;
+        lock_client_in(&mut transaction).await?;
+        sqlx::query!(
+            "INSERT INTO secrets (kind, subject, nonce, ciphertext)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (kind, subject) DO NOTHING",
+            token.as_str(),
+            subject,
+            sealed.nonce,
+            sealed.ciphertext,
+        )
+        .execute(&mut *transaction)
+        .await?;
         sqlx::query!(
             "INSERT INTO google_account_grants (email, token_kind, scopes, scopes_source)
              SELECT email, $2, ARRAY[$3::text], $4 FROM google_accounts
              WHERE lower(email) = lower($1)
              ON CONFLICT (email, token_kind) DO NOTHING",
-            email,
+            subject,
             token.as_str(),
             assumed_scope(token),
             GrantScopes::Assumed.as_str(),
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+        transaction.commit().await?;
         Ok(())
     }
+
+    /// Records that meeting-capture holds a grant for each of `emails` under the OAuth client
+    /// `client_id`. A row already stored stays. A lifefs sign-in never removes one, so the fact
+    /// outlives a sign-in again; removing the account does.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn record_meeting_capture_grants(
+        &self,
+        emails: &[String],
+        client_id: &str,
+    ) -> Result<()> {
+        let mut connection = self.pool.acquire().await?;
+        record_meeting_capture_grants_in(&mut connection, emails, client_id).await
+    }
+}
+
+/// See [`Store::record_meeting_capture_grants`].
+pub(super) async fn record_meeting_capture_grants_in(
+    connection: &mut sqlx::PgConnection,
+    emails: &[String],
+    client_id: &str,
+) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO meeting_capture_grants (email, client_id)
+         SELECT listed.email, $2 FROM unnest($1::text[]) AS listed (email)
+         WHERE strpos(listed.email, '@') > 0
+         ON CONFLICT ((lower(email)), client_id) DO NOTHING",
+        emails,
+        client_id,
+    )
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
+/// Holds the settings row to the commit, as a sign-in does, so a client change either waits for
+/// this token write and deletes the token, or commits first and this write follows it.
+async fn lock_client_in(connection: &mut sqlx::PgConnection) -> Result<()> {
+    sqlx::query!("SELECT id FROM settings FOR SHARE")
+        .fetch_optional(&mut *connection)
+        .await?;
+    Ok(())
 }
 
 /// Puts the stray token where `home` says, and returns the spelling of the account it belongs

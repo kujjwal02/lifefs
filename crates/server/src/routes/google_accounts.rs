@@ -83,26 +83,22 @@ pub struct GoogleAccountView {
     pub drive_playback: UseHealthView,
     /// When a calendar pull for the account last finished. Absent before the first one.
     pub calendar_synced_at: Option<Timestamp>,
-    /// Every scope the account's stored grants hold.
-    pub granted_scopes: Vec<String>,
+    /// Whether the account can be chosen for the Drive copy: a grant allows writing to its Drive.
+    pub can_keep_recordings: bool,
+    /// Whether meeting-capture shares the account's grant under the stored OAuth client: removing
+    /// the account revokes it, which ends meeting-capture's access too.
+    pub shares_grant_with_meeting_capture: bool,
 }
 
 impl From<AccountHealth> for GoogleAccountView {
     fn from(health: AccountHealth) -> Self {
-        let mut granted_scopes: Vec<String> = health
-            .account
-            .grants
-            .into_iter()
-            .flat_map(|grant| grant.scopes)
-            .collect();
-        granted_scopes.sort_unstable();
-        granted_scopes.dedup();
         Self {
             email: health.account.email.as_str().to_owned(),
             calendar: health.calendar.into(),
             drive_playback: health.drive_playback.into(),
             calendar_synced_at: health.calendar_synced_at,
-            granted_scopes,
+            can_keep_recordings: health.can_keep_recordings,
+            shares_grant_with_meeting_capture: health.shares_grant_with_meeting_capture,
         }
     }
 }
@@ -315,11 +311,11 @@ pub enum RevokeView {
     Revoked,
     /// Google no longer knew any token.
     AlreadyInvalid,
-    /// No refresh token was stored.
+    /// No grant was revoked: no token was stored, or each grant was left at Google.
     NoToken,
-    /// No OAuth client is stored, so nothing asked Google. The token is deleted here; the owner
-    /// can revoke it at myaccount.google.com/connections.
-    ClientNotSet,
+    /// A token did not open with the server's key file, so nothing asked Google. The token is
+    /// deleted here; the owner can revoke it at myaccount.google.com/connections.
+    Unreadable,
     /// Google could not be reached, or refused, and no other token's revoke ended the grant.
     /// The token is deleted here; the owner can revoke it at myaccount.google.com/connections.
     GoogleFailed,
@@ -331,7 +327,7 @@ impl From<RevokeOutcome> for RevokeView {
             RevokeOutcome::Revoked => Self::Revoked,
             RevokeOutcome::AlreadyInvalid => Self::AlreadyInvalid,
             RevokeOutcome::NoToken => Self::NoToken,
-            RevokeOutcome::ClientNotSet => Self::ClientNotSet,
+            RevokeOutcome::Unreadable => Self::Unreadable,
             RevokeOutcome::GoogleFailed => Self::GoogleFailed,
         }
     }

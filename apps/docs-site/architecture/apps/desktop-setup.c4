@@ -23,7 +23,7 @@ model {
   lifefs.desktop.settings-window.setup-pane -> lifefs.desktop.setup-facts 'setup_facts, setup_server_facts' { #runtime }
   lifefs.desktop.main-window -> lifefs.desktop.setup-facts 'setup_facts, setup_server_facts, for the empty Today' { #runtime }
   lifefs.desktop.setup-facts -> lifefs.server 'GET /settings, /agents/health, /google/accounts' { #runtime }
-  lifefs.desktop.settings-window.setup-pane -> lifefs.desktop.shell 'open_settings_row' { #runtime }
+  lifefs.desktop.settings-window.setup-pane -> lifefs.desktop.shell 'open_settings_row, open_main_view' { #runtime }
   lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.shell 'reveal_logs_folder' { #runtime }
   lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.extension-status 'extension_status, extension_install_route, reveal_extension_folder' { #runtime }
   lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.server-choice 'server_choice, set_server_choice' { #runtime }

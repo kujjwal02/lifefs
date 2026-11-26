@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT kind, subject, nonce, ciphertext FROM secrets WHERE kind = ANY($1::text[])",
+  "query": "DELETE FROM secrets WHERE kind = ANY($1::text[]) AND lower(subject) = lower($2)\n               RETURNING kind, subject, nonce, ciphertext,\n                 EXISTS (SELECT 1 FROM meeting_capture_grants AS shared\n                         JOIN settings\n                           ON shared.client_id = settings.document -> 'google' ->> 'client_id'\n                         WHERE lower(shared.email) = lower(secrets.subject))\n                   AS \"is_shared!\"",
   "describe": {
     "columns": [
       {
@@ -46,19 +46,27 @@
             "name": "ciphertext"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "is_shared!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "TextArray"
+        "TextArray",
+        "Text"
       ]
     },
     "nullable": [
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "28f63186f855c9d8167519f28a336f54a9d4d2687eea99688efc14466427695d"
+  "hash": "0183990e587612dfe014a96a5a0630d52649160122881532ba2121c2fb3af3c4"
 }

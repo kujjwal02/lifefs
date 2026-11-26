@@ -3,7 +3,7 @@
 //! not set (decision 100). A secret that differs from the stored one fails the import.
 
 use lifefs_import_mc::records::{
-    LlmProvider as McLlmProvider, McEffort, SecretKind as McSecretKind, SecretRecord,
+    LlmProvider as McLlmProvider, McEffort, SecretKind as McSecretKind, SecretRecord, SecretRef,
     SettingsRecord, TranscriptionProvider as McTranscriptionProvider,
 };
 use lifefs_settings::{
@@ -15,7 +15,10 @@ use lifefs_settings::{
 use lifefs_core::GrantToken;
 use lifefs_store::{Error, Result, Store};
 
-/// The settings document, then mc's Google accounts, which lifefs keeps in the store.
+/// The settings document, then mc's Google accounts, which lifefs keeps in the store, then that
+/// meeting-capture holds a grant under its client id for each account it kept a refresh token
+/// for. Google revokes a grant, one account under one client, so a revoke of the imported token
+/// would end meeting-capture's access too.
 pub(super) async fn write_settings(
     store: &Store,
     service: &SettingsService<Store>,
@@ -25,11 +28,32 @@ pub(super) async fn write_settings(
     store
         .import_google_accounts(&record.google_accounts, record.drive.account.as_deref())
         .await?;
+    // With no client id, mc kept no grant lifefs can name.
+    if let Some(client_id) = &record.google_client_id {
+        let shared = shared_grant_accounts(&record.secrets);
+        store
+            .record_meeting_capture_grants(&shared, client_id)
+            .await?;
+    }
     Ok(merge)
 }
 
-/// The secret, and for a refresh token the grant that names it. The settings come first, so
-/// the token's account is stored by now.
+/// The accounts mc kept a refresh token for.
+fn shared_grant_accounts(secrets: &[SecretRef]) -> Vec<String> {
+    secrets
+        .iter()
+        .filter(|secret| match secret.kind {
+            McSecretKind::GoogleRefreshToken | McSecretKind::DriveRefreshToken => true,
+            McSecretKind::GoogleClientSecret
+            | McSecretKind::DeepgramApiKey
+            | McSecretKind::LlmApiKey => false,
+        })
+        .map(|secret| secret.subject.clone())
+        .collect()
+}
+
+/// The secret, and for a refresh token the grant that names it. The settings come first, so the
+/// token's account and the record that meeting-capture shares its grant are stored by now.
 pub(super) async fn write_secret(
     store: &Store,
     service: &SettingsService<Store>,
@@ -37,23 +61,28 @@ pub(super) async fn write_secret(
 ) -> Result<()> {
     let slot = secret_slot(record)?;
     let value = secret_value(record);
-    match service.secret(&slot).await? {
-        Some(stored) if stored == value => {}
+    let is_stored = match service.secret(&slot).await? {
+        Some(stored) if stored == value => true,
         Some(_) => return Err(Error::ImportedSecretConflict { kind: slot.kind() }),
-        None => {
-            service.put_secret(&slot, &value).await?;
-        }
-    }
+        None => false,
+    };
     let token = match &slot {
         SecretSlot::GoogleRefreshToken { .. } => GrantToken::Account,
         SecretSlot::DriveRefreshToken { .. } => GrantToken::SplitDrive,
         SecretSlot::GoogleClientSecret
         | SecretSlot::LlmApiKey
         | SecretSlot::TranscriptionApiKey => {
+            if !is_stored {
+                service.put_secret(&slot, &value).await?;
+            }
             return Ok(());
         }
     };
-    store.import_google_grant(slot.subject(), token).await
+    // A token stored already stays as it is; its grant is still added when missing.
+    let sealed = service.seal(&slot, &value)?;
+    store
+        .import_google_token(token, slot.subject(), &sealed)
+        .await
 }
 
 pub(super) fn secret_value(record: &SecretRecord) -> SecretValue {

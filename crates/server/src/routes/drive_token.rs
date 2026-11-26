@@ -20,9 +20,9 @@ use lifefs_core::{
     AuthProblem, DriveCopy, GoogleEmail, PullFault, SourceConnection, SourceConnectionEvent,
 };
 use lifefs_google_accounts::{GoogleAccounts, GrantLookup};
+use lifefs_google_oauth::scopes::DRIVE_FILE;
+use lifefs_google_oauth::{NarrowedAccessToken, OAuthClient};
 use lifefs_settings::SecretValue;
-use lifefs_source_google_calendar::scopes::DRIVE_FILE;
-use lifefs_source_google_calendar::{NarrowedAccessToken, OAuthClient};
 use lifefs_source_sdk::SourceError;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;

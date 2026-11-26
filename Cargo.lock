@@ -3266,6 +3266,7 @@ dependencies = [
  "lifefs-device-token",
  "lifefs-extraction",
  "lifefs-google-accounts",
+ "lifefs-google-oauth",
  "lifefs-import-mc",
  "lifefs-meetings",
  "lifefs-projector",
@@ -3452,8 +3453,8 @@ version = "0.0.0"
 dependencies = [
  "jiff",
  "lifefs-core",
+ "lifefs-google-oauth",
  "lifefs-settings",
- "lifefs-source-google-calendar",
  "lifefs-source-sdk",
  "lifefs-store",
  "thiserror 2.0.21",
@@ -3461,6 +3462,21 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "lifefs-google-oauth"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "lifefs-source-sdk",
+ "oauth2",
+ "serde",
+ "serde_json",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
 ]
 
 [[package]]
@@ -3512,6 +3528,7 @@ dependencies = [
  "clap",
  "jiff",
  "lifefs-core",
+ "lifefs-google-oauth",
  "lifefs-huddle-captions",
  "lifefs-meetings",
  "lifefs-native-host",
@@ -3670,6 +3687,7 @@ dependencies = [
  "lifefs-embedded-postgres",
  "lifefs-extraction",
  "lifefs-google-accounts",
+ "lifefs-google-oauth",
  "lifefs-media-archive",
  "lifefs-meetings",
  "lifefs-projector",
@@ -3732,11 +3750,13 @@ dependencies = [
  "serde_path_to_error",
  "sha2 0.11.1",
  "specta",
+ "strum",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
  "url",
+ "utoipa",
  "zeroize",
 ]
 
@@ -3748,12 +3768,11 @@ dependencies = [
  "axum",
  "jiff",
  "lifefs-core",
+ "lifefs-google-oauth",
  "lifefs-source-sdk",
  "oauth2",
  "serde",
  "serde_json",
- "subtle",
- "thiserror 2.0.21",
  "tokio",
  "url",
 ]

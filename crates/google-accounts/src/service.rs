@@ -7,14 +7,16 @@ use jiff::Timestamp;
 use lifefs_core::{
     DriveCopy, GoogleEmail, GoogleUse, GrantToken, SourceConnectionEvent, SourceKind, UseSwitch,
 };
+use lifefs_google_oauth::{OAuthClient, RevokeEndpoint};
 use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
-use lifefs_source_google_calendar::OAuthClient;
 use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Store;
-use lifefs_store::google_accounts::{DriveConnectionWrite, GoogleAccount};
+use lifefs_store::google_accounts::{DriveConnectionWrite, GoogleAccount, GrantSharing};
+use tokio::sync::watch;
 
 use crate::AccountsError;
-use crate::uses::{UseHealth, keeper_health, use_health};
+use crate::revoke::TokenRevoker;
+use crate::uses::{KEEPER_SCOPE, UseHealth, holds_scope, keeper_health, use_health};
 
 /// One account with the health of each use.
 #[derive(Debug, Clone)]
@@ -24,6 +26,11 @@ pub struct AccountHealth {
     pub drive_playback: UseHealth,
     /// When a calendar pull for the account last finished. `None` before the first one.
     pub calendar_synced_at: Option<Timestamp>,
+    /// Whether a grant allows writing to the account's Drive, which the Drive copy needs.
+    pub can_keep_recordings: bool,
+    /// Whether lifefs holds a token of a grant meeting-capture shares under the stored OAuth
+    /// client: removing the account revokes it, which ends meeting-capture's access too.
+    pub shares_grant_with_meeting_capture: bool,
 }
 
 /// The Drive copy with its keeper's Drive health, for Settings.
@@ -58,12 +65,32 @@ pub enum OAuthClientState {
 pub struct GoogleAccounts {
     pub(crate) store: Store,
     pub(crate) settings: Arc<SettingsService<Store>>,
+    pub(crate) revoker: TokenRevoker,
+    /// Sent once a client change commits.
+    pub(crate) client_changes: watch::Sender<()>,
 }
 
 impl GoogleAccounts {
+    /// # Errors
+    /// [`AccountsError::Client`] when the HTTP client for Google's revoke cannot be built.
+    pub fn new(store: Store, settings: Arc<SettingsService<Store>>) -> Result<Self, AccountsError> {
+        Ok(Self {
+            store,
+            revoker: TokenRevoker {
+                settings: Arc::clone(&settings),
+                endpoint: RevokeEndpoint::new()?,
+            },
+            settings,
+            client_changes: watch::Sender::new(()),
+        })
+    }
+
+    /// Hears each OAuth client change once its write commits and before its revoke starts. A
+    /// process that caches what the old grants opened, such as a waiting sign-in or a Drive
+    /// access token, drops it on each change.
     #[must_use]
-    pub const fn new(store: Store, settings: Arc<SettingsService<Store>>) -> Self {
-        Self { store, settings }
+    pub fn subscribe_client_changes(&self) -> watch::Receiver<()> {
+        self.client_changes.subscribe()
     }
 
     /// Every account in match order, with each use's health, and the Drive copy.
@@ -109,6 +136,11 @@ impl GoogleAccounts {
                     ),
                     drive_playback: use_health(account, GoogleUse::DrivePlayback, drive),
                     calendar_synced_at: calendar.and_then(|(_, stored)| stored.last_success_at),
+                    can_keep_recordings: holds_scope(account, KEEPER_SCOPE),
+                    shares_grant_with_meeting_capture: match account.sharing {
+                        GrantSharing::SharedWithMeetingCapture => !account.grants.is_empty(),
+                        GrantSharing::NotShared => false,
+                    },
                     account: account.clone(),
                 }
             })

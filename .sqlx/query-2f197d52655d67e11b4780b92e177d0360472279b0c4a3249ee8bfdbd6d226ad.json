@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO secrets (kind, subject, nonce, ciphertext)\n             VALUES ($1, $2, $3, $4)\n             ON CONFLICT (kind, subject) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2f197d52655d67e11b4780b92e177d0360472279b0c4a3249ee8bfdbd6d226ad"
+}
