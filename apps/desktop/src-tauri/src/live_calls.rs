@@ -13,9 +13,10 @@ use tokio::sync::{Notify, watch};
 
 use crate::DesktopState;
 use crate::call_stop::StopTarget;
+use crate::capture::CaptureDriver;
 use crate::server::ServerError;
 use crate::server_replies::{CallStatus, CallView};
-use crate::tray::model::{CallNow, CallPhase, Feed, LiveCallRow, ReadFailure};
+use crate::tray::model::{AudioRow, CallNow, CallPhase, Feed, LiveCallRow, ReadFailure};
 use crate::tray::{self, Rebuild};
 
 /// A server end reaches the capture and the menu this long after it, at most.
@@ -80,9 +81,21 @@ pub fn read_soon(app: &AppHandle) {
 async fn read(app: &AppHandle) {
     let at = Timestamp::now();
     let calls = app.state::<DesktopState>().server().live_calls().await;
+    // With call audio off there is no driver, and no audio row.
+    let capture = app.try_state::<Arc<CaptureDriver>>();
+    let audio_of = |call: &CallView| {
+        AudioRow::of(
+            capture
+                .as_ref()
+                .and_then(|driver| driver.call_audio_state(call.source, &call.session_ids)),
+        )
+    };
     let menu_call = match &calls {
         Ok(calls) => Feed::Read(CallNow::of(
-            calls.iter().cloned().filter_map(live_call_row).collect(),
+            calls
+                .iter()
+                .filter_map(|call| live_call_row(call.clone(), audio_of(call)))
+                .collect(),
         )),
         Err(error) => Feed::Failed(ReadFailure::of(error)),
     };
@@ -95,7 +108,7 @@ async fn read(app: &AppHandle) {
 }
 
 /// `None` for an ended call: the live list holds none, so one there is a server fault.
-fn live_call_row(call: CallView) -> Option<LiveCallRow> {
+fn live_call_row(call: CallView, audio: AudioRow) -> Option<LiveCallRow> {
     let phase = match call.status {
         CallStatus::Detected { .. } => CallPhase::Detected,
         CallStatus::Recording { .. } => CallPhase::Recording,
@@ -117,5 +130,6 @@ fn live_call_row(call: CallView) -> Option<LiveCallRow> {
             source: call.source,
             session_ids: call.session_ids,
         },
+        audio,
     })
 }

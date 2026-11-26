@@ -21,7 +21,7 @@ use crate::uploads::UploadsStatus;
 use crate::windows::{SettingsPlace, SettingsRow};
 
 use self::call_rows::StoppedCall;
-pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
+pub use self::call_rows::{AudioRow, CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
 pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;

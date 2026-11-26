@@ -12,6 +12,7 @@ use crate::uploads::{UploadsNow, UploadsStatus};
 use std::collections::BTreeMap;
 
 use jiff::Timestamp;
+use lifefs_capture_supervisor::CallAudioState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallNow {
@@ -29,6 +30,35 @@ pub struct LiveCallRow {
     pub title: Option<String>,
     pub started_at: Timestamp,
     pub stop: StopTarget,
+    pub audio: AudioRow,
+}
+
+/// The audio row under a live call, from this Mac's capture of it (decision 71).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioRow {
+    /// No capture here, or one whose phase row already says it: paused or ending.
+    Hidden,
+    Starting,
+    Recording,
+    Restarting,
+    Down {
+        since: Timestamp,
+    },
+    Asleep,
+}
+
+impl AudioRow {
+    #[must_use]
+    pub const fn of(state: Option<CallAudioState>) -> Self {
+        match state {
+            None | Some(CallAudioState::Paused | CallAudioState::Ending) => Self::Hidden,
+            Some(CallAudioState::Starting) => Self::Starting,
+            Some(CallAudioState::Recording) => Self::Recording,
+            Some(CallAudioState::Restarting { .. }) => Self::Restarting,
+            Some(CallAudioState::Down { since }) => Self::Down { since },
+            Some(CallAudioState::Asleep) => Self::Asleep,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +140,7 @@ impl TrayState {
 }
 
 /// The disabled first rows: the live call and its start time in IST, or why there is none.
+/// Then an audio row for each live call this Mac captures, named when more than one is live.
 pub(super) fn status_entries(call: &Feed<CallNow>, own_server: OwnServerShown) -> Vec<MenuEntry> {
     let rows = match call {
         Feed::Loading => vec![text::CHECKING_FOR_CALL.to_owned()],
@@ -121,17 +152,41 @@ pub(super) fn status_entries(call: &Feed<CallNow>, own_server: OwnServerShown) -
                 .to_zoned(telemetry::timeline::ist())
                 .strftime("%H:%M")
                 .to_string();
-            vec![
+            let mut rows = vec![
                 text::live_status(
                     first.phase,
                     &shorten(title_of(first), STATUS_TITLE_CHARS),
                     others.len(),
                 ),
                 text::live_since(&since),
-            ]
+            ];
+            rows.extend(audio_rows(first, others));
+            rows
         }
     };
     rows.into_iter().map(MenuEntry::Status).collect()
+}
+
+fn audio_rows<'a>(
+    first: &'a LiveCallRow,
+    others: &'a [LiveCallRow],
+) -> impl Iterator<Item = String> + 'a {
+    let is_alone = others.is_empty();
+    std::iter::once(first)
+        .chain(others)
+        .filter_map(move |live| {
+            let audio = text::audio(live.audio, |since| {
+                since
+                    .to_zoned(telemetry::timeline::ist())
+                    .strftime("%H:%M")
+                    .to_string()
+            })?;
+            Some(if is_alone {
+                audio
+            } else {
+                text::audio_of_call(&shorten(title_of(live), STATUS_TITLE_CHARS), &audio)
+            })
+        })
 }
 
 /// A disabled row for each call stopped here whose Stop the server has not recorded, or would

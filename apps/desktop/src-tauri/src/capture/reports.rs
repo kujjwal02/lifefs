@@ -4,13 +4,28 @@
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
-use lifefs_capture_supervisor::{CaptureReport, StopMark};
-use lifefs_core::CallKey;
+use lifefs_capture_supervisor::{CallAudioState, CaptureReport, StopMark};
+use lifefs_core::{CallKey, SourceKind};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::call_audio::CallAudio;
 use super::notices::{self, CaptureNotice};
 use super::{CaptureDriver, Driven};
+
+impl CaptureDriver {
+    /// Where the audio of the server call holding `session_ids`, of `source`, is now, for the
+    /// menu's audio row. `None` when this Mac captures none of them. A call's sessions share
+    /// one capture, so the first key with a state answers.
+    pub fn call_audio_state(
+        &self,
+        source: SourceKind,
+        session_ids: &[String],
+    ) -> Option<CallAudioState> {
+        self.call_keys_of(source, session_ids)
+            .iter()
+            .find_map(|call_key| self.supervisor.audio_state(call_key))
+    }
+}
 
 pub(super) async fn follow_reports(
     driver: Arc<CaptureDriver>,

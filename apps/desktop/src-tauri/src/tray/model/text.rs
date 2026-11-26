@@ -3,7 +3,9 @@
 
 use lifefs_core::SourceKind;
 
-use super::{CallPhase, NoteProgress, OwnServerShown, PauseLabel, ReadFailure};
+use jiff::Timestamp;
+
+use super::{AudioRow, CallPhase, NoteProgress, OwnServerShown, PauseLabel, ReadFailure};
 use crate::outbox_drain::PauseCause;
 use crate::server_host::StartRefusal;
 
@@ -53,6 +55,26 @@ pub(super) fn live_status(phase: CallPhase, title: &str, others: usize) -> Strin
 /// The second row for a live call: its start time, `<HH:MM>` in IST.
 pub(super) fn live_since(since: &str) -> String {
     format!("Since {since} IST")
+}
+
+/// The audio row under a live call. `None` for a hidden row. `ist` writes `HH:MM` in IST.
+pub(super) fn audio(row: AudioRow, ist: impl Fn(Timestamp) -> String) -> Option<String> {
+    match row {
+        AudioRow::Hidden => None,
+        AudioRow::Starting => Some("Audio: starting".to_owned()),
+        AudioRow::Recording => Some("Audio: recording".to_owned()),
+        AudioRow::Restarting => Some("Audio: the recorder stopped, restarting".to_owned()),
+        AudioRow::Down { since } => Some(format!(
+            "Audio: down since {} IST, retrying every 30 s",
+            ist(since)
+        )),
+        AudioRow::Asleep => Some("Audio: paused while the Mac sleeps".to_owned()),
+    }
+}
+
+/// An audio row named for its call, when more than one call is live.
+pub(super) fn audio_of_call(title: &str, audio: &str) -> String {
+    format!("{title} · {audio}")
 }
 
 pub(super) fn stop_recording_of(title: &str) -> String {
