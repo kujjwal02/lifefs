@@ -19,7 +19,7 @@ model {
       }
       revoke = module 'Revoke' {
         technology 'oauth2'
-        description 'OAuthClient::revoke sends a refresh token to Google\'s RFC 7009 endpoint in the form body. Google ends the whole grant of that account and client. invalid_token is AlreadyInvalid; a network failure is Unreachable and any other reply Refused.'
+        description 'RevokeEndpoint::revoke sends a refresh token alone to Google\'s revoke endpoint in the form body, with no client credentials, on the shared HTTP client. Google ends the whole grant of that account and client. invalid_token is AlreadyInvalid; a network failure is Unreachable and any other reply Refused.'
         summary 'Ends a grant at Google'
       }
     }
@@ -28,7 +28,7 @@ model {
   lifefs.google-oauth -> lifefs.source-sdk 'SourceError and AuthProblem for a refused refresh'
   lifefs.check -> lifefs.google-oauth 'clippy, cargo deny' { #runtime }
   lifefs.google-oauth.sign-in -> lifefs.google-oauth.client 'the code exchange and the userinfo read' { #runtime }
-  lifefs.google-oauth.revoke -> lifefs.google-oauth.client 'the HTTP client and the revocation URL' { #runtime }
+  lifefs.google-oauth.revoke -> lifefs.google-oauth.client 'the HTTP client' { #runtime }
 }
 
 views {

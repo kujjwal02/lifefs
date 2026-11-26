@@ -44,7 +44,9 @@ The consent screen must be "In production". In "Testing", Google ends refresh to
 
 ## Revoke
 
-`OAuthClient::revoke` revokes a refresh token at Google. Google ends the whole grant of that
-account and client. The token goes in the form body, never the URL. `invalid_token` means Google
-no longer knew it. A network failure or any other reply is an error that names the fault, never
-the token.
+`RevokeEndpoint::revoke` revokes a refresh token at Google. Google ends the whole grant of that
+account and client. Google's endpoint takes the token alone, with no client credentials, so a token
+is revoked even after its client is gone. oauth2's RFC 7009 request needs a configured client, so
+this request is hand-written. The token goes in the form body, never the URL. `invalid_token` means
+Google no longer knew it. A network failure or any other reply is an error that names the fault,
+never the token.

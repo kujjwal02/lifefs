@@ -2,7 +2,7 @@
 // `waiting` twice, then signs a new account in, so the whole flow renders without Google.
 import { MockError, type MockHandlers } from "@lifefs/ui/mock";
 import type { ServerOperations } from "./api";
-import type { DriveCopyChoice, GoogleAccount, OAuthClient, SignInState } from "./schema";
+import type { DriveCopyChoice, GoogleAccount, GoogleUse, OAuthClient, SignInState } from "./schema";
 
 type GoogleHandlers = Pick<
   MockHandlers<ServerOperations>,
@@ -33,6 +33,7 @@ function populatedAccounts(): GoogleAccount[] {
       drive_playback: { health: "not_checked" },
       calendar_synced_at: minutesAgo(4),
       can_keep_recordings: true,
+      has_imported_token: true,
     },
     {
       email: "you@home.example",
@@ -40,6 +41,7 @@ function populatedAccounts(): GoogleAccount[] {
       drive_playback: { health: "off" },
       calendar_synced_at: minutesAgo(60 * 26),
       can_keep_recordings: false,
+      has_imported_token: false,
     },
   ];
 }
@@ -50,7 +52,30 @@ function signedIn(email: string): GoogleAccount {
     calendar: { health: "not_checked" },
     drive_playback: { health: "not_checked" },
     can_keep_recordings: true,
+    has_imported_token: false,
   };
+}
+
+function populatedScopes(): Map<string, readonly string[]> {
+  return new Map([
+    ["you@work.example", [CALENDAR, DRIVE_FILE, DRIVE_READONLY]],
+    ["you@home.example", [CALENDAR]],
+  ]);
+}
+
+/** The scopes a use needs, as the server's `required_scopes` lists them. */
+function requiredScopes(use: GoogleUse): readonly string[] {
+  switch (use) {
+    case "calendar":
+      return [CALENDAR];
+    case "drive_playback":
+      return [DRIVE_FILE, DRIVE_READONLY];
+  }
+}
+
+function holdsScopes(world: GoogleWorld, email: string, needed: readonly string[]): boolean {
+  const held = world.scopes.get(email) ?? [];
+  return needed.every((scope) => held.includes(scope));
 }
 
 function missing(email: string): MockError {
@@ -60,6 +85,8 @@ function missing(email: string): MockError {
 /** The mock's Google world, shared by its handlers. */
 interface GoogleWorld {
   accounts: GoogleAccount[];
+  /** The scopes each account's grant holds, by email, as the server's grant rows keep them. */
+  scopes: Map<string, readonly string[]>;
   driveCopy: DriveCopyChoice;
   client: OAuthClient;
   polls: number;
@@ -84,7 +111,9 @@ function signInHandlers(world: GoogleWorld): SignInHandlers {
       if (clientSecret.trim() === "") throw new MockError("invalid", "client_secret: it is blank");
       const isSame = world.client.client !== "not_set" && world.client.client_id === clientId;
       world.client = { client: "set", client_id: clientId };
-      return isSame ? { change: "same_client" } : { change: "new_client", revoke: "revoked" };
+      return isSame
+        ? { change: "same_client" }
+        : { change: "new_client", revoke: "revoked", left_at_google_count: 0 };
     },
     startSignIn: ({ loginHint }) => {
       if (world.client.client !== "set") {
@@ -102,10 +131,12 @@ function signInHandlers(world: GoogleWorld): SignInHandlers {
       world.polls += 1;
       if (world.polls < 3) return { state: "waiting" };
       const email = world.hint ?? `new${String(world.accounts.length + 1)}@example.com`;
+      const scopes = [CALENDAR, DRIVE_FILE, DRIVE_READONLY];
+      world.scopes.set(email, scopes);
       world.accounts = world.accounts.some((listed) => listed.email === email)
         ? world.accounts.map((listed) => (listed.email === email ? signedIn(email) : listed))
         : [...world.accounts, signedIn(email)];
-      return { state: "signed_in", email, scopes: [CALENDAR, DRIVE_FILE, DRIVE_READONLY] };
+      return { state: "signed_in", email, scopes };
     },
   };
 }
@@ -120,8 +151,8 @@ function accountHandlers(world: GoogleWorld): Omit<GoogleHandlers, keyof SignInH
           : world.driveCopy,
     }),
     setAccountUse: ({ email, use, turn }) => {
-      const account = find(world, email);
-      if (turn === "on" && use === "drive_playback" && !account.can_keep_recordings) {
+      find(world, email);
+      if (turn === "on" && !holdsScopes(world, email, requiredScopes(use))) {
         return { outcome: "needs_sign_in", email, uses: [use], scopes_only: [] };
       }
       const health =
@@ -142,6 +173,7 @@ function accountHandlers(world: GoogleWorld): Omit<GoogleHandlers, keyof SignInH
     removeAccount: ({ email }) => {
       find(world, email);
       world.accounts = world.accounts.filter((listed) => listed.email !== email);
+      world.scopes.delete(email);
       if (world.driveCopy.copy === "on" && world.driveCopy.keeper === email) {
         world.driveCopy = { copy: "off" };
       }
@@ -165,6 +197,7 @@ function accountHandlers(world: GoogleWorld): Omit<GoogleHandlers, keyof SignInH
 export function googleHandlers(isPopulated: boolean): GoogleHandlers {
   const world: GoogleWorld = {
     accounts: isPopulated ? populatedAccounts() : [],
+    scopes: isPopulated ? populatedScopes() : new Map<string, readonly string[]>(),
     driveCopy: isPopulated ? { copy: "on", keeper: "you@work.example" } : { copy: "off" },
     client: isPopulated
       ? { client: "set", client_id: "1234-example.apps.googleusercontent.com" }

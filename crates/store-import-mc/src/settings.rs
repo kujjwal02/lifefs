@@ -28,8 +28,8 @@ pub(super) async fn write_settings(
     Ok(merge)
 }
 
-/// The secret, and for a refresh token the grant that names it. The settings come first, so
-/// the token's account is stored by now.
+/// The secret, and for a refresh token the grant that names it, with the token marked
+/// imported. The settings come first, so the token's account is stored by now.
 pub(super) async fn write_secret(
     store: &Store,
     service: &SettingsService<Store>,
@@ -37,23 +37,28 @@ pub(super) async fn write_secret(
 ) -> Result<()> {
     let slot = secret_slot(record)?;
     let value = secret_value(record);
-    match service.secret(&slot).await? {
-        Some(stored) if stored == value => {}
+    let is_stored = match service.secret(&slot).await? {
+        Some(stored) if stored == value => true,
         Some(_) => return Err(Error::ImportedSecretConflict { kind: slot.kind() }),
-        None => {
-            service.put_secret(&slot, &value).await?;
-        }
-    }
+        None => false,
+    };
     let token = match &slot {
         SecretSlot::GoogleRefreshToken { .. } => GrantToken::Account,
         SecretSlot::DriveRefreshToken { .. } => GrantToken::SplitDrive,
         SecretSlot::GoogleClientSecret
         | SecretSlot::LlmApiKey
         | SecretSlot::TranscriptionApiKey => {
+            if !is_stored {
+                service.put_secret(&slot, &value).await?;
+            }
             return Ok(());
         }
     };
-    store.import_google_grant(slot.subject(), token).await
+    // A token stored already stays as it is; its grant is still added when missing.
+    let sealed = service.seal(&slot, &value)?;
+    store
+        .import_google_token(token, slot.subject(), &sealed)
+        .await
 }
 
 pub(super) fn secret_value(record: &SecretRecord) -> SecretValue {

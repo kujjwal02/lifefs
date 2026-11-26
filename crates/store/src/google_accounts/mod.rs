@@ -12,7 +12,7 @@ mod sign_in;
 use jiff::Timestamp;
 use lifefs_core::{
     ClosedSet as _, DriveCopy, GoogleEmail, GoogleUse, GrantScopes, GrantToken,
-    SourceConnectionEvent, SourceKind, UseSwitch,
+    SourceConnectionEvent, SourceKind, TokenOrigin, UseSwitch,
 };
 use lifefs_settings::SealedSecret;
 use lifefs_source_sdk::ConnectionKey;
@@ -24,10 +24,12 @@ pub use drive_connection::DriveConnectionWrite;
 pub use grants::{SealedGoogleToken, StrayHome, StrayToken};
 pub use sign_in::{AccountArrival, AuthorizedConnection, SignInRecord, SignInWrite};
 
-/// One stored grant: which secret holds its refresh token, and the scopes it holds.
+/// One stored grant: which secret holds its refresh token, where the token came from, and the
+/// scopes it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountGrant {
     pub token: GrantToken,
+    pub origin: TokenOrigin,
     pub scopes: Vec<String>,
     pub scopes_from: GrantScopes,
 }
@@ -78,6 +80,8 @@ struct AccountRow {
 struct GrantRow {
     email: String,
     token_kind: String,
+    /// The token's secret row holds one: a grant lives only while its secret does.
+    token_origin: Option<String>,
     scopes: Vec<String>,
     scopes_source: String,
 }
@@ -103,12 +107,20 @@ fn accounts_of(rows: Vec<AccountRow>, grants: Vec<GrantRow>) -> Result<Vec<Googl
     for grant in grants {
         let token: GrantToken = grant.token_kind.parse()?;
         let scopes_from: GrantScopes = grant.scopes_source.parse()?;
+        let origin: TokenOrigin = grant
+            .token_origin
+            .as_deref()
+            .ok_or(Error::Corrupt {
+                field: "secrets.token_origin",
+            })?
+            .parse()?;
         if let Some(account) = accounts
             .iter_mut()
             .find(|account| account.email.is_spelled(&grant.email))
         {
             account.grants.push(AccountGrant {
                 token,
+                origin,
                 scopes: grant.scopes,
                 scopes_from,
             });
@@ -136,7 +148,10 @@ impl Store {
         .await?;
         let grants = sqlx::query_as!(
             GrantRow,
-            "SELECT email, token_kind, scopes, scopes_source FROM google_account_grants"
+            "SELECT grants.email, grants.token_kind, secrets.token_origin, grants.scopes,
+                    grants.scopes_source
+             FROM google_account_grants AS grants
+             JOIN secrets ON secrets.kind = grants.token_kind AND secrets.subject = grants.email"
         )
         .fetch_all(&self.pool)
         .await?;
@@ -158,8 +173,11 @@ impl Store {
         .await?;
         let grants = sqlx::query_as!(
             GrantRow,
-            "SELECT email, token_kind, scopes, scopes_source FROM google_account_grants
-             WHERE lower(email) = lower($1)",
+            "SELECT grants.email, grants.token_kind, secrets.token_origin, grants.scopes,
+                    grants.scopes_source
+             FROM google_account_grants AS grants
+             JOIN secrets ON secrets.kind = grants.token_kind AND secrets.subject = grants.email
+             WHERE lower(grants.email) = lower($1)",
             email,
         )
         .fetch_all(&self.pool)
@@ -270,7 +288,8 @@ impl Store {
     /// in any case. `None` when no account has the address.
     ///
     /// # Errors
-    /// [`crate::Error::Database`], or [`crate::Error::StoredVariant`] for a stored token kind.
+    /// [`crate::Error::Database`], [`crate::Error::StoredVariant`] for a stored token kind or
+    /// origin, or [`crate::Error::Corrupt`] for a token with no origin.
     pub async fn remove_google_account(&self, email: &str) -> Result<Option<RemovedAccount>> {
         let mut transaction = self.pool.begin().await?;
         let removed = sqlx::query_scalar!(
@@ -285,7 +304,7 @@ impl Store {
         let token_kinds = grants::token_kinds();
         let deleted = sqlx::query!(
             "DELETE FROM secrets WHERE kind = ANY($1::text[]) AND lower(subject) = lower($2)
-             RETURNING kind, subject, nonce, ciphertext",
+             RETURNING kind, subject, nonce, ciphertext, token_origin",
             &token_kinds as &[&str],
             removed,
         )
@@ -302,14 +321,15 @@ impl Store {
         let tokens = deleted
             .into_iter()
             .map(|row| {
-                Ok(SealedGoogleToken {
-                    token: row.kind.parse::<GrantToken>()?,
-                    subject: row.subject,
-                    sealed: SealedSecret {
+                SealedGoogleToken::from_row(
+                    row.kind.parse::<GrantToken>()?,
+                    row.subject,
+                    SealedSecret {
                         nonce: row.nonce,
                         ciphertext: row.ciphertext,
                     },
-                })
+                    row.token_origin.as_deref(),
+                )
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(RemovedAccount {

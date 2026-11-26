@@ -142,11 +142,14 @@ function MatchOrder({
   );
 }
 
-function removeDescription(email: string, isKeeper: boolean): string {
+function removeDescription(email: string, isKeeper: boolean, hasImportedToken: boolean): string {
+  const importedNote = hasImportedToken
+    ? " Its sign-in came from meeting-capture, so Google ends meeting-capture's access too, and it needs a new sign-in."
+    : "";
   const keeper = isKeeper
     ? " It keeps recordings now, so the copy to Drive turns off until you choose another account in Storage."
     : "";
-  return `lifefs revokes its access at Google and stops reading ${email}'s calendar and Drive. Meetings, events and notes it already brought in stay. If meeting-capture signed in to this account with the same OAuth client, Google ends its access too, and it needs a new sign-in.${keeper}`;
+  return `lifefs revokes its access at Google and stops reading ${email}'s calendar and Drive. Meetings, events and notes it already brought in stay.${importedNote}${keeper}`;
 }
 
 function KeeperNote() {
@@ -175,10 +178,12 @@ function KeeperNote() {
 function RemoveAccount({
   email,
   isKeeper,
+  hasImportedToken,
   onRemove,
 }: {
   readonly email: string;
   readonly isKeeper: boolean;
+  readonly hasImportedToken: boolean;
   readonly onRemove: () => void;
 }) {
   const [isConfirming, setIsConfirming] = useState(false);
@@ -198,7 +203,7 @@ function RemoveAccount({
         open={isConfirming}
         onOpenChange={setIsConfirming}
         title={`Remove ${email}?`}
-        description={removeDescription(email, isKeeper)}
+        description={removeDescription(email, isKeeper, hasImportedToken)}
         action="Remove account"
         tone="danger"
         onConfirm={onRemove}
@@ -232,7 +237,12 @@ export function GoogleAccountDetail({
       />
       {isKeeper ? <KeeperNote /> : null}
       {emails.length > 1 ? <MatchOrder email={account.email} emails={emails} /> : null}
-      <RemoveAccount email={account.email} isKeeper={isKeeper} onRemove={onRemove} />
+      <RemoveAccount
+        email={account.email}
+        isKeeper={isKeeper}
+        hasImportedToken={account.has_imported_token}
+        onRemove={onRemove}
+      />
     </div>
   );
 }

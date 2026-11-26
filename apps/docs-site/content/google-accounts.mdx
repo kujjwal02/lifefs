@@ -32,6 +32,12 @@ Each account has one refresh token, sealed in the secrets table as `google_refre
 store keeps the scopes Google granted with each token. A use whose scopes the stored grant lacks
 needs a sign-in. `docs/oauth-scopes.md` lists each scope.
 
+Each token records where it came from, in `secrets.token_origin`: `signed_in` when a lifefs
+sign-in stored it, `imported` when `lifefs import mc` stored meeting-capture's own token.
+meeting-capture holds the same grant as an imported token. The store migration `token_origin`
+marked every token stored before it `imported`, because the importer's rows cannot be told apart
+from a sign-in's, and an `imported` token is only ever spared a revoke.
+
 A grant names the secret that holds its token, so it goes when that secret goes. Each grant also
 records where its scope list came from: `google_reply`, the scopes Google listed at the sign-in,
 or `assumed`, the scopes an older sign-in asked, from the migration or the meeting-capture import.
@@ -120,14 +126,19 @@ Accounts asks for the client when none is set.
 | Route | What it does |
 |---|---|
 | `GET /google/oauth-client` | `set`, `secret_missing` or `not_set`, with the client id when one is set. The secret never leaves the server |
-| `PUT /google/oauth-client` | Stores the client id and secret. A new id drops the client secret, every refresh token and every grant; accounts, switches, order and the Drive copy stay. It also stops a waiting sign-in and ends every Drive stream. Then it revokes the dropped tokens at Google with the old client, else the new one, and replies `new_client` with how the revoke went, or `same_client`. `lifefs secrets set google.client_id` runs the same change and prints the dropped token count |
+| `PUT /google/oauth-client` | Stores the client id and secret in one settings write. A new id drops the client secret, every refresh token and every grant in that write, which hands back the tokens it deleted; accounts, switches, order and the Drive copy stay. Once it commits, the change is done: it stops a waiting sign-in, ends every Drive stream, then revokes each dropped `signed_in` token at Google and leaves each `imported` one there. It replies `new_client` with the worst account's revoke outcome and `left_at_google_count`, or `same_client`. A revoke failure is an outcome in the reply, never an error. `lifefs secrets set google.client_id` runs the same write and revoke and prints both; see the limits below for what it leaves in a running server |
 | `POST /google/sign-ins` | Starts a sign-in for the asked `uses` and `scopes_only`, with an optional login hint. Replies with the sign-in id, the consent URL and `expires_at`, when the server stops waiting. 409 when the client is not set |
 | `GET /google/sign-ins/{sign_in_id}` | The sign-in's state. 404 for an id that is not the latest sign-in |
-| `GET /google/accounts` | The accounts in match order, each with the health of both uses, the last calendar pull and whether it can keep recordings, and the Drive copy with the keeper's Drive health |
+| `GET /google/accounts` | The accounts in match order, each with the health of both uses, the last calendar pull, whether it can keep recordings and whether a token is `imported`, and the Drive copy with the keeper's Drive health |
 | `PUT /google/accounts/{email}/uses/{google_use}` | Switches one use on or off. Replies `changed` or `needs_sign_in`. Drive playback off ends the account's Drive streams |
 | `PUT /google/accounts/match-order` | Sets the match order. 422 unless the list holds every account once |
-| `DELETE /google/accounts/{email}` | Deletes the account's tokens, grants and connections in one transaction, then revokes the deleted tokens at Google. Replies the worst revoke outcome of `revoked`, `already_invalid`, `no_token`, `client_not_set` or `google_failed`, with the Drive copy after the removal. Its pulls and Drive streams stop. Observations stay |
+| `DELETE /google/accounts/{email}` | Deletes the account's tokens, grants and connections in one transaction, then revokes the deleted tokens at Google, `imported` ones included. Replies the revoke outcome of `revoked`, `already_invalid`, `no_token`, `unreadable` or `google_failed`, with the Drive copy after the removal. Its pulls and Drive streams stop. Observations stay |
 | `PUT /google/drive-copy` | Turns the Drive copy off, or on to a keeper. Replies `changed` or `needs_sign_in` |
+
+A revoke needs no OAuth client: Google's revoke endpoint takes the token alone. The tokens of one
+account hold one grant, so one `revoked` token settles the account. Across accounts the reply
+names the worst: `unreadable` (a token did not open with the key file) and `google_failed` outrank
+`revoked`, so a failed account is never hidden behind a revoked one.
 
 A removal deletes first and revokes after, so a token a sign-in stored during the removal is
 either deleted and revoked, or kept with its account:
@@ -162,10 +173,17 @@ that already has accounts keeps them as they are.
 - A removal or a client change while Google cannot be reached, or refuses the revoke, still
   deletes the tokens and reports `google_failed`. A token stays valid at Google until the owner
   revokes lifefs at `myaccount.google.com/connections`.
+- `lifefs secrets set google.client_id` runs in its own process, so a running server keeps its
+  cached Drive access tokens until they expire, up to an hour. A waiting sign-in on the old client
+  cannot store its token. Restart the server to drop the cached tokens at once.
+- A client change leaves `imported` tokens at Google. A `signed_in` token on the client
+  meeting-capture also used holds the same grant as meeting-capture's tokens, so its revoke still
+  ends meeting-capture's access to that account.
 - The loopback listener runs on the server's host. A sign-in from the app works only when the
   server runs on the same Mac as the browser.
 - A meeting-capture import stores meeting-capture's own refresh tokens, on the same OAuth client.
-  Google ends the whole grant of a client and user on a revoke, so removing an imported account
-  also signs meeting-capture out of that account.
+  Google ends the whole grant of a client and user on a revoke, so removing an account with an
+  `imported` token also signs meeting-capture out of that account. The Remove confirmation says
+  so for those accounts only.
 - A migrated account with Drive playback on and no `drive.readonly` needs a sign-in before it
   plays meeting-capture uploads.

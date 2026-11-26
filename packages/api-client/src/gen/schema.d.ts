@@ -1939,6 +1939,11 @@ export interface components {
             can_keep_recordings: boolean;
             drive_playback: components["schemas"]["UseHealthView"];
             email: string;
+            /**
+             * @description Whether a refresh token came from `lifefs import mc`. meeting-capture then holds the same
+             *     grant, and removing the account ends its access too.
+             */
+            has_imported_token: boolean;
         };
         GoogleAccountsView: {
             /** @description In calendar match order: on an equal match the first names the call. */
@@ -2327,7 +2332,12 @@ export interface components {
         } | {
             /** @enum {string} */
             change: "new_client";
-            /** @description How the revoke of the dropped tokens went. */
+            /**
+             * @description Tokens `lifefs import mc` stored, dropped here but left at Google: meeting-capture
+             *     holds the same grant, and a revoke would end its access.
+             */
+            left_at_google_count: number;
+            /** @description How the revoke of the signed-in tokens went: the worst account's outcome. */
             revoke: components["schemas"]["RevokeView"];
         };
         /** @description A Desktop-app OAuth client from the owner's Google Cloud project. */
@@ -2536,7 +2546,7 @@ export interface components {
          * @description How the revoke at Google went.
          * @enum {string}
          */
-        RevokeView: "revoked" | "already_invalid" | "no_token" | "client_not_set" | "google_failed";
+        RevokeView: "revoked" | "already_invalid" | "no_token" | "unreadable" | "google_failed";
         SearchHitView: {
             /** @description Matches in `snippet` as `[start, end)` Unicode scalar offsets. */
             highlights: number[][];

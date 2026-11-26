@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT kind, subject, nonce, ciphertext FROM secrets WHERE kind = ANY($1::text[])",
+  "query": "DELETE FROM secrets WHERE kind = ANY($1::text[])\n         RETURNING kind, subject, nonce, ciphertext, token_origin",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "ciphertext"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "token_origin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "secrets",
+            "name": "token_origin"
+          }
+        }
       }
     ],
     "parameters": {
@@ -57,8 +68,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "28f63186f855c9d8167519f28a336f54a9d4d2687eea99688efc14466427695d"
+  "hash": "892bdd9ed15b809fc0e7418c88baf7d332c9b3abf097099362e0378aea4f9fac"
 }

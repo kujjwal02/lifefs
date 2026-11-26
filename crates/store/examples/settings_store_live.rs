@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use lifefs_settings::{
-    FieldChange, SecretKey, SecretKind, SecretSlot, SecretValue, SettingsCommand, SettingsError,
-    SettingsRepository, SettingsService,
+    FieldChange, SecretKey, SecretKind, SecretSlot, SecretValue, SecretWrites, SettingsCommand,
+    SettingsError, SettingsRepository, SettingsService,
 };
 use lifefs_store::Store;
 
@@ -29,6 +29,13 @@ async fn main() -> anyhow::Result<()> {
     secret_round_trip(&store, &run_dir).await
 }
 
+const fn dropping_llm_key() -> SecretWrites<'static> {
+    SecretWrites {
+        dropped: &[SecretKind::LlmApiKey],
+        stored: &[],
+    }
+}
+
 async fn stale_save(store: &Store, key_path: &Path) -> anyhow::Result<()> {
     let service = SettingsService::new(store.clone(), new_key(key_path)?);
     let read_revision = store.settings_row().await?.map(|row| row.revision);
@@ -45,7 +52,7 @@ async fn stale_save(store: &Store, key_path: &Path) -> anyhow::Result<()> {
         .put_secret(&llm_key, &SecretValue::new("sk-stale-check".to_owned()))
         .await?;
     let stale = store
-        .put_settings_row(read_revision, document.clone(), &[SecretKind::LlmApiKey])
+        .put_settings_row(read_revision, document.clone(), dropping_llm_key())
         .await?;
     say(&format!(
         "save naming {read_revision:?} and dropping llm_api_key: {stale:?}"
@@ -57,7 +64,7 @@ async fn stale_save(store: &Store, key_path: &Path) -> anyhow::Result<()> {
         outcome(service.secret(&llm_key).await)
     ))?;
     let current = store
-        .put_settings_row(after_stale, document, &[SecretKind::LlmApiKey])
+        .put_settings_row(after_stale, document, dropping_llm_key())
         .await?;
     say(&format!(
         "save naming {after_stale:?} and dropping llm_api_key: {current:?}"

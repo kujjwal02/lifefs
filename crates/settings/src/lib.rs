@@ -42,10 +42,12 @@ pub use key_file::SecretKey;
 pub use mc_import::{McDesktopSwitches, McGoogleAccounts, McSettings};
 pub use media::{MediaRetention, MediaRetentionError, MediaSettings};
 pub use notes::{DEFAULT_NOTES_FOLDER, NoteFileName, NotesSettings};
-pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};
+pub use repository::{
+    SecretWrites, SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite,
+};
 pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
 pub use server_choice::{ExtraUrlPart, RemoteServerUrl, RemoteUrlProblem, ServerChoice};
-pub use service::{SettingsService, WriteOutcome};
+pub use service::{Executed, SettingsService, WriteOutcome};
 
 /// Every error names its input: a settings field, a key file path, or a secret kind. None carries
 /// a secret value or an account email.

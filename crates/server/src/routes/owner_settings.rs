@@ -218,7 +218,8 @@ pub async fn change_owner_setting(
         .settings
         .execute(command(change))
         .await
-        .map_err(|error| settings_failure(&error))?;
+        .map_err(|error| settings_failure(&error))?
+        .settings;
     if changes_runner {
         app.agent_health.reset();
     }

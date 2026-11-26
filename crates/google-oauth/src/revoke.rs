@@ -1,12 +1,17 @@
-//! Revoking a refresh token at Google, when the owner removes an account. Google ends the whole
-//! grant, so every token of the account for this OAuth client stops working. oauth2's RFC 7009
-//! request sends the token in the form body, never in the URL.
+//! Revoking a refresh token at Google. Google ends the whole grant, so every token of the account
+//! for that OAuth client stops working. Google's revoke endpoint takes the token alone, with no
+//! client credentials, so a token is revoked even when the client that issued it is gone.
+//! Hand-written because oauth2's RFC 7009 request needs a configured client id. The token goes in
+//! the form body, never in the URL.
 
-use oauth2::RevocationErrorResponseType;
-use oauth2::basic::BasicErrorResponseType;
-use oauth2::{RefreshToken, RequestTokenError, StandardRevocableToken};
+use oauth2::reqwest;
+use oauth2::reqwest::StatusCode;
+use oauth2::reqwest::header::CONTENT_TYPE;
+use serde::Deserialize;
 
-use crate::oauth::OAuthClient;
+use crate::oauth::{OAuthClientError, google_http};
+
+const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 
 /// What Google said to a revoke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,33 +41,59 @@ impl RevokeError {
     }
 }
 
-impl OAuthClient {
+/// Google's error reply. Only the code is read.
+#[derive(Deserialize)]
+struct RevokeRefusal {
+    error: String,
+}
+
+/// Google's revoke endpoint, on the HTTP client every Google call uses.
+#[derive(Debug, Clone)]
+pub struct RevokeEndpoint {
+    http: reqwest::Client,
+}
+
+impl RevokeEndpoint {
+    /// # Errors
+    /// [`OAuthClientError::Http`] when the HTTP client cannot be built.
+    pub fn new() -> Result<Self, OAuthClientError> {
+        Ok(Self {
+            http: google_http()?,
+        })
+    }
+
     /// Revokes the grant `refresh_token` belongs to.
     ///
     /// # Errors
     /// [`RevokeError`] for a network failure, or a reply other than success or `invalid_token`.
     pub async fn revoke(&self, refresh_token: &str) -> Result<Revocation, RevokeError> {
-        let token =
-            StandardRevocableToken::RefreshToken(RefreshToken::new(refresh_token.to_owned()));
-        let request = self
-            .oauth
-            .revoke_token(token)
-            .map_err(|_error| RevokeError::Refused)?;
-        match request.request_async(&self.http).await {
-            Ok(()) => Ok(Revocation::Revoked),
-            Err(RequestTokenError::ServerResponse(reply)) => match reply.error() {
-                RevocationErrorResponseType::Basic(BasicErrorResponseType::Extension(code))
-                    if code == "invalid_token" =>
-                {
-                    Ok(Revocation::AlreadyInvalid)
-                }
-                RevocationErrorResponseType::Basic(_)
-                | RevocationErrorResponseType::UnsupportedTokenType => Err(RevokeError::Refused),
-            },
-            Err(RequestTokenError::Request(_)) => Err(RevokeError::Unreachable),
-            Err(RequestTokenError::Parse(..) | RequestTokenError::Other(_)) => {
-                Err(RevokeError::Refused)
-            }
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("token", refresh_token)
+            .finish();
+        let reply = self
+            .http
+            .post(REVOKE_URL)
+            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(body)
+            .send()
+            .await
+            .map_err(|_error| RevokeError::Unreachable)?;
+        if reply.status().is_success() {
+            return Ok(Revocation::Revoked);
+        }
+        if reply.status() != StatusCode::BAD_REQUEST {
+            return Err(RevokeError::Refused);
+        }
+        let reply_body = reply
+            .bytes()
+            .await
+            .map_err(|_error| RevokeError::Unreachable)?;
+        let refusal: RevokeRefusal =
+            serde_json::from_slice(&reply_body).map_err(|_error| RevokeError::Refused)?;
+        if refusal.error == "invalid_token" {
+            Ok(Revocation::AlreadyInvalid)
+        } else {
+            Err(RevokeError::Refused)
         }
     }
 }

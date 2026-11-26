@@ -6,7 +6,7 @@
 use jiff::Timestamp;
 use lifefs_core::{
     ClosedSet as _, GoogleUse, GrantScopes, GrantToken, SourceConnection, SourceConnectionEvent,
-    SourceKind, UseSwitch,
+    SourceKind, TokenOrigin, UseSwitch,
 };
 use lifefs_settings::{SealedSecret, SecretKind};
 use sqlx::PgConnection;
@@ -118,8 +118,8 @@ impl Store {
     /// Calendar on, and the Drive account with Drive playback on. The Drive copy stays off: an mc
     /// record is no consent for lifefs to upload. Only into an empty accounts table: once lifefs
     /// holds an account, the owner's own accounts and switches stay, as every imported setting
-    /// lifefs has set stays (decision 100). [`Self::import_google_grant`] adds each imported
-    /// token's grant.
+    /// lifefs has set stays (decision 100). [`Self::import_google_token`] adds each imported
+    /// token with its grant.
     ///
     /// # Errors
     /// [`crate::Error::Database`], or [`crate::Error::Json`] when a connection state does not
@@ -271,13 +271,16 @@ pub(super) async fn add_calendar_connection(
 
 async fn store_token_in(connection: &mut PgConnection, record: &SignInRecord<'_>) -> Result<()> {
     sqlx::query!(
-        "INSERT INTO secrets (kind, subject, nonce, ciphertext) VALUES ($1, $2, $3, $4)
+        "INSERT INTO secrets (kind, subject, nonce, ciphertext, token_origin)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (kind, subject) DO UPDATE
-             SET nonce = excluded.nonce, ciphertext = excluded.ciphertext, updated_at = now()",
+             SET nonce = excluded.nonce, ciphertext = excluded.ciphertext,
+                 token_origin = excluded.token_origin, updated_at = now()",
         SecretKind::GoogleRefreshToken.as_str(),
         record.email,
         record.sealed_token.nonce,
         record.sealed_token.ciphertext,
+        TokenOrigin::SignedIn.as_str(),
     )
     .execute(&mut *connection)
     .await?;

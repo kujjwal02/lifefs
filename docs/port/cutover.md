@@ -115,7 +115,7 @@ remain; remove both before stage 5.
 | Markers and hashes | Safe | mc accepts a note only if its whole-file SHA-256 is one it wrote (`vault/mod.rs:283-296`). lifefs never rewrites an mc note, so mc's hashes stay valid |
 | `meetingcapture://` scheme | Clash | LaunchServices picks one claimant; with 7 bundles listed the handler is not deterministic |
 | Single instance, LaunchAgent, updater | Safe | Keyed by bundle id and product name |
-| Google OAuth client | Safe if not revoked | Several refresh tokens per client and account are allowed. Revoking mc's grant revokes every token of that grant, including an imported one |
+| Google OAuth client | Safe if not revoked | Several refresh tokens per client and account are allowed. Revoking mc's grant revokes every token of that grant, including an imported one. lifefs marks each imported token `imported`: a client change (`lifefs secrets set google.client_id` or the app) drops it but leaves it at Google, and the reply counts it as left at Google. Removing an account in lifefs revokes its tokens, imported ones too, and its Remove confirmation says so. A token a lifefs sign-in stored on mc's client holds the same grant, so its revoke on a client change also ends mc's access |
 
 Rule that follows: one app runs at a time. Quit mc before starting lifefs, and the reverse.
 

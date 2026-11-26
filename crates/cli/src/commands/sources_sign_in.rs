@@ -159,7 +159,7 @@ pub(crate) async fn google_accounts(
     Ok(GoogleAccounts::new(
         context.store().await?,
         Arc::new(settings),
-    ))
+    )?)
 }
 
 /// The OAuth client from settings `google.client_id` and the `google_client_secret` secret.

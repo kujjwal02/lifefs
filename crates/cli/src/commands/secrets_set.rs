@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use lifefs_google_accounts::{ClientChange, GoogleAccounts, RevokeOutcome};
+use lifefs_google_accounts::{ClientWrite, DroppedTokensRevoke, GoogleAccounts, RevokeOutcome};
 use lifefs_settings::{ApiKey, SecretKey, SecretSlot, SecretValue, SettingsService};
 use lifefs_store::Store;
 
@@ -32,8 +32,10 @@ pub(crate) struct SecretsSet {
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 enum CredentialName {
     /// The "Desktop app" OAuth client id, into settings `google.client_id`. A new id drops the
-    /// stored client secret and every Google refresh token, then revokes the tokens at Google, so
-    /// set it first.
+    /// stored client secret and every Google refresh token, so set it first. It then revokes at
+    /// Google each token a lifefs sign-in stored, and leaves each token from `lifefs import mc`
+    /// there, so meeting-capture keeps its access. A running server keeps its cached Drive
+    /// access tokens until they expire, up to an hour; restart it to drop them at once.
     #[value(name = "google.client_id")]
     GoogleClientId,
     /// The OAuth client secret, sealed into the secrets table as `google_client_secret`.
@@ -51,22 +53,17 @@ impl RunCommand for SecretsSet {
         let mut out = std::io::stdout().lock();
         match self.name {
             CredentialName::GoogleClientId => {
-                let accounts = GoogleAccounts::new(context.store().await?, Arc::new(settings));
-                let change = accounts
+                let accounts = GoogleAccounts::new(context.store().await?, Arc::new(settings))?;
+                let written = accounts
                     .set_oauth_client_id(value.expose().to_owned())
                     .await?;
                 writeln!(out, "stored google.client_id in settings")?;
-                match change {
-                    ClientChange::SameClient => {}
-                    ClientChange::NewClient {
-                        revoke,
-                        dropped_token_count,
-                    } => writeln!(
-                        out,
-                        "dropped {dropped_token_count} Google refresh tokens of the old client; \
-                         revoke at Google: {}",
-                        revoke_words(revoke)
-                    )?,
+                match written {
+                    ClientWrite::SameClient => {}
+                    ClientWrite::NewClient(dropped) => {
+                        let revoked = accounts.revoke_dropped(dropped).await;
+                        write_revoke(&mut out, revoked)?;
+                    }
                 }
             }
             CredentialName::GoogleClientSecret => {
@@ -86,12 +83,41 @@ impl RunCommand for SecretsSet {
     }
 }
 
+fn write_revoke(
+    out: &mut impl std::io::Write,
+    revoked: DroppedTokensRevoke,
+) -> std::io::Result<()> {
+    let DroppedTokensRevoke {
+        revoke,
+        dropped_token_count,
+        left_at_google_count,
+    } = revoked;
+    writeln!(
+        out,
+        "dropped {dropped_token_count} Google refresh tokens of the old client; \
+         revoke at Google: {}",
+        revoke_words(revoke)
+    )?;
+    if left_at_google_count > 0 {
+        writeln!(
+            out,
+            "left {left_at_google_count} tokens from `lifefs import mc` at Google, so \
+             meeting-capture keeps its access"
+        )?;
+    }
+    writeln!(
+        out,
+        "a running lifefs server keeps its cached Drive access tokens for up to an hour; \
+         restart it to drop them now"
+    )
+}
+
 const fn revoke_words(outcome: RevokeOutcome) -> &'static str {
     match outcome {
-        RevokeOutcome::NoToken => "no token was stored",
+        RevokeOutcome::NoToken => "no signed-in token was stored",
         RevokeOutcome::AlreadyInvalid => "Google no longer knew them",
-        RevokeOutcome::ClientNotSet => {
-            "not asked, no old client secret was stored; revoke at myaccount.google.com/connections"
+        RevokeOutcome::Unreadable => {
+            "a token did not open with this key file; revoke at myaccount.google.com/connections"
         }
         RevokeOutcome::GoogleFailed => {
             "Google failed or could not be reached; revoke at myaccount.google.com/connections"

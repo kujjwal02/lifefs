@@ -1,85 +1,99 @@
 //! Revoking deleted refresh tokens at Google, after the delete commits: a token is gone from
 //! lifefs whatever Google answers, and a failed revoke is reported so the owner can finish it.
+//! Nothing here fails the change that deleted the tokens: each failure is an outcome.
 
-use lifefs_google_oauth::{OAuthClient, Revocation, RevokeError};
-use lifefs_settings::SecretValue;
+use std::collections::BTreeMap;
+
+use lifefs_google_oauth::{Revocation, RevokeError};
 use lifefs_store::google_accounts::SealedGoogleToken;
 
-use crate::AccountsError;
 use crate::service::{GoogleAccounts, token_slot};
 
 /// How the revoke at Google went for a set of deleted tokens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RevokeOutcome {
-    /// No refresh token was stored.
+    /// No refresh token was revoked: none was stored, or each was left at Google.
     NoToken,
     /// Google no longer knew any token.
     AlreadyInvalid,
-    /// No OAuth client is stored, so nothing could ask Google. The token is deleted here; the
-    /// owner can revoke it at myaccount.google.com/connections.
-    ClientNotSet,
+    /// A token did not open with this key file, so nothing could ask Google. The token is
+    /// deleted here; the owner can revoke it at myaccount.google.com/connections.
+    Unreadable,
     /// Google could not be reached, or refused a revoke. The token is deleted here; the owner
     /// can revoke it at myaccount.google.com/connections.
     GoogleFailed,
-    /// Google ended the grant. One revoke ends every token of the account's grant to this
-    /// client, so this outranks a failure on another token of it.
+    /// Google ended the grant.
     Revoked,
 }
 
-impl GoogleAccounts {
-    /// Revokes each of `tokens` at Google with the stored OAuth client, and returns the
-    /// highest-ranked outcome: `Revoked` over `GoogleFailed` over `AlreadyInvalid`.
-    ///
-    /// # Errors
-    /// [`AccountsError::Settings`] when a token does not open, or [`AccountsError::Client`].
-    pub(crate) async fn revoke_tokens(
-        &self,
-        tokens: &[SealedGoogleToken],
-    ) -> Result<RevokeOutcome, AccountsError> {
-        self.revoke_tokens_with(None, tokens).await
+impl RevokeOutcome {
+    /// The rank among the tokens of one account. Its tokens hold one grant to the client, and
+    /// one revoke ends every token of it, so `Revoked` outranks a failure on another token.
+    const fn grant_rank(self) -> u8 {
+        match self {
+            Self::NoToken => 0,
+            Self::AlreadyInvalid => 1,
+            Self::Unreadable => 2,
+            Self::GoogleFailed => 3,
+            Self::Revoked => 4,
+        }
     }
 
-    /// As [`Self::revoke_tokens`], with `issuer`, the client the tokens were issued to, when
-    /// the caller read it before a write that dropped it. Absent: the stored client.
-    ///
-    /// # Errors
-    /// As [`Self::revoke_tokens`].
-    pub(crate) async fn revoke_tokens_with(
-        &self,
-        issuer: Option<OAuthClient>,
-        tokens: &[SealedGoogleToken],
-    ) -> Result<RevokeOutcome, AccountsError> {
-        if tokens.is_empty() {
-            return Ok(RevokeOutcome::NoToken);
+    /// The rank across accounts: an account the owner must finish by hand outranks every
+    /// account Google settled, so one revoked account never hides a failed one.
+    const fn report_rank(self) -> u8 {
+        match self {
+            Self::NoToken => 0,
+            Self::AlreadyInvalid => 1,
+            Self::Revoked => 2,
+            Self::GoogleFailed => 3,
+            Self::Unreadable => 4,
         }
-        let client = match issuer {
-            Some(client) => client,
-            None => match self.oauth_client().await {
-                Ok(client) => client,
-                Err(AccountsError::ClientNotSet) => return Ok(RevokeOutcome::ClientNotSet),
-                Err(error) => return Err(error),
-            },
+    }
+}
+
+impl GoogleAccounts {
+    /// Revokes each of `tokens` at Google and returns the worst account's outcome. Within one
+    /// account the best token outcome counts (see [`RevokeOutcome::grant_rank`]); across
+    /// accounts the worst one (see [`RevokeOutcome::report_rank`]). Every token is tried, and
+    /// a token that fails stops no other.
+    pub(crate) async fn revoke_tokens(&self, tokens: &[SealedGoogleToken]) -> RevokeOutcome {
+        // Google treats an address case-insensitively, so two spellings are one account.
+        let mut by_account = BTreeMap::<String, RevokeOutcome>::new();
+        for stored in tokens {
+            let revoked = self.revoke_token(stored).await;
+            by_account
+                .entry(stored.subject.to_lowercase())
+                .and_modify(|account| {
+                    if revoked.grant_rank() > account.grant_rank() {
+                        *account = revoked;
+                    }
+                })
+                .or_insert(revoked);
+        }
+        by_account
+            .into_values()
+            .max_by_key(|account| account.report_rank())
+            .unwrap_or(RevokeOutcome::NoToken)
+    }
+
+    async fn revoke_token(&self, stored: &SealedGoogleToken) -> RevokeOutcome {
+        let slot = token_slot(stored.token, stored.subject.clone());
+        let Ok(token) = self.settings.open(&slot, &stored.sealed) else {
+            tracing::warn!(
+                error.kind = "google_revoke.unreadable",
+                "a deleted Google refresh token did not open, so it was not revoked at Google"
+            );
+            return RevokeOutcome::Unreadable;
         };
-        let opened = tokens
-            .iter()
-            .map(|stored| {
-                let slot = token_slot(stored.token, stored.subject.clone());
-                self.settings.open(&slot, &stored.sealed)
-            })
-            .collect::<Result<Vec<SecretValue>, _>>()?;
-        let mut outcome = RevokeOutcome::NoToken;
-        for token in opened {
-            let revoked = match client.revoke(token.expose()).await {
-                Ok(Revocation::Revoked) => RevokeOutcome::Revoked,
-                Ok(Revocation::AlreadyInvalid) => RevokeOutcome::AlreadyInvalid,
-                Err(error) => {
-                    log_revoke_failed(error);
-                    RevokeOutcome::GoogleFailed
-                }
-            };
-            outcome = outcome.max(revoked);
+        match self.revoke_endpoint.revoke(token.expose()).await {
+            Ok(Revocation::Revoked) => RevokeOutcome::Revoked,
+            Ok(Revocation::AlreadyInvalid) => RevokeOutcome::AlreadyInvalid,
+            Err(error) => {
+                log_revoke_failed(error);
+                RevokeOutcome::GoogleFailed
+            }
         }
-        Ok(outcome)
     }
 }
 

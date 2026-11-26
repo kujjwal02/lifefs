@@ -8160,7 +8160,13 @@
       },
       "GoogleAccountView": {
         "type": "object",
-        "required": ["email", "calendar", "drive_playback", "can_keep_recordings"],
+        "required": [
+          "email",
+          "calendar",
+          "drive_playback",
+          "can_keep_recordings",
+          "has_imported_token"
+        ],
         "properties": {
           "calendar": {
             "$ref": "#/components/schemas/UseHealthView"
@@ -8179,6 +8185,10 @@
           },
           "email": {
             "type": "string"
+          },
+          "has_imported_token": {
+            "type": "boolean",
+            "description": "Whether a refresh token came from `lifefs import mc`. meeting-capture then holds the same\ngrant, and removing the account ends its access too."
           }
         }
       },
@@ -9174,16 +9184,21 @@
           },
           {
             "type": "object",
-            "description": "Another id: every refresh token was dropped with its grant, because Google issued them\nto the old client, then revoked at Google. The accounts, their uses and the Drive copy\nstay; each account signs in again.",
-            "required": ["revoke", "change"],
+            "description": "Another id: every refresh token was dropped with its grant, because Google issued them\nto the old client, then each token a lifefs sign-in stored was revoked at Google. The\naccounts, their uses and the Drive copy stay; each account signs in again.",
+            "required": ["revoke", "left_at_google_count", "change"],
             "properties": {
               "change": {
                 "type": "string",
                 "enum": ["new_client"]
               },
+              "left_at_google_count": {
+                "type": "integer",
+                "description": "Tokens `lifefs import mc` stored, dropped here but left at Google: meeting-capture\nholds the same grant, and a revoke would end its access.",
+                "minimum": 0
+              },
               "revoke": {
                 "$ref": "#/components/schemas/RevokeView",
-                "description": "How the revoke of the dropped tokens went."
+                "description": "How the revoke of the signed-in tokens went: the worst account's outcome."
               }
             }
           }
@@ -9611,7 +9626,7 @@
       "RevokeView": {
         "type": "string",
         "description": "How the revoke at Google went.",
-        "enum": ["revoked", "already_invalid", "no_token", "client_not_set", "google_failed"]
+        "enum": ["revoked", "already_invalid", "no_token", "unreadable", "google_failed"]
       },
       "SearchHitView": {
         "type": "object",

@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    DriveCopy, GoogleEmail, GoogleUse, GrantToken, SourceConnectionEvent, SourceKind, UseSwitch,
+    DriveCopy, GoogleEmail, GoogleUse, GrantToken, SourceConnectionEvent, SourceKind, TokenOrigin,
+    UseSwitch,
 };
-use lifefs_google_oauth::OAuthClient;
+use lifefs_google_oauth::{OAuthClient, RevokeEndpoint};
 use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
 use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Store;
@@ -26,6 +27,9 @@ pub struct AccountHealth {
     pub calendar_synced_at: Option<Timestamp>,
     /// Whether a grant allows writing to the account's Drive, which the Drive copy needs.
     pub can_keep_recordings: bool,
+    /// Whether a refresh token came from `lifefs import mc`: meeting-capture holds the same
+    /// grant, so removing the account ends meeting-capture's access too.
+    pub has_imported_token: bool,
 }
 
 /// The Drive copy with its keeper's Drive health, for Settings.
@@ -60,12 +64,18 @@ pub enum OAuthClientState {
 pub struct GoogleAccounts {
     pub(crate) store: Store,
     pub(crate) settings: Arc<SettingsService<Store>>,
+    pub(crate) revoke_endpoint: RevokeEndpoint,
 }
 
 impl GoogleAccounts {
-    #[must_use]
-    pub const fn new(store: Store, settings: Arc<SettingsService<Store>>) -> Self {
-        Self { store, settings }
+    /// # Errors
+    /// [`AccountsError::Client`] when the HTTP client for Google's revoke cannot be built.
+    pub fn new(store: Store, settings: Arc<SettingsService<Store>>) -> Result<Self, AccountsError> {
+        Ok(Self {
+            store,
+            settings,
+            revoke_endpoint: RevokeEndpoint::new()?,
+        })
     }
 
     /// Every account in match order, with each use's health, and the Drive copy.
@@ -112,6 +122,10 @@ impl GoogleAccounts {
                     drive_playback: use_health(account, GoogleUse::DrivePlayback, drive),
                     calendar_synced_at: calendar.and_then(|(_, stored)| stored.last_success_at),
                     can_keep_recordings: holds_scope(account, KEEPER_SCOPE),
+                    has_imported_token: account.grants.iter().any(|grant| match grant.origin {
+                        TokenOrigin::Imported => true,
+                        TokenOrigin::SignedIn => false,
+                    }),
                     account: account.clone(),
                 }
             })

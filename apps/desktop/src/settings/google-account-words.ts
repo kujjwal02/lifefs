@@ -117,7 +117,7 @@ export function removedText(
       return `Removed ${email}. Google had already ended its access.${kept}`;
     case "no_token":
       return `Removed ${email}.${kept}`;
-    case "client_not_set":
+    case "unreadable":
     case "google_failed":
       return `Removed ${email}. Google did not confirm the revoke, so remove lifefs at myaccount.google.com/connections.${kept}`;
   }

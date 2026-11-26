@@ -51,6 +51,8 @@ pub enum ServeError {
     EmbeddedDatabase(#[from] lifefs_embedded_postgres::PostgresError),
     #[error("the desktop app's tokens could not be issued: {0}")]
     AppTokens(#[from] crate::app_tokens::AppTokenError),
+    #[error("the Google accounts did not start: {0}")]
+    GoogleAccounts(#[from] lifefs_google_accounts::AccountsError),
 }
 
 /// Starts telemetry, the database, the store and the app's tokens, then serves until a stop.
@@ -246,7 +248,7 @@ fn app_state(
     let google = Arc::new(lifefs_google_accounts::GoogleAccounts::new(
         meetings.clone(),
         settings.clone(),
-    ));
+    )?);
     tokio::spawn(Arc::clone(&google).reconcile_at_start());
     Ok(AppState {
         store: store.clone(),

@@ -3,11 +3,11 @@
 
 use crate::SettingsError;
 use crate::api_key::{ApiKey, SecretState};
-use crate::command::SettingsCommand;
+use crate::command::{SecretEdits, SettingsCommand};
 use crate::document::Settings;
 use crate::import_merge::{self, SettingsImport};
 use crate::key_file::SecretKey;
-use crate::repository::{SettingsRepository, SettingsRevision, SettingsWrite};
+use crate::repository::{SecretWrites, SettingsRepository, SettingsRevision, SettingsWrite};
 use crate::secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
 
 /// How many times `execute` runs a rerunnable command again after losing a race. Two lost
@@ -19,6 +19,17 @@ const RERUNS_AFTER_STALE_WRITE: u8 = 2;
 pub enum WriteOutcome {
     Written,
     Unchanged,
+}
+
+/// What a command's write did. `D` is the repository's [`SettingsRepository::DroppedSecret`].
+#[derive(Debug)]
+pub struct Executed<D> {
+    /// The settings as written.
+    pub settings: Settings,
+    /// The secret kinds the command dropped. Empty when it dropped none.
+    pub dropped_kinds: Vec<SecretKind>,
+    /// What the repository handed back for each secret the write deleted.
+    pub dropped_secrets: Vec<D>,
 }
 
 pub struct SettingsService<R> {
@@ -42,16 +53,20 @@ impl<R: SettingsRepository> SettingsService<R> {
         Ok(self.current().await?.1)
     }
 
-    /// Applies `command`, writes the result and deletes the secrets it drops in one
-    /// revision-checked write, and returns the settings as written. Every command computes its
-    /// result from the current settings, so after a lost race it runs again on the newer ones,
-    /// up to two more times.
+    /// Applies `command`, writes the result, deletes the secrets it drops and seals the ones it
+    /// stores in one revision-checked write, and returns the settings as written with the
+    /// deleted secrets. Every command computes its result from the current settings, so after a
+    /// lost race it runs again on the newer ones, up to two more times.
     ///
     /// # Errors
     ///
-    /// `SettingsError::Invalid` naming the field, `SettingsError::StaleWrite` when another writer
-    /// won (nothing changed then, secrets included), or `SettingsError::Repository`.
-    pub async fn execute(&self, command: SettingsCommand) -> Result<Settings, SettingsError> {
+    /// `SettingsError::Invalid` naming the field, `SettingsError::Seal`,
+    /// `SettingsError::StaleWrite` when another writer won (nothing changed then, secrets
+    /// included), or `SettingsError::Repository`.
+    pub async fn execute(
+        &self,
+        command: SettingsCommand,
+    ) -> Result<Executed<R::DroppedSecret>, SettingsError> {
         let mut reruns_left = RERUNS_AFTER_STALE_WRITE;
         loop {
             match self.execute_once(command.clone()).await {
@@ -61,15 +76,24 @@ impl<R: SettingsRepository> SettingsService<R> {
         }
     }
 
-    async fn execute_once(&self, command: SettingsCommand) -> Result<Settings, SettingsError> {
+    async fn execute_once(
+        &self,
+        command: SettingsCommand,
+    ) -> Result<Executed<R::DroppedSecret>, SettingsError> {
         let (revision, current) = self.current().await?;
-        let (next, dropped_secrets) = current.apply(command)?;
+        let (next, edits) = current.apply(command)?;
         // One revision-checked unit: a key must not outlive a moved endpoint, where it would go
         // to the new host, and a write that lost a race must not drop a key it never replaced.
-        if next != current || !dropped_secrets.is_empty() {
-            self.write(revision, &next, &dropped_secrets).await?;
-        }
-        Ok(next)
+        let dropped_secrets = if next != current || !edits.is_empty() {
+            self.write(revision, &next, &edits).await?
+        } else {
+            Vec::new()
+        };
+        Ok(Executed {
+            settings: next,
+            dropped_kinds: edits.dropped,
+            dropped_secrets,
+        })
     }
 
     /// Deletes the stored key. Clearing a key that is not stored changes nothing, and the
@@ -203,7 +227,8 @@ impl<R: SettingsRepository> SettingsService<R> {
         let (merged, outcome) = import_merge::merge(&current, imported);
         if outcome.has_filled() {
             merged.validate()?;
-            self.write(revision, &merged, &[]).await?;
+            self.write(revision, &merged, &SecretEdits::default())
+                .await?;
         }
         Ok(outcome)
     }
@@ -224,19 +249,28 @@ impl<R: SettingsRepository> SettingsService<R> {
         &self,
         expected: Option<SettingsRevision>,
         settings: &Settings,
-        dropped_secrets: &[SecretKind],
-    ) -> Result<(), SettingsError> {
+        edits: &SecretEdits,
+    ) -> Result<Vec<R::DroppedSecret>, SettingsError> {
         let document = serde_json::to_value(settings).map_err(|error| SettingsError::Invalid {
             field: "settings".to_owned(),
             reason: error.to_string(),
         })?;
+        let stored = edits
+            .stored
+            .iter()
+            .map(|(slot, value)| Ok((slot.clone(), self.key.seal(slot, value)?)))
+            .collect::<Result<Vec<_>, SettingsError>>()?;
+        let secrets = SecretWrites {
+            dropped: &edits.dropped,
+            stored: &stored,
+        };
         match self
             .repository
-            .put_settings_row(expected, document, dropped_secrets)
+            .put_settings_row(expected, document, secrets)
             .await
             .map_err(SettingsError::repository)?
         {
-            SettingsWrite::Written(_) => Ok(()),
+            SettingsWrite::Written { dropped, .. } => Ok(dropped),
             SettingsWrite::Stale => Err(SettingsError::StaleWrite),
         }
     }

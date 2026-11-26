@@ -169,8 +169,9 @@ impl GoogleAccounts {
     }
 
     /// Removes the account with its grants, secrets and connections in one transaction, then
-    /// revokes the deleted tokens at Google. Its pulls stop; the observations it brought in
-    /// stay. Removing the keeper turns the Drive copy off in the same transaction.
+    /// revokes the deleted tokens at Google, imported ones included: the owner removed the
+    /// account. Its pulls stop; the observations it brought in stay. Removing the keeper turns
+    /// the Drive copy off in the same transaction.
     ///
     /// # Errors
     /// [`AccountsError::Store`] or [`AccountsError::Settings`]. `Ok(None)` for an unknown address.
@@ -178,7 +179,7 @@ impl GoogleAccounts {
         let Some(removed) = self.store.remove_google_account(email).await? else {
             return Ok(None);
         };
-        let revoke = self.revoke_tokens(&removed.tokens).await?;
+        let revoke = self.revoke_tokens(&removed.tokens).await;
         let drive_copy = self.store.drive_copy().await?;
         Ok(Some(Removal {
             email: removed.email,

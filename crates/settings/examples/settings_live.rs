@@ -11,8 +11,8 @@ use std::sync::{Mutex, PoisonError};
 use clap::{Parser, Subcommand};
 use lifefs_settings::{
     LlmProvider, McSettings, SealedSecret, SecretKey, SecretKind, SecretSlot, SecretValue,
-    Settings, SettingsCommand, SettingsRepository, SettingsRevision, SettingsRow, SettingsService,
-    SettingsWrite, TranscriptionProvider,
+    SecretWrites, Settings, SettingsCommand, SettingsRepository, SettingsRevision, SettingsRow,
+    SettingsService, SettingsWrite, TranscriptionProvider,
 };
 
 #[derive(Parser)]
@@ -66,6 +66,7 @@ impl MemoryRepository {
 // The memory store answers at once, so each method returns a ready future.
 impl SettingsRepository for &MemoryRepository {
     type Error = Infallible;
+    type DroppedSecret = SecretKind;
 
     fn settings_row(&self) -> impl Future<Output = Result<Option<SettingsRow>, Infallible>> + Send {
         ready(Ok(self
@@ -79,19 +80,27 @@ impl SettingsRepository for &MemoryRepository {
         &self,
         expected: Option<SettingsRevision>,
         document: serde_json::Value,
-        dropped_secrets: &[SecretKind],
-    ) -> impl Future<Output = Result<SettingsWrite, Infallible>> + Send {
+        secrets: SecretWrites<'_>,
+    ) -> impl Future<Output = Result<SettingsWrite<SecretKind>, Infallible>> + Send {
         let mut row = self.row.lock().unwrap_or_else(PoisonError::into_inner);
         if row.as_ref().map(|row| row.revision) != expected {
             return ready(Ok(SettingsWrite::Stale));
         }
         let revision = SettingsRevision(expected.map_or(1, |revision| revision.0 + 1));
         *row = Some(SettingsRow { revision, document });
-        self.secrets
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(stored_kind, _), _| !dropped_secrets.contains(stored_kind));
-        ready(Ok(SettingsWrite::Written(revision)))
+        let mut rows = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut dropped = Vec::new();
+        rows.retain(|(stored_kind, _), _| {
+            let is_dropped = secrets.dropped.contains(stored_kind);
+            if is_dropped {
+                dropped.push(*stored_kind);
+            }
+            !is_dropped
+        });
+        for (slot, sealed) in secrets.stored {
+            rows.insert((slot.kind(), slot.subject().to_owned()), sealed.clone());
+        }
+        ready(Ok(SettingsWrite::Written { revision, dropped }))
     }
 
     fn sealed_secret(

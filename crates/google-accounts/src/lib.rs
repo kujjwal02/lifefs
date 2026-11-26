@@ -18,7 +18,7 @@ mod sign_ins;
 pub mod uses;
 mod writes;
 
-pub use client::ClientChange;
+pub use client::{ClientWrite, DroppedTokens, DroppedTokensRevoke};
 pub use reconcile::GrantsReconciled;
 pub use revoke::RevokeOutcome;
 pub use service::{AccountHealth, DriveCopyHealth, GoogleAccounts, GrantLookup, OAuthClientState};

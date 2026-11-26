@@ -3,11 +3,13 @@
 //! meeting-capture's import. `GoogleAccounts` settles them at the server's start, since only it
 //! holds the secret key and the OAuth client.
 
-use lifefs_core::{ClosedSet as _, GoogleEmail, GrantScopes, GrantToken, VariantArray as _};
+use lifefs_core::{
+    ClosedSet as _, GoogleEmail, GrantScopes, GrantToken, TokenOrigin, VariantArray as _,
+};
 use lifefs_settings::SealedSecret;
 
 use super::stored_email;
-use crate::{Result, Store};
+use crate::{Error, Result, Store};
 
 /// The secret kinds that hold a Google refresh token.
 pub(super) fn token_kinds() -> Vec<&'static str> {
@@ -37,13 +39,38 @@ pub struct StrayToken {
     pub account: Option<GoogleEmail>,
 }
 
-/// One stored refresh token, for a caller that revokes it.
+/// One deleted refresh token, for a caller that revokes it.
 #[derive(Debug, Clone)]
 pub struct SealedGoogleToken {
     pub token: GrantToken,
     /// The address the seal binds.
     pub subject: String,
     pub sealed: SealedSecret,
+    pub origin: TokenOrigin,
+}
+
+impl SealedGoogleToken {
+    /// A token from a `secrets` row, whose check holds an origin on every refresh token.
+    ///
+    /// # Errors
+    /// [`crate::Error::Corrupt`] for a token with no origin, or
+    /// [`crate::Error::StoredVariant`] for an origin that does not parse.
+    pub(crate) fn from_row(
+        token: GrantToken,
+        subject: String,
+        sealed: SealedSecret,
+        origin: Option<&str>,
+    ) -> Result<Self> {
+        let origin = origin.ok_or(Error::Corrupt {
+            field: "secrets.token_origin",
+        })?;
+        Ok(Self {
+            token,
+            subject,
+            sealed,
+            origin: origin.parse()?,
+        })
+    }
 }
 
 /// Where a stray token goes.
@@ -61,33 +88,6 @@ pub enum StrayHome {
 }
 
 impl Store {
-    /// Every stored Google refresh token, for the revoke before an OAuth client change drops
-    /// them.
-    ///
-    /// # Errors
-    /// [`crate::Error::Database`] or [`crate::Error::StoredVariant`].
-    pub async fn sealed_google_tokens(&self) -> Result<Vec<SealedGoogleToken>> {
-        let token_kinds = token_kinds();
-        let rows = sqlx::query!(
-            "SELECT kind, subject, nonce, ciphertext FROM secrets WHERE kind = ANY($1::text[])",
-            &token_kinds as &[&str],
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(SealedGoogleToken {
-                    token: row.kind.parse()?,
-                    subject: row.subject,
-                    sealed: SealedSecret {
-                        nonce: row.nonce,
-                        ciphertext: row.ciphertext,
-                    },
-                })
-            })
-            .collect()
-    }
-
     /// Every Google refresh token whose subject no account spells exactly.
     ///
     /// # Errors
@@ -180,27 +180,46 @@ impl Store {
         Ok(())
     }
 
-    /// Records the grant of a refresh token meeting-capture signed in, once its secret is
-    /// stored, with the one scope mc's sign-in of that kind asked, marked assumed. The address
-    /// matches the account in any case; a secret stored under another spelling is moved to the
-    /// account's at the server's start. No such account, or a grant already stored, writes
-    /// nothing.
+    /// Stores a refresh token meeting-capture signed in, marked `imported`, with its grant: the
+    /// one scope mc's sign-in of that kind asked, marked assumed, in one transaction. The
+    /// address matches the account in any case; a secret stored under another spelling is moved
+    /// to the account's at the server's start. A token already stored for the slot stays, and
+    /// with no such account, or a grant already stored, no grant is written.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
-    pub async fn import_google_grant(&self, email: &str, token: GrantToken) -> Result<()> {
+    pub async fn import_google_token(
+        &self,
+        token: GrantToken,
+        subject: &str,
+        sealed: &SealedSecret,
+    ) -> Result<()> {
+        let mut transaction = self.pool.begin().await?;
+        sqlx::query!(
+            "INSERT INTO secrets (kind, subject, nonce, ciphertext, token_origin)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (kind, subject) DO NOTHING",
+            token.as_str(),
+            subject,
+            sealed.nonce,
+            sealed.ciphertext,
+            TokenOrigin::Imported.as_str(),
+        )
+        .execute(&mut *transaction)
+        .await?;
         sqlx::query!(
             "INSERT INTO google_account_grants (email, token_kind, scopes, scopes_source)
              SELECT email, $2, ARRAY[$3::text], $4 FROM google_accounts
              WHERE lower(email) = lower($1)
              ON CONFLICT (email, token_kind) DO NOTHING",
-            email,
+            subject,
             token.as_str(),
             assumed_scope(token),
             GrantScopes::Assumed.as_str(),
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+        transaction.commit().await?;
         Ok(())
     }
 }
@@ -226,13 +245,16 @@ async fn home_in(
             stray.subject.clone()
         }
         StrayHome::Resealed { account, sealed } => {
+            // The token keeps its origin under the new spelling.
             sqlx::query!(
-                "INSERT INTO secrets (kind, subject, nonce, ciphertext) VALUES ($1, $2, $3, $4)
+                "INSERT INTO secrets (kind, subject, nonce, ciphertext, token_origin)
+                 SELECT $1, $2, $3, $4, token_origin FROM secrets WHERE kind = $1 AND subject = $5
                  ON CONFLICT (kind, subject) DO NOTHING",
                 kind,
                 account.as_str(),
                 sealed.nonce,
                 sealed.ciphertext,
+                stray.subject,
             )
             .execute(&mut *connection)
             .await?;

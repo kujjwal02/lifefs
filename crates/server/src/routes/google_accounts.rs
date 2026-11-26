@@ -85,6 +85,9 @@ pub struct GoogleAccountView {
     pub calendar_synced_at: Option<Timestamp>,
     /// Whether the account can be chosen for the Drive copy: a grant allows writing to its Drive.
     pub can_keep_recordings: bool,
+    /// Whether a refresh token came from `lifefs import mc`. meeting-capture then holds the same
+    /// grant, and removing the account ends its access too.
+    pub has_imported_token: bool,
 }
 
 impl From<AccountHealth> for GoogleAccountView {
@@ -95,6 +98,7 @@ impl From<AccountHealth> for GoogleAccountView {
             drive_playback: health.drive_playback.into(),
             calendar_synced_at: health.calendar_synced_at,
             can_keep_recordings: health.can_keep_recordings,
+            has_imported_token: health.has_imported_token,
         }
     }
 }
@@ -307,11 +311,11 @@ pub enum RevokeView {
     Revoked,
     /// Google no longer knew any token.
     AlreadyInvalid,
-    /// No refresh token was stored.
+    /// No refresh token was revoked: none was stored, or each was left at Google.
     NoToken,
-    /// No OAuth client is stored, so nothing asked Google. The token is deleted here; the owner
-    /// can revoke it at myaccount.google.com/connections.
-    ClientNotSet,
+    /// A token did not open with the server's key file, so nothing asked Google. The token is
+    /// deleted here; the owner can revoke it at myaccount.google.com/connections.
+    Unreadable,
     /// Google could not be reached, or refused, and no other token's revoke ended the grant.
     /// The token is deleted here; the owner can revoke it at myaccount.google.com/connections.
     GoogleFailed,
@@ -323,7 +327,7 @@ impl From<RevokeOutcome> for RevokeView {
             RevokeOutcome::Revoked => Self::Revoked,
             RevokeOutcome::AlreadyInvalid => Self::AlreadyInvalid,
             RevokeOutcome::NoToken => Self::NoToken,
-            RevokeOutcome::ClientNotSet => Self::ClientNotSet,
+            RevokeOutcome::Unreadable => Self::Unreadable,
             RevokeOutcome::GoogleFailed => Self::GoogleFailed,
         }
     }

@@ -10,7 +10,7 @@ use jiff::Timestamp;
 use lifefs_core::GoogleUse;
 use lifefs_google_accounts::sign_in_flow::{RefusalReason, SignInState};
 use lifefs_google_accounts::uses::grant_of;
-use lifefs_google_accounts::{ClientChange, OAuthClientState};
+use lifefs_google_accounts::{ClientWrite, OAuthClientState};
 use lifefs_google_oauth::SignInRequest;
 use lifefs_settings::SecretValue;
 use serde::{Deserialize, Serialize};
@@ -56,11 +56,14 @@ pub enum OAuthClientChangeView {
     /// The same id: the secret was stored again, and every grant stays.
     SameClient,
     /// Another id: every refresh token was dropped with its grant, because Google issued them
-    /// to the old client, then revoked at Google. The accounts, their uses and the Drive copy
-    /// stay; each account signs in again.
+    /// to the old client, then each token a lifefs sign-in stored was revoked at Google. The
+    /// accounts, their uses and the Drive copy stay; each account signs in again.
     NewClient {
-        /// How the revoke of the dropped tokens went.
+        /// How the revoke of the signed-in tokens went: the worst account's outcome.
         revoke: RevokeView,
+        /// Tokens `lifefs import mc` stored, dropped here but left at Google: meeting-capture
+        /// holds the same grant, and a revoke would end its access.
+        left_at_google_count: usize,
     },
 }
 
@@ -122,20 +125,22 @@ pub async fn put_oauth_client(
         ));
     }
     let secret = SecretValue::new(input.client_secret.to_string());
-    let change = app
+    let written = app
         .google
         .set_oauth_client(input.client_id, &secret)
         .await
         .map_err(accounts_failure)?;
-    Ok(Json(match change {
-        ClientChange::SameClient => OAuthClientChangeView::SameClient,
-        ClientChange::NewClient { revoke, .. } => {
+    Ok(Json(match written {
+        ClientWrite::SameClient => OAuthClientChangeView::SameClient,
+        ClientWrite::NewClient(dropped) => {
             // Every token is gone: a waiting sign-in on the old client and every cached Drive
-            // access token stop too.
+            // access token stop before the revoke's round trips to Google.
             app.sign_ins.stop();
             app.drive_stream.forget_every_account();
+            let revoked = app.google.revoke_dropped(dropped).await;
             OAuthClientChangeView::NewClient {
-                revoke: revoke.into(),
+                revoke: revoked.revoke.into(),
+                left_at_google_count: revoked.left_at_google_count,
             }
         }
     }))
