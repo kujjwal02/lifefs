@@ -3399,6 +3399,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lifefs-detectors"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "lifefs-telemetry",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "lifefs-device-token"
 version = "0.0.0"
 dependencies = [
