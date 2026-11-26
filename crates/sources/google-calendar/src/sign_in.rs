@@ -296,7 +296,7 @@ async fn await_redirect(
             finished,
         });
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(async move {
+    let mut server = tokio::spawn(async move {
         axum::serve(listener, router)
             .with_graceful_shutdown(async move {
                 // A dropped sender also stops the server.
@@ -304,7 +304,20 @@ async fn await_redirect(
             })
             .await
     });
-    let received = tokio::time::timeout(SIGN_IN_TIMEOUT, outcome.recv()).await;
+    // A listener that ends before the stop can never hear the redirect, so the sign-in fails now
+    // instead of waiting out the timeout.
+    let received = tokio::select! {
+        biased;
+        received = tokio::time::timeout(SIGN_IN_TIMEOUT, outcome.recv()) => received,
+        ended = &mut server => {
+            let error = match ended {
+                Ok(Ok(())) => std::io::Error::other("the redirect listener stopped early"),
+                Ok(Err(error)) => error,
+                Err(join) => std::io::Error::other(join),
+            };
+            return Err(SignInError::Listen(error));
+        }
+    };
     // The browser already has its page; the server only needs to stop.
     stop.send(()).ok();
     server.await.ok();
@@ -336,7 +349,7 @@ async fn answer_redirect(
     let reply = match &outcome {
         Ok(_) => (
             StatusCode::OK,
-            "Signed in to lifefs. You can close this tab.",
+            "Google sent the sign-in to lifefs. Go back to lifefs to see the result.",
         ),
         Err(_) => (
             StatusCode::BAD_REQUEST,

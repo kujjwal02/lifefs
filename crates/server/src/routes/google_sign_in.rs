@@ -15,6 +15,7 @@ use lifefs_source_google_calendar::SignInRequest;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::checked_key;
 use super::google_accounts::google_uses_schema;
@@ -42,7 +43,9 @@ pub enum OAuthClientView {
 pub struct OAuthClientInput {
     /// Ends in `.apps.googleusercontent.com`.
     pub client_id: String,
-    pub client_secret: String,
+    /// Zeroized when the request ends, so the secret does not stay in freed memory.
+    #[schema(value_type = String)]
+    pub client_secret: Zeroizing<String>,
 }
 
 /// What storing the client did to the signed-in accounts.
@@ -113,7 +116,7 @@ pub async fn put_oauth_client(
             "client_secret must not be empty.",
         ));
     }
-    let secret = SecretValue::new(input.client_secret);
+    let secret = SecretValue::new(input.client_secret.to_string());
     let change = app
         .google
         .set_oauth_client(input.client_id, &secret)
@@ -162,6 +165,7 @@ pub struct StartedSignInView {
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 409, description = "The OAuth client is not stored", body = ApiError),
         (status = 422, description = "No use, an unknown use, or a login_hint that is no email", body = ApiError),
+        (status = 500, description = "The Google HTTP client could not be set up", body = ApiError),
         (status = 503, description = "No loopback port could be bound, or the database cannot be reached", body = ApiError),
     )
 )]

@@ -71,8 +71,8 @@ pub(crate) fn accounts_failure(error: AccountsError) -> ApiError {
             "The Google OAuth client id or secret is not set.",
         ),
         AccountsError::Client(_) => ApiError::new(
-            ErrorCode::Conflict,
-            "The stored Google OAuth client is not valid. Store it again.",
+            ErrorCode::Internal,
+            "The Google HTTP client could not be set up.",
         ),
         AccountsError::ClientChanged => ApiError::new(
             ErrorCode::Conflict,

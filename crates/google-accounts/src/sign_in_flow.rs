@@ -43,10 +43,34 @@ impl SignInState {
     /// The state's name for a log line.
     #[must_use]
     pub const fn name(&self) -> &'static str {
+        self.kind().name()
+    }
+
+    const fn kind(&self) -> SignInStateKind {
+        match self {
+            Self::Waiting => SignInStateKind::Waiting,
+            Self::SignedIn { .. } => SignInStateKind::SignedIn,
+            Self::Refused { .. } => SignInStateKind::Refused,
+            Self::Expired => SignInStateKind::Expired,
+        }
+    }
+}
+
+/// The name of a [`SignInState`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SignInStateKind {
+    Waiting,
+    SignedIn,
+    Refused,
+    Expired,
+}
+
+impl SignInStateKind {
+    const fn name(self) -> &'static str {
         match self {
             Self::Waiting => "waiting",
-            Self::SignedIn { .. } => "signed_in",
-            Self::Refused { .. } => "refused",
+            Self::SignedIn => "signed_in",
+            Self::Refused => "refused",
             Self::Expired => "expired",
         }
     }
@@ -65,6 +89,35 @@ pub(crate) enum SignInEvent {
     TimedOut,
 }
 
+impl SignInEvent {
+    const fn kind(&self) -> SignInEventKind {
+        match self {
+            Self::Stored { .. } => SignInEventKind::Stored,
+            Self::Refused { .. } => SignInEventKind::Refused,
+            Self::TimedOut => SignInEventKind::TimedOut,
+        }
+    }
+}
+
+/// The name of a [`SignInEvent`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SignInEventKind {
+    Stored,
+    Refused,
+    TimedOut,
+}
+
+/// Every legal move as (from, event, to). [`step`] rejects a move missing here.
+const TRANSITIONS: [(SignInStateKind, SignInEventKind, SignInStateKind); 3] = {
+    use SignInEventKind as E;
+    use SignInStateKind as S;
+    [
+        (S::Waiting, E::Stored, S::SignedIn),
+        (S::Waiting, E::Refused, S::Refused),
+        (S::Waiting, E::TimedOut, S::Expired),
+    ]
+};
+
 /// A finished sign-in takes no more events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("sign-in is {state} and takes no more events")]
@@ -77,24 +130,25 @@ pub(crate) struct SignInFinished {
 /// # Errors
 /// [`SignInFinished`] when the sign-in already ended.
 pub(crate) fn step(state: &SignInState, event: SignInEvent) -> Result<SignInState, SignInFinished> {
-    match state {
-        SignInState::Waiting => Ok(match event {
-            SignInEvent::Stored {
-                email,
-                granted_scopes,
-            } => SignInState::SignedIn {
-                email,
-                granted_scopes,
-            },
-            SignInEvent::Refused { reason } => SignInState::Refused { reason },
-            SignInEvent::TimedOut => SignInState::Expired,
-        }),
-        SignInState::SignedIn { .. } | SignInState::Refused { .. } | SignInState::Expired => {
-            Err(SignInFinished {
-                state: state.name(),
-            })
-        }
+    let from = state.kind();
+    let on = event.kind();
+    let next = match event {
+        SignInEvent::Stored {
+            email,
+            granted_scopes,
+        } => SignInState::SignedIn {
+            email,
+            granted_scopes,
+        },
+        SignInEvent::Refused { reason } => SignInState::Refused { reason },
+        SignInEvent::TimedOut => SignInState::Expired,
+    };
+    if !TRANSITIONS.contains(&(from, on, next.kind())) {
+        return Err(SignInFinished {
+            state: state.name(),
+        });
     }
+    Ok(next)
 }
 
 /// The event a failed [`lifefs_source_google_calendar::PendingSignIn::finish`] gives.
