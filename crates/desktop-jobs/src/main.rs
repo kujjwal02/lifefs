@@ -2,7 +2,7 @@
 //! the queue's jobs one at a time, oldest first. `lifefs-jobs history` prints one job's state
 //! changes, for a person who reads why a job is where it is.
 
-use std::io::{BufRead as _, Write as _};
+use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -166,9 +166,18 @@ fn device_token_of(file: Option<PathBuf>) -> Option<DeviceTokenSource> {
     }
 }
 
+/// The most bytes read from the first line of stdin as a device token.
+const MAX_STDIN_TOKEN_BYTES: u64 = 4096;
+
 fn stdin_token() -> Option<DeviceToken> {
     let mut line = String::new();
-    if std::io::stdin().lock().read_line(&mut line).is_err() {
+    // A device token is far shorter, so a longer first line is not one and must not grow memory.
+    if std::io::stdin()
+        .lock()
+        .take(MAX_STDIN_TOKEN_BYTES)
+        .read_line(&mut line)
+        .is_err()
+    {
         tracing::error!(
             error.kind = "jobs.stdin_token_unreadable",
             "the device token on stdin could not be read"

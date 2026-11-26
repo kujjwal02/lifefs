@@ -375,6 +375,9 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 
 ## Known limits
 
+- A job host started with `--device-token-on-stdin` keeps the token it was given. When the Mac is
+  paired again to a remote server, Deepgram and Drive grant calls get 401 until the app restarts
+  the host. The app does not restart it on pairing yet.
 - A line moved into a deleted meeting's call joins that deletion. A later write that moves it
   back to a live call leaves it hidden from search, and an erased line stays erased.
 - Zoom, Teams and other call apps are not recorded.
