@@ -34,6 +34,7 @@ mod main_view_ids;
 mod media_links;
 mod media_protocol;
 mod media_purge;
+mod meet_extension;
 mod menu_actions;
 mod native_manifest;
 mod notifications;
@@ -167,6 +168,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(updater::Updates::default())
         .manage(local_models::ModelSetInstallRuns::default())
         .manage(server_choice::LaunchedServer::of(&source))
+        .manage(meet_extension::FolderCopy::default())
         .invoke_handler(bindings.invoke_handler())
         .on_window_event(windows::on_window_event)
         .setup(move |app| {
@@ -304,6 +306,7 @@ fn setup(
     } else {
         install_manifest();
     }
+    meet_extension::start(&handle);
     notifications::clicks::route(&handle);
     notifications::reminders::start(&handle);
     tauri::async_runtime::spawn(server_watch::run(handle.clone()));
