@@ -80,24 +80,6 @@ impl ClosedSet for GrantScopes {
     const FIELD: &'static str = "grant_scopes";
 }
 
-/// Where a stored refresh token came from. The store's `secrets.token_origin` holds `as_str`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
-#[strum(serialize_all = "snake_case")]
-#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
-pub enum TokenOrigin {
-    /// `lifefs import mc` stored meeting-capture's own token: meeting-capture holds the same
-    /// grant, so a revoke ends meeting-capture's access too.
-    Imported,
-    /// A lifefs sign-in, from the app or the CLI, stored it.
-    SignedIn,
-}
-
-impl ClosedSet for TokenOrigin {
-    const FIELD: &'static str = "token_origin";
-}
-
 /// A Google account's address. Google treats an address case-insensitively, so two spellings
 /// of one address are equal, hash alike and name one account; the spelling first stored is kept
 /// for display and for the subject of the account's sealed secrets. Parse it once where it

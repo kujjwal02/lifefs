@@ -26,6 +26,8 @@ pub enum WriteOutcome {
 pub struct Executed<D> {
     /// The settings as written.
     pub settings: Settings,
+    /// The settings the command applied to: the ones the write replaced.
+    pub replaced: Settings,
     /// The secret kinds the command dropped. Empty when it dropped none.
     pub dropped_kinds: Vec<SecretKind>,
     /// What the repository handed back for each secret the write deleted.
@@ -91,6 +93,7 @@ impl<R: SettingsRepository> SettingsService<R> {
         };
         Ok(Executed {
             settings: next,
+            replaced: current,
             dropped_kinds: edits.dropped,
             dropped_secrets,
         })
@@ -109,16 +112,34 @@ impl<R: SettingsRepository> SettingsService<R> {
             .map_err(SettingsError::repository)
     }
 
-    /// Seals `value` and stores it in `slot`. Storing the value already there is a no-op.
+    /// Seals `value` and stores it in `slot`. Storing the value already there is a no-op. A
+    /// refresh token slot is refused: its token is stored with its grant by the sign-in or the
+    /// import that brings it, through the store.
     ///
     /// # Errors
     ///
-    /// `SettingsError::Seal` or `SettingsError::Repository`.
+    /// `SettingsError::Invalid` naming the kind for a refresh token slot, `SettingsError::Seal`
+    /// or `SettingsError::Repository`.
     pub async fn put_secret(
         &self,
         slot: &SecretSlot,
         value: &SecretValue,
     ) -> Result<WriteOutcome, SettingsError> {
+        match slot {
+            SecretSlot::GoogleRefreshToken { .. } | SecretSlot::DriveRefreshToken { .. } => {
+                return Err(SettingsError::Invalid {
+                    field: slot.kind().as_str().to_owned(),
+                    reason:
+                        "is a refresh token, which a sign-in or `lifefs import mc` stores with \
+                             its grant; valid options: google_client_secret, llm_api_key, \
+                             transcription_api_key"
+                            .to_owned(),
+                });
+            }
+            SecretSlot::GoogleClientSecret
+            | SecretSlot::LlmApiKey
+            | SecretSlot::TranscriptionApiKey => {}
+        }
         // A row sealed under a lost key is replaced: entering the secret again is the recovery.
         match self.secret(slot).await {
             Ok(Some(stored)) if stored == *value => return Ok(WriteOutcome::Unchanged),

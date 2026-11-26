@@ -142,14 +142,18 @@ function MatchOrder({
   );
 }
 
-function removeDescription(email: string, isKeeper: boolean, hasImportedToken: boolean): string {
-  const importedNote = hasImportedToken
-    ? " Its sign-in came from meeting-capture, so Google ends meeting-capture's access too, and it needs a new sign-in."
+function removeDescription(
+  email: string,
+  isKeeper: boolean,
+  sharesGrantWithMeetingCapture: boolean,
+): string {
+  const sharedNote = sharesGrantWithMeetingCapture
+    ? " meeting-capture may use this account's sign-in too. If it does, Google also ends meeting-capture's access, and meeting-capture needs a new sign-in."
     : "";
   const keeper = isKeeper
     ? " It keeps recordings now, so the copy to Drive turns off until you choose another account in Storage."
     : "";
-  return `lifefs revokes its access at Google and stops reading ${email}'s calendar and Drive. Meetings, events and notes it already brought in stay.${importedNote}${keeper}`;
+  return `lifefs revokes its access at Google and stops reading ${email}'s calendar and Drive. Meetings, events and notes it already brought in stay.${sharedNote}${keeper}`;
 }
 
 function KeeperNote() {
@@ -178,12 +182,12 @@ function KeeperNote() {
 function RemoveAccount({
   email,
   isKeeper,
-  hasImportedToken,
+  sharesGrantWithMeetingCapture,
   onRemove,
 }: {
   readonly email: string;
   readonly isKeeper: boolean;
-  readonly hasImportedToken: boolean;
+  readonly sharesGrantWithMeetingCapture: boolean;
   readonly onRemove: () => void;
 }) {
   const [isConfirming, setIsConfirming] = useState(false);
@@ -203,7 +207,7 @@ function RemoveAccount({
         open={isConfirming}
         onOpenChange={setIsConfirming}
         title={`Remove ${email}?`}
-        description={removeDescription(email, isKeeper, hasImportedToken)}
+        description={removeDescription(email, isKeeper, sharesGrantWithMeetingCapture)}
         action="Remove account"
         tone="danger"
         onConfirm={onRemove}
@@ -240,7 +244,7 @@ export function GoogleAccountDetail({
       <RemoveAccount
         email={account.email}
         isKeeper={isKeeper}
-        hasImportedToken={account.has_imported_token}
+        sharesGrantWithMeetingCapture={account.shares_grant_with_meeting_capture}
         onRemove={onRemove}
       />
     </div>

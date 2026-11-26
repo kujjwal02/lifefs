@@ -54,15 +54,24 @@ pub struct OAuthClientInput {
 #[serde(tag = "change", rename_all = "snake_case")]
 pub enum OAuthClientChangeView {
     /// The same id: the secret was stored again, and every grant stays.
-    SameClient,
+    #[serde(rename = "same_client")]
+    Same,
+    /// No client was stored before: nothing was dropped.
+    #[serde(rename = "first_client")]
+    First,
     /// Another id: every refresh token was dropped with its grant, because Google issued them
-    /// to the old client, then each token a lifefs sign-in stored was revoked at Google. The
-    /// accounts, their uses and the Drive copy stay; each account signs in again.
-    NewClient {
-        /// How the revoke of the signed-in tokens went: the worst account's outcome.
+    /// to the old client, then each account's grant was revoked at Google, except a grant
+    /// meeting-capture shares. The accounts, their uses and the Drive copy stay; each account
+    /// signs in again.
+    #[serde(rename = "new_client")]
+    New {
+        /// How the revoke went: the worst account's outcome.
         revoke: RevokeView,
-        /// Tokens `lifefs import mc` stored, dropped here but left at Google: meeting-capture
-        /// holds the same grant, and a revoke would end its access.
+        /// The accounts whose grant may still be valid at Google. The owner removes lifefs for
+        /// each at myaccount.google.com/connections.
+        unrevoked_accounts: Vec<String>,
+        /// Accounts whose grant meeting-capture shares under the old client, dropped here but
+        /// left at Google: a revoke would end meeting-capture's access.
         left_at_google_count: usize,
     },
 }
@@ -98,6 +107,8 @@ pub async fn get_oauth_client(
 }
 
 /// Stores the OAuth client. Another id drops every refresh token.
+///
+/// It then revokes each grant at Google, except a grant meeting-capture shares.
 #[utoipa::path(
     put,
     path = "/google/oauth-client",
@@ -131,18 +142,13 @@ pub async fn put_oauth_client(
         .await
         .map_err(accounts_failure)?;
     Ok(Json(match written {
-        ClientWrite::SameClient => OAuthClientChangeView::SameClient,
-        ClientWrite::NewClient(dropped) => {
-            // Every token is gone: a waiting sign-in on the old client and every cached Drive
-            // access token stop before the revoke's round trips to Google.
-            app.sign_ins.stop();
-            app.drive_stream.forget_every_account();
-            let revoked = app.google.revoke_dropped(dropped).await;
-            OAuthClientChangeView::NewClient {
-                revoke: revoked.revoke.into(),
-                left_at_google_count: revoked.left_at_google_count,
-            }
-        }
+        ClientWrite::SameClient => OAuthClientChangeView::Same,
+        ClientWrite::FirstClient => OAuthClientChangeView::First,
+        ClientWrite::NewClient(revoked) => OAuthClientChangeView::New {
+            revoke: revoked.revoke.into(),
+            unrevoked_accounts: revoked.unrevoked_accounts,
+            left_at_google_count: revoked.left_at_google_count,
+        },
     }))
 }
 

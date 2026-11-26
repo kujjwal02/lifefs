@@ -250,6 +250,13 @@ fn app_state(
         settings.clone(),
     )?);
     tokio::spawn(Arc::clone(&google).reconcile_at_start());
+    let sign_ins = Arc::<lifefs_google_accounts::SignIns>::default();
+    let drive_stream = Arc::new(crate::drive_stream::DriveStream::new(google.clone()));
+    tokio::spawn(crate::google_client_change::forget_on_client_change(
+        google.subscribe_client_changes(),
+        Arc::clone(&sign_ins),
+        Arc::clone(&drive_stream),
+    ));
     Ok(AppState {
         store: store.clone(),
         jobs: store.clone(),
@@ -277,9 +284,9 @@ fn app_state(
         )),
         speaker_store: meetings.clone(),
         drive_tokens: Arc::default(),
-        drive_stream: Arc::new(crate::drive_stream::DriveStream::new(google.clone())),
+        drive_stream,
         google,
-        sign_ins: Arc::default(),
+        sign_ins,
     })
 }
 

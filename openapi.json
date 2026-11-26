@@ -1898,6 +1898,7 @@
       "put": {
         "tags": ["google"],
         "summary": "Stores the OAuth client. Another id drops every refresh token.",
+        "description": "It then revokes each grant at Google, except a grant meeting-capture shares.",
         "operationId": "put_oauth_client",
         "requestBody": {
           "content": {
@@ -8165,7 +8166,7 @@
           "calendar",
           "drive_playback",
           "can_keep_recordings",
-          "has_imported_token"
+          "shares_grant_with_meeting_capture"
         ],
         "properties": {
           "calendar": {
@@ -8186,9 +8187,9 @@
           "email": {
             "type": "string"
           },
-          "has_imported_token": {
+          "shares_grant_with_meeting_capture": {
             "type": "boolean",
-            "description": "Whether a refresh token came from `lifefs import mc`. meeting-capture then holds the same\ngrant, and removing the account ends its access too."
+            "description": "Whether meeting-capture shares the account's grant under the stored OAuth client: removing\nthe account revokes it, which ends meeting-capture's access too."
           }
         }
       },
@@ -9184,8 +9185,19 @@
           },
           {
             "type": "object",
-            "description": "Another id: every refresh token was dropped with its grant, because Google issued them\nto the old client, then each token a lifefs sign-in stored was revoked at Google. The\naccounts, their uses and the Drive copy stay; each account signs in again.",
-            "required": ["revoke", "left_at_google_count", "change"],
+            "description": "No client was stored before: nothing was dropped.",
+            "required": ["change"],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": ["first_client"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Another id: every refresh token was dropped with its grant, because Google issued them\nto the old client, then each account's grant was revoked at Google, except a grant\nmeeting-capture shares. The accounts, their uses and the Drive copy stay; each account\nsigns in again.",
+            "required": ["revoke", "unrevoked_accounts", "left_at_google_count", "change"],
             "properties": {
               "change": {
                 "type": "string",
@@ -9193,12 +9205,19 @@
               },
               "left_at_google_count": {
                 "type": "integer",
-                "description": "Tokens `lifefs import mc` stored, dropped here but left at Google: meeting-capture\nholds the same grant, and a revoke would end its access.",
+                "description": "Accounts whose grant meeting-capture shares under the old client, dropped here but\nleft at Google: a revoke would end meeting-capture's access.",
                 "minimum": 0
               },
               "revoke": {
                 "$ref": "#/components/schemas/RevokeView",
-                "description": "How the revoke of the signed-in tokens went: the worst account's outcome."
+                "description": "How the revoke went: the worst account's outcome."
+              },
+              "unrevoked_accounts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The accounts whose grant may still be valid at Google. The owner removes lifefs for\neach at myaccount.google.com/connections."
               }
             }
           }

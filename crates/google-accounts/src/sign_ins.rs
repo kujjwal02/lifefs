@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use jiff::Timestamp;
 use lifefs_core::GoogleUse;
 use lifefs_google_oauth::{SIGN_IN_TIMEOUT, SignInRequest, start_sign_in};
+use lifefs_store::google_accounts::TokenSource;
 use tokio::sync::oneshot;
 use url::Url;
 use uuid::Uuid;
@@ -87,7 +88,7 @@ impl SignIns {
             let event = match redirect {
                 Ok(signed_in) => {
                     match accounts
-                        .record_sign_in(signed_in, &turn_on, &client_id)
+                        .record_sign_in(signed_in, &turn_on, &client_id, TokenSource::LifefsSignIn)
                         .await
                     {
                         Ok(recorded) => SignInEvent::Stored {

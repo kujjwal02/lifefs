@@ -4,17 +4,21 @@
 //!
 //! An address is matched case-insensitively, as Google does, and keeps the spelling it was first
 //! stored with: the account's secrets name it as their subject.
+//!
+//! Google revokes a grant, one account under one OAuth client, so the store records per account
+//! whether meeting-capture holds a grant under a client id (`meeting_capture_grants`), never where
+//! one token came from. A grant is shared while the stored client id equals the recorded one.
 
 mod drive_connection;
 mod grants;
+mod removal;
 mod sign_in;
 
 use jiff::Timestamp;
 use lifefs_core::{
     ClosedSet as _, DriveCopy, GoogleEmail, GoogleUse, GrantScopes, GrantToken,
-    SourceConnectionEvent, SourceKind, TokenOrigin, UseSwitch,
+    SourceConnectionEvent, SourceKind, UseSwitch,
 };
-use lifefs_settings::SealedSecret;
 use lifefs_source_sdk::ConnectionKey;
 
 use crate::sources::apply_event_in;
@@ -22,14 +26,32 @@ use crate::{Error, Result, Store};
 
 pub use drive_connection::DriveConnectionWrite;
 pub use grants::{SealedGoogleToken, StrayHome, StrayToken};
-pub use sign_in::{AccountArrival, AuthorizedConnection, SignInRecord, SignInWrite};
+pub use sign_in::{AccountArrival, AuthorizedConnection, SignInRecord, SignInWrite, TokenSource};
 
-/// One stored grant: which secret holds its refresh token, where the token came from, and the
-/// scopes it holds.
+/// Whether meeting-capture holds a Google grant for an account under an OAuth client. A revoke
+/// of lifefs's token ends a shared grant, and with it meeting-capture's access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantSharing {
+    /// `meeting_capture_grants` names the account with the client.
+    SharedWithMeetingCapture,
+    NotShared,
+}
+
+impl GrantSharing {
+    /// From the store's `EXISTS` over `meeting_capture_grants`.
+    pub(crate) const fn of(is_shared: bool) -> Self {
+        if is_shared {
+            Self::SharedWithMeetingCapture
+        } else {
+            Self::NotShared
+        }
+    }
+}
+
+/// One stored grant: which secret holds its refresh token, and the scopes it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountGrant {
     pub token: GrantToken,
-    pub origin: TokenOrigin,
     pub scopes: Vec<String>,
     pub scopes_from: GrantScopes,
 }
@@ -42,6 +64,8 @@ pub struct GoogleAccount {
     pub drive_playback: UseSwitch,
     /// The grants whose tokens the secrets table holds, the account's own token first.
     pub grants: Vec<AccountGrant>,
+    /// Whether meeting-capture holds a grant for the account under the stored OAuth client.
+    pub sharing: GrantSharing,
 }
 
 impl GoogleAccount {
@@ -75,13 +99,12 @@ struct AccountRow {
     email: String,
     calendar_use: String,
     drive_playback_use: String,
+    is_shared: bool,
 }
 
 struct GrantRow {
     email: String,
     token_kind: String,
-    /// The token's secret row holds one: a grant lives only while its secret does.
-    token_origin: Option<String>,
     scopes: Vec<String>,
     scopes_source: String,
 }
@@ -101,26 +124,19 @@ fn accounts_of(rows: Vec<AccountRow>, grants: Vec<GrantRow>) -> Result<Vec<Googl
                 drive_playback: row.drive_playback_use.parse()?,
                 email: stored_email(&row.email)?,
                 grants: Vec::new(),
+                sharing: GrantSharing::of(row.is_shared),
             })
         })
         .collect::<Result<Vec<_>>>()?;
     for grant in grants {
         let token: GrantToken = grant.token_kind.parse()?;
         let scopes_from: GrantScopes = grant.scopes_source.parse()?;
-        let origin: TokenOrigin = grant
-            .token_origin
-            .as_deref()
-            .ok_or(Error::Corrupt {
-                field: "secrets.token_origin",
-            })?
-            .parse()?;
         if let Some(account) = accounts
             .iter_mut()
             .find(|account| account.email.is_spelled(&grant.email))
         {
             account.grants.push(AccountGrant {
                 token,
-                origin,
                 scopes: grant.scopes,
                 scopes_from,
             });
@@ -141,15 +157,20 @@ impl Store {
     pub async fn google_accounts(&self) -> Result<Vec<GoogleAccount>> {
         let rows = sqlx::query_as!(
             AccountRow,
-            "SELECT email, calendar_use, drive_playback_use FROM google_accounts
-             ORDER BY match_position"
+            r#"SELECT email, calendar_use, drive_playback_use,
+                      EXISTS (SELECT 1 FROM meeting_capture_grants AS shared
+                              JOIN settings
+                                ON shared.client_id = settings.document -> 'google' ->> 'client_id'
+                              WHERE lower(shared.email) = lower(google_accounts.email))
+                        AS "is_shared!"
+               FROM google_accounts
+               ORDER BY match_position"#
         )
         .fetch_all(&self.pool)
         .await?;
         let grants = sqlx::query_as!(
             GrantRow,
-            "SELECT grants.email, grants.token_kind, secrets.token_origin, grants.scopes,
-                    grants.scopes_source
+            "SELECT grants.email, grants.token_kind, grants.scopes, grants.scopes_source
              FROM google_account_grants AS grants
              JOIN secrets ON secrets.kind = grants.token_kind AND secrets.subject = grants.email"
         )
@@ -165,16 +186,21 @@ impl Store {
     pub async fn google_account(&self, email: &str) -> Result<Option<GoogleAccount>> {
         let rows = sqlx::query_as!(
             AccountRow,
-            "SELECT email, calendar_use, drive_playback_use FROM google_accounts
-             WHERE lower(email) = lower($1)",
+            r#"SELECT email, calendar_use, drive_playback_use,
+                      EXISTS (SELECT 1 FROM meeting_capture_grants AS shared
+                              JOIN settings
+                                ON shared.client_id = settings.document -> 'google' ->> 'client_id'
+                              WHERE lower(shared.email) = lower(google_accounts.email))
+                        AS "is_shared!"
+               FROM google_accounts
+               WHERE lower(email) = lower($1)"#,
             email,
         )
         .fetch_all(&self.pool)
         .await?;
         let grants = sqlx::query_as!(
             GrantRow,
-            "SELECT grants.email, grants.token_kind, secrets.token_origin, grants.scopes,
-                    grants.scopes_source
+            "SELECT grants.email, grants.token_kind, grants.scopes, grants.scopes_source
              FROM google_account_grants AS grants
              JOIN secrets ON secrets.kind = grants.token_kind AND secrets.subject = grants.email
              WHERE lower(grants.email) = lower($1)",
@@ -278,64 +304,6 @@ impl Store {
             }
             Err(error) => Err(error.into()),
         }
-    }
-
-    /// Removes the account, its grants and their secrets, its Drive connection, its calendar
-    /// connection, and the Drive copy when it was the keeper, in one transaction. The Drive copy
-    /// then turns off: its row goes with the account. Observations it brought in stay. The
-    /// sealed tokens come back from the delete itself, so a token a sign-in stored before the
-    /// commit is in the reply and none stored after is lost. Secrets are matched on the address
-    /// in any case. `None` when no account has the address.
-    ///
-    /// # Errors
-    /// [`crate::Error::Database`], [`crate::Error::StoredVariant`] for a stored token kind or
-    /// origin, or [`crate::Error::Corrupt`] for a token with no origin.
-    pub async fn remove_google_account(&self, email: &str) -> Result<Option<RemovedAccount>> {
-        let mut transaction = self.pool.begin().await?;
-        let removed = sqlx::query_scalar!(
-            "DELETE FROM google_accounts WHERE lower(email) = lower($1) RETURNING email",
-            email,
-        )
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let Some(removed) = removed else {
-            return Ok(None);
-        };
-        let token_kinds = grants::token_kinds();
-        let deleted = sqlx::query!(
-            "DELETE FROM secrets WHERE kind = ANY($1::text[]) AND lower(subject) = lower($2)
-             RETURNING kind, subject, nonce, ciphertext, token_origin",
-            &token_kinds as &[&str],
-            removed,
-        )
-        .fetch_all(&mut *transaction)
-        .await?;
-        sqlx::query!(
-            "DELETE FROM source_connections WHERE source_kind = $1 AND lower(account) = lower($2)",
-            SourceKind::GoogleCalendar.as_str(),
-            removed,
-        )
-        .execute(&mut *transaction)
-        .await?;
-        transaction.commit().await?;
-        let tokens = deleted
-            .into_iter()
-            .map(|row| {
-                SealedGoogleToken::from_row(
-                    row.kind.parse::<GrantToken>()?,
-                    row.subject,
-                    SealedSecret {
-                        nonce: row.nonce,
-                        ciphertext: row.ciphertext,
-                    },
-                    row.token_origin.as_deref(),
-                )
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Some(RemovedAccount {
-            email: stored_email(&removed)?,
-            tokens,
-        }))
     }
 
     /// The Drive copy: off, or on to the account that keeps new recordings.

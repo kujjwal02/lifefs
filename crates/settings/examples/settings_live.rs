@@ -283,14 +283,24 @@ async fn import_mc(key: SecretKey, mc: McSettings) -> anyhow::Result<()> {
         service.import(&mc.settings).await?
     ))?;
     let mut matches = 0_usize;
-    for (slot, value) in &mc.secrets {
+    // The store keeps a refresh token with its grant, so `put_secret` refuses one.
+    let settings_secrets = mc.secrets.iter().filter(|(slot, _)| match slot {
+        SecretSlot::GoogleRefreshToken { .. } | SecretSlot::DriveRefreshToken { .. } => false,
+        SecretSlot::GoogleClientSecret
+        | SecretSlot::LlmApiKey
+        | SecretSlot::TranscriptionApiKey => true,
+    });
+    let mut stored_count = 0_usize;
+    for (slot, value) in settings_secrets {
+        stored_count += 1;
         service.put_secret(slot, value).await?;
         if service.secret(slot).await?.as_ref() == Some(value) {
             matches += 1;
         }
     }
     say(&format!(
-        "{} secrets sealed; {matches} opened equal to the file's value; stored rows {}",
+        "{stored_count} of {} secrets sealed; {matches} opened equal to the file's value; \
+         stored rows {}",
         mc.secrets.len(),
         repository.sealed_rows().len()
     ))?;

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT email, calendar_use, drive_playback_use FROM google_accounts\n             WHERE lower(email) = lower($1)",
+  "query": "SELECT email, calendar_use, drive_playback_use,\n                      EXISTS (SELECT 1 FROM meeting_capture_grants AS shared\n                              JOIN settings\n                                ON shared.client_id = settings.document -> 'google' ->> 'client_id'\n                              WHERE lower(shared.email) = lower(google_accounts.email))\n                        AS \"is_shared!\"\n               FROM google_accounts\n               ORDER BY match_position",
   "describe": {
     "columns": [
       {
@@ -35,18 +35,23 @@
             "name": "drive_playback_use"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "is_shared!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Left": [
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "bafe1a05e170da578089c1d6e2cd646532a4d99907de00692b2c9101c9f23a4d"
+  "hash": "cd87dc3b9d802e05ce9c96cb07ddc5b1ddd1b97923364a8c8958de0d51a3ddd2"
 }

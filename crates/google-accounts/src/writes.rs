@@ -7,7 +7,7 @@ use lifefs_google_oauth::scopes::CALENDAR_EVENTS_READONLY;
 use lifefs_google_oauth::{GoogleGrant, SignedIn};
 use lifefs_settings::{SecretSlot, SecretValue};
 use lifefs_store::google_accounts::{
-    AccountArrival, AuthorizedConnection, MatchOrderWrite, SignInRecord, SignInWrite,
+    AccountArrival, AuthorizedConnection, MatchOrderWrite, SignInRecord, SignInWrite, TokenSource,
 };
 
 use crate::AccountsError;
@@ -65,7 +65,8 @@ impl GoogleAccounts {
     /// token, the grant, the uses in `turn_on` switched on, and the connections its scopes
     /// serve marked signed in, in one transaction. The same address signed in again refreshes
     /// its account. A use whose scope the owner unticked is on and reports a missing scope. A
-    /// sign-in never turns the Drive copy on: the owner does, in Storage.
+    /// sign-in never turns the Drive copy on: the owner does, in Storage. A `MeetingCapture`
+    /// `source` records that meeting-capture shares the grant under `client_id`.
     ///
     /// # Errors
     /// [`AccountsError::ClientChanged`] when the stored client is no longer `client_id`;
@@ -75,6 +76,7 @@ impl GoogleAccounts {
         signed_in: SignedIn,
         turn_on: &[GoogleUse],
         client_id: &str,
+        source: TokenSource,
     ) -> Result<RecordedAccount, AccountsError> {
         let SignedIn {
             account,
@@ -108,6 +110,7 @@ impl GoogleAccounts {
                 scopes: &granted_scopes,
                 sealed_token: &sealed_token,
                 client_id,
+                source,
                 turn_on,
                 authorized: &authorized,
                 at: Timestamp::now(),
@@ -169,8 +172,8 @@ impl GoogleAccounts {
     }
 
     /// Removes the account with its grants, secrets and connections in one transaction, then
-    /// revokes the deleted tokens at Google, imported ones included: the owner removed the
-    /// account. Its pulls stop; the observations it brought in stay. Removing the keeper turns
+    /// revokes the deleted tokens at Google, a grant meeting-capture shares included: the owner
+    /// removed the account, and the Remove confirmation says so. Its pulls stop; the observations it brought in stay. Removing the keeper turns
     /// the Drive copy off in the same transaction.
     ///
     /// # Errors
@@ -179,7 +182,7 @@ impl GoogleAccounts {
         let Some(removed) = self.store.remove_google_account(email).await? else {
             return Ok(None);
         };
-        let revoke = self.revoke_tokens(&removed.tokens).await;
+        let revoke = self.revoker.revoke(removed.tokens).await.outcome;
         let drive_copy = self.store.drive_copy().await?;
         Ok(Some(Removal {
             email: removed.email,

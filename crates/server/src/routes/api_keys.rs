@@ -35,10 +35,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 }
 
 fn api_key_path() -> [ClosedInput; 1] {
-    [ClosedInput::one_of(
-        "api_key",
-        <ApiKey as strum::VariantNames>::VARIANTS,
-    )]
+    [ClosedInput::one_of("api_key", &ApiKey::names())]
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, IntoParams)]

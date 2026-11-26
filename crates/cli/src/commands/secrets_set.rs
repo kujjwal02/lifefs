@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use lifefs_google_accounts::{ClientWrite, DroppedTokensRevoke, GoogleAccounts, RevokeOutcome};
+use lifefs_google_accounts::{ClientChangeRevoke, ClientWrite, GoogleAccounts, RevokeOutcome};
 use lifefs_settings::{ApiKey, SecretKey, SecretSlot, SecretValue, SettingsService};
 use lifefs_store::Store;
 
@@ -33,16 +33,18 @@ pub(crate) struct SecretsSet {
 enum CredentialName {
     /// The "Desktop app" OAuth client id, into settings `google.client_id`. A new id drops the
     /// stored client secret and every Google refresh token, so set it first. It then revokes at
-    /// Google each token a lifefs sign-in stored, and leaves each token from `lifefs import mc`
-    /// there, so meeting-capture keeps its access. A running server keeps its cached Drive
-    /// access tokens until they expire, up to an hour; restart it to drop them at once.
+    /// Google each account's grant, except a grant meeting-capture shares under the old client
+    /// (from `lifefs import mc` or `sources sign-in --import-account`), which stays so
+    /// meeting-capture keeps its access. The first id drops nothing. A running server keeps its
+    /// cached Drive access tokens until they expire, up to an hour; restart it to drop them at
+    /// once.
     #[value(name = "google.client_id")]
     GoogleClientId,
     /// The OAuth client secret, sealed into the secrets table as `google_client_secret`.
     #[value(name = "google.client_secret")]
     GoogleClientSecret,
     /// Deepgram's key, sealed as `transcription_api_key`. The desktop Settings sets it too.
-    #[value(name = "transcription_api_key")]
+    #[value(name = ApiKey::Transcription.as_str())]
     TranscriptionApiKey,
 }
 
@@ -59,11 +61,8 @@ impl RunCommand for SecretsSet {
                     .await?;
                 writeln!(out, "stored google.client_id in settings")?;
                 match written {
-                    ClientWrite::SameClient => {}
-                    ClientWrite::NewClient(dropped) => {
-                        let revoked = accounts.revoke_dropped(dropped).await;
-                        write_revoke(&mut out, revoked)?;
-                    }
+                    ClientWrite::SameClient | ClientWrite::FirstClient => {}
+                    ClientWrite::NewClient(revoked) => write_revoke(&mut out, revoked)?,
                 }
             }
             CredentialName::GoogleClientSecret => {
@@ -83,12 +82,10 @@ impl RunCommand for SecretsSet {
     }
 }
 
-fn write_revoke(
-    out: &mut impl std::io::Write,
-    revoked: DroppedTokensRevoke,
-) -> std::io::Result<()> {
-    let DroppedTokensRevoke {
+fn write_revoke(out: &mut impl std::io::Write, revoked: ClientChangeRevoke) -> std::io::Result<()> {
+    let ClientChangeRevoke {
         revoke,
+        unrevoked_accounts,
         dropped_token_count,
         left_at_google_count,
     } = revoked;
@@ -98,11 +95,18 @@ fn write_revoke(
          revoke at Google: {}",
         revoke_words(revoke)
     )?;
+    if !unrevoked_accounts.is_empty() {
+        writeln!(
+            out,
+            "not revoked at Google: {}",
+            unrevoked_accounts.join(", ")
+        )?;
+    }
     if left_at_google_count > 0 {
         writeln!(
             out,
-            "left {left_at_google_count} tokens from `lifefs import mc` at Google, so \
-             meeting-capture keeps its access"
+            "left {left_at_google_count} accounts' grants at Google, because meeting-capture \
+             shares them, so meeting-capture keeps its access"
         )?;
     }
     writeln!(
@@ -114,7 +118,7 @@ fn write_revoke(
 
 const fn revoke_words(outcome: RevokeOutcome) -> &'static str {
     match outcome {
-        RevokeOutcome::NoToken => "no signed-in token was stored",
+        RevokeOutcome::NoToken => "no grant was revoked",
         RevokeOutcome::AlreadyInvalid => "Google no longer knew them",
         RevokeOutcome::Unreadable => {
             "a token did not open with this key file; revoke at myaccount.google.com/connections"

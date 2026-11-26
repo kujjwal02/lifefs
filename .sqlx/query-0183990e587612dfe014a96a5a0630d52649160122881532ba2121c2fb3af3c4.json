@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM secrets WHERE kind = ANY($1::text[])\n         RETURNING kind, subject, nonce, ciphertext, token_origin",
+  "query": "DELETE FROM secrets WHERE kind = ANY($1::text[]) AND lower(subject) = lower($2)\n               RETURNING kind, subject, nonce, ciphertext,\n                 EXISTS (SELECT 1 FROM meeting_capture_grants AS shared\n                         JOIN settings\n                           ON shared.client_id = settings.document -> 'google' ->> 'client_id'\n                         WHERE lower(shared.email) = lower(secrets.subject))\n                   AS \"is_shared!\"",
   "describe": {
     "columns": [
       {
@@ -49,19 +49,15 @@
       },
       {
         "ordinal": 4,
-        "name": "token_origin",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "secrets",
-            "name": "token_origin"
-          }
-        }
+        "name": "is_shared!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "TextArray"
+        "TextArray",
+        "Text"
       ]
     },
     "nullable": [
@@ -69,8 +65,8 @@
       false,
       false,
       false,
-      true
+      null
     ]
   },
-  "hash": "892bdd9ed15b809fc0e7418c88baf7d332c9b3abf097099362e0378aea4f9fac"
+  "hash": "0183990e587612dfe014a96a5a0630d52649160122881532ba2121c2fb3af3c4"
 }

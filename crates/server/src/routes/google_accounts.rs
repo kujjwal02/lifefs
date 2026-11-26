@@ -85,9 +85,9 @@ pub struct GoogleAccountView {
     pub calendar_synced_at: Option<Timestamp>,
     /// Whether the account can be chosen for the Drive copy: a grant allows writing to its Drive.
     pub can_keep_recordings: bool,
-    /// Whether a refresh token came from `lifefs import mc`. meeting-capture then holds the same
-    /// grant, and removing the account ends its access too.
-    pub has_imported_token: bool,
+    /// Whether meeting-capture shares the account's grant under the stored OAuth client: removing
+    /// the account revokes it, which ends meeting-capture's access too.
+    pub shares_grant_with_meeting_capture: bool,
 }
 
 impl From<AccountHealth> for GoogleAccountView {
@@ -98,7 +98,7 @@ impl From<AccountHealth> for GoogleAccountView {
             drive_playback: health.drive_playback.into(),
             calendar_synced_at: health.calendar_synced_at,
             can_keep_recordings: health.can_keep_recordings,
-            has_imported_token: health.has_imported_token,
+            shares_grant_with_meeting_capture: health.shares_grant_with_meeting_capture,
         }
     }
 }
@@ -311,7 +311,7 @@ pub enum RevokeView {
     Revoked,
     /// Google no longer knew any token.
     AlreadyInvalid,
-    /// No refresh token was revoked: none was stored, or each was left at Google.
+    /// No grant was revoked: no token was stored, or each grant was left at Google.
     NoToken,
     /// A token did not open with the server's key file, so nothing asked Google. The token is
     /// deleted here; the owner can revoke it at myaccount.google.com/connections.

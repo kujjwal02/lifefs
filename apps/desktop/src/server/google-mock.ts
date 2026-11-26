@@ -33,7 +33,7 @@ function populatedAccounts(): GoogleAccount[] {
       drive_playback: { health: "not_checked" },
       calendar_synced_at: minutesAgo(4),
       can_keep_recordings: true,
-      has_imported_token: true,
+      shares_grant_with_meeting_capture: true,
     },
     {
       email: "you@home.example",
@@ -41,7 +41,7 @@ function populatedAccounts(): GoogleAccount[] {
       drive_playback: { health: "off" },
       calendar_synced_at: minutesAgo(60 * 26),
       can_keep_recordings: false,
-      has_imported_token: false,
+      shares_grant_with_meeting_capture: false,
     },
   ];
 }
@@ -52,7 +52,7 @@ function signedIn(email: string): GoogleAccount {
     calendar: { health: "not_checked" },
     drive_playback: { health: "not_checked" },
     can_keep_recordings: true,
-    has_imported_token: false,
+    shares_grant_with_meeting_capture: false,
   };
 }
 
@@ -109,11 +109,17 @@ function signInHandlers(world: GoogleWorld): SignInHandlers {
     oauthClient: () => world.client,
     setOauthClient: ({ clientId, clientSecret }) => {
       if (clientSecret.trim() === "") throw new MockError("invalid", "client_secret: it is blank");
-      const isSame = world.client.client !== "not_set" && world.client.client_id === clientId;
+      const before = world.client;
       world.client = { client: "set", client_id: clientId };
-      return isSame
-        ? { change: "same_client" }
-        : { change: "new_client", revoke: "revoked", left_at_google_count: 0 };
+      if (before.client === "not_set") return { change: "first_client" };
+      if (before.client_id === clientId) return { change: "same_client" };
+      const shared = world.accounts.filter((account) => account.shares_grant_with_meeting_capture);
+      return {
+        change: "new_client",
+        revoke: "revoked",
+        unrevoked_accounts: [],
+        left_at_google_count: shared.length,
+      };
     },
     startSignIn: ({ loginHint }) => {
       if (world.client.client !== "set") {

@@ -22,8 +22,9 @@ pub enum SettingsCommand {
         model: Option<String>,
     },
     /// Use another Google OAuth client. Google issued the stored secret and every refresh token
-    /// to the old client, and they fail with a new one, so a change drops them. A
-    /// `client_secret` is stored in the same write, so no write follows the drop.
+    /// to the old client, and they fail with a new one, so a change drops them. The first client
+    /// replaces none and drops nothing. A `client_secret` is stored in the same write, so no
+    /// write follows the drop.
     ChangeGoogleClient {
         client_id: Option<String>,
         client_secret: Option<SecretValue>,
@@ -96,14 +97,16 @@ impl Settings {
                 client_id,
                 client_secret,
             } => {
-                let dropped = if client_id == self.google.client_id {
-                    Vec::new()
-                } else {
+                let is_other_client =
+                    self.google.client_id.is_some() && client_id != self.google.client_id;
+                let dropped = if is_other_client {
                     vec![
                         SecretKind::GoogleClientSecret,
                         SecretKind::GoogleRefreshToken,
                         SecretKind::DriveRefreshToken,
                     ]
+                } else {
+                    Vec::new()
                 };
                 let stored = client_secret
                     .map(|secret| (SecretSlot::GoogleClientSecret, secret))

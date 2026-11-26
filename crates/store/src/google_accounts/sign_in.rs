@@ -6,13 +6,14 @@
 use jiff::Timestamp;
 use lifefs_core::{
     ClosedSet as _, GoogleUse, GrantScopes, GrantToken, SourceConnection, SourceConnectionEvent,
-    SourceKind, TokenOrigin, UseSwitch,
+    SourceKind, UseSwitch,
 };
 use lifefs_settings::{SealedSecret, SecretKind};
 use sqlx::PgConnection;
 
 use super::calendar_key;
 use super::drive_connection::apply_drive_event_in;
+use super::grants::record_meeting_capture_grants_in;
 use crate::sources::apply_event_in;
 use crate::{Result, Store};
 
@@ -23,6 +24,16 @@ pub enum AuthorizedConnection {
     Calendar,
     /// The grant holds `drive.file`.
     Drive,
+}
+
+/// Who signed in to get a sign-in's refresh token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenSource {
+    /// lifefs's own sign-in, from the app or the CLI browser flow.
+    LifefsSignIn,
+    /// meeting-capture's sign-in on the same OAuth client, piped in by
+    /// `lifefs sources sign-in --import-account`: meeting-capture holds the same grant.
+    MeetingCapture,
 }
 
 /// What a sign-in stores.
@@ -36,6 +47,9 @@ pub struct SignInRecord<'a> {
     pub sealed_token: &'a SealedSecret,
     /// The OAuth client id the sign-in ran with.
     pub client_id: &'a str,
+    /// Who signed in. `MeetingCapture` records that meeting-capture shares the grant under
+    /// `client_id`; `LifefsSignIn` leaves that record as it is.
+    pub source: TokenSource,
     /// The uses the sign-in asked for. Each is switched on even when Google did not grant its
     /// scope: the use's health then names the missing scope.
     pub turn_on: &'a [GoogleUse],
@@ -103,6 +117,14 @@ impl Store {
             AccountArrival::SignedInAgain
         };
         store_token_in(&mut transaction, &record).await?;
+        match record.source {
+            TokenSource::LifefsSignIn => {}
+            TokenSource::MeetingCapture => {
+                let email = [record.email.to_owned()];
+                record_meeting_capture_grants_in(&mut transaction, &email, record.client_id)
+                    .await?;
+            }
+        }
         replace_grant(&mut transaction, record.email, record.scopes).await?;
         let switched_on = turn_uses_on(&mut transaction, record.email, record.turn_on).await?;
         move_connections_in(&mut transaction, &record, &switched_on).await?;
@@ -271,16 +293,14 @@ pub(super) async fn add_calendar_connection(
 
 async fn store_token_in(connection: &mut PgConnection, record: &SignInRecord<'_>) -> Result<()> {
     sqlx::query!(
-        "INSERT INTO secrets (kind, subject, nonce, ciphertext, token_origin)
-         VALUES ($1, $2, $3, $4, $5)
+        "INSERT INTO secrets (kind, subject, nonce, ciphertext)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (kind, subject) DO UPDATE
-             SET nonce = excluded.nonce, ciphertext = excluded.ciphertext,
-                 token_origin = excluded.token_origin, updated_at = now()",
+             SET nonce = excluded.nonce, ciphertext = excluded.ciphertext, updated_at = now()",
         SecretKind::GoogleRefreshToken.as_str(),
         record.email,
         record.sealed_token.nonce,
         record.sealed_token.ciphertext,
-        TokenOrigin::SignedIn.as_str(),
     )
     .execute(&mut *connection)
     .await?;

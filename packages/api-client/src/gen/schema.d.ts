@@ -403,7 +403,10 @@ export interface paths {
         };
         /** The Google OAuth client the server signs in with. */
         get: operations["get_oauth_client"];
-        /** Stores the OAuth client. Another id drops every refresh token. */
+        /**
+         * Stores the OAuth client. Another id drops every refresh token.
+         * @description It then revokes each grant at Google, except a grant meeting-capture shares.
+         */
         put: operations["put_oauth_client"];
         post?: never;
         delete?: never;
@@ -1940,10 +1943,10 @@ export interface components {
             drive_playback: components["schemas"]["UseHealthView"];
             email: string;
             /**
-             * @description Whether a refresh token came from `lifefs import mc`. meeting-capture then holds the same
-             *     grant, and removing the account ends its access too.
+             * @description Whether meeting-capture shares the account's grant under the stored OAuth client: removing
+             *     the account revokes it, which ends meeting-capture's access too.
              */
-            has_imported_token: boolean;
+            shares_grant_with_meeting_capture: boolean;
         };
         GoogleAccountsView: {
             /** @description In calendar match order: on an equal match the first names the call. */
@@ -2331,14 +2334,22 @@ export interface components {
             change: "same_client";
         } | {
             /** @enum {string} */
+            change: "first_client";
+        } | {
+            /** @enum {string} */
             change: "new_client";
             /**
-             * @description Tokens `lifefs import mc` stored, dropped here but left at Google: meeting-capture
-             *     holds the same grant, and a revoke would end its access.
+             * @description Accounts whose grant meeting-capture shares under the old client, dropped here but
+             *     left at Google: a revoke would end meeting-capture's access.
              */
             left_at_google_count: number;
-            /** @description How the revoke of the signed-in tokens went: the worst account's outcome. */
+            /** @description How the revoke went: the worst account's outcome. */
             revoke: components["schemas"]["RevokeView"];
+            /**
+             * @description The accounts whose grant may still be valid at Google. The owner removes lifefs for
+             *     each at myaccount.google.com/connections.
+             */
+            unrevoked_accounts: string[];
         };
         /** @description A Desktop-app OAuth client from the owner's Google Cloud project. */
         OAuthClientInput: {
