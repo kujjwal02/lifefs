@@ -2445,8 +2445,10 @@ export interface components {
             media_purge_enabled: boolean;
             /** @description The name that replaces the owner's speaker label in notes. */
             my_name?: string | null;
-            /** @description The IANA zone for note names and shown times. Absent: Asia/Kolkata. */
+            /** @description The IANA zone the owner set for note names and dates. Absent: the server's default. */
             time_zone?: string | null;
+            /** @description The IANA zone notes use now: `time_zone`, else the server's default. */
+            time_zone_in_effect: string;
         };
         PersonView: {
             display_name: string;

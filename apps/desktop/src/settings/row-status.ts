@@ -2,6 +2,7 @@
 // maps to it. A row shows only these words; a `needs_you` row also shows a reason and a fix.
 import type { BadgeTone } from "@lifefs/ui";
 import type {
+  ChosenServer,
   ExtensionStatus,
   ModelSetInstall,
   PermissionAnswer,
@@ -10,10 +11,11 @@ import type {
 import type {
   AgentHealth,
   ApiKeyState,
-  DriveConnection,
-  DriveStreamAccess,
+  GoogleAccount,
+  OAuthClient,
   OwnerSettings,
   SourceConnection,
+  UseHealth,
 } from "../server/schema";
 
 export type RowStatus = "on" | "needs_you" | "off" | "not_set_up" | "working";
@@ -62,26 +64,46 @@ export function sourceStatus(connection: SourceConnection): RowStatus {
   }
 }
 
-/**
- * Drive is checked at the first copy; before that the server knows nothing to report. With no
- * account that keeps recordings there is no Drive to check.
- */
-export function driveStatus(reply: DriveConnection): RowStatus {
-  switch (reply.drive) {
-    case "no_keeper":
+/** A use that holds its scopes but has not been used yet is on: the first pull or play checks it. */
+export function googleUseStatus(health: UseHealth): RowStatus {
+  switch (health.health) {
+    case "off":
+      return "off";
+    case "needs_sign_in":
+      return "needs_you";
     case "not_checked":
-      return "not_set_up";
-    case "known":
-      return sourceStatus(reply.connection.state);
+      return "on";
+    case "connection":
+      return sourceStatus(health.status.state);
   }
 }
 
-export function driveStreamStatus(access: DriveStreamAccess): RowStatus {
-  switch (access) {
-    case "granted":
+/** An account needs the user when any of its uses does, and is on when any use is on. */
+export function googleAccountStatus(account: GoogleAccount): RowStatus {
+  const statuses = [googleUseStatus(account.calendar), googleUseStatus(account.drive_playback)];
+  if (statuses.includes("needs_you")) return "needs_you";
+  return statuses.includes("on") ? "on" : "off";
+}
+
+/** No sign-in starts without the client. A stored id whose secret is gone needs it again. */
+export function oauthClientStatus(client: OAuthClient): RowStatus {
+  switch (client.client) {
+    case "set":
       return "on";
-    case "needs_sign_in":
+    case "secret_missing":
       return "needs_you";
+    case "not_set":
+      return "not_set_up";
+  }
+}
+
+/** A stored remote choice whose token files went missing cannot connect. */
+export function serverChoiceStatus(choice: ChosenServer): RowStatus {
+  switch (choice.kind) {
+    case "local":
+      return "on";
+    case "remote":
+      return choice.tokens === "stored" ? "on" : "needs_you";
   }
 }
 

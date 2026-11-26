@@ -17,7 +17,7 @@ export function useStorageStatuses(): RowStatus[] {
 }
 
 const accountReason =
-  "No Google account keeps recordings. Connect Drive in Accounts and choose one, then turn this on.";
+  "No Google account keeps recordings. Choose one in Keep recordings in, then turn this on.";
 
 function ArchiveSwitch({ owner }: { readonly owner: OwnerSettings }) {
   const change = useChangeSetting();

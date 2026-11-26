@@ -9413,7 +9413,13 @@
       },
       "OwnerSettingsView": {
         "type": "object",
-        "required": ["llm", "media_archive_enabled", "media_purge_enabled", "archive_account"],
+        "required": [
+          "llm",
+          "time_zone_in_effect",
+          "media_archive_enabled",
+          "media_purge_enabled",
+          "archive_account"
+        ],
         "properties": {
           "archive_account": {
             "$ref": "#/components/schemas/ArchiveAccountState"
@@ -9435,7 +9441,11 @@
           },
           "time_zone": {
             "type": ["string", "null"],
-            "description": "The IANA zone for note names and shown times. Absent: Asia/Kolkata."
+            "description": "The IANA zone the owner set for note names and dates. Absent: the server's default."
+          },
+          "time_zone_in_effect": {
+            "type": "string",
+            "description": "The IANA zone notes use now: `time_zone`, else the server's default."
           }
         }
       },

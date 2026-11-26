@@ -7,6 +7,7 @@ import {
   type Scenario,
 } from "@lifefs/ui/mock";
 import type { ServerApi, ServerOperations } from "./api";
+import { googleHandlers } from "./google-mock";
 import { inspectorHandlers } from "./inspector-mock";
 import type {
   ApiKeys,
@@ -92,11 +93,15 @@ function changedOwner(owner: OwnerSettings, change: SettingChange): OwnerSetting
     case "my_name":
       return { ...owner, my_name: change.value };
     case "time_zone":
-      return { ...owner, time_zone: change.value };
+      return {
+        ...owner,
+        time_zone: change.value,
+        time_zone_in_effect: change.value ?? "Asia/Kolkata",
+      };
     case "media_archive_enabled":
       if (change.value && owner.archive_account === "not_chosen") {
         throw new Error(
-          "No Google account keeps recordings. Choose one in Settings, Accounts, then turn this on.",
+          "No Google account keeps recordings. Choose one in Settings, Storage, then turn this on.",
         );
       }
       return { ...owner, media_archive_enabled: change.value };
@@ -114,6 +119,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
     llm: { provider: null },
     media_archive_enabled: false,
     media_purge_enabled: false,
+    time_zone_in_effect: "Asia/Kolkata",
     archive_account: isPopulated ? "chosen" : "not_chosen",
   };
   let keys: ApiKeys = { transcription_api_key: "not_set" };
@@ -149,16 +155,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
       return keys;
     },
     agentHealth: () => ({ runner: "Claude Code", status: "ready", checked_at: minutesAgo(1) }),
-    driveConnection: () =>
-      isPopulated
-        ? {
-            drive: "known",
-            account: "you@example.com",
-            connection: { state: "needs_auth", problem: "revoked", since: minutesAgo(180) },
-          }
-        : { drive: "not_checked", account: "you@example.com" },
-    // A grant from before drive.readonly, so Settings shows the playback row.
-    driveStreamAccess: () => (isPopulated ? "needs_sign_in" : "granted"),
+    ...googleHandlers(isPopulated),
     keptRecordings: () => (isPopulated ? populatedKept() : []),
     ...inspectorHandlers(isPopulated),
   };
@@ -180,8 +177,15 @@ export function mockServerApi(scenario: Scenario): ServerApi {
     setApiKey: (params, signal) => engine.call("setApiKey", params, signal),
     clearApiKey: (params, signal) => engine.call("clearApiKey", params, signal),
     agentHealth: (params, signal) => engine.call("agentHealth", params, signal),
-    driveConnection: (params, signal) => engine.call("driveConnection", params, signal),
-    driveStreamAccess: (params, signal) => engine.call("driveStreamAccess", params, signal),
+    googleAccounts: (params, signal) => engine.call("googleAccounts", params, signal),
+    oauthClient: (params, signal) => engine.call("oauthClient", params, signal),
+    setOauthClient: (params, signal) => engine.call("setOauthClient", params, signal),
+    startSignIn: (params, signal) => engine.call("startSignIn", params, signal),
+    signInState: (params, signal) => engine.call("signInState", params, signal),
+    setAccountUse: (params, signal) => engine.call("setAccountUse", params, signal),
+    setMatchOrder: (params, signal) => engine.call("setMatchOrder", params, signal),
+    removeAccount: (params, signal) => engine.call("removeAccount", params, signal),
+    setRecordingsKeeper: (params, signal) => engine.call("setRecordingsKeeper", params, signal),
     keptRecordings: (params, signal) => engine.call("keptRecordings", params, signal),
     inspectorCalls: (params, signal) => engine.call("inspectorCalls", params, signal),
     callTransitions: (params, signal) => engine.call("callTransitions", params, signal),

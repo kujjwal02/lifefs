@@ -1,7 +1,11 @@
-//! The server's side of the Setup checklist: the AI chosen for notes and its runner's health.
+//! The server's side of the Setup checklist: the AI chosen for notes, its runner's health and the
+//! Google accounts.
 
 use super::{ServerClient, ServerError};
-use crate::server_replies::{AgentHealthView, AgentStatus, LlmProviderName, OwnerSettingsView};
+use crate::server_replies::{
+    AgentHealthView, AgentStatus, GoogleAccountView, GoogleAccountsView, LlmProviderName,
+    OwnerSettingsView,
+};
 
 impl ServerClient {
     /// `GET /settings`: the provider chosen for notes, `None` while the owner chose none.
@@ -24,5 +28,16 @@ impl ServerClient {
         let response = Self::send(self.request(reqwest::Method::GET, "/agents/health")?).await?;
         let reply: AgentHealthView = response.json().await.map_err(ServerError::Reply)?;
         Ok(reply.status)
+    }
+
+    /// `GET /google/accounts`: the signed-in Google accounts, in calendar match order.
+    ///
+    /// # Errors
+    ///
+    /// `ServerError` when the server cannot answer.
+    pub async fn google_accounts(&self) -> Result<Vec<GoogleAccountView>, ServerError> {
+        let response = Self::send(self.request(reqwest::Method::GET, "/google/accounts")?).await?;
+        let reply: GoogleAccountsView = response.json().await.map_err(ServerError::Reply)?;
+        Ok(reply.accounts)
     }
 }

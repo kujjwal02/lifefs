@@ -12,11 +12,17 @@ import {
   type ServerChoiceView,
 } from "../gen/bindings";
 import { failureMessage } from "../server/api";
-import type { RowStatus } from "./row-status";
+import { type RowStatus, serverChoiceStatus } from "./row-status";
 import { SettingError, SettingRow } from "./rows";
 import { serverChoiceKey, useServerChoice } from "./server-choice-query";
 
 type ServerKind = ChosenServer["kind"];
+
+/** The Advanced rows' statuses, for the pane's Needs you dot. */
+export function useAdvancedStatuses(): RowStatus[] {
+  const choice = useServerChoice().data;
+  return choice === undefined ? [] : [serverChoiceStatus(choice.choice)];
+}
 
 /** `readChoice` reads the form when the request goes out, so the typed tokens never sit in the
  * mutation's variables or the mutation cache. */
@@ -41,16 +47,6 @@ function takesEffectLine(view: ServerChoiceView): string {
       return view.in_use.kind === "environment"
         ? `Saved. ${view.in_use.variable} names ${view.in_use.base_url} in the shell that started lifefs, so lifefs keeps using that until it starts without it.`
         : "Saved. A server named in the shell that started lifefs stays in use until lifefs starts without it.";
-  }
-}
-
-/** A stored remote choice whose token files went missing cannot connect. */
-function choiceStatus(choice: ChosenServer): RowStatus {
-  switch (choice.kind) {
-    case "local":
-      return "on";
-    case "remote":
-      return choice.tokens === "stored" ? "on" : "needs_you";
   }
 }
 
@@ -195,7 +191,7 @@ export function ServerChoiceSetting() {
     <>
       <SettingRow
         title="Saved choice"
-        status={choiceStatus(choice.data.choice)}
+        status={serverChoiceStatus(choice.data.choice)}
         subtitle={
           isInEffect
             ? choiceSubtitle(choice.data.choice)

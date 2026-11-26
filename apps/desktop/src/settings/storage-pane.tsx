@@ -10,6 +10,7 @@ import { filledState, useKeptRecordings, useRetryPurge } from "../server/queries
 import type { KeptRecording } from "../server/schema";
 import { useOwnerSettings } from "../server/settings-queries";
 import { DriveCopyRows } from "./drive-copy-rows";
+import { RecordingsKeeperRow } from "./recordings-keeper";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
@@ -167,6 +168,7 @@ export function StoragePane() {
         Where call recordings go, and how long they stay on this Mac.
       </PaneHeading>
       <SettingList label="Call recordings">
+        <RecordingsKeeperRow />
         <AsyncView
           state={filledState(owner)}
           loadingLabel="Loading the recording settings"

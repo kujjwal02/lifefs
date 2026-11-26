@@ -8,9 +8,9 @@ use specta_typescript::Typescript;
 use tauri_specta::{collect_commands, collect_events};
 
 use crate::{
-    bundle, call_jobs, call_route, commands, drive_copy, local_models, logs_folder, media_purge,
-    pause_menu, permission_rows, purge_retry, server_choice, setup_facts, state, webview_failures,
-    windows,
+    bundle, call_jobs, call_route, commands, drive_copy, google_links, local_models, logs_folder,
+    media_purge, pause_menu, permission_rows, purge_retry, server_choice, setup_facts, state,
+    webview_failures, windows,
 };
 
 pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
@@ -40,6 +40,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             purge_retry::retry_media_purge,
             media_purge::restore::restore_call_media,
             drive_copy::open_drive_copy,
+            google_links::open_google_consent,
+            google_links::open_google_cloud_credentials,
             call_route::call_language_route,
             webview_failures::report_webview_failure,
             windows::main_draft::set_main_window_draft,

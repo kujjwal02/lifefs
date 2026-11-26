@@ -1,72 +1,139 @@
-// The accounts lifefs reads from. One Google account today, used by Calendar and Drive.
+// The Google accounts lifefs reads from (decision 109): any number, each with its own uses and
+// health. Adding one runs the server's sign-in in the browser; no step needs Terminal.
 import { Skeleton } from "@lifefs/ui";
+import { useState } from "react";
 import { failureMessage } from "../server/api";
-import { sourceName } from "../sources";
-import { useDriveConnection, useDriveStreamAccess, useSourcesHealth } from "../server/queries";
-import { DriveRow, DriveStreamRow } from "./drive-rows";
-import { GoogleSignInSteps } from "./google-sign-in";
-import { driveStatus, driveStreamStatus, type RowStatus, sourceStatus } from "./row-status";
+import { useGoogleAccounts, useOauthClient, useRemoveAccount } from "../server/google-queries";
+import type { GoogleAccounts, OAuthClient } from "../server/schema";
+import { AddAccountRow, ClientRow } from "./add-google-account";
+import { GoogleAccountRow } from "./google-account-row";
+import { removedText } from "./google-account-words";
+import { type GoogleSignIn, useGoogleSignIn } from "./google-sign-in";
+import { OAuthClientForm } from "./oauth-client-form";
+import { googleAccountStatus, oauthClientStatus, type RowStatus } from "./row-status";
 import { RowAnchor } from "./row-anchor";
-import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
-import { healthOf, SourceSwitch } from "./source-switch";
+import { PaneHeading, SettingError, SettingList } from "./rows";
 
 /** Every Accounts row's status, for the pane's Needs you dot. */
 export function useAccountsStatuses(): RowStatus[] {
-  const calendar = healthOf(useSourcesHealth().data, "google-calendar");
-  const drive = useDriveConnection().data;
-  const stream = useDriveStreamAccess().data;
+  const accounts = useGoogleAccounts().data?.accounts ?? [];
+  const client = useOauthClient().data;
   return [
-    ...(calendar === undefined ? [] : [sourceStatus(calendar.connection)]),
-    ...(drive === undefined ? [] : [driveStatus(drive)]),
-    ...(stream === undefined ? [] : [driveStreamStatus(stream)]),
+    ...(client === undefined ? [] : [oauthClientStatus(client)]),
+    ...accounts.map(googleAccountStatus),
   ];
 }
 
-function CalendarRow() {
-  const sources = useSourcesHealth();
-  const calendar = healthOf(sources.data, "google-calendar");
-  if (sources.isError) {
-    return (
-      <div className="px-3 py-2.5">
-        <SettingError message={failureMessage(sources.error)} />
-      </div>
-    );
-  }
-  if (sources.data === undefined) return <Skeleton className="m-3 h-8 w-64" />;
-  if (calendar === undefined) {
-    return (
-      <SettingRow
-        title={sourceName("google-calendar")}
-        status="not_set_up"
-        subtitle="Not connected. Sign in to name calls from your calendar."
-        detail={<GoogleSignInSteps grant="google-calendar" />}
-      />
-    );
-  }
+function AccountList({
+  listed,
+  signIn,
+}: {
+  readonly listed: GoogleAccounts;
+  readonly signIn: GoogleSignIn;
+}) {
+  const remove = useRemoveAccount();
+  const emails = listed.accounts.map((account) => account.email);
+  const keeper = listed.recordings_keeper;
+  const isKeeper = (email: string) =>
+    keeper.keeper === "account" && keeper.email.toLowerCase() === email.toLowerCase();
   return (
-    <SourceSwitch health={calendar}>
-      {sourceStatus(calendar.connection) === "needs_you" ? (
-        <div className="px-3 pb-3">
-          <GoogleSignInSteps grant="google-calendar" />
+    <>
+      {listed.accounts.map((account) => (
+        <GoogleAccountRow
+          key={account.email}
+          account={account}
+          emails={emails}
+          isKeeper={isKeeper(account.email)}
+          signIn={signIn}
+          onRemove={() => {
+            remove.mutate({ email: account.email, keptRecordings: isKeeper(account.email) });
+          }}
+        />
+      ))}
+      {remove.isSuccess || remove.isError ? (
+        <div className="px-3 py-2.5">
+          {remove.isSuccess ? (
+            <p role="status" className="text-caption text-pretty text-muted">
+              {removedText(
+                remove.variables.email,
+                remove.data.revoke,
+                remove.variables.keptRecordings,
+              )}
+            </p>
+          ) : (
+            <SettingError message={failureMessage(remove.error)} />
+          )}
         </div>
       ) : null}
-    </SourceSwitch>
+    </>
   );
 }
 
+/** With no usable client, the form takes the Add row's place: no sign-in can start without it. */
+function AddOrClient({
+  client,
+  hasAccounts,
+  signIn,
+}: {
+  readonly client: OAuthClient;
+  readonly hasAccounts: boolean;
+  readonly signIn: GoogleSignIn;
+}) {
+  const [isChangingClient, setIsChangingClient] = useState(false);
+  switch (client.client) {
+    case "not_set":
+    case "secret_missing":
+      return <OAuthClientForm client={client} />;
+    case "set":
+      return (
+        <div className="flex flex-col divide-y divide-line">
+          <AddAccountRow hasAccounts={hasAccounts} signIn={signIn} />
+          <ClientRow
+            client={client}
+            isChanging={isChangingClient}
+            onChange={() => {
+              setIsChangingClient(!isChangingClient);
+            }}
+          />
+          {isChangingClient ? (
+            <OAuthClientForm
+              client={client}
+              onSaved={() => {
+                setIsChangingClient(false);
+              }}
+            />
+          ) : null}
+        </div>
+      );
+  }
+}
+
 export function AccountsPane() {
+  const accounts = useGoogleAccounts();
+  const client = useOauthClient();
+  const signIn = useGoogleSignIn();
+  const failed = accounts.isError ? accounts.error : client.isError ? client.error : null;
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="Accounts">
-        The Google account lifefs reads your calendar and Drive from.
+        The Google accounts lifefs reads calendars and Drive recordings from.
       </PaneHeading>
-      <SettingList label="Google">
-        <RowAnchor row="google">
-          <CalendarRow />
-        </RowAnchor>
-        <DriveRow />
-        <DriveStreamRow />
-      </SettingList>
+      {failed !== null ? (
+        <SettingError message={failureMessage(failed)} />
+      ) : accounts.data === undefined || client.data === undefined ? (
+        <Skeleton className="h-24 w-full rounded-md" />
+      ) : (
+        <SettingList label="Google accounts">
+          <AccountList listed={accounts.data} signIn={signIn} />
+          <RowAnchor row="google">
+            <AddOrClient
+              client={client.data}
+              hasAccounts={accounts.data.accounts.length > 0}
+              signIn={signIn}
+            />
+          </RowAnchor>
+        </SettingList>
+      )}
     </div>
   );
 }

@@ -29,6 +29,17 @@ pub struct Settings {
     pub media: MediaSettings,
 }
 
+/// The zone notes use while `time_zone` is absent: IST, never the host zone.
+pub const DEFAULT_TIME_ZONE: &str = "Asia/Kolkata";
+
+impl Settings {
+    /// The IANA zone notes use now: the stored one, else `DEFAULT_TIME_ZONE`.
+    #[must_use]
+    pub fn time_zone_in_effect(&self) -> &str {
+        self.time_zone.as_deref().unwrap_or(DEFAULT_TIME_ZONE)
+    }
+}
+
 /// The Google OAuth client. Its secret is a secret. `client_id` changes only through
 /// `SettingsCommand::ChangeGoogleClient`. The signed-in accounts live in the store's
 /// `google_accounts` table, not here.

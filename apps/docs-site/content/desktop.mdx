@@ -66,9 +66,9 @@ nav. The order is derived on each read, so a revoked grant brings Setup back to 
 
 | Pane | Rows | Read from or stored in |
 |---|---|---|
-| Accounts | Google Calendar: status, last sync and the pause switch | The server, `GET /sources/health` and the source pause |
-| Accounts | Google Drive: the Drive connection of the account that keeps recordings, or that none does | The server, `GET /google/drive/connection` |
-| Accounts | Drive playback: whether an account with Drive playback on can play recordings stored only on Drive | The server, `GET /google/drive/stream-access` |
+| Accounts | One row per Google account: email, status, uses, last calendar read in IST, and Sign in again when it needs you. Its detail holds the Calendar and Drive playback switches, the calendar match order and Remove | The server, `GET /google/accounts`, `PUT .../uses/{use}`, `PUT /google/accounts/match-order`, `DELETE /google/accounts/{email}` |
+| Accounts | Add Google account: starts a sign-in, opens Google in the browser and waits for it | The server, `POST /google/sign-ins` and `GET /google/sign-ins/{id}`; `open_google_consent` |
+| Accounts | Google OAuth client: the client ID, and a form for the ID and secret when none is set or Change is pressed | The server, `GET` and `PUT /google/oauth-client`; `open_google_cloud_credentials` |
 | Recording | Meet extension, Slack huddle captions and Call audio: status and pause switch, each with the macOS permissions it needs under it | The outbox on this Mac for Meet and Slack huddles; the server for call audio; macOS for permissions |
 | Recording | Chrome extension: Connected with its browser and version, Off when stale, Not set up when never seen, Needs you on a version mismatch. When never seen or mismatched, the steps to load it unpacked and Show in Finder, or the `bun run build` command when it is not built | `extension_status`, `extension_install_route` |
 | Recording | Speech recognition and speaker detection: install and its progress | The models folder in the data folder |
@@ -77,6 +77,7 @@ nav. The order is derived on each read, so a revoked grant brings Setup back to 
 | Notes | AI for notes: Off or Claude Code | The server, `GET /settings` and `PATCH /settings` (`llm`) |
 | Notes | Claude Code: the runner's health and Check, shown while Claude Code is chosen | The server, `GET /agents/health` |
 | Notes | Deepgram key: set, not set or unreadable, with Save and Remove | The server, `GET /settings/api-keys`, `PUT` and `DELETE /settings/api-keys/transcription_api_key` |
+| Storage | Keep recordings in: the accounts that granted Drive, or None | The server, `PUT /google/recordings-keeper` |
 | Storage | Copy recordings to Google Drive, and Remove recordings from this Mac after the copy | The server, `PATCH /settings` (`media_archive_enabled`, `media_purge_enabled`) |
 | Storage | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
 | Storage | Kept on this Mac: the calls the last purge kept, each with its title or call key, IST time and reason, and Try again | The server, `GET /media/purge-kept` |
@@ -94,8 +95,10 @@ that maps each health type to it:
 | Health | On | Needs you | Off | Not set up | Working |
 |---|---|---|---|---|---|
 | Source connection | healthy, degraded (with a caption) | needs_auth | paused | | |
-| Drive connection | healthy, degraded (with a caption) | needs_auth | paused | no_keeper, not_checked | |
-| Drive playback | granted | needs_sign_in | | | |
+| Google use | connection healthy or degraded | needs_sign_in, connection needs_auth | off, connection paused | | not_checked |
+| Google account | every use that is on is On | any use Needs you | every use off | | any use Working |
+| OAuth client | set | secret_missing | | not_set | |
+| Server choice | the choice in use | a saved choice that differs from the one in use | | | |
 | AI runner | ready | signed_out, missing, failing | | | checking |
 | macOS permission | granted; unknown system audio | denied, when a feature that is on needs it | denied, for an optional one (Screen Recording, Accessibility) | not_determined; unknown, except system audio | |
 | Model set | installed | failed | | not_installed | installing |
@@ -107,10 +110,8 @@ that maps each health type to it:
 
 A Needs you row says why in one sentence and carries its fix. A refusal the user can live with reads
 Off, so no badge or nav dot stays that cannot clear. A refused permission offers Open System
-Settings; an unasked one offers Grant, which may show the macOS prompt. Google Calendar, Google
-Drive and Drive playback show the Terminal steps that sign in again, with a Copy button each: build
-the CLI once, then `lifefs sources sign-in <grant>` with the app's real secrets key. For the app's
-own server the command reads the database port and password from the server folder when it runs. The
+Settings; an unasked one offers Grant, which may show the macOS prompt. A Google account that
+needs you offers Sign in again, with its email as the login hint. The
 AI row shows how to install Claude Code and sign in with `claude`. A pane that holds a Needs you row
 shows a dot in the nav.
 
@@ -129,7 +130,8 @@ refused to turn it on (409) or the account went away after: its button opens Acc
 switch says the Mac deletes a call's files once the retention days have passed and Drive holds a
 checked copy. Your name and Time zone save when the field loses focus or Enter is pressed. The
 time zone field offers the zones `Intl.supportedValuesOf("timeZone")` lists; an empty field
-clears the setting, and the placeholder shows the server's default, Asia/Kolkata.
+clears the setting. The placeholder then shows `time_zone_in_effect`, the server's default,
+Asia/Kolkata.
 
 Permissions are read through the capture helper with `permission_rows`, which never prompts, and
 again when the window regains focus. Input Monitoring and Calendar are read but no feature uses
@@ -154,7 +156,7 @@ that a step is done, so a revoked grant opens its step again.
 |---|---|---|---|
 | Let lifefs hear calls | Yes | The microphone and system audio are granted or `unknown` | Recording, Call audio |
 | Download speech recognition | Yes | The speech model set is installed | Recording, speech recognition |
-| Connect Google | Yes | The server lists Google Calendar and it does not need a sign-in | Accounts, Google Calendar |
+| Connect Google | Yes | An account has Calendar on and its connection is healthy or degraded | Accounts, Add Google account |
 | Choose the AI that writes notes | Yes | `llm.provider` is `claude-code` and the runner is ready | Notes, AI |
 | Add the Chrome extension | No | The extension is connected | Recording, Chrome extension |
 | Slack huddle captions | No | Accessibility is granted | Recording, Slack huddle captions |
@@ -166,14 +168,15 @@ done, and that lifefs records calls once the first two are. A call job that wait
 shows under the required steps with the Try again its meeting page offers.
 
 `setup_server_facts` reads the server's side with the device token: `GET /settings` for the
-chosen AI, `GET /agents/health` for its runner, and `GET /sources/health` for Google. The main
+chosen AI, `GET /agents/health` for its runner, and `GET /google/accounts` for each account's
+Calendar use. The main
 window's token cannot read those routes, so both windows ask the app and derive the same
 checklist. A failed read leaves the Google and AI steps unread, with the reason. While a required
 step is open, an empty Today in the main window says how many are done and offers Open Setup.
 
 The menu bar menu and Setup open Settings at a row: `ShowSettingsPane` carries the
 pane and an optional `SettingsRow` (`call-audio`, `meet`, `slack-huddle`, `speech-model`,
-`chrome-extension`, `google`, `notes-ai`, `server`), and a new window gets `&row=` in its URL. A
+`chrome-extension`, `google`, `notes-ai`), and a new window gets `&row=` in its URL. A
 source row in the menu opens its own row; a refused Screen Recording opens Call audio. A call job
 notification opens Setup, and a missing-permission notice opens Recording.
 
@@ -513,9 +516,10 @@ by hand to remove every note.
 - Settings reads the Drive connection and the kept recordings with the device token. The server
   grants those routes to the main window and admin scopes only, so the rows show a refusal until
   it grants the device scope too.
-- Google sign-in and the Chrome extension need the lifefs source folder and a terminal: sign-in
-  builds the CLI with `cargo install`, and the extension builds with `bun run build`. They stay
-  that way until in-app sign-in and a packaged extension ship.
+- The Chrome extension needs the lifefs source folder and a terminal: it builds with
+  `bun run build`. It stays that way until a packaged extension ships.
+- Google returns a sign-in to the server's own loopback address, so Add Google account works only
+  when the server runs on this Mac. With a remote server the button is off and says why.
 - A remote server needs a CLI step for each token. No pairing in the app issues them.
 - A new server choice takes effect at the next launch. Settings has no restart button.
 - A page reload or a crashed main window does not stop its Ask turn; only a close does. The close

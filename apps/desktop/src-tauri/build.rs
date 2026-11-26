@@ -39,6 +39,8 @@ const COMMANDS: &[&str] = &[
     "retry_media_purge",
     "restore_call_media",
     "open_drive_copy",
+    "open_google_consent",
+    "open_google_cloud_credentials",
     "report_webview_failure",
     "set_main_window_draft",
     "extension_status",

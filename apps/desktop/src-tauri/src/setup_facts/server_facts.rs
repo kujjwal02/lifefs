@@ -9,12 +9,11 @@
     reason = "Tauri hands commands their `AppHandle` by value"
 )]
 
-use lifefs_core::SourceKind;
 use serde::Serialize;
 use tauri::{AppHandle, Manager as _};
 
 use crate::server::{ServerClient, ServerError};
-use crate::server_replies::{AgentStatus, ConnectionName, LlmProviderName};
+use crate::server_replies::{AgentStatus, ConnectionStatus, LlmProviderName, UseHealthView};
 use crate::state::DesktopState;
 
 /// The AI the owner chose to write notes.
@@ -48,12 +47,25 @@ pub enum SourceConnection {
     Paused,
 }
 
-/// What the server knows of Google. The server lists a source only once it holds a grant.
+/// One Google account's Calendar use, as `GET /google/accounts` reports its health.
 #[derive(Debug, Clone, Copy, Serialize, specta::Type)]
 #[serde(tag = "state", rename_all = "snake_case")]
-pub enum GoogleFact {
-    NotConnected,
-    Connected { calendar: SourceConnection },
+pub enum CalendarUse {
+    Off,
+    /// On, but the account's grant cannot read the calendar: it signs in again.
+    NeedsSignIn,
+    /// On, with the scope held; no pull has used it yet.
+    NotChecked,
+    Connected {
+        connection: SourceConnection,
+    },
+}
+
+/// What the server knows of Google: the Calendar use of each signed-in account, in match order.
+/// An empty list means no account is signed in.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct GoogleFact {
+    pub calendars: Vec<CalendarUse>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, specta::Type)]
@@ -94,24 +106,35 @@ const fn runner_of(status: AgentStatus) -> RunnerHealth {
     }
 }
 
-const fn connection_of(connection: ConnectionName) -> SourceConnection {
-    match connection {
-        ConnectionName::Healthy => SourceConnection::Healthy,
-        ConnectionName::Degraded => SourceConnection::Degraded,
-        ConnectionName::NeedsAuth => SourceConnection::NeedsAuth,
-        ConnectionName::Paused => SourceConnection::Paused,
+const fn connection_of(status: &ConnectionStatus) -> SourceConnection {
+    match status {
+        ConnectionStatus::Healthy { .. } => SourceConnection::Healthy,
+        ConnectionStatus::Degraded { .. } => SourceConnection::Degraded,
+        ConnectionStatus::NeedsAuth { .. } => SourceConnection::NeedsAuth,
+        ConnectionStatus::Paused { .. } => SourceConnection::Paused,
     }
 }
 
-/// Google as Setup sees it. The Google accounts work replaces this read with its account list.
+const fn calendar_use_of(health: &UseHealthView) -> CalendarUse {
+    match health {
+        UseHealthView::Off => CalendarUse::Off,
+        UseHealthView::NeedsSignIn { .. } => CalendarUse::NeedsSignIn,
+        UseHealthView::NotChecked => CalendarUse::NotChecked,
+        UseHealthView::Connection { status, .. } => CalendarUse::Connected {
+            connection: connection_of(status),
+        },
+    }
+}
+
+/// Google as Setup sees it: each account's Calendar use.
 async fn google_fact(server: &ServerClient) -> Result<GoogleFact, ServerError> {
-    let sources = server.sources_health().await?;
-    Ok(sources
-        .into_iter()
-        .find(|health| health.source == SourceKind::GoogleCalendar)
-        .map_or(GoogleFact::NotConnected, |health| GoogleFact::Connected {
-            calendar: connection_of(health.connection),
-        }))
+    let accounts = server.google_accounts().await?;
+    Ok(GoogleFact {
+        calendars: accounts
+            .iter()
+            .map(|account| calendar_use_of(&account.calendar))
+            .collect(),
+    })
 }
 
 async fn read_facts(server: &ServerClient) -> Result<SetupServerFacts, ServerError> {
