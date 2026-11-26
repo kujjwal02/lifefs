@@ -32,20 +32,22 @@ document: see [Google accounts](/google-accounts).
 ## Changes are commands
 
 A caller changes settings with one `SettingsCommand`. `Settings::apply` is pure: it returns the
-next settings and a list of effects, and the service runs them.
+next settings and the secret kinds the write deletes, and the service runs them.
 
-| Command | What it does | Effects |
+| Command | What it does | Secrets deleted |
 |---|---|---|
 | `Save` | Replaces every setting | None. Refused when it changes `llm.provider`, `llm.base_url` or `google.client_id` |
-| `ChangeLlmEndpoint` | Sets the note model's provider, base URL and model together, since a model name belongs to one provider. A move to `anthropic` or `openai-compatible` also clears `llm.effort` and `llm.claude_config_dir`, which only `claude-code` uses; a move to none or `claude-code` keeps them | Deletes the model API key unless the endpoint is the same and takes a key. The old key would leak to a new host |
+| `ChangeLlmEndpoint` | Sets the note model's provider, base URL and model together, since a model name belongs to one provider. A move to `anthropic` or `openai-compatible` also clears `llm.effort` and `llm.claude_config_dir`, which only `claude-code` uses; a move to none or `claude-code` keeps them | An imported model API key, unless the endpoint is the same. The old key would leak to a new host |
 | `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret, every Google refresh token and every Google account grant. Google issued them to the old client. The accounts, their switches, the match order and the keeper stay |
-| `QueueMissingExtractions` | Nothing in settings | Asks the caller to queue extraction for every note without one. Refused while no provider is set |
-| `ClearApiKey` | Nothing in settings | Deletes the stored transcription or model API key |
 | `SetField` | Changes one `FieldChange` (`my_name`, `time_zone`, the notes folder, the two media switches) on the settings read inside the write | None. The settings crate cannot see the account that keeps recordings, so `PATCH /settings` checks it before it turns the archive on |
 
 The settings write and the secret deletes it causes are one transaction. Two writers cannot
 overwrite each other: each write names the revision it read. A stale write fails with
 `StaleWrite` and changes nothing, so no secret is lost to a write that did not happen.
+`execute` runs every command except `Save` again on the newer settings, up to two more times,
+before it reports `StaleWrite`, because each of them computes its result from the settings it
+reads. It returns the settings as written. `SettingsService::clear_api_key` deletes a key
+without touching the settings row, so it never bumps the revision and never races a writer.
 
 ## Google routes
 
@@ -58,18 +60,17 @@ store transaction that changes the keeper.
 ## Secrets
 
 The secrets are the Google client secret, a refresh token per Google account, a Drive refresh token
-per account from the old split Drive sign-in, and the API keys for the note model and for
-speech-to-text. `SecretKind` is the closed set; a `SecretSlot` adds the account for the per-account
-kinds.
+per account from the old split Drive sign-in, and the speech-to-text API key. A model API key can
+arrive only through the mc import, and no runner sends it. `SecretKind` is the closed set; a
+`SecretSlot` adds the account for the per-account kinds.
 
 Each secret is sealed with XChaCha20-Poly1305. Every seal draws a new random 24-byte nonce. The
 kind and account are bound in as associated data, so a sealed value copied to another row does
 not open. The store keeps the nonce and the ciphertext and never sees the clear text.
 `SecretValue` prints as `<set>`, so a log line cannot show one.
 
-`ApiKey` names the two keys the owner types in: `Transcription` (Deepgram) and `Llm`. An
-`llm_api_key` is refused while `llm.provider` takes no key, since the next provider change would
-drop it unseen.
+`ApiKey` names the keys the owner types in: `Transcription` (Deepgram). `SecretValue` zeroizes
+its text when dropped.
 `SettingsService::set_api_key` checks the text and stores it. It drops surrounding whitespace and
 refuses a blank key, a key over 4096 bytes, or one with whitespace or a control character inside.
 The error names the key, never the text. `api_key_state` reports `Set`, `NotSet` or `Unreadable`
@@ -84,17 +85,18 @@ agent and no main window token opens these routes.
 | Route | What it does |
 |---|---|
 | `GET /settings` | The note model (`provider`, `model`, `base_url`), `my_name`, `time_zone`, `media_archive_enabled`, `media_purge_enabled`, and `archive_account`: `chosen` when an account keeps recordings, else `not_chosen` |
-| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_archive_enabled" \| "media_purge_enabled", "value": ... }`. `llm` takes one shape per provider and runs `ChangeLlmEndpoint`; the others run `SetField`. Turning on the Drive copy with no account that keeps recordings gets 409 |
-| `GET /settings/api-keys` | `set`, `not_set` or `unreadable` for `transcription_api_key` and `llm_api_key` |
+| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_archive_enabled" \| "media_purge_enabled", "value": ... }`. `llm` takes `{ "provider": "off" }` or `{ "provider": "claude-code", "model": "opus" \| "sonnet" \| "haiku" }` and runs `ChangeLlmEndpoint`; the others run `SetField`. Turning on the Drive copy with no account that keeps recordings gets 409 |
+| `GET /settings/api-keys` | `set`, `not_set` or `unreadable` for `transcription_api_key` |
 | `PUT /settings/api-keys/{api_key}` | Stores `{ "value" }` through `set_api_key`. The reply holds the states only |
-| `DELETE /settings/api-keys/{api_key}` | Runs `ClearApiKey` |
+| `DELETE /settings/api-keys/{api_key}` | Runs `clear_api_key` |
 
 The desktop Notes, Storage and General panes call these routes. The Notes pane offers Off and
 Claude Code only, since no other provider has a runner. The Deepgram key input is read when the
 request is sent and is never held as state.
 
 The route answers with a fixed sentence when a body does not parse, so a key never comes back in
-an error. The telemetry registry has no field for a key.
+an error. When the refused input is a closed one (`api_key`, `field`, `value.provider`, `value`),
+the sentence lists the valid values. The telemetry registry has no field for a key.
 
 The key is 32 random bytes, base64 in a file of mode 0600. The server config holds its path. The
 server loads it once at start. A file with any other mode is refused, with the `chmod` command to
@@ -128,10 +130,8 @@ no value for it. It writes only when a field was filled, and the merged settings
   mc. It runs once, onto a fresh lifefs, where no default was chosen yet.
 - No route or command edits `llm.glossary`, `llm.effort`, `llm.claude_config_dir`,
   `transcription`, `drive.root_folder` or `slack.min_huddle_seconds`.
-- A key write is not bound to the settings revision. A `llm_api_key` stored while a provider
-  change runs can outlive it.
-- Nothing runs the `QueueMissingExtractions` follow-up yet. A call summarised before a provider is
-  chosen keeps its transcript-only note.
+- Choosing Claude Code does not re-run notes written before the choice. A call summarised with no
+  provider keeps its transcript-only note.
 - Nothing stops `notes.folder` from pointing into mc's vault. lifefs no longer knows where mc's
   vault is, so it cannot refuse it; keep the notes folder outside it (decision 99).
 - Missing secrets show up when a feature uses them, not when settings are saved: a `deepgram`

@@ -7,6 +7,9 @@ use rusqlite::{OptionalExtension as _, params};
 
 use crate::{Outbox, OutboxError};
 
+/// The longest extension version stored. A real one is under 20 bytes.
+const MAX_EXTENSION_VERSION_BYTES: usize = 64;
+
 /// One hello: what the extension said about itself and when the host last heard from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionHello {
@@ -17,12 +20,17 @@ pub struct ExtensionHello {
 }
 
 impl Outbox {
-    /// Replaces the stored hello with `hello`.
+    /// Replaces the stored hello with `hello`. An extension version over 64 bytes is not stored,
+    /// since Settings shows it and the extension sets it.
     ///
     /// # Errors
     ///
     /// Returns the database error.
     pub fn note_extension_hello(&self, hello: &ExtensionHello) -> Result<(), OutboxError> {
+        let extension_version = hello
+            .extension_version
+            .as_deref()
+            .filter(|version| version.len() <= MAX_EXTENSION_VERSION_BYTES);
         self.write(|transaction| {
             transaction.execute(
                 "INSERT INTO extension_hellos (id, extension_version, browser, protocol, seen_at_ms)
@@ -31,7 +39,7 @@ impl Outbox {
                      browser = excluded.browser, protocol = excluded.protocol,
                      seen_at_ms = excluded.seen_at_ms",
                 params![
-                    hello.extension_version,
+                    extension_version,
                     hello.browser,
                     hello.protocol,
                     hello.seen_at.as_millisecond()

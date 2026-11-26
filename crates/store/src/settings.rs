@@ -55,21 +55,7 @@ impl SettingsRepository for Store {
         let Some(revision) = written else {
             return Ok(SettingsWrite::Stale);
         };
-        let dropped_kinds: Vec<&str> = dropped_secrets.iter().map(|kind| kind.as_str()).collect();
-        sqlx::query!(
-            "DELETE FROM secrets WHERE kind = ANY($1::text[])",
-            &dropped_kinds as &[&str],
-        )
-        .execute(&mut *transaction)
-        .await?;
-        // A grant row says which secret holds the account's token, so it goes with the token.
-        // `token_kind` takes only the refresh token kinds; other kinds match no row.
-        sqlx::query!(
-            "DELETE FROM google_account_grants WHERE token_kind = ANY($1::text[])",
-            &dropped_kinds as &[&str],
-        )
-        .execute(&mut *transaction)
-        .await?;
+        delete_secrets_of_kinds(&mut transaction, dropped_secrets).await?;
         transaction.commit().await?;
         Ok(SettingsWrite::Written(SettingsRevision(revision)))
     }
@@ -102,4 +88,33 @@ impl SettingsRepository for Store {
         .await?;
         Ok(())
     }
+
+    async fn delete_secrets(&self, kind: SecretKind) -> Result<()> {
+        let mut transaction = self.pool.begin().await?;
+        delete_secrets_of_kinds(&mut transaction, &[kind]).await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+}
+
+async fn delete_secrets_of_kinds(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    kinds: &[SecretKind],
+) -> Result<()> {
+    let kind_names: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
+    sqlx::query!(
+        "DELETE FROM secrets WHERE kind = ANY($1::text[])",
+        &kind_names as &[&str],
+    )
+    .execute(&mut **transaction)
+    .await?;
+    // A grant row says which secret holds the account's token, so it goes with the token.
+    // `token_kind` takes only the refresh token kinds; other kinds match no row.
+    sqlx::query!(
+        "DELETE FROM google_account_grants WHERE token_kind = ANY($1::text[])",
+        &kind_names as &[&str],
+    )
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }

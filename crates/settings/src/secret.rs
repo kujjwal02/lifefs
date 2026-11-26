@@ -5,6 +5,7 @@ use std::str::FromStr;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::SettingsError;
 
@@ -110,14 +111,22 @@ impl SecretSlot {
 }
 
 /// A secret in clear text. `Debug` prints a marker, and there is no `Display`, so a stray log
-/// line cannot print it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SecretValue(String);
+/// line cannot print it. The text is zeroized when the value drops.
+#[derive(Clone)]
+pub struct SecretValue(Zeroizing<String>);
+
+impl PartialEq for SecretValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.expose() == other.expose()
+    }
+}
+
+impl Eq for SecretValue {}
 
 impl SecretValue {
     #[must_use]
     pub fn new(value: String) -> Self {
-        Self(value)
+        Self(Zeroizing::new(value))
     }
 
     /// The clear text, for the one request that sends it.

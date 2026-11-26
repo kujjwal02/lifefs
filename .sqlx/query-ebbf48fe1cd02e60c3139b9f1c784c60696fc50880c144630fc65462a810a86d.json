@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id AS \"call_id!\", COALESCE(m.title, c.title) AS title\n               FROM calls c\n               LEFT JOIN meetings m\n                 ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text\n                AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)\n               WHERE c.id = ANY($1)",
+  "query": "SELECT c.id AS \"call_id!\",\n                      CASE WHEN d.meeting_id IS NULL THEN COALESCE(m.title, c.title) END AS title\n               FROM calls c\n               LEFT JOIN meetings m\n                 ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text\n               LEFT JOIN meeting_deletions d ON d.meeting_id = m.id\n               WHERE c.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -27,9 +27,9 @@
       ]
     },
     "nullable": [
-      false,
+      true,
       null
     ]
   },
-  "hash": "0445972d185ad3b03df2a523898f9c27091167c24a2ac545545452dee0a313c9"
+  "hash": "ebbf48fe1cd02e60c3139b9f1c784c60696fc50880c144630fc65462a810a86d"
 }

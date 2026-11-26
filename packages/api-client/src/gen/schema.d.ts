@@ -1112,7 +1112,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Changes one setting. Each change is one revision-checked write. */
+        /** Changes one setting. Each change is one revision-checked write that runs again on newer settings after a lost race. */
         patch: operations["change_owner_setting"];
         trace?: never;
     };
@@ -1327,12 +1327,12 @@ export interface components {
         };
         /** @description The key as typed or pasted. Surrounding whitespace is dropped. */
         ApiKeyEntry: {
+            /** @description Zeroized when the request ends, so the key text does not stay in freed memory. */
             value: string;
         };
         /** @enum {string} */
         ApiKeyState: "set" | "not_set" | "unreadable";
         ApiKeysView: {
-            llm_api_key: components["schemas"]["ApiKeyState"];
             transcription_api_key: components["schemas"]["ApiKeyState"];
         };
         /**
@@ -2091,7 +2091,10 @@ export interface components {
             meetings: components["schemas"]["JourneyMeetingView"][];
             observed: components["schemas"]["JourneySourceView"][];
         };
-        /** @description The model that writes notes, one shape per provider. */
+        /**
+         * @description The model that writes notes. Claude Code is the only provider with a runner, so it is the
+         *     only one a caller can choose.
+         */
         LlmChoice: {
             /** @enum {string} */
             provider: "off";
@@ -2099,26 +2102,16 @@ export interface components {
             model?: components["schemas"]["ClaudeCodeModel"] | null;
             /** @enum {string} */
             provider: "claude-code";
-        } | {
-            /** @description Absent: the provider's default. */
-            model?: string | null;
-            /** @enum {string} */
-            provider: "anthropic";
-        } | {
-            /** @description An https URL, or http on localhost. */
-            base_url: string;
-            model: string;
-            /** @enum {string} */
-            provider: "openai-compatible";
         };
         /**
-         * @description The provider that writes notes, as `llm.provider` names it.
+         * @description The provider that writes notes, as `llm.provider` stores it. A settings import can store
+         *     `anthropic` or `openai-compatible`; the routes here cannot choose them.
          * @enum {string}
          */
         LlmProviderName: "claude-code" | "anthropic" | "openai-compatible";
         /** @description The model that writes notes, as stored. */
         LlmView: {
-            /** @description `openai-compatible` only. */
+            /** @description Set only by an imported `openai-compatible` provider. */
             base_url?: string | null;
             /**
              * @description The provider's default when absent. For `claude-code` one of `opus`, `sonnet`, `haiku`;
@@ -2634,7 +2627,7 @@ export interface components {
         SettingChange: {
             /** @enum {string} */
             field: "llm";
-            /** @description Moving to another provider or base URL deletes the stored `llm_api_key`. */
+            /** @description Moving to another provider or base URL deletes an imported `llm_api_key`. */
             value: components["schemas"]["LlmChoice"];
         } | {
             /** @enum {string} */
@@ -7439,7 +7432,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                api_key: "transcription_api_key" | "llm_api_key";
+                api_key: "transcription_api_key";
             };
             cookie?: never;
         };
@@ -7476,7 +7469,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Not a known key name, or the key is blank, over 4096 bytes, or has whitespace inside */
+            /** @description Not a known key name, or the key is blank, over 4096 bytes, or has whitespace or a control character inside */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7492,7 +7485,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                api_key: "transcription_api_key" | "llm_api_key";
+                api_key: "transcription_api_key";
             };
             cookie?: never;
         };
@@ -7518,15 +7511,6 @@ export interface operations {
             };
             /** @description The token has no device scope */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The settings changed while deleting */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };

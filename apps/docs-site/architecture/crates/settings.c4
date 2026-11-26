@@ -14,7 +14,7 @@ model {
       }
       settings-commands = module 'Settings commands' {
         technology 'Rust'
-        description 'Save, ChangeLlmEndpoint (provider, base URL and model together), ChangeGoogleClient, QueueMissingExtractions, ClearApiKey and SetField (one field on the settings read inside the write). A pure apply returns the next settings and the effects: secrets to delete, extractions to queue.'
+        description 'Save, ChangeLlmEndpoint (provider, base URL and model together), ChangeGoogleClient and SetField (one field on the settings read inside the write). A pure apply returns the next settings and the secrets to delete. All but Save run again on newer settings after a lost race.'
         summary 'Changes as values'
       }
       secret-sealing = module 'Secret sealing' {

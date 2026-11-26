@@ -5586,7 +5586,7 @@
       },
       "patch": {
         "tags": ["settings"],
-        "summary": "Changes one setting. Each change is one revision-checked write.",
+        "summary": "Changes one setting. Each change is one revision-checked write that runs again on newer settings after a lost race.",
         "operationId": "change_owner_setting",
         "requestBody": {
           "content": {
@@ -5713,7 +5713,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "enum": ["transcription_api_key", "llm_api_key"]
+              "enum": ["transcription_api_key"]
             }
           }
         ],
@@ -5759,7 +5759,7 @@
             }
           },
           "422": {
-            "description": "Not a known key name, or the key is blank, over 4096 bytes, or has whitespace inside",
+            "description": "Not a known key name, or the key is blank, over 4096 bytes, or has whitespace or a control character inside",
             "content": {
               "application/json": {
                 "schema": {
@@ -5786,7 +5786,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "enum": ["transcription_api_key", "llm_api_key"]
+              "enum": ["transcription_api_key"]
             }
           }
         ],
@@ -5813,16 +5813,6 @@
           },
           "403": {
             "description": "The token has no device scope",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The settings changed while deleting",
             "content": {
               "application/json": {
                 "schema": {
@@ -6607,7 +6597,8 @@
         "required": ["value"],
         "properties": {
           "value": {
-            "type": "string"
+            "type": "string",
+            "description": "Zeroized when the request ends, so the key text does not stay in freed memory."
           }
         },
         "additionalProperties": false
@@ -6618,11 +6609,8 @@
       },
       "ApiKeysView": {
         "type": "object",
-        "required": ["transcription_api_key", "llm_api_key"],
+        "required": ["transcription_api_key"],
         "properties": {
-          "llm_api_key": {
-            "$ref": "#/components/schemas/ApiKeyState"
-          },
           "transcription_api_key": {
             "$ref": "#/components/schemas/ApiKeyState"
           }
@@ -8589,44 +8577,13 @@
                 "enum": ["claude-code"]
               }
             }
-          },
-          {
-            "type": "object",
-            "required": ["provider"],
-            "properties": {
-              "model": {
-                "type": ["string", "null"],
-                "description": "Absent: the provider's default."
-              },
-              "provider": {
-                "type": "string",
-                "enum": ["anthropic"]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": ["base_url", "model", "provider"],
-            "properties": {
-              "base_url": {
-                "type": "string",
-                "description": "An https URL, or http on localhost."
-              },
-              "model": {
-                "type": "string"
-              },
-              "provider": {
-                "type": "string",
-                "enum": ["openai-compatible"]
-              }
-            }
           }
         ],
-        "description": "The model that writes notes, one shape per provider."
+        "description": "The model that writes notes. Claude Code is the only provider with a runner, so it is the\nonly one a caller can choose."
       },
       "LlmProviderName": {
         "type": "string",
-        "description": "The provider that writes notes, as `llm.provider` names it.",
+        "description": "The provider that writes notes, as `llm.provider` stores it. A settings import can store\n`anthropic` or `openai-compatible`; the routes here cannot choose them.",
         "enum": ["claude-code", "anthropic", "openai-compatible"]
       },
       "LlmView": {
@@ -8635,7 +8592,7 @@
         "properties": {
           "base_url": {
             "type": ["string", "null"],
-            "description": "`openai-compatible` only."
+            "description": "Set only by an imported `openai-compatible` provider."
           },
           "model": {
             "type": ["string", "null"],
@@ -9878,7 +9835,7 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "Moving to another provider or base URL deletes the stored `llm_api_key`.",
+            "description": "Moving to another provider or base URL deletes an imported `llm_api_key`.",
             "required": ["value", "field"],
             "properties": {
               "field": {
@@ -9887,7 +9844,7 @@
               },
               "value": {
                 "$ref": "#/components/schemas/LlmChoice",
-                "description": "Moving to another provider or base URL deletes the stored `llm_api_key`."
+                "description": "Moving to another provider or base URL deletes an imported `llm_api_key`."
               }
             }
           },

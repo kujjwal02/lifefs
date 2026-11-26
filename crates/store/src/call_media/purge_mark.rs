@@ -90,13 +90,16 @@ impl Store {
     /// [`crate::Error::Database`].
     pub async fn call_titles(&self, calls: &[CallId]) -> Result<Vec<(CallId, String)>> {
         let ids: Vec<uuid::Uuid> = calls.iter().map(|call| call.as_uuid()).collect();
-        // The meeting's stream key is the call id (see `calls/end.rs`).
+        // The meeting's stream key is the call id (see `calls/end.rs`). `calls.title` stays until
+        // the deferred erase step runs, so a deleted meeting must give no title here rather than
+        // fall back to the call's own.
         let rows = sqlx::query!(
-            r#"SELECT c.id AS "call_id!", COALESCE(m.title, c.title) AS title
+            r#"SELECT c.id AS "call_id!",
+                      CASE WHEN d.meeting_id IS NULL THEN COALESCE(m.title, c.title) END AS title
                FROM calls c
                LEFT JOIN meetings m
                  ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text
-                AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
+               LEFT JOIN meeting_deletions d ON d.meeting_id = m.id
                WHERE c.id = ANY($1)"#,
             &ids,
         )

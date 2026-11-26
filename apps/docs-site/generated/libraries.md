@@ -69,7 +69,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `specta` | 2.0.0-rc.28 | MIT | `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-settings` |
 | `specta-typescript` | 0.0.15 | MIT | `lifefs-desktop` |
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-live`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
-| `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-source-meet` |
+| `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-server`, `lifefs-source-meet` |
 | `subtle` | 2.6.1 | BSD-3-Clause | `lifefs-source-google-calendar` |
 | `sysinfo` | 0.40.4 | MIT | `lifefs-desktop-macos`, `lifefs-embedded-postgres` |
 | `tar` | 0.4.46 | MIT OR Apache-2.0 | `lifefs-stt-local` |
@@ -99,7 +99,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `utoipa-axum` | 0.3.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `uuid` | 1.29.3 | Apache-2.0 OR MIT | `lifefs-backup`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop-macos`, `lifefs-google-accounts`, `lifefs-server`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
 | `whatlang` | 0.18.0 | MIT | `lifefs-meetings` |
-| `zeroize` | 1.9.2 | Apache-2.0 OR MIT | `lifefs-settings` |
+| `zeroize` | 1.9.2 | Apache-2.0 OR MIT | `lifefs-server`, `lifefs-settings` |
 
 ## TypeScript packages
 

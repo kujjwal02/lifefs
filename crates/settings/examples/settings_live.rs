@@ -102,6 +102,17 @@ impl SettingsRepository for &MemoryRepository {
         ready(Ok(self.sealed_rows().get(&key).cloned()))
     }
 
+    fn delete_secrets(
+        &self,
+        kind: SecretKind,
+    ) -> impl Future<Output = Result<(), Infallible>> + Send {
+        self.secrets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(stored_kind, _), _| *stored_kind != kind);
+        ready(Ok(()))
+    }
+
     fn put_sealed_secret(
         &self,
         slot: &SecretSlot,
@@ -203,13 +214,6 @@ async fn commands(key: SecretKey) -> anyhow::Result<()> {
         base_url: None,
         model: None,
     };
-    say(&format!(
-        "queue with no provider: {:?}",
-        service
-            .execute(SettingsCommand::QueueMissingExtractions)
-            .await
-            .map_err(|error| error.to_string())
-    ))?;
     service.execute(anthropic).await?;
     let key_value = SecretValue::new("sample-anthropic-key".to_owned());
     service
@@ -233,19 +237,11 @@ async fn commands(key: SecretKey) -> anyhow::Result<()> {
         base_url: None,
         model: None,
     };
-    say(&format!(
-        "change-llm-endpoint to claude-code: follow-ups {:?}",
-        service.execute(change).await?
-    ))?;
+    service.execute(change).await?;
+    say("change-llm-endpoint to claude-code: written")?;
     say(&format!(
         "api key kept after the endpoint change: {}",
         service.secret(&SecretSlot::LlmApiKey).await?.is_some()
-    ))?;
-    say(&format!(
-        "queue with a provider: follow-ups {:?}",
-        service
-            .execute(SettingsCommand::QueueMissingExtractions)
-            .await?
     ))
 }
 

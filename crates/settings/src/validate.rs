@@ -7,6 +7,7 @@ use crate::SettingsError;
 use crate::document::{
     DriveSettings, GoogleSettings, LlmProvider, LlmSettings, Settings, TranscriptionSettings,
 };
+use crate::server_choice::is_this_mac;
 
 const GOOGLE_CLIENT_ID_SUFFIX: &str = ".apps.googleusercontent.com";
 
@@ -148,7 +149,7 @@ impl LlmSettings {
 fn is_allowed_base_url(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|parsed| match parsed.scheme() {
         "https" => true,
-        "http" => matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")),
+        "http" => is_this_mac(&parsed),
         _ => false,
     })
 }

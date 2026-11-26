@@ -1,10 +1,9 @@
-//! What a caller can ask of the settings, as values. A save never drops a secret or queues work:
-//! the commands that do are their own variants, and `Settings::apply` names their effects.
+//! What a caller can ask of the settings, as values. A save never drops a secret: the commands
+//! that do are their own variants, and `Settings::apply` names the secret kinds they drop.
 
 use std::path::PathBuf;
 
 use crate::SettingsError;
-use crate::api_key::ApiKey;
 use crate::document::{LlmProvider, Settings};
 use crate::secret::SecretKind;
 
@@ -26,13 +25,23 @@ pub enum SettingsCommand {
     /// Use another Google OAuth client. Google issued the stored secret and every refresh token
     /// to the old client, and they fail with a new one, so a change drops them.
     ChangeGoogleClient { client_id: Option<String> },
-    /// Queue extraction for every note written without one, after a provider is set.
-    QueueMissingExtractions,
-    /// Delete the stored key. Clearing a key that is not stored changes nothing.
-    ClearApiKey(ApiKey),
     /// Change one field of the settings read inside the write, so a change made by another
     /// writer since the caller last read stays.
     SetField(FieldChange),
+}
+
+impl SettingsCommand {
+    /// Whether the command computes its result from the settings read inside the write, so a
+    /// lost race can run it again on the newer settings and keep both writes. A `Save` carries
+    /// the caller's whole copy, which a rerun would apply over the other writer's change.
+    pub(crate) const fn is_rerunnable(&self) -> bool {
+        match self {
+            Self::ChangeLlmEndpoint { .. }
+            | Self::ChangeGoogleClient { .. }
+            | Self::SetField(_) => true,
+            Self::Save(_) => false,
+        }
+    }
 }
 
 /// One setting a caller changes alone.
@@ -45,15 +54,6 @@ pub enum FieldChange {
     /// the caller with store access checks it.
     MediaArchiveEnabled(bool),
     MediaPurgeEnabled(bool),
-}
-
-/// Work a command needs beyond writing the new settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SettingsEffect {
-    /// Delete every stored secret of this kind.
-    DeleteSecrets(SecretKind),
-    /// Queue an extraction job for each meeting whose note has none.
-    QueueMissingExtractions,
 }
 
 fn needs_command(field: &str, command: &str) -> SettingsError {
@@ -73,18 +73,17 @@ const fn keeps_claude_code_fields(provider: Option<LlmProvider>) -> bool {
 }
 
 impl Settings {
-    /// The settings after `command`, and the effects the caller runs. Pure.
+    /// The settings after `command`, and the kinds of secret the write deletes. Pure.
     ///
     /// # Errors
     ///
-    /// `SettingsError::Invalid` naming the field when the result does not validate, a save
-    /// changes a field that has its own command, or no provider is set for
-    /// `QueueMissingExtractions`.
+    /// `SettingsError::Invalid` naming the field when the result does not validate or a save
+    /// changes a field that has its own command.
     pub(crate) fn apply(
         &self,
         command: SettingsCommand,
-    ) -> Result<(Self, Vec<SettingsEffect>), SettingsError> {
-        let (next, effects) = match command {
+    ) -> Result<(Self, Vec<SecretKind>), SettingsError> {
+        let (next, dropped_secrets) = match command {
             SettingsCommand::Save(next) => {
                 if next.llm.provider != self.llm.provider {
                     return Err(needs_command("llm.provider", "change-llm-endpoint"));
@@ -103,38 +102,23 @@ impl Settings {
                 model,
             } => self.with_llm_endpoint(provider, base_url, model),
             SettingsCommand::ChangeGoogleClient { client_id } => {
-                let effects = if client_id == self.google.client_id {
+                let dropped_secrets = if client_id == self.google.client_id {
                     Vec::new()
                 } else {
-                    [
+                    vec![
                         SecretKind::GoogleClientSecret,
                         SecretKind::GoogleRefreshToken,
                         SecretKind::DriveRefreshToken,
                     ]
-                    .map(SettingsEffect::DeleteSecrets)
-                    .to_vec()
                 };
                 let mut next = self.clone();
                 next.google.client_id = client_id;
-                (next, effects)
+                (next, dropped_secrets)
             }
-            SettingsCommand::QueueMissingExtractions => {
-                if self.llm.provider.is_none() {
-                    return Err(SettingsError::Invalid {
-                        field: "llm.provider".to_owned(),
-                        reason: "set a provider before queueing missing extractions".to_owned(),
-                    });
-                }
-                (self.clone(), vec![SettingsEffect::QueueMissingExtractions])
-            }
-            SettingsCommand::ClearApiKey(key) => (
-                self.clone(),
-                vec![SettingsEffect::DeleteSecrets(key.kind())],
-            ),
             SettingsCommand::SetField(change) => (self.with_field(change), Vec::new()),
         };
         next.validate()?;
-        Ok((next, effects))
+        Ok((next, dropped_secrets))
     }
 
     fn with_field(&self, change: FieldChange) -> Self {
@@ -154,9 +138,8 @@ impl Settings {
         provider: Option<LlmProvider>,
         base_url: Option<String>,
         model: Option<String>,
-    ) -> (Self, Vec<SettingsEffect>) {
+    ) -> (Self, Vec<SecretKind>) {
         let is_same_endpoint = provider == self.llm.provider && base_url == self.llm.base_url;
-        let keeps_key = is_same_endpoint && provider.is_some_and(LlmProvider::takes_api_key);
         let mut next = self.clone();
         next.llm.provider = provider;
         next.llm.base_url = base_url;
@@ -165,11 +148,12 @@ impl Settings {
             next.llm.effort = None;
             next.llm.claude_config_dir = None;
         }
-        let effects = if keeps_key {
+        // An imported `llm_api_key` belongs to the endpoint it came with.
+        let dropped_secrets = if is_same_endpoint {
             Vec::new()
         } else {
-            vec![SettingsEffect::DeleteSecrets(SecretKind::LlmApiKey)]
+            vec![SecretKind::LlmApiKey]
         };
-        (next, effects)
+        (next, dropped_secrets)
     }
 }
