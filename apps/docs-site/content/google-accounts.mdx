@@ -97,6 +97,9 @@ names the sign-in to start: the account as the login hint and the uses to ask.
 Every route needs a bearer token. The reads take the device or the main window token. The writes
 and the sign-in start take the device token only.
 
+[Create the Google OAuth client](/google-oauth-client) gives the steps in Google Cloud. Settings,
+Accounts asks for the client when none is set.
+
 | Route | What it does |
 |---|---|
 | `GET /google/oauth-client` | `set`, `secret_missing` or `not_set`, with the client id when one is set. The secret never leaves the server |

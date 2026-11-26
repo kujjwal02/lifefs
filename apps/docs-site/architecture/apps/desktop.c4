@@ -22,13 +22,13 @@ model {
 
         row-status = module 'Row status' {
           technology 'TypeScript'
-          description 'The closed RowStatus set and the one mapping to it from each health type: source connection, Drive connection, Drive playback, AI runner, AI choice, API key, Drive copy, Chrome extension, macOS permission (Needs you only when a feature that is on needs it) and model set install. Setup steps take their status from the same functions. Each pane lists its rows\' statuses from it, and the nav dots read the same lists.'
+          description 'The closed RowStatus set and the one mapping to it from each health type: Google use, Google account, OAuth client, server choice, AI runner, AI choice, API key, Drive copy, Chrome extension, macOS permission (Needs you only when a feature that is on needs it) and model set install. Setup steps take their status from the same functions. Each pane lists its rows\' statuses from it, and the nav dots read the same lists.'
           summary 'One status vocabulary'
         }
         accounts-pane = module 'Accounts pane' {
           technology 'React'
-          description 'Google Calendar with its status, last sync and pause switch; the server\'s Google Drive connection and its account; Drive playback. A sign-in that is needed shows the Terminal steps with the app\'s real secrets key and a Copy button.'
-          summary 'Google Calendar and Drive'
+          description 'Any number of Google accounts in match order, each with its status, uses, last calendar read in IST and Sign in again when it needs you. The detail holds the Calendar and Drive playback switches, Move up and Move down, and Remove with a confirm that says what stays. Add Google account starts a server sign-in, opens Google through open_google_consent and polls it until signed in, refused or expired; every failure offers Try again. With no OAuth client set, a form takes the client ID and secret in place of Add; the secret is read from its input at send time and never held in React state.'
+          summary 'Google accounts, sign-in, OAuth client'
         }
         recording-pane = module 'Recording pane' {
           technology 'React'
@@ -42,7 +42,7 @@ model {
         }
         storage-pane = module 'Storage pane' {
           technology 'React'
-          description 'The Drive copy and Remove switches, with Open Accounts when no account keeps recordings; the days a recording stays on this Mac; and the calls the last media purge kept, each with its reason, and Try again.'
+          description 'Keep recordings in, a select over the accounts that granted Drive and None; the Drive copy and Remove switches, with a hint to that select when no account keeps recordings; the days a recording stays on this Mac; and the calls the last media purge kept, each with its reason, and Try again.'
           summary 'Retention and kept recordings'
         }
         general-pane = module 'General pane' {
@@ -223,11 +223,12 @@ model {
   lifefs.desktop.settings-window.general-pane -> lifefs.desktop.shell 'saves per-Mac settings through' { #runtime }
   lifefs.desktop.tray -> lifefs.server 'reads calls, sources and notes' { #runtime }
   lifefs.desktop.settings-window.notes-pane -> lifefs.server 'reads and saves the notes folder, reads the AI runner health' { #runtime }
-  lifefs.desktop.settings-window.accounts-pane -> lifefs.server 'reads the source health and the Drive connection, pauses Google Calendar' { #runtime }
+  lifefs.desktop.settings-window.accounts-pane -> lifefs.server.google-routes 'the OAuth client, sign-ins, accounts, uses, match order, Remove' { #runtime }
   lifefs.desktop.settings-window.recording-pane -> lifefs.server 'reads the source health' { #runtime }
   lifefs.desktop.settings-window.storage-pane -> lifefs.server 'GET /media/purge-kept' { #runtime }
+  lifefs.desktop.settings-window.storage-pane -> lifefs.server.google-routes 'GET /google/accounts, PUT /google/recordings-keeper' { #runtime }
   lifefs.desktop.settings-window.advanced-pane -> lifefs.desktop.shell 'server_choice' { #runtime }
-  lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'server_choice, for the secrets key in the sign-in steps' { #runtime }
+  lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.shell 'open_google_consent, open_google_cloud_credentials; server_choice, to offer Add only for a server on this Mac' { #runtime }
   lifefs.desktop.settings-window.accounts-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
   lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
   lifefs.desktop.settings-window.notes-pane -> lifefs.desktop.settings-window.row-status 'maps health to status' { #runtime }
