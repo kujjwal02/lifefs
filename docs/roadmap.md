@@ -209,7 +209,6 @@ plan in [engineering-standards.md](engineering-standards.md). Add the telemetry 
 | Media archive: FLAC step, hourly sweep and CLI commands | mc F24 |
 | Playback audio muting for echo | mrec 4.8 |
 | Today screen: calendar "Up next", dictation, record button, a clickable live call row | phase 4 window |
-| In-app Google Drive sign-in: Settings starts the OAuth flow and stores the grant and its scopes, so a `needs_sign_in` grant needs no CLI command or secrets key file | decision 107 review |
 | Ask streams tokens: Ask replies as Markdown or one JSON tool-call line with no schema, so text streams as it arrives; one runner session lives across the moves of one turn. Plan: [ask-streaming-plan.md](ask-streaming-plan.md) | phase 4 Ask |
 
 Not ported: the Wispr Flow provider (mc F17, against Wispr's terms) and mrec's pi extension

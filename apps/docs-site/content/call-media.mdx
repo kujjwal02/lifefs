@@ -424,8 +424,6 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 - Meetings purged before `stray_stems_erases` existed have no row.
 - A desktop built before `stray_stems` fails to read the whole erase list. Later desktops skip an
   erase kind they do not know and run the rest.
-- No screen signs in for Drive yet. `POST /google/sign-ins` with `drive_playback` does, and so
-  does `lifefs sources sign-in google-drive --secrets-key <file>`.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the
   meeting purge then waits for it. An erase also waits while the archive is off or Drive needs
   consent. Neither wait shows in the app yet.
