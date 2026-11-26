@@ -2,8 +2,8 @@ model {
   extend lifefs {
     media-archive = module 'media-archive' {
       #crate
-      technology 'Rust, reqwest, Google Drive API'
-      description 'The Google Drive copy of a finalized call folder. archive_call takes the call folder lock, reuses any Drive copy with the manifest content, sends other files through resumable sessions that survive a killed run, hashes each file while it is sent, then lists each Drive folder once and checks size and SHA-256. Faults that clear by themselves are retried with backoff (backon). verify_call repeats the check later; rebuild_receipt rebuilds a lost receipt for the purge. restore_call checks Drive, downloads, verifies and links each file into place. erase_call_media deletes a call Drive folder and local call folder. ArchiveLock is the folder lock every archive, restore, erase and purge run holds. The client holds one short-lived access token and asks its AccessTokenSource for a new one when Drive refuses it. Also PurgeRecord. For the server\'s Drive playback, media reads one file or one byte range as a stream, and archived_file finds an archived file in its call\'s Drive folder.'
+      technology 'Rust, reqwest, Google Drive API, flacenc, claxon'
+      description 'The Google Drive copy of a finalized call folder. archive_call takes the call folder lock, reuses any Drive copy with the manifest content, sends other files through resumable sessions that survive a killed run, hashes each file while it is sent, then lists each Drive folder once and checks size and SHA-256. A WAV stem goes up as lossless FLAC (flacenc): the run encodes it into a staged file, decodes that file again (claxon), and sends it only when the decode has the manifest size and SHA-256; the local stem stays WAV, and the receipt names the FLAC size and SHA-256. Faults that clear by themselves are retried with backoff (backon). verify_call repeats the check later; rebuild_receipt rebuilds a lost receipt for the purge, and downloads and decodes a FLAC to prove it is the stem. restore_call checks Drive, downloads, verifies and links each file into place, and decodes a FLAC back into the WAV stem. erase_call_media deletes a call Drive folder and local call folder. ArchiveLock is the folder lock every archive, restore, erase and purge run holds. The client holds one short-lived access token and asks its AccessTokenSource for a new one when Drive refuses it. Also PurgeRecord. For the server\'s Drive playback, media reads one file or one byte range as a stream, and archived_file finds an archived file in its call\'s Drive folder, a stem by the app properties of its FLAC.'
       summary 'Drive upload, verify, restore, erase, ranged read'
       metadata { cargo 'lifefs-media-archive' }
     }
@@ -11,6 +11,7 @@ model {
 
   lifefs.check -> lifefs.media-archive 'clippy, cargo deny' { #runtime }
   lifefs.media-archive -> lifefs.core 'MediaManifest, MediaFile, CallFolderName'
+  lifefs.media-archive -> lifefs.stem-writer 'the stem WAV header a decoded FLAC gets back'
 }
 
 views {

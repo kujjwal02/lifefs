@@ -1,21 +1,28 @@
-//! Download of an archived call back into a local folder.
+//! Download of an archived call back into a local folder. A stem that Drive holds as FLAC is
+//! decoded into the WAV the manifest names, so every reader of the folder finds the file it
+//! knows; a file that Drive holds as it is, a WAV stem of an older archive included, is placed
+//! as downloaded.
 
 use std::path::{Path, PathBuf};
 
-use crate::checksum::local_stamp;
+use lifefs_core::Sha256Hex;
+
+use crate::checksum::{LocalStamp, local_stamp};
 use crate::drive::DriveClient;
 use crate::error::ArchiveError;
+use crate::flac_copy::{StagedFor, decode_into, remove_staged, staged_flac_path};
 use crate::lock::ArchiveLock;
-use crate::receipt::{ArchiveReceipt, ArchivedFile};
+use crate::receipt::{ArchiveReceipt, ArchivedFile, DriveForm};
 use crate::verify::check_content;
 
 /// A download keeps this suffix until its size and checksum are checked.
 const STAGED_SUFFIX: &str = ".restoring";
 
 /// Downloads every file of `receipt` into `into` under its relative path, and checks size and
-/// SHA-256 before the file takes its final name. A file that is already there with the right
-/// content is kept; one with other content stops the restore and stays as it is. Staged files a
-/// killed restore left are removed first.
+/// SHA-256 before the file takes its final name. A stem's FLAC is checked as downloaded, then
+/// decoded, and the WAV is checked against the receipt before it takes the stem's name. A file
+/// that is already there with the right content is kept; one with other content stops the
+/// restore and stays as it is. Staged files a killed restore left are removed first.
 ///
 /// # Errors
 /// [`ArchiveError`] when another run holds the folder (`Busy`), Drive no longer holds a file or
@@ -48,13 +55,16 @@ async fn restore_file(
     let real_parent = real_folder(root, &folder_names).await?;
     let target = real_parent.join(name);
     let staged = staged_path(&target);
+    let staged_flac = staged_flac_path(&target, StagedFor::Restore);
     remove_staged_file(&staged).await?;
+    remove_staged_file(&staged_flac).await?;
     if tokio::fs::symlink_metadata(&target).await.is_ok() {
         return keep_matching(file, target).await;
     }
     // Checked before the download, so a copy that already differs costs no transfer.
     let stored = drive.file(&file.drive_file_id).await?;
-    check_content(&stored, file.bytes, &file.sha256)?;
+    let (drive_bytes, drive_sha256) = file.drive_content();
+    check_content(&stored, drive_bytes, drive_sha256)?;
     // `create_new` fails on an existing file or symlink, so the staged file is ours alone.
     tokio::fs::OpenOptions::new()
         .write(true)
@@ -62,18 +72,38 @@ async fn restore_file(
         .open(&staged)
         .await
         .map_err(ArchiveError::local_file(&staged))?;
-    let placed = download_and_place(file, &staged, &target, drive).await;
+    let placed = match &file.drive_form {
+        DriveForm::Original => download_and_place(file, &staged, &target, drive).await,
+        DriveForm::Flac { .. } => {
+            decode_and_discard_flac(file, &staged_flac, &staged, &target, drive).await
+        }
+    };
     // The staged name is this run's own file, never a media file; a failed run must not leave
     // a full copy behind. After a rename it is gone already.
-    let discarded = match tokio::fs::remove_file(&staged).await {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            Err(ArchiveError::local_file(&staged)(error))
-        }
-        Ok(()) | Err(_) => Ok(()),
-    };
+    let discarded = remove_staged(&staged).await;
     placed?;
     discarded?;
     sync_folder(&real_parent).await
+}
+
+/// Decodes the stem's FLAC into `staged`, then removes the staged FLAC.
+async fn decode_and_discard_flac(
+    file: &ArchivedFile,
+    staged_flac: &Path,
+    staged: &Path,
+    target: &Path,
+    drive: &DriveClient,
+) -> Result<(), ArchiveError> {
+    let placed = decode_and_place(file, staged_flac, staged, target, drive).await;
+    let discarded = remove_staged(staged_flac).await;
+    // A failed placement is the error to return, so a failed discard shows only here.
+    if let (Err(_placed), Err(discard_error)) = (&placed, &discarded) {
+        tracing::warn!(
+            error.kind = discard_error.log_fields().error_kind,
+            "the staged FLAC of a failed restore could not be removed"
+        );
+    }
+    placed.and(discarded)
 }
 
 async fn download_and_place(
@@ -85,21 +115,75 @@ async fn download_and_place(
     drive.download(&file.drive_file_id, staged).await?;
     // The check reads the file back, so it covers what the disk holds, not what the socket sent.
     let downloaded = local_stamp(staged).await?;
-    if downloaded.bytes != file.bytes {
-        return Err(download_mismatch(
-            "size",
-            file.bytes.to_string(),
-            downloaded.bytes.to_string(),
-        ));
-    }
-    if downloaded.sha256 != file.sha256 {
-        return Err(download_mismatch(
-            "SHA-256",
-            file.sha256.as_str().to_owned(),
-            downloaded.sha256.as_str().to_owned(),
-        ));
-    }
+    check_stamp(&downloaded, file.bytes, &file.sha256, "size", "SHA-256")?;
     place(staged, target).await
+}
+
+/// Downloads the stem's FLAC into `staged_flac`, decodes it into `staged`, and gives the WAV
+/// the stem's name once it has the receipt's size and SHA-256.
+async fn decode_and_place(
+    file: &ArchivedFile,
+    staged_flac: &Path,
+    staged: &Path,
+    target: &Path,
+    drive: &DriveClient,
+) -> Result<(), ArchiveError> {
+    // `create_new` fails on an existing file or symlink, so the staged file is ours alone.
+    tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(staged_flac)
+        .await
+        .map_err(ArchiveError::local_file(staged_flac))?;
+    drive.download(&file.drive_file_id, staged_flac).await?;
+    let downloaded = local_stamp(staged_flac).await?;
+    let (drive_bytes, drive_sha256) = file.drive_content();
+    check_stamp(&downloaded, drive_bytes, drive_sha256, "size", "SHA-256")?;
+    let decoded = decode_into(staged_flac, staged)
+        .await?
+        .ok_or_else(|| download_mismatch("FLAC stream", "a stem".to_owned(), "none".to_owned()))?;
+    check_stamp(
+        &decoded,
+        file.bytes,
+        &file.sha256,
+        "decoded size",
+        "decoded SHA-256",
+    )?;
+    // The stamp above is of the bytes the decoder wrote; the file is read back too, so the check
+    // covers what the disk holds.
+    let written = local_stamp(staged).await?;
+    check_stamp(
+        &written,
+        file.bytes,
+        &file.sha256,
+        "decoded size",
+        "decoded SHA-256",
+    )?;
+    place(staged, target).await
+}
+
+fn check_stamp(
+    actual: &LocalStamp,
+    bytes: u64,
+    sha256: &Sha256Hex,
+    size_field: &'static str,
+    sha256_field: &'static str,
+) -> Result<(), ArchiveError> {
+    if actual.bytes != bytes {
+        return Err(download_mismatch(
+            size_field,
+            bytes.to_string(),
+            actual.bytes.to_string(),
+        ));
+    }
+    if actual.sha256 != *sha256 {
+        return Err(download_mismatch(
+            sha256_field,
+            sha256.as_str().to_owned(),
+            actual.sha256.as_str().to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// Gives the staged file its final name without replacing a file that appeared meanwhile. A

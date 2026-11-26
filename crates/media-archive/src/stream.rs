@@ -10,8 +10,9 @@ use reqwest::StatusCode;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, HeaderMap, HeaderName, RANGE};
 
 use crate::drive::{DriveClient, Retries, network_error};
-use crate::drive_files::file_url;
+use crate::drive_files::{RemoteFile, file_url};
 use crate::error::DriveError;
+use crate::flac_copy::{flac_name, is_flac_candidate};
 
 /// One byte range a player asked for. Several ranges, another unit and a malformed value are no
 /// [`RequestedRange`]: HTTP lets a server ignore such a `Range` and send the whole file.
@@ -164,7 +165,10 @@ impl<Root> DriveClient<Root> {
     /// The Drive id of manifest file `file` inside the call's archive folder `call_folder`.
     /// The archive puts each folder part of the relative path in a Drive folder of that name,
     /// and the file under its own name; only a copy with the manifest's size and SHA-256
-    /// counts.
+    /// counts. A stem with no such copy has its FLAC there instead, found by the stem's size
+    /// and SHA-256 that the archive run wrote beside it, or when no file carries them (another
+    /// OAuth client wrote them), by being the one FLAC of the stem's name. A player gets FLAC
+    /// bytes for it.
     ///
     /// # Errors
     /// [`DriveError::NotFound`] when no folder or file on the path holds the manifest's
@@ -185,13 +189,42 @@ impl<Root> DriveClient<Root> {
                 .await?
                 .ok_or_else(missing)?;
         }
-        self.children(&parent)
-            .await?
-            .into_iter()
-            .find(|held| held.name == name && held.has_content(file.bytes, &file.sha256))
-            .map(|held| held.id)
-            .ok_or_else(missing)
+        let held = self.children(&parent).await?;
+        let original = held
+            .iter()
+            .find(|held| held.name == name && held.has_content(file.bytes, &file.sha256));
+        let copy = original.or_else(|| {
+            is_flac_candidate(file)
+                .then(|| flac_name(name))
+                .and_then(|flac_name| flac_copy_of(&held, file, &flac_name))
+        });
+        copy.map(|held| held.id.clone()).ok_or_else(missing)
     }
+}
+
+/// The FLAC of stem `file` among `held`: the one the archive run stamped with the stem's size
+/// and SHA-256, else the only untrashed file of `flac_name`. Drive shows app properties only to
+/// the OAuth client that wrote them, so after a client change the name is all there is. Playback
+/// proves no copy, so the name is enough; no file or several of that name find nothing.
+fn flac_copy_of<'held>(
+    held: &'held [RemoteFile],
+    file: &MediaFile,
+    flac_name: &str,
+) -> Option<&'held RemoteFile> {
+    let stamped = held
+        .iter()
+        .find(|held| held.name == flac_name && held.is_flac_of(file.bytes, &file.sha256));
+    stamped.or_else(|| {
+        let mut named = held
+            .iter()
+            .filter(|held| held.name == flac_name && !held.is_trashed);
+        let only = named.next().filter(|_| named.next().is_none())?;
+        tracing::debug!(
+            file.name = flac_name,
+            "no FLAC carries the stem's app properties; playing the one FLAC of its name"
+        );
+        Some(only)
+    })
 }
 
 /// A header value that is visible ASCII; any other value counts as absent.
