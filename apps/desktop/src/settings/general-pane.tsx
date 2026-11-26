@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { AsyncView, Segmented, Skeleton } from "@lifefs/ui";
+import { AsyncView, Button, Segmented, Skeleton } from "@lifefs/ui";
 import { IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react";
-import type { Appearance } from "../gen/bindings";
+import { useMutation } from "@tanstack/react-query";
+import { type Appearance, commands, type UpdateCheck } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { filledState } from "../server/queries";
 import { useOwnerSettings } from "../server/settings-queries";
@@ -144,6 +145,50 @@ function IdentityRows() {
   );
 }
 
+const updateRule = "lifefs checks every hour and installs an update only when no call is live.";
+
+function updateCheckText(check: UpdateCheck): string {
+  switch (check.outcome) {
+    case "off":
+      return "This build does not check for updates.";
+    case "busy":
+      return "A check is already running.";
+    case "up_to_date":
+      return "lifefs is up to date.";
+    case "ready":
+      return `Version ${check.version} is downloaded. Pick "Install update ${check.version} and restart" in the menu bar, or quit lifefs.`;
+    case "failed":
+      return "The check failed. Check the network, then try again.";
+  }
+}
+
+function UpdateRows() {
+  const check = useMutation({ mutationFn: () => commands.checkForUpdates() });
+  return (
+    <div className="flex flex-col gap-2">
+      <SettingList label="Updates">
+        <SettingRow
+          title="Check for updates"
+          subtitle={check.data === undefined ? updateRule : updateCheckText(check.data)}
+          control={
+            <Button
+              size="sm"
+              variant="tinted"
+              isPending={check.isPending}
+              onClick={() => {
+                check.mutate();
+              }}
+            >
+              Check for updates
+            </Button>
+          }
+        />
+      </SettingList>
+      <SettingError message={check.isError ? failureMessage(check.error) : null} />
+    </div>
+  );
+}
+
 export function GeneralPane() {
   const preferences = usePreferences();
   return (
@@ -157,6 +202,7 @@ export function GeneralPane() {
       >
         {(value) => <GeneralRows preferences={value} />}
       </AsyncView>
+      <UpdateRows />
     </div>
   );
 }

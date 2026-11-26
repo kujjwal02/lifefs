@@ -1,11 +1,13 @@
 //! The signed updater, lifted from mc (`updates.rs`, 0.14.0) and mrec (`updater.rs`, 0.2.19).
-//! It checks hourly and downloads in the background. The update installs when the user picks it
-//! in the tray menu or quits, and never while a call is live: the server's call list decides,
-//! and an unreachable server counts as a live call.
+//! It checks hourly and downloads in the background. Settings, General can start a check too
+//! (mc `tray.rs:803-812` at 9ea7e3a). The update installs when the user picks it in the tray menu
+//! or quits, and never while a call is live: the server's call list decides, and an unreachable
+//! server counts as a live call.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use serde::Serialize;
 use tauri::{AppHandle, Manager as _};
 use tauri_plugin_updater::{Update, UpdaterExt as _};
 
@@ -157,13 +159,60 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-async fn check(app: &AppHandle) {
-    let updates = app.state::<Updates>();
-    if !updates.apply(UpdateEvent::CheckStarted) {
-        return;
+/// What one check found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum UpdateCheck {
+    /// A dev build, or a build with no update address. It never checks.
+    Off,
+    /// Another check or an install runs now.
+    Busy,
+    UpToDate,
+    /// This version is downloaded. It installs from the menu bar or at quit.
+    Ready {
+        version: String,
+    },
+    Failed,
+}
+
+/// Checks once and downloads a newer version. The hourly loop, Settings and the menu bar share
+/// it, so only one check runs at a time.
+pub async fn check(app: &AppHandle) -> UpdateCheck {
+    if cfg!(debug_assertions) || !is_configured(app) {
+        return UpdateCheck::Off;
     }
-    updates.apply(checked(app).await);
-    tray::show_update(app, updates.ready_version().as_deref());
+    let updates = app.state::<Updates>();
+    if let Some(version) = updates.ready_version() {
+        return UpdateCheck::Ready { version };
+    }
+    if !updates.apply(UpdateEvent::CheckStarted) {
+        return UpdateCheck::Busy;
+    }
+    let found = checked(app).await;
+    let is_failed = match &found {
+        UpdateEvent::CheckFailed => true,
+        UpdateEvent::CheckStarted
+        | UpdateEvent::NoUpdate
+        | UpdateEvent::Downloaded { .. }
+        | UpdateEvent::InstallStarted
+        | UpdateEvent::InstallFailed => false,
+    };
+    updates.apply(found);
+    let ready_version = updates.ready_version();
+    tray::show_update(app, ready_version.as_deref());
+    match ready_version {
+        Some(version) => UpdateCheck::Ready { version },
+        None if is_failed => UpdateCheck::Failed,
+        None => UpdateCheck::UpToDate,
+    }
+}
+
+/// Checks now, for "Check for updates" in Settings, General. A found update downloads before
+/// the reply, so the menu bar offers it at once.
+#[tauri::command]
+#[specta::specta]
+pub async fn check_for_updates(app: AppHandle) -> UpdateCheck {
+    check(&app).await
 }
 
 async fn checked(app: &AppHandle) -> UpdateEvent {
