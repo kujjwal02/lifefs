@@ -155,6 +155,7 @@ impl ExtractionFailure {
             | Failure::Unavailable
             | Failure::Exited
             | Failure::Timeout
+            | Failure::TurnTimeout
             | Failure::InvalidReply
             | Failure::Rejected => Self::Runner(failure),
         }
@@ -183,6 +184,7 @@ impl ExtractionFailure {
                 | Failure::Unavailable
                 | Failure::Exited
                 | Failure::Timeout
+                | Failure::TurnTimeout
                 | Failure::InvalidReply,
             )
             | Self::ReplyRejected { .. } => FailureKind::Transient,
@@ -205,6 +207,7 @@ pub enum FailureCode {
     Unavailable,
     Exited,
     Timeout,
+    TurnTimeout,
     InvalidReply,
     Rejected,
 }
@@ -228,6 +231,7 @@ impl FailureCode {
             ExtractionFailure::Runner(Failure::Unavailable) => Self::Unavailable,
             ExtractionFailure::Runner(Failure::Exited) => Self::Exited,
             ExtractionFailure::Runner(Failure::Timeout) => Self::Timeout,
+            ExtractionFailure::Runner(Failure::TurnTimeout) => Self::TurnTimeout,
             ExtractionFailure::Runner(Failure::InvalidReply) => Self::InvalidReply,
             ExtractionFailure::Runner(Failure::Rejected) => Self::Rejected,
         }

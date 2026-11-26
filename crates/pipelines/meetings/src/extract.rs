@@ -15,7 +15,9 @@ use lifefs_store::{CalendarMatchRecord, Store};
 use crate::fault::StepFault;
 use crate::{speaker_labels, transcribe};
 
-/// Inside the 15 min lease cap (`MAX_RUN_TIME`), with room for the store writes after it.
+/// The upper bound for the extraction and the speaker-name call together: inside the 15 min
+/// lease cap (`MAX_RUN_TIME`), with room for the store writes after it. The runner ends a hung
+/// turn sooner, after its own turn timeout.
 const EXTRACTION_DEADLINE: Duration = Duration::from_mins(12);
 
 /// Which notes the next render uses.

@@ -217,6 +217,7 @@ fn runner_fault(failure: &AgentFailure) -> StepFault {
         | Failure::Unavailable
         | Failure::Exited
         | Failure::Timeout
+        | Failure::TurnTimeout
         | Failure::InvalidReply => FailureKind::Transient,
     };
     StepFault::of_kind(kind, format!("title: {}", failure.failure.code()))
