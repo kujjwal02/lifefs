@@ -1,6 +1,7 @@
 //! What a turn sends over SSE, and why a turn fails.
 
 use lifefs_agents::Failure;
+use lifefs_settings::LlmProvider;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -20,8 +21,12 @@ pub enum AskFailure {
     Store,
     /// The model kept calling tools and never answered.
     TooManyMoves,
-    /// `llm.provider` names no runner Ask can use.
-    NoRunner,
+    /// `llm.provider` is not set.
+    NoProvider,
+    /// `llm.provider` names a provider with no runner.
+    ProviderHasNoRunner(LlmProvider),
+    /// `llm.model` is not a Claude Code model alias.
+    UnknownModel,
     /// The settings could not be read.
     Settings,
     /// The turn's task panicked.
@@ -40,7 +45,7 @@ impl AskFailure {
             Self::Agent(failure) => failure.code(),
             Self::Store => "store_internal",
             Self::TooManyMoves => "too_many_moves",
-            Self::NoRunner => "no_runner",
+            Self::NoProvider | Self::ProviderHasNoRunner(_) | Self::UnknownModel => "no_runner",
             Self::Settings => "settings_unreadable",
             Self::Panicked => "turn_panicked",
             Self::ServerRestart => "server_restart",
@@ -54,7 +59,16 @@ impl AskFailure {
             Self::Agent(failure) => failure.to_string(),
             Self::Store => "The store failed. The server log has the kind.".to_owned(),
             Self::TooManyMoves => "The agent did not reach an answer. Ask again.".to_owned(),
-            Self::NoRunner => "Choose the AI for notes in Settings, Notes.".to_owned(),
+            Self::NoProvider => {
+                "Notes use Claude Code only. Choose Claude Code in Settings, Notes.".to_owned()
+            }
+            Self::ProviderHasNoRunner(provider) => format!(
+                "llm.provider {} has no runner; it must be claude-code. Choose Claude Code in Settings, Notes.",
+                provider.as_str()
+            ),
+            Self::UnknownModel => {
+                "llm.model must be opus, sonnet or haiku for Claude Code.".to_owned()
+            }
             Self::Settings => {
                 "The settings could not be read. The server log has the kind.".to_owned()
             }
