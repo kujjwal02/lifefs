@@ -14,7 +14,7 @@ use lifefs_store::Store;
 use lifefs_store::google_accounts::{DriveConnectionWrite, GoogleAccount};
 
 use crate::AccountsError;
-use crate::uses::{UseHealth, keeper_health, use_health};
+use crate::uses::{KEEPER_SCOPE, UseHealth, holds_scope, keeper_health, use_health};
 
 /// One account with the health of each use.
 #[derive(Debug, Clone)]
@@ -24,6 +24,8 @@ pub struct AccountHealth {
     pub drive_playback: UseHealth,
     /// When a calendar pull for the account last finished. `None` before the first one.
     pub calendar_synced_at: Option<Timestamp>,
+    /// Whether a grant allows writing to the account's Drive, which the Drive copy needs.
+    pub can_keep_recordings: bool,
 }
 
 /// The Drive copy with its keeper's Drive health, for Settings.
@@ -109,6 +111,7 @@ impl GoogleAccounts {
                     ),
                     drive_playback: use_health(account, GoogleUse::DrivePlayback, drive),
                     calendar_synced_at: calendar.and_then(|(_, stored)| stored.last_success_at),
+                    can_keep_recordings: holds_scope(account, KEEPER_SCOPE),
                     account: account.clone(),
                 }
             })

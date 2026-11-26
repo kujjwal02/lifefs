@@ -83,26 +83,18 @@ pub struct GoogleAccountView {
     pub drive_playback: UseHealthView,
     /// When a calendar pull for the account last finished. Absent before the first one.
     pub calendar_synced_at: Option<Timestamp>,
-    /// Every scope the account's stored grants hold.
-    pub granted_scopes: Vec<String>,
+    /// Whether the account can be chosen for the Drive copy: a grant allows writing to its Drive.
+    pub can_keep_recordings: bool,
 }
 
 impl From<AccountHealth> for GoogleAccountView {
     fn from(health: AccountHealth) -> Self {
-        let mut granted_scopes: Vec<String> = health
-            .account
-            .grants
-            .into_iter()
-            .flat_map(|grant| grant.scopes)
-            .collect();
-        granted_scopes.sort_unstable();
-        granted_scopes.dedup();
         Self {
             email: health.account.email.as_str().to_owned(),
             calendar: health.calendar.into(),
             drive_playback: health.drive_playback.into(),
             calendar_synced_at: health.calendar_synced_at,
-            granted_scopes,
+            can_keep_recordings: health.can_keep_recordings,
         }
     }
 }

@@ -90,10 +90,10 @@ export function useSetMatchOrder() {
   });
 }
 
-/** An account to remove, and whether it kept recordings, so the reply can say what that stops. */
+/** An account to remove, and the Drive copy before, so the reply can say whether it turned off. */
 export interface Removal {
   readonly email: string;
-  readonly keptRecordings: boolean;
+  readonly copyBefore: DriveCopyChoice;
 }
 
 export function useRemoveAccount() {

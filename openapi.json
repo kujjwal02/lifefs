@@ -8159,7 +8159,7 @@
       },
       "GoogleAccountView": {
         "type": "object",
-        "required": ["email", "calendar", "drive_playback", "granted_scopes"],
+        "required": ["email", "calendar", "drive_playback", "can_keep_recordings"],
         "properties": {
           "calendar": {
             "$ref": "#/components/schemas/UseHealthView"
@@ -8169,18 +8169,15 @@
             "format": "date-time",
             "description": "When a calendar pull for the account last finished. Absent before the first one."
           },
+          "can_keep_recordings": {
+            "type": "boolean",
+            "description": "Whether the account can be chosen for the Drive copy: a grant allows writing to its Drive."
+          },
           "drive_playback": {
             "$ref": "#/components/schemas/UseHealthView"
           },
           "email": {
             "type": "string"
-          },
-          "granted_scopes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Every scope the account's stored grants hold."
           }
         }
       },
