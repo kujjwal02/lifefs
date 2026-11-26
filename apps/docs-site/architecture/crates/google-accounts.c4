@@ -3,19 +3,29 @@ model {
     google-accounts = module 'google-accounts' {
       #crate
       technology 'Rust'
-      description 'Google accounts (decision 109): any number of accounts, keyed by email. Each account has two use switches, Calendar and Drive playback, a refresh token sealed in the secrets table with the scopes Google granted, and a place in the calendar match order. One account, or none, keeps recordings, and the call media archive uploads to its Drive. The server routes and the CLI both read and write accounts through this crate. The store owns the SQL.'
-      summary 'Accounts, uses, grants, sign-in, keeper'
+      description 'Google accounts (decision 109): any number of accounts, keyed by email. Each account has two use switches, Calendar and Drive playback, a refresh token sealed in the secrets table with the scopes Google granted, and a place in the calendar match order. The Drive copy is off, or on to one keeper whose Drive gets new recordings. The server routes and the CLI both read and write accounts through this crate. The store owns the SQL.'
+      summary 'Accounts, uses, grants, sign-in, Drive copy'
       metadata { cargo 'lifefs-google-accounts' }
 
       service = module 'Accounts service' {
         technology 'Rust'
-        description 'GoogleAccounts: every account in match order with the health of each use, the accounts with Calendar on, the accounts with Drive playback on, and the recordings keeper. refresh_token_for picks the refresh token of an account that holds a scope: the account\'s own grant first, then a split Drive grant from a migrated account. It also reads and sets the OAuth client and moves an account\'s Drive connection.'
+        description 'GoogleAccounts: every account in match order with the health of each use, the accounts with Calendar on, the accounts with Drive playback on, and the Drive copy with the keeper\'s Drive health. refresh_token_for picks the refresh token of an account that holds a scope: the account\'s own grant first, then a split Drive grant from a migrated account. It also moves an account\'s Drive connection.'
         summary 'Reads, health, tokens by scope, OAuth client'
       }
       writes = module 'Account writes' {
         technology 'Rust'
-        description 'record_sign_in seals the token and stores the account, its grant and the asked uses in one store transaction, refused with client_changed when the settings no longer hold the sign-in\'s client id. The same email in any case updates its account. A sign-in never sets the keeper. set_use replies needs_sign_in when the grant lacks the use\'s scopes; Calendar off pauses the account\'s pulls and on resumes them. set_match_order needs every account once. remove revokes the token at Google through oauth2, then deletes the account with its grants, secrets and connections; observations stay. set_recordings_keeper needs drive.file and leaves the archive switch as it is; no keeper turns the archive off in the same store transaction.'
-        summary 'Sign-in, switches, order, removal, keeper'
+        description 'record_sign_in seals the token and stores the account, its grant, the uses it turns on and their calendar connection events in one store transaction, refused with client_changed when the settings no longer hold the sign-in\'s client id. The same email in any case updates its account. A sign-in never turns the Drive copy on. set_use replies needs_sign_in when the grant lacks the use\'s scopes; the switch and its calendar pause or resume commit together. set_match_order needs every account once. remove deletes the account with its grants, secrets, connections and Drive copy row in one transaction, then revokes the deleted tokens at Google and reports the worst outcome; observations stay. set_drive_copy turns the copy off, or on to a keeper whose grant holds drive.file, else replies needs_sign_in with drive as scopes_only.'
+        summary 'Sign-in, switches, order, removal, Drive copy'
+      }
+      client = module 'OAuth client' {
+        technology 'Rust'
+        description 'set_oauth_client stores the client id and secret. A new id drops every refresh token, and their grants with them; the client reads the sealed tokens first and revokes them at Google after the change.'
+        summary 'Client change with a revoke'
+      }
+      reconcile = module 'Start reconcile' {
+        technology 'Rust'
+        description 'reconcile_at_start, once per server start: a refresh token under no account\'s spelling moves to the account with the address in another case, sealed again, or becomes a new account with both uses off. Each grant whose scopes were assumed is checked with one refresh, and Google\'s scope list replaces the assumed one.'
+        summary 'Stray tokens, assumed grants'
       }
       sign-ins = module 'App sign-ins' {
         technology 'Rust, tokio'
@@ -24,7 +34,7 @@ model {
       }
       sign-in-flow = module 'Sign-in lifecycle' {
         technology 'Rust'
-        description 'SignInState: Waiting, SignedIn with the email and scopes, Refused with a closed reason (denied, google_error, token_exchange_failed, no_refresh_token, email_unreadable, not_stored), or Expired after 5 min. One enum and a pure step; a finished sign-in takes no more events.'
+        description 'SignInState: Waiting, SignedIn with the email and scopes, Refused with a closed reason (denied, google_error, token_exchange_failed, no_refresh_token, email_unreadable, not_stored, client_changed), or Expired after 5 min. One enum and a pure step; a finished sign-in takes no more events.'
         summary 'Waiting, signed in, refused, expired'
       }
       uses = module 'Use rules' {
@@ -35,26 +45,57 @@ model {
     }
   }
 
-  lifefs.google-accounts -> lifefs.core 'GoogleUse, UseSwitch, RecordingsKeeper, GrantToken, SourceConnection'
-  lifefs.google-accounts -> lifefs.settings 'OAuth client, sealed refresh tokens, media.archive_enabled'
-  lifefs.google-accounts -> lifefs.source-google-calendar 'start_sign_in, scopes, revoke'
+  lifefs.google-accounts -> lifefs.core 'GoogleUse, UseSwitch, GoogleEmail, DriveCopy, GrantToken, SourceConnection'
+  lifefs.google-accounts -> lifefs.settings 'OAuth client, sealed refresh tokens'
+  lifefs.google-accounts -> lifefs.source-google-calendar 'start_sign_in, scopes, granted_scopes, revoke'
   lifefs.google-accounts -> lifefs.source-sdk 'records calendar connection events'
-  lifefs.google-accounts -> lifefs.store 'google_accounts, grants, keeper, Drive connections'
+  lifefs.google-accounts -> lifefs.store 'google_accounts, grants, Drive copy, Drive connections'
   lifefs.check -> lifefs.google-accounts 'clippy, cargo deny' { #runtime }
   lifefs.google-accounts.sign-ins -> lifefs.google-accounts.sign-in-flow 'steps the sign-in' { #runtime }
   lifefs.google-accounts.sign-ins -> lifefs.google-accounts.writes 'stores a finished sign-in' { #runtime }
   lifefs.google-accounts.sign-ins -> lifefs.source-google-calendar.oauth 'start_sign_in, then finish' { #runtime }
   lifefs.google-accounts.service -> lifefs.google-accounts.uses 'health of each use' { #runtime }
   lifefs.google-accounts.writes -> lifefs.google-accounts.uses 'scopes a switch or the keeper needs' { #runtime }
+  lifefs.google-accounts.writes -> lifefs.source-google-calendar.oauth 'revokes the removed account\'s tokens' { #runtime }
+  lifefs.google-accounts.client -> lifefs.source-google-calendar.oauth 'revokes the dropped tokens' { #runtime }
+  lifefs.google-accounts.client -> lifefs.settings 'ChangeGoogleClient' { #runtime }
+  lifefs.google-accounts.reconcile -> lifefs.source-google-calendar.oauth 'granted_scopes: one refresh per assumed grant' { #runtime }
+  lifefs.google-accounts.reconcile -> lifefs.store.google-tables 'stray tokens, assumed grants' { #runtime }
   lifefs.google-accounts.writes -> lifefs.store.google-tables 'one transaction per change' { #runtime }
-  lifefs.google-accounts.service -> lifefs.store.google-tables 'accounts, grants, keeper, Drive connections' { #runtime }
+  lifefs.google-accounts.service -> lifefs.store.google-tables 'accounts, grants, Drive copy, Drive connections' { #runtime }
 }
 
 views {
   view google-accounts of lifefs.google-accounts {
     title 'Google accounts'
-    description 'The accounts, their uses and grants, the sign-in the app starts, and the account that keeps recordings.'
+    description 'The accounts, their uses and grants, the sign-in the app starts, and the Drive copy.'
     include *, lifefs.core, lifefs.settings, lifefs.source-google-calendar, lifefs.store, lifefs.server, lifefs.cli
     autoLayout LeftRight
+  }
+
+  dynamic view google-sign-in {
+    title 'Google sign-in'
+    description 'A sign-in the app starts through the server. The server runs the PKCE loopback flow itself; the app opens Google\'s page and polls.'
+    owner -> lifefs.desktop.settings-window.accounts-pane 'Add account, or Sign in again'
+    lifefs.desktop.settings-window.accounts-pane -> lifefs.server.google-routes 'POST /google/sign-ins with uses and scopes_only'
+    lifefs.server.google-routes -> lifefs.google-accounts.sign-ins 'start: a new start stops the open one'
+    lifefs.google-accounts.sign-ins -> lifefs.source-google-calendar.oauth 'start_sign_in: bind 127.0.0.1, the consent URL'
+    lifefs.desktop.settings-window.accounts-pane -> owner 'opens the consent URL in the browser'
+    lifefs.source-google-calendar.oauth -> lifefs.google-accounts.sign-ins 'the redirect: code exchange, the email and the granted scopes'
+    lifefs.google-accounts.sign-ins -> lifefs.google-accounts.writes 'record_sign_in'
+    lifefs.google-accounts.writes -> lifefs.store.google-tables 'one transaction: client id check, account, sealed token, grant, uses, calendar connection'
+    lifefs.desktop.settings-window.accounts-pane -> lifefs.server.google-routes 'GET /google/sign-ins/{sign_in_id} until signed_in, refused or expired'
+  }
+
+  dynamic view google-account-removal {
+    title 'Google account removal'
+    description 'Removing an account: the delete commits first, so no newer token can escape the revoke, then each deleted token is revoked and the account\'s Drive streams end.'
+    owner -> lifefs.desktop.settings-window.accounts-pane 'Remove'
+    lifefs.desktop.settings-window.accounts-pane -> lifefs.server.google-routes 'DELETE /google/accounts/{email}'
+    lifefs.server.google-routes -> lifefs.google-accounts.writes 'remove'
+    lifefs.google-accounts.writes -> lifefs.store.google-tables 'one transaction: account, secrets, grants, connections, Drive copy row; returns the sealed tokens'
+    lifefs.google-accounts.writes -> lifefs.source-google-calendar.oauth 'revoke each deleted token'
+    lifefs.server.google-routes -> lifefs.server.drive-stream 'forget the account: end its tickets and cached readers'
+    lifefs.server.google-routes -> lifefs.desktop.settings-window.accounts-pane 'the worst revoke outcome and the Drive copy after'
   }
 }

@@ -77,8 +77,8 @@ nav. The order is derived on each read, so a revoked grant brings Setup back to 
 | Notes | AI for notes: Off or Claude Code | The server, `GET /settings` and `PATCH /settings` (`llm`) |
 | Notes | Claude Code: the runner's health and Check, shown while Claude Code is chosen | The server, `GET /agents/health` |
 | Notes | Deepgram key: set, not set or unreadable, with Save and Remove | The server, `GET /settings/api-keys`, `PUT` and `DELETE /settings/api-keys/transcription_api_key` |
-| Storage | Keep recordings in: the accounts that granted Drive, or None | The server, `PUT /google/recordings-keeper` |
-| Storage | Copy recordings to Google Drive, and Remove recordings from this Mac after the copy | The server, `PATCH /settings` (`media_archive_enabled`, `media_purge_enabled`) |
+| Storage | Copy recordings to Google Drive: Off, or one of the accounts that granted Drive | The server, `GET /google/accounts` and `PUT /google/drive-copy` |
+| Storage | Remove recordings from this Mac after the copy | The server, `PATCH /settings` (`media_purge_enabled`) |
 | Storage | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
 | Storage | Kept on this Mac: the calls the last purge kept, each with its title or call key, IST time and reason, and Try again | The server, `GET /media/purge-kept` |
 | General | Your name and Time zone | The server, `PATCH /settings` (`my_name`, `time_zone`) |
@@ -125,13 +125,13 @@ the server in one request. It is never a React state value or a query variable, 
 once the server has it, and no reply or row shows it again. A refused save keeps the typed text
 in the input so the owner can fix it.
 
-The Drive copy switch is Needs you when no account keeps recordings, whether the server just
-refused to turn it on (409) or the account went away after: its button opens Accounts. The Remove
-switch says the Mac deletes a call's files once the retention days have passed and Drive holds a
-checked copy. Your name and Time zone save when the field loses focus or Enter is pressed. The
-time zone field offers the zones `Intl.supportedValuesOf("timeZone")` lists; an empty field
-clears the setting. The placeholder then shows `time_zone_in_effect`, the server's default,
-Asia/Kolkata.
+The Drive copy select lists Off and each account whose grant holds `drive.file`. It is Needs you
+when the keeper's Drive needs a sign-in, or when the server answered `needs_sign_in` for the chosen
+account: its button opens Accounts. The Remove switch says the Mac deletes a call's files once the
+retention days have passed and Drive holds a checked copy, and only while the copy is on. Your name
+and Time zone save when the field loses focus or Enter is pressed. The time zone field offers the
+zones `Intl.supportedValuesOf("timeZone")` lists; an empty field clears the setting. The placeholder
+then shows `time_zone_in_effect`, the server's default, Asia/Kolkata.
 
 Permissions are read through the capture helper with `permission_rows`, which never prompts, and
 again when the window regains focus. Input Monitoring and Calendar are read but no feature uses
