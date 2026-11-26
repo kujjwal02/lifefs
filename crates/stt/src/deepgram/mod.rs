@@ -17,7 +17,7 @@ use crate::{EncodedAudio, SpeechToText, SttError, SttProvider};
 
 mod listen_reply;
 
-pub(crate) use listen_reply::read_utterances;
+pub(crate) use listen_reply::{read_tagged_words, read_utterances};
 
 /// The proxy route's path under the server URL.
 const PROXY_PATH: [&str; 2] = ["stt", "deepgram"];
@@ -33,9 +33,10 @@ const ENCODING_KEY: &str = "encoding=ogg-opus-24k";
 
 /// The model asked for when the settings name none.
 pub const DEEPGRAM_DEFAULT_MODEL: &str = "nova-3";
-/// The language a new client asks in until `in_language` sets a call's language. `multi`
-/// covers Hindi-English code-switching.
-pub const DEEPGRAM_DEFAULT_LANGUAGE: &str = "multi";
+/// The language that tags each word with the language it was heard in (decision 120). It covers
+/// Hindi-English code-switching, and a new client asks in it until `in_language` sets a call's
+/// language.
+pub const DEEPGRAM_MULTI_LANGUAGE: &str = "multi";
 
 /// The longest budget wait taken from a reply: the byte budget refills in a day.
 const MAX_RETRY_AFTER_S: u64 = 24 * 60 * 60;
@@ -66,7 +67,7 @@ impl std::fmt::Debug for DeepgramProxy {
 impl DeepgramProxy {
     /// A proxy client for the lifefs server at `server`, asking `model` in `language`. The
     /// token file is read before each request, so a device paired again sends its new token.
-    /// `DEEPGRAM_DEFAULT_MODEL` and `DEEPGRAM_DEFAULT_LANGUAGE` name the defaults.
+    /// `DEEPGRAM_DEFAULT_MODEL` and `DEEPGRAM_MULTI_LANGUAGE` name the defaults.
     ///
     /// # Errors
     ///

@@ -13,7 +13,7 @@ mod silence_cut;
 pub use lifefs_core::SttProvider;
 use serde::{Deserialize, Serialize};
 
-pub use crate::deepgram::{DEEPGRAM_DEFAULT_LANGUAGE, DEEPGRAM_DEFAULT_MODEL, DeepgramProxy};
+pub use crate::deepgram::{DEEPGRAM_DEFAULT_MODEL, DEEPGRAM_MULTI_LANGUAGE, DeepgramProxy};
 pub use crate::ogg_opus::EncodedAudio;
 pub use crate::reply_cache::{ReplyCache, ReplyCacheError, ReplyCacheKey, samples_sha256};
 pub use crate::silence_cut::SilenceCut;
@@ -108,6 +108,25 @@ pub struct Word {
     pub end_s: f64,
     /// As the transcript shows it, with its capitals and punctuation.
     pub text: String,
+}
+
+/// One word of a reply asked in Deepgram's `multi`, with seconds from the start of the audio
+/// sent and the language Deepgram heard it in, such as `en` or `hi`. No word text: the language
+/// check needs only the tag.
+#[derive(Debug, Clone)]
+pub struct TaggedWord {
+    pub start_s: f64,
+    pub end_s: f64,
+    pub language: String,
+}
+
+/// The words of a Deepgram reply asked in `multi`, each with its language tag.
+///
+/// # Errors
+///
+/// Returns `SttError::UnreadableReply` when the reply lacks a field or a word lacks its tag.
+pub fn read_tagged_words(reply: &serde_json::Value) -> Result<Vec<TaggedWord>, SttError> {
+    deepgram::read_tagged_words(reply)
 }
 
 /// Whether a failed request can work later, and what the caller does about it.

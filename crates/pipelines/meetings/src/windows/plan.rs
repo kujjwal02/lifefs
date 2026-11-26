@@ -87,8 +87,10 @@ fn decide(
     )]
     let words_per_min = caption_words as f64 / voiced_min;
     match call_flag {
-        // No captions to keep.
-        Some(flag @ (SpeechReason::Empty | SpeechReason::TooFew)) => return Some(flag),
+        // No captions to keep, or the owner asked for speech everywhere.
+        Some(flag @ (SpeechReason::Empty | SpeechReason::TooFew | SpeechReason::Forced)) => {
+            return Some(flag);
+        }
         Some(
             SpeechReason::Failed
             | SpeechReason::Sparse

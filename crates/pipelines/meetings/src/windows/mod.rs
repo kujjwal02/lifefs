@@ -6,10 +6,12 @@
 //!
 //! mc's spoken-language check is not here: its clips need the stems, which stay on the desktop.
 
+mod call_flag;
 mod checks;
 mod plan;
 mod timeline;
 
+pub(crate) use call_flag::{CallJudgement, TranscriptMode};
 pub(crate) use checks::is_speech;
 
 use std::collections::BTreeMap;
@@ -18,8 +20,6 @@ use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{CallAudioLine, Stem, TimedWord, Transcript, WindowAudio};
 use lifefs_speakers::align::{CallSpeakers, RemoteSpeaker};
 use lifefs_store::call_audio::CallAudioInput;
-
-use crate::coherence::{CaptionReading, CaptionVerdict};
 
 /// Why a window takes its lines from speech-to-text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,17 +36,8 @@ pub(crate) enum SpeechReason {
     OtherLanguage,
     /// The model read the captions as English words that make no sense together.
     Garbled,
-}
-
-impl SpeechReason {
-    /// The call-level reason the model's reading gives, or `None` when it gives none.
-    const fn of_reading(reading: CaptionReading) -> Option<Self> {
-        match reading {
-            CaptionReading::NotJudged | CaptionReading::Judged(CaptionVerdict::Coherent) => None,
-            CaptionReading::Judged(CaptionVerdict::Garbled) => Some(Self::Garbled),
-            CaptionReading::Judged(CaptionVerdict::OtherLanguage) => Some(Self::OtherLanguage),
-        }
-    }
+    /// The owner marked the call for speech-to-text (decision 121).
+    Forced,
 }
 
 /// A stretch of the call, in seconds from the transcript's start.
@@ -158,16 +149,16 @@ pub(crate) struct Merged {
 /// The caption transcript with the windows that fail the caption checks replaced by the speech
 /// in `lines`. With no speech lines, or when every window keeps its captions, the reply is the
 /// captions from the capture's start (see [`from_capture_start`]). `speakers` splits the remote
-/// speech into one line per speaker, each capture by its own turns. A free check's call flag
-/// wins over `reading`, the model's stored verdict on the captions.
+/// speech into one line per speaker, each capture by its own turns. `judgement` holds the owner's
+/// mark and the model's stored verdict on the captions (see [`CallJudgement::flag`]).
 pub(crate) fn merged_transcript(
     captions: &Transcript,
     lines: &[CallAudioInput],
     speakers: Option<&CallSpeakers>,
-    reading: CaptionReading,
+    judgement: CallJudgement,
 ) -> Merged {
     let windows = speech_windows(captions, lines, speakers);
-    let call_flag = checks::first_failed(captions).or_else(|| SpeechReason::of_reading(reading));
+    let call_flag = judgement.flag(captions);
     let plans = plan::plan(captions, &windows, call_flag);
     let mut speech_spans = Vec::new();
     let mut speech_lines = Vec::new();
@@ -179,7 +170,8 @@ pub(crate) fn merged_transcript(
                 | SpeechReason::Failed
                 | SpeechReason::Sparse
                 | SpeechReason::OtherLanguage
-                | SpeechReason::Garbled,
+                | SpeechReason::Garbled
+                | SpeechReason::Forced,
             ) => {
                 speech_spans.push(plan.span);
                 speech_lines.extend(timeline::speech_lines(Stem::Local, &window.local));
@@ -204,15 +196,20 @@ pub(crate) fn merged_transcript(
     timeline::merged(captions, &speech_spans, speech_lines)
 }
 
-/// Whether a model verdict on the captions can change the merge: no free check flags the call,
-/// and a window with speech keeps captions a `Garbled` flag would replace. The model call costs
-/// a turn, so only captions that pass every free check pay it, as in mc.
+/// Whether a model verdict on the captions can change the merge: the call is not forced, no
+/// free check flags it, and a window with speech keeps captions a `Garbled` flag would replace.
+/// The model call costs a turn, so only captions that pass every free check pay it, as in mc.
 #[expect(
     dead_code,
     reason = "the caption check job calls it once JobKind::CaptionCheck exists"
 )]
-pub(crate) fn is_caption_check_due(captions: &Transcript, lines: &[CallAudioInput]) -> bool {
-    checks::first_failed(captions).is_none()
+pub(crate) fn is_caption_check_due(
+    captions: &Transcript,
+    lines: &[CallAudioInput],
+    mode: TranscriptMode,
+) -> bool {
+    mode == TranscriptMode::Merge
+        && checks::first_failed(captions).is_none()
         && plan::flag_changes_plan(captions, &speech_windows(captions, lines, None))
 }
 

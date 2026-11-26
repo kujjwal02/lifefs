@@ -20,6 +20,12 @@
 //! refused token, no Deepgram key at the server, a key Deepgram refused) waits for the owner and
 //! spends no attempt; a refusal fails the job as `Refused`.
 
+#[expect(
+    dead_code,
+    reason = "the window loop calls it once TranscriptWindow carries heard_as (decision 120)"
+)]
+mod spoken_language;
+
 use std::path::Path;
 
 use jiff::Timestamp;
