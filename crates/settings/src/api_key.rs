@@ -8,9 +8,12 @@ use crate::secret::{SecretKind, SecretSlot, SecretValue};
 /// The longest key accepted. Provider keys are under 200 bytes.
 const MAX_KEY_BYTES: usize = 4096;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize, strum::VariantNames)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum ApiKey {
     /// Deepgram's key, for `transcription.provider` and the desktop's speech proxy.
+    #[serde(rename = "transcription_api_key")]
+    #[strum(serialize = "transcription_api_key")]
     Transcription,
 }
 
@@ -60,7 +63,9 @@ impl ApiKey {
 }
 
 /// Whether a one-per-server secret is stored. Never carries the value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(as = ApiKeyState))]
 pub enum SecretState {
     Set,
     NotSet,

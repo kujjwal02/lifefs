@@ -6524,6 +6524,7 @@
       },
       "ApiKeyState": {
         "type": "string",
+        "description": "Whether a one-per-server secret is stored. Never carries the value.",
         "enum": ["set", "not_set", "unreadable"]
       },
       "ApiKeysView": {
@@ -8561,8 +8562,8 @@
       },
       "LlmProviderName": {
         "type": "string",
-        "description": "The provider that writes notes, as `llm.provider` stores it. A settings import can store\n`anthropic` or `openai-compatible`; the routes here cannot choose them.",
-        "enum": ["claude-code", "anthropic", "openai-compatible"]
+        "description": "The provider that writes notes, as `llm.provider` stores it. Claude Code is the only one with\na runner; a settings import can store the other two.",
+        "enum": ["anthropic", "openai-compatible", "claude-code"]
       },
       "LlmView": {
         "type": "object",

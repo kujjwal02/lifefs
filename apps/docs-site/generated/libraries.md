@@ -69,7 +69,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `specta` | 2.0.0-rc.28 | MIT | `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-settings` |
 | `specta-typescript` | 0.0.15 | MIT | `lifefs-desktop` |
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-live`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
-| `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-server`, `lifefs-source-meet` |
+| `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-server`, `lifefs-settings`, `lifefs-source-meet` |
 | `subtle` | 2.6.1 | BSD-3-Clause | `lifefs-google-oauth` |
 | `sysinfo` | 0.40.4 | MIT | `lifefs-desktop-macos`, `lifefs-embedded-postgres` |
 | `tar` | 0.4.46 | MIT OR Apache-2.0 | `lifefs-stt-local` |
@@ -95,7 +95,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `typify` | 0.10.1 | Apache-2.0 | `lifefs-desktop` |
 | `unicode-segmentation` | 1.13.3 | MIT OR Apache-2.0 | `lifefs-desktop` |
 | `url` | 2.5.9 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-google-accounts`, `lifefs-google-oauth`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-server-config`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-stt` |
-| `utoipa` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-server` |
+| `utoipa` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-server`, `lifefs-settings` |
 | `utoipa-axum` | 0.3.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `uuid` | 1.29.3 | Apache-2.0 OR MIT | `lifefs-backup`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop-macos`, `lifefs-google-accounts`, `lifefs-server`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
 | `whatlang` | 0.18.0 | MIT | `lifefs-meetings` |

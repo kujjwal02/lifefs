@@ -34,56 +34,23 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         ))
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema, strum::VariantNames)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum ApiKeyName {
-    /// Deepgram's key, for calls in Hindi or several languages.
-    TranscriptionApiKey,
-}
-
 fn api_key_path() -> [ClosedInput; 1] {
     [ClosedInput::one_of(
         "api_key",
-        <ApiKeyName as strum::VariantNames>::VARIANTS,
+        <ApiKey as strum::VariantNames>::VARIANTS,
     )]
-}
-
-impl ApiKeyName {
-    const fn key(self) -> ApiKey {
-        match self {
-            Self::TranscriptionApiKey => ApiKey::Transcription,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct ApiKeyPath {
     #[param(inline)]
-    pub api_key: ApiKeyName,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ApiKeyState {
-    Set,
-    NotSet,
-    /// A key is stored but does not open with the server's secrets key file. Set it again.
-    Unreadable,
-}
-
-const fn key_state(state: SecretState) -> ApiKeyState {
-    match state {
-        SecretState::Set => ApiKeyState::Set,
-        SecretState::NotSet => ApiKeyState::NotSet,
-        SecretState::Unreadable => ApiKeyState::Unreadable,
-    }
+    pub api_key: ApiKey,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ApiKeysView {
-    pub transcription_api_key: ApiKeyState,
+    pub transcription_api_key: SecretState,
 }
 
 /// The key as typed or pasted. Surrounding whitespace is dropped.
@@ -107,7 +74,6 @@ async fn keys_view(app: &AppState) -> Result<ApiKeysView, ApiError> {
         app.settings
             .api_key_state(key)
             .await
-            .map(key_state)
             .map_err(|error| settings_failure(&error))
     };
     Ok(ApiKeysView {
@@ -155,7 +121,7 @@ pub async fn set_api_key(
         path.map_err(|rejection| path_refused_among(&rejection, &api_key_path()))?;
     let Json(entry) = body.map_err(|rejection| body_refused(&rejection))?;
     app.settings
-        .set_api_key(api_key.key(), &entry.value)
+        .set_api_key(api_key, &entry.value)
         .await
         .map_err(|error| settings_failure(&error))?;
     Ok(Json(keys_view(&app).await?))
@@ -182,7 +148,7 @@ pub async fn clear_api_key(
     let Path(ApiKeyPath { api_key }) =
         path.map_err(|rejection| path_refused_among(&rejection, &api_key_path()))?;
     app.settings
-        .clear_api_key(api_key.key())
+        .clear_api_key(api_key)
         .await
         .map_err(|error| settings_failure(&error))?;
     Ok(Json(keys_view(&app).await?))

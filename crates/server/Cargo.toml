@@ -28,7 +28,7 @@ lifefs-media-archive = { path = "../media-archive" }
 lifefs-server-config = { path = "../server-config" }
 lifefs-meetings = { path = "../pipelines/meetings" }
 lifefs-projector = { path = "../projector" }
-lifefs-settings = { path = "../settings" }
+lifefs-settings = { path = "../settings", features = ["utoipa"] }
 lifefs-source-google-calendar = { path = "../sources/google-calendar" }
 lifefs-speakers = { path = "../pipelines/speakers" }
 lifefs-source-meet = { path = "../sources/meet" }
