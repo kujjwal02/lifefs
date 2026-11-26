@@ -1,6 +1,7 @@
 //! What the app's media purge asks of the job side before it deletes a call folder's media:
-//! that Drive holds the archive today, and that no job of the folder can run again. The purge
-//! owns the deletes; this module owns the receipt, the Drive grant and the queue row.
+//! that Drive holds the archive today, or for a video purge that no copy landed meanwhile, and
+//! that no job of the folder can run again. The purge owns the deletes; this module owns the
+//! receipt, the Drive grant and the queue row.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -29,17 +30,23 @@ use crate::step_record::{RECEIPT_FILE_NAME, save_record, saved_record};
 pub enum PurgeRefusal {
     #[error("the folder's receipt names another Drive folder than the server's record")]
     OtherDriveFolder,
-    /// The record names no account and the Drive copy is off, or the keeper changed, so no
-    /// Drive can be asked.
-    #[error("no account's Drive can be asked for the copy")]
-    ArchiveOff,
-    #[error("the Google sign-in gives no Drive access")]
-    DriveNeedsConsent,
+    /// No Drive can be asked for the copy.
+    #[error(transparent)]
+    Grant(#[from] DriveRefusal),
+    /// A video purge found the archive's receipt: a Drive copy landed after the server marked
+    /// the record. The server moves the record to `Archived` when the archive line arrives, and
+    /// the purge of every file takes the call over.
+    #[error("a Drive copy of the folder landed after the video purge mark")]
+    CopyLanded,
     #[error("Drive does not hold the archive as the receipt says: {0}")]
     Drive(#[source] ArchiveError),
     /// The folder's job is not done, so a run could write records after the purge.
     #[error("the folder's job has not finished")]
     JobNotDone,
+    /// A video purge keeps the stems, and the job's speaker step still waits for its models to
+    /// run on them. The purge waits for that run, so the call keeps its speakers.
+    #[error("the folder's speaker step waits for its models")]
+    SpeakersWaiting,
     #[error(transparent)]
     Job(#[from] DesktopJobError),
 }
@@ -50,32 +57,68 @@ impl PurgeRefusal {
     pub const fn kind(&self) -> &'static str {
         match self {
             Self::OtherDriveFolder => "media_purge.other_drive_folder",
-            Self::ArchiveOff => "media_purge.archive_off",
-            Self::DriveNeedsConsent => "media_purge.drive_needs_consent",
+            Self::Grant(refusal) => refusal.kind(),
+            Self::CopyLanded => "media_purge.copy_landed",
             Self::Drive(error) => error.log_fields().error_kind,
             Self::JobNotDone => "media_purge.job_not_done",
+            Self::SpeakersWaiting => "media_purge.speakers_waiting",
             Self::Job(error) => error.kind(),
         }
     }
 
     /// The reason the `media_purge_kept` line gives. A fault that may pass by itself gives
     /// none, so a passing network fault reads as nothing on the meeting page; the next pass
-    /// tries again.
+    /// tries again. A landed copy gives none either: the server's archive move ends the mark.
     #[must_use]
     pub fn kept_reason(&self) -> Option<PurgeKept> {
         match self {
             Self::Drive(ArchiveError::Drive(
                 DriveError::Network { .. } | DriveError::AccessTokenExpired,
-            )) => None,
-            Self::Job(error) if may_pass(error) => None,
+            ))
+            | Self::CopyLanded => None,
+            Self::Job(error) | Self::Grant(DriveRefusal::Job(error)) if may_pass(error) => None,
             Self::OtherDriveFolder => Some(PurgeKept::OtherDriveFolder),
-            Self::ArchiveOff => Some(PurgeKept::ArchiveOff),
-            Self::DriveNeedsConsent => Some(PurgeKept::DriveNeedsConsent),
+            Self::Grant(DriveRefusal::ArchiveOff) => Some(PurgeKept::ArchiveOff),
+            Self::Grant(DriveRefusal::DriveNeedsConsent) => Some(PurgeKept::DriveNeedsConsent),
             Self::Drive(_) => Some(PurgeKept::ArchiveNotVerified),
-            Self::JobNotDone => Some(PurgeKept::JobOpen),
-            Self::Job(_) => Some(PurgeKept::LocalFault),
+            Self::JobNotDone | Self::SpeakersWaiting => Some(PurgeKept::JobOpen),
+            Self::Job(_) | Self::Grant(DriveRefusal::Job(_)) => Some(PurgeKept::LocalFault),
         }
     }
+}
+
+/// Why no Drive can be asked for a call's copy: the part of a refusal the grant alone gives,
+/// shared by the purge, the restore and the erase.
+#[derive(Debug, thiserror::Error)]
+pub enum DriveRefusal {
+    /// The record names no account and the Drive copy is off, or the keeper changed.
+    #[error("no account's Drive can be asked for the copy")]
+    ArchiveOff,
+    #[error("the Google sign-in gives no Drive access")]
+    DriveNeedsConsent,
+    #[error(transparent)]
+    Job(#[from] DesktopJobError),
+}
+
+impl DriveRefusal {
+    /// The `error.kind` log value. The purge, the restore and the erase log the same one.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::ArchiveOff => "drive.archive_off",
+            Self::DriveNeedsConsent => "drive.needs_consent",
+            Self::Job(error) => error.kind(),
+        }
+    }
+}
+
+/// What a purge leaves in the call folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PurgeLeaves {
+    /// Every media file goes.
+    NoMedia,
+    /// The video goes and the stems stay (decision 112).
+    Stems,
 }
 
 /// Checks the archive of call folders against Drive, and erases a purged meeting's copies, for
@@ -150,7 +193,7 @@ impl ArchiveCheck {
     pub(crate) async fn drive(
         &self,
         holder: Option<&GoogleEmail>,
-    ) -> Result<Arc<DriveAccess>, PurgeRefusal> {
+    ) -> Result<Arc<DriveAccess>, DriveRefusal> {
         let key = holder.cloned();
         let mut drives = self.drives.lock().await;
         if let Some(access) = drives.get(&key) {
@@ -169,11 +212,11 @@ impl ArchiveCheck {
 }
 
 /// The Drive client of a grant, or why the grant gives none.
-pub(crate) const fn granted(access: &DriveAccess) -> Result<&DriveClient, PurgeRefusal> {
+pub(crate) const fn granted(access: &DriveAccess) -> Result<&DriveClient, DriveRefusal> {
     match access {
         DriveAccess::Granted(drive) => Ok(drive),
-        DriveAccess::CopyOff | DriveAccess::KeeperChanged => Err(PurgeRefusal::ArchiveOff),
-        DriveAccess::NeedsConsent { .. } => Err(PurgeRefusal::DriveNeedsConsent),
+        DriveAccess::CopyOff | DriveAccess::KeeperChanged => Err(DriveRefusal::ArchiveOff),
+        DriveAccess::NeedsConsent { .. } => Err(DriveRefusal::DriveNeedsConsent),
     }
 }
 
@@ -196,15 +239,23 @@ impl DesktopJobQueue {
 
     /// Closes the job of `folder` for the purge, in one transaction: a done job whose diarise
     /// step waits for its models is marked media gone, so no run starts after the delete. A
-    /// folder with no job gets a done row with its media gone, so the app's start, which
-    /// queues every folder the queue lacks, does not run a job on the purged folder.
+    /// purge that leaves the stems refuses that job instead: the diarise runs on the stems once
+    /// the models are on disk, and the purge follows it. A folder with no job gets a done row
+    /// with its media gone, so the app's start, which queues every folder the queue lacks, does
+    /// not run a job on the purged folder.
     ///
     /// # Errors
     ///
-    /// Returns `JobNotDone` when the job is in any state but done, `Job` with
+    /// Returns `JobNotDone` when the job is in any state but done, `SpeakersWaiting` for a purge
+    /// that leaves the stems while the diarise waits for its models, `Job` with
     /// `FolderNotUtf8`, or with `UnreadableState` when a newer build wrote the row, or the
     /// database error.
-    pub fn close_for_purge(&self, call_key: &CallKey, folder: &Path) -> Result<(), PurgeRefusal> {
+    pub fn close_for_purge(
+        &self,
+        call_key: &CallKey,
+        folder: &Path,
+        leaves: PurgeLeaves,
+    ) -> Result<(), PurgeRefusal> {
         let folder_text = folder
             .to_str()
             .ok_or_else(|| DesktopJobError::FolderNotUtf8 {
@@ -225,6 +276,10 @@ impl DesktopJobQueue {
             DesktopJob::Done {
                 speakers: SpeakerStep::Skipped { reason },
             } if reason.waits_for_models() => {
+                match leaves {
+                    PurgeLeaves::NoMedia => {}
+                    PurgeLeaves::Stems => return Err(PurgeRefusal::SpeakersWaiting),
+                }
                 store_step(
                     &transaction,
                     job_id,
@@ -245,17 +300,17 @@ impl DesktopJobQueue {
     }
 }
 
-/// Deletes every video fragment of `folder`, held by `call.mp4` or not, for a purge of either
-/// scope: the purge deletes the call's video, and the fragments are video. The caller holds the
-/// folder's `archive.lock` and has closed its job, so no fragment pass or job run works in it.
+/// Refuses a video purge of `folder` once the archive's receipt is in it. The caller holds the
+/// folder's `archive.lock`, so no archive step writes the receipt meanwhile.
 ///
 /// # Errors
 ///
-/// Returns `Finalize` when a fragment or its folder could not be removed, a segment folder
-/// holds a symlink or a folder, or the fragment record could not be written.
-pub fn purge_video_fragments(folder: &Path) -> Result<(), DesktopJobError> {
-    call_finalize::purge_fragments(folder, jiff::Timestamp::now())?;
-    Ok(())
+/// Returns `CopyLanded` when the folder holds the receipt, or `Job` when it cannot be read.
+pub fn refuse_landed_copy(folder: &Path) -> Result<(), PurgeRefusal> {
+    match saved_record::<ArchiveReceipt>(folder, RECEIPT_FILE_NAME)? {
+        Some(_) => Err(PurgeRefusal::CopyLanded),
+        None => Ok(()),
+    }
 }
 
 /// The one rule of which jobs the purge may close: a done job only, since any other may still

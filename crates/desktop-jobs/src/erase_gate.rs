@@ -12,7 +12,7 @@ use rusqlite::{TransactionBehavior, params};
 
 use crate::error::DesktopJobError;
 use crate::job::DesktopJob;
-use crate::purge_gate::{ArchiveCheck, PurgeRefusal, granted, stored_job};
+use crate::purge_gate::{ArchiveCheck, DriveRefusal, granted, stored_job};
 use crate::queue::{DesktopJobQueue, parse_state};
 use crate::step_record::{RECEIPT_FILE_NAME, saved_record};
 
@@ -23,7 +23,7 @@ pub enum EraseRefusal {
     #[error("the folder's job may run now")]
     JobMayRun,
     #[error("the Drive copy cannot be reached: {0}")]
-    Drive(#[source] PurgeRefusal),
+    Drive(#[source] DriveRefusal),
     #[error(transparent)]
     Archive(#[from] ArchiveError),
     #[error(transparent)]

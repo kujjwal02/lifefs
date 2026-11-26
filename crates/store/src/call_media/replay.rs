@@ -66,7 +66,7 @@ impl Store {
                  UNION ALL
                  SELECT call_key || ':media_archived:-:'
                         || trunc(extract(epoch FROM media_at) * 1000)::bigint
-                 FROM call_media WHERE state NOT IN ($1, $2)
+                 FROM call_media WHERE state NOT IN ($1, $2, $5)
              )
              SELECT o.id, o.raw FROM observations o
              WHERE o.source_id = 'call-audio'
@@ -94,6 +94,7 @@ impl Store {
             <&'static str>::from(CallMedia::Finalized),
             <&'static str>::from(CallMedia::EraseDue),
             <&'static str>::from(CallMedia::Erased),
+            <&'static str>::from(CallMedia::VideoPurgeWithdrawn),
         )
         .fetch_all(&self.pool)
         .await?;
@@ -119,7 +120,7 @@ impl Store {
             match apply_media_line(&mut transaction, line).await? {
                 MediaLineChange::Moved(_) | MediaLineChange::EraseReported => replay.applied += 1,
                 // The replay applies no delete or keep report; the arm keeps the match closed.
-                MediaLineChange::DeleteReported
+                MediaLineChange::DeleteReported(_)
                 | MediaLineChange::KeptReported(_)
                 | MediaLineChange::NotDue
                 | MediaLineChange::NoCall

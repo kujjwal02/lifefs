@@ -28,6 +28,8 @@ enum LocalFiles {
         reason: PurgeKept,
     },
     Deleted,
+    /// Decision 112: the video went and the stems stayed.
+    VideoDeleted,
     EraseDue,
     Erased,
 }
@@ -120,9 +122,11 @@ fn record_refusal(
 ) -> Result<Approved, Kept> {
     let is_due = match record.local_files {
         LocalFiles::DeleteDue | LocalFiles::Kept { .. } => true,
-        LocalFiles::OnDisk | LocalFiles::Deleted | LocalFiles::EraseDue | LocalFiles::Erased => {
-            false
-        }
+        LocalFiles::OnDisk
+        | LocalFiles::Deleted
+        | LocalFiles::VideoDeleted
+        | LocalFiles::EraseDue
+        | LocalFiles::Erased => false,
     };
     let Some(scope) = PurgeScope::of(record.state).filter(|_| is_due) else {
         return Err(Kept::NotMarked);

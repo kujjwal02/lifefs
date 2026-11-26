@@ -12,6 +12,7 @@ mod erase_list;
 mod kept_list;
 mod manifest_view;
 mod meeting_erase;
+pub(crate) mod purge_routes;
 pub mod replay_job;
 pub(crate) mod routes;
 
@@ -47,6 +48,22 @@ pub trait MediaStore: Send + Sync + 'static {
 
     /// The records whose files the desktop kept at its last purge pass.
     async fn media_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
+
+    /// Decision 112, switch on: marks every `Finalized` record with video whose retention has
+    /// passed as due for a video purge.
+    async fn mark_video_purge_due(
+        &self,
+        retention: MediaRetention,
+    ) -> Result<PurgeSweep, CallStoreError>;
+
+    /// Decision 112, switch off: moves every record due for a video purge back to `Finalized`.
+    async fn withdraw_video_purge(&self) -> Result<PurgeSweep, CallStoreError>;
+
+    /// The records due for a video purge whose delete the desktop has not reported.
+    async fn video_purge_due(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
+
+    /// The records whose video the desktop kept at its last video purge pass.
+    async fn video_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
 
     /// The title of each listed call that has one, for the Settings list of kept recordings.
     async fn call_titles(&self, calls: &[CallId]) -> Result<Vec<(CallId, String)>, CallStoreError>;
@@ -93,6 +110,34 @@ impl MediaStore for PostgresStore {
     async fn media_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
         self.0
             .media_purge_kept()
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn mark_video_purge_due(
+        &self,
+        retention: MediaRetention,
+    ) -> Result<PurgeSweep, CallStoreError> {
+        self.0
+            .mark_video_purge_due(retention)
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn withdraw_video_purge(&self) -> Result<PurgeSweep, CallStoreError> {
+        self.0
+            .withdraw_video_purge()
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn video_purge_due(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
+        self.0.video_purge_due().await.map_err(CallStoreError::from)
+    }
+
+    async fn video_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
+        self.0
+            .video_purge_kept()
             .await
             .map_err(CallStoreError::from)
     }
@@ -147,7 +192,7 @@ pub fn log_line_change(change: MediaLineChange) {
     match change {
         MediaLineChange::NotDue => {}
         MediaLineChange::Moved(state) => log_moved(state),
-        MediaLineChange::DeleteReported => log_delete_reported(),
+        MediaLineChange::DeleteReported(state) => log_delete_reported(state),
         MediaLineChange::NoCall => log_no_call(),
         MediaLineChange::NoRecord => log_no_record(),
         MediaLineChange::Refused(refusal) => log_refused(refusal),
@@ -173,6 +218,7 @@ fn log_kept_reported(reason: PurgeKept) {
         | PurgeKept::ArchiveOff
         | PurgeKept::DriveNeedsConsent
         | PurgeKept::OtherDriveFolder
+        | PurgeKept::UnsafeFragmentPath
         | PurgeKept::LocalFault => log_kept_for_owner(reason),
     }
 }
@@ -192,10 +238,10 @@ fn log_kept_for_owner(reason: PurgeKept) {
     );
 }
 
-fn log_delete_reported() {
+fn log_delete_reported(state: CallMedia) {
     tracing::info!(
         lifecycle.name = "call_media",
-        lifecycle.to = <&'static str>::from(CallMedia::Purged),
+        lifecycle.to = <&'static str>::from(state),
         "the desktop reported that it deleted a call's local media files"
     );
 }

@@ -1,29 +1,24 @@
 //! `GET /calls/{call_id}/media`: a call's media record with its manifest and its history, for
-//! the player and the meeting page. `POST /media/purge-due`: marks the records whose retention
-//! has passed, and lists the records the desktop may delete files for and the copies it must
-//! erase (decision 87). `GET /media/purge-kept`: the records whose files the desktop kept, for
-//! the Settings list (decision 79).
+//! the player and the meeting page. The purge routes are in `purge_routes`.
 
 use axum::Json;
-use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use jiff::Timestamp;
 use lifefs_core::{
     CallFolderName, CallMedia, CallMediaEvent, CaptureEnd, ClosedSet, DriveFileId, GoogleEmail,
     PurgeKept, VariantArray,
 };
-use lifefs_settings::MediaRetention;
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::{RefOr, Schema};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::erase_list::{EraseOrder, PurgeDueReply, purge_enabled};
 use super::manifest_view::MediaManifestView;
 use super::{CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, LocalFiles};
-use crate::api_error::{ApiError, ErrorCode, body_refused};
+use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
-use crate::call_port::{CallId, CallStoreError, call_failure};
+use crate::call_port::{CallId, call_failure};
 use crate::routes::closed_set_schema;
 
 fn call_media_schema() -> RefOr<Schema> {
@@ -77,6 +72,12 @@ pub enum LocalFilesView {
     Deleted {
         deleted_at: Timestamp,
     },
+    /// Decision 112: the desktop deleted the video with no Drive copy; the stems stay on the
+    /// Mac, so the call can still be heard. The meeting page shows "Video deleted from this Mac;
+    /// audio kept" (decision 70).
+    VideoDeleted {
+        deleted_at: Timestamp,
+    },
     /// The meeting was purged, and every copy of its media is to go (decision 93). The files
     /// may still be on the Mac.
     EraseDue {
@@ -102,6 +103,7 @@ impl From<LocalFiles> for LocalFilesView {
                 kept: PurgeKeptView { reason, kept_at },
             },
             LocalFiles::Deleted { deleted_at } => Self::Deleted { deleted_at },
+            LocalFiles::VideoDeleted { deleted_at } => Self::VideoDeleted { deleted_at },
             LocalFiles::EraseDue { requested_at } => Self::EraseDue { requested_at },
             LocalFiles::Erased { erased_at } => Self::Erased { erased_at },
         }
@@ -269,124 +271,4 @@ pub async fn call_media(
         record: record.into(),
         transitions: transitions.into_iter().map(Into::into).collect(),
     }))
-}
-
-/// `POST /media/purge-due` body: the desktop's retention setting.
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PurgeDueRequest {
-    /// The desktop's `media_retention_days`, from 1 to 3650 (decision 84).
-    #[schema(value_type = u32, minimum = 1, maximum = 3650)]
-    pub retention_days: MediaRetention,
-}
-
-/// Marks every `archived` record whose capture ended, and whose last restore happened,
-/// `retention_days` ago or longer as due for purge, then lists the records due whose delete the
-/// desktop has not reported, and the copies the desktop must erase. Marks nothing and lists no
-/// record while `media.purge_enabled` or the Drive copy is off, also for a record marked before
-/// then: off means no file is deleted for the retention. A repeat with the same days marks nothing
-/// new. It is a POST because the mark moves records.
-#[utoipa::path(
-    post,
-    path = "/media/purge-due",
-    tag = "media",
-    security(("bearer" = [])),
-    request_body = PurgeDueRequest,
-    responses(
-        (status = 200, description = "Records the desktop may delete files for, and copies it must erase", body = PurgeDueReply),
-        (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token's scopes do not open this route", body = ApiError),
-        (status = 422, description = "The body is no JSON object with retention_days from 1 to 3650", body = ApiError),
-        (status = 503, description = "The database or the settings cannot be read", body = ApiError),
-    )
-)]
-pub async fn media_purge_due(
-    State(app): State<AppState>,
-    request: Result<Json<PurgeDueRequest>, JsonRejection>,
-) -> Result<Json<PurgeDueReply>, ApiError> {
-    let Json(request) = request.map_err(|rejection| {
-        ApiError::new(
-            ErrorCode::InvalidParams,
-            format!(
-                "The body needs a JSON object whose `retention_days` is a whole number of days \
-                 from {} to {}. {}",
-                MediaRetention::MIN_DAYS,
-                MediaRetention::MAX_DAYS,
-                body_refused(&rejection).message
-            ),
-        )
-    })?;
-    let records = if purge_enabled(&app).await? {
-        let sweep = app
-            .media
-            .mark_media_purge_due(request.retention_days)
-            .await
-            .map_err(call_failure)?;
-        if !sweep.marked.is_empty() {
-            log_marked(sweep.marked.len());
-        }
-        app.media.media_purge_due().await.map_err(call_failure)?
-    } else {
-        Vec::new()
-    };
-    let media_erases = app.media.media_erase_due().await.map_err(call_failure)?;
-    let stray_stems = app.media.stray_stems_erases().await.map_err(call_failure)?;
-    // A voice list that cannot be read must not hold up the purge or a meeting's erase.
-    let voice_erases = app
-        .media
-        .desktop_voice_erases()
-        .await
-        .unwrap_or_else(|failure| {
-            log_voice_erases_unread(failure);
-            Vec::new()
-        });
-    Ok(Json(PurgeDueReply {
-        records: records.into_iter().map(CallMediaView::from).collect(),
-        erase: media_erases
-            .into_iter()
-            .map(EraseOrder::from)
-            .chain(stray_stems.into_iter().map(EraseOrder::from))
-            .chain(voice_erases.into_iter().map(EraseOrder::from))
-            .collect(),
-    }))
-}
-
-/// The records due for purge whose files the desktop kept, oldest first, for the Settings list
-/// of refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while
-/// `media.purge_enabled` or the Drive copy is off.
-#[utoipa::path(
-    get,
-    path = "/media/purge-kept",
-    tag = "media",
-    security(("bearer" = [])),
-    responses(
-        (status = 200, description = "Records whose files the desktop kept", body = Vec<CallMediaView>),
-        (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token's scopes do not open this route", body = ApiError),
-        (status = 503, description = "The database or the settings cannot be read", body = ApiError),
-    )
-)]
-pub async fn media_purge_kept(
-    State(app): State<AppState>,
-) -> Result<Json<Vec<CallMediaView>>, ApiError> {
-    if !purge_enabled(&app).await? {
-        return Ok(Json(Vec::new()));
-    }
-    Ok(Json(super::kept_list::titled_kept(&app).await?))
-}
-
-fn log_voice_erases_unread(failure: CallStoreError) {
-    tracing::warn!(
-        error.kind = failure.kind(),
-        "the redacted voices could not be read; the purge-due reply leaves them out this time"
-    );
-}
-
-fn log_marked(count: usize) {
-    tracing::info!(
-        call.count = count,
-        lifecycle.name = "call_media",
-        lifecycle.to = <&'static str>::from(CallMedia::PurgeDue),
-        "call media marked due for purge"
-    );
 }

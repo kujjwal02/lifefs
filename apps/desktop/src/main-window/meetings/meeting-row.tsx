@@ -26,6 +26,12 @@ function MediaBadge({ media }: { readonly media: MediaState }): ReactNode {
       return <Badge tone="warning">Kept on this Mac</Badge>;
     case "purged":
       return <Badge tone="neutral">Media purged</Badge>;
+    case "video_purge_due":
+      return <Badge tone="info">Video leaving this Mac</Badge>;
+    case "video_purge_kept":
+      return <Badge tone="warning">Video kept on this Mac</Badge>;
+    case "video_purged":
+      return <Badge tone="neutral">Video deleted</Badge>;
     case "finalize_failed":
       return <Badge tone="danger">Finalize failed</Badge>;
     case "imported_on_mac":

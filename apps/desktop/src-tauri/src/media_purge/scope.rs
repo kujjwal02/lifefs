@@ -4,6 +4,7 @@
 //! heard and mixed again.
 
 use lifefs_core::{CallMedia, DriveFileId, MediaRole};
+use lifefs_desktop_jobs::PurgeLeaves;
 
 /// The desktop switch of decision 112: whether the purge may delete a call's video with no
 /// Drive copy once the retention has passed. Off by default.
@@ -11,12 +12,21 @@ use lifefs_core::{CallMedia, DriveFileId, MediaRole};
 pub enum VideoPurgeWithoutCopy {
     #[default]
     Off,
-    #[expect(
-        dead_code,
-        reason = "read from the settings field `media.video_purge_without_drive_copy`, which the \
-                  media handoff requests"
-    )]
     On,
+}
+
+impl VideoPurgeWithoutCopy {
+    /// The desktop setting `media_video_purge_without_drive_copy`.
+    pub const fn of(is_on: bool) -> Self {
+        if is_on { Self::On } else { Self::Off }
+    }
+
+    pub(super) const fn is_on(self) -> bool {
+        match self {
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
 }
 
 /// Which files a purge of a record deletes, by the state the server marked it with.
@@ -53,14 +63,25 @@ impl PurgeScope {
     pub(super) const fn of(state: CallMedia) -> Option<Self> {
         match state {
             CallMedia::PurgeDue | CallMedia::PurgeKept => Some(Self::AllMedia),
+            CallMedia::VideoPurgeDue | CallMedia::VideoPurgeKept => Some(Self::VideoOnly),
             CallMedia::Stems
             | CallMedia::Finalizing
             | CallMedia::Finalized
             | CallMedia::Archived
             | CallMedia::Purged
+            | CallMedia::VideoPurged
+            | CallMedia::VideoPurgeWithdrawn
             | CallMedia::FinalizeFailed
             | CallMedia::EraseDue
             | CallMedia::Erased => None,
+        }
+    }
+
+    /// What the purge leaves in the folder, so the job side knows whether the stems stay.
+    pub(super) const fn leaves(self) -> PurgeLeaves {
+        match self {
+            Self::AllMedia => PurgeLeaves::NoMedia,
+            Self::VideoOnly => PurgeLeaves::Stems,
         }
     }
 

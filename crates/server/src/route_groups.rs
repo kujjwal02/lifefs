@@ -201,11 +201,11 @@ fn media_routes() -> OpenApiRouter<AppState> {
         ))
         .merge(guarded(
             ApiRoute::MediaPurgeDue,
-            routes!(crate::media::routes::media_purge_due),
+            routes!(crate::media::purge_routes::media_purge_due),
         ))
         .merge(guarded(
             ApiRoute::MediaPurgeKept,
-            routes!(crate::media::routes::media_purge_kept),
+            routes!(crate::media::purge_routes::media_purge_kept),
         ))
         .merge(crate::drive_stream::routes())
 }

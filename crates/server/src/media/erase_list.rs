@@ -92,8 +92,10 @@ impl From<DesktopVoiceErase> for EraseOrder {
 /// `POST /media/purge-due` reply.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct PurgeDueReply {
-    /// The records the desktop may delete local files for, oldest first: state `purge_due` or
-    /// `purge_kept`, each with a verified Drive copy. Empty while `media.purge_enabled` is off.
+    /// The records the desktop may delete local files for: state `purge_due` or `purge_kept`,
+    /// each with a verified Drive copy, oldest first, while `media.purge_enabled` is on; then
+    /// state `video_purge_due` or `video_purge_kept`, oldest first, while the desktop's video
+    /// purge switch is on (decision 112).
     pub records: Vec<CallMediaView>,
     /// The copies the desktop must erase: purged meetings' media first, then stray stems, then
     /// voice vectors.

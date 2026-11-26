@@ -13,10 +13,12 @@ use super::{MediaLineChange, record_transition};
 use crate::{Result, clock};
 
 /// What `step` says of a delete or keep report: the next state, or the change to report. Only a
-/// `PurgeDue` or `PurgeKept` record takes one: the mark is where `media.purge_enabled` and the
-/// retention are checked, so a report on any other record is refused and the record stays. A
-/// report that arrived before the mark stays refused: the desktop sends it again after the mark.
-/// A resend of the delete report on a `Purged` record is no change.
+/// record due for a purge (`PurgeDue`, `PurgeKept`, or their video purge states) takes one: the
+/// mark is where `media.purge_enabled` and the retention are checked, so a report on any other
+/// record is refused and the record stays. A report that arrived before the mark stays refused:
+/// the desktop sends it again after the mark. A resend of the delete report on a `Purged` or
+/// `VideoPurged` record is no change. A `VideoPurgeWithdrawn` record takes a late delete of the
+/// mark a pass held when the switch went off.
 fn reported(
     current: CallMedia,
     event: CallMediaEvent,
@@ -24,14 +26,17 @@ fn reported(
     match step(&current, &event) {
         Ok(next) => Ok(next),
         Err(refusal) => Err(match current {
-            CallMedia::Purged => MediaLineChange::NotDue,
+            CallMedia::Purged | CallMedia::VideoPurged => MediaLineChange::NotDue,
             CallMedia::Stems
             | CallMedia::Finalizing
             | CallMedia::Finalized
+            | CallMedia::VideoPurgeWithdrawn
             | CallMedia::Archived
             | CallMedia::FinalizeFailed => MediaLineChange::DeleteNotDue(current),
             CallMedia::PurgeDue
             | CallMedia::PurgeKept
+            | CallMedia::VideoPurgeDue
+            | CallMedia::VideoPurgeKept
             | CallMedia::EraseDue
             | CallMedia::Erased => MediaLineChange::Refused(refusal),
         }),
@@ -39,8 +44,10 @@ fn reported(
 }
 
 /// `PurgeDue` or `PurgeKept` to `Purged`: the desktop deleted the files of a record the purge
-/// job marked. `reported_at` is the delete's time by the Mac's clock; a line written before the
-/// desktop sent it is stored at the server's time. A report no newer than the last restore was
+/// job marked. A video purge's delete moves its record to `VideoPurged`, also from the
+/// `VideoPurgeWithdrawn` a withdrawal left while the desktop deleted. `reported_at` is the
+/// delete's time by the Mac's clock; a line written before the desktop sent it is stored at the
+/// server's time. A report no newer than the last restore was
 /// about an earlier mark, so it changes nothing; nor does a line with no time on a record that
 /// was ever restored, since its order against the restore is unknown.
 pub(super) async fn confirm_purge_in(
@@ -82,7 +89,7 @@ pub(super) async fn confirm_purge_in(
         next,
     )
     .await?;
-    Ok(MediaLineChange::DeleteReported)
+    Ok(MediaLineChange::DeleteReported(next))
 }
 
 /// `PurgeDue` or `PurgeKept` to `PurgeKept`: why the desktop kept the files of a marked record.

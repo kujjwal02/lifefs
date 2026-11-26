@@ -32,7 +32,8 @@
 //!   stands in for it, and a receipt in the folder means a copy landed after the mark, so the
 //!   video stays and no line goes (`refuse_landed_copy`).
 //! - The folder's desktop job is done, and `close_for_purge` marks it so no run starts again
-//!   and writes records after the purge.
+//!   and writes records after the purge. A video purge waits while the job's speaker step waits
+//!   for its models, since that step runs on the stems the video purge keeps.
 //! - The purge holds the folder's `archive.lock` from the Drive check to the last delete, so no
 //!   archive, restore or erase run works in the folder meanwhile.
 //! - The file's name still names the file that was hashed, unchanged, just before the delete.
@@ -151,7 +152,7 @@ fn purge_record(
             return;
         }
     };
-    if let Err(reason) = gate.opens(&folder, record, &left) {
+    if let Err(reason) = gate.opens(&folder, record, &left, scope) {
         report_kept(outbox, record, reason);
         return;
     }
@@ -173,24 +174,25 @@ fn purge_record(
     }
 }
 
+/// `purged` after a verified archive; `video_purged` when the video went with no Drive copy and
+/// the stems stay.
 fn log_purged(scope: PurgeScope) {
-    match scope {
-        PurgeScope::AllMedia => tracing::info!(
-            lifecycle.name = "call_media",
-            lifecycle.to = <&'static str>::from(lifefs_core::CallMedia::Purged),
-            "deleted a call's local media files after its verified archive"
-        ),
-        PurgeScope::VideoOnly => tracing::info!(
-            lifecycle.name = "call_media",
-            "deleted a call's video with no Drive copy; its stems stay"
-        ),
-    }
+    let purged = match scope {
+        PurgeScope::AllMedia => lifefs_core::CallMedia::Purged,
+        PurgeScope::VideoOnly => lifefs_core::CallMedia::VideoPurged,
+    };
+    tracing::info!(
+        lifecycle.name = "call_media",
+        lifecycle.to = <&'static str>::from(purged),
+        "deleted a call's local media files"
+    );
 }
 
 /// The body of `POST /media/purge-due`.
 #[derive(Serialize)]
 struct PurgeDueRequest {
     retention_days: MediaRetention,
+    video_purge_without_drive_copy: bool,
 }
 
 /// The reply of `POST /media/purge-due`: the server's `PurgeDueReply`.
@@ -203,11 +205,13 @@ struct PurgeDueReply {
 async fn purge_due(
     server: &ServerClient,
     retention: MediaRetention,
+    video_purge: VideoPurgeWithoutCopy,
 ) -> Result<PurgeDueReply, ServerError> {
     let request = server
         .request(reqwest::Method::POST, "/media/purge-due")?
         .json(&PurgeDueRequest {
             retention_days: retention,
+            video_purge_without_drive_copy: video_purge.is_on(),
         });
     ServerClient::send(request)
         .await?
@@ -231,9 +235,8 @@ async fn check_once(
     settings: &SettingsReader,
 ) {
     let retention = settings.media_retention_days;
-    // The settings field of decision 112 is not in the schema yet, so the switch reads off.
-    let video_purge = VideoPurgeWithoutCopy::Off;
-    let PurgeDueReply { records, erase } = match purge_due(server, retention).await {
+    let video_purge = VideoPurgeWithoutCopy::of(settings.media_video_purge_without_drive_copy);
+    let PurgeDueReply { records, erase } = match purge_due(server, retention, video_purge).await {
         Ok(reply) => reply,
         // A reply that does not parse would stop every purge with no other sign.
         Err(error @ ServerError::Reply(_)) => {
@@ -272,7 +275,7 @@ async fn check_once(
 /// Checks the server's purge list after start and then every six hours, for as long as the app
 /// runs, and at once on each `retry` (Settings' Retry). `server` gives the current client, so a
 /// reconnect is followed, and `settings` the current desktop settings, so a changed
-/// `media_retention_days` counts at the next check. `queue_file` is the desktop job queue.
+/// `media_retention_days` or video purge switch counts at the next check. `queue_file` is the desktop job queue.
 pub async fn run(
     calls_dir: PathBuf,
     queue_file: PathBuf,

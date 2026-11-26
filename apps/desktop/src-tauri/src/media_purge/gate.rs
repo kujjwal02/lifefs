@@ -9,7 +9,7 @@ use lifefs_desktop_jobs::{ArchiveCheck, DesktopJobQueue, refuse_landed_copy};
 use lifefs_device_token::DeviceTokenFile;
 
 use super::plan::PurgeDueRecord;
-use super::scope::Approved;
+use super::scope::{Approved, PurgeScope};
 use crate::server::ServerClient;
 
 /// What a check needs beside the record: the Drive check, the job queue, and the runtime the
@@ -38,6 +38,7 @@ impl PurgeGate {
         folder: &Path,
         record: &PurgeDueRecord,
         left: &FolderLeft,
+        scope: PurgeScope,
     ) -> Result<(), Option<PurgeKept>> {
         let verify = || match left {
             FolderLeft::Media {
@@ -59,7 +60,10 @@ impl PurgeGate {
             .queue
             .refuse_unfinished_job(folder)
             .and_then(|()| verify())
-            .and_then(|()| self.queue.close_for_purge(&record.call_key, folder));
+            .and_then(|()| {
+                self.queue
+                    .close_for_purge(&record.call_key, folder, scope.leaves())
+            });
         gate.map_err(|refusal| {
             crate::log::warn(
                 refusal.kind(),

@@ -18,8 +18,12 @@ import type {
 import { mediaUrl } from "../media";
 import { streamedArchive, streamedImport } from "./drive-stream";
 import { type PlayedClock, playedFile, sideWords } from "./played-file";
+import { type Removal, removalOf } from "./removal";
 
-/** Files still on this Mac: maybe marked for removal, maybe kept by the last removal check. */
+/**
+ * Files still on this Mac: maybe marked for removal, maybe kept by the last removal check, maybe
+ * the audio alone after the video purge.
+ */
 export type PlayableLocalFiles = Exclude<LocalFiles, { local_files: "deleted" }>;
 
 /** What the player can show for a meeting. Exactly one holds. */
@@ -42,6 +46,7 @@ export type PlayerMedia =
       readonly file: MediaFile;
       readonly clock: PlayedClock;
       readonly localFiles: PlayableLocalFiles;
+      readonly removal: Removal;
     }
   /**
    * Only Drive keeps the file, and the server streams it under a short-lived ticket. When Drive
@@ -115,11 +120,30 @@ function fromCallMedia(
       // Outside the app no request reaches the server that streams Drive.
       return isTauri() ? streamedArchive(meeting, media.manifest, played, removed) : removed;
     }
+    case "video_deleted":
+      // The video purge (decision 112) took only the call's video, so the audio plays from here.
+      return fromFilesOnMac(
+        meeting,
+        withoutCallVideo(media.manifest),
+        media.local_files,
+        removalOf(media.state),
+        played,
+      );
     case "on_disk":
     case "delete_due":
     case "kept":
-      return fromFilesOnMac(meeting, media.manifest, media.local_files, played);
+      return fromFilesOnMac(
+        meeting,
+        media.manifest,
+        media.local_files,
+        removalOf(media.state),
+        played,
+      );
   }
+}
+
+function withoutCallVideo(manifest: CallMedia["manifest"]): CallMedia["manifest"] {
+  return { ...manifest, files: manifest.files.filter((file) => file.role !== "call_video") };
 }
 
 /** The files are still on this Mac: the player plays the one the page asked for. */
@@ -127,6 +151,7 @@ function fromFilesOnMac(
   meeting: MeetingDetail,
   manifest: CallMedia["manifest"],
   localFiles: PlayableLocalFiles,
+  removal: Removal,
   played: PlayedMedia,
 ): PlayerMedia {
   const choice = playedFile(manifest, played);
@@ -148,6 +173,7 @@ function fromFilesOnMac(
     file: choice.file,
     clock: choice.clock,
     localFiles,
+    removal,
   };
 }
 
@@ -166,7 +192,13 @@ function fromImported(
       if (played.file === "folder" && !recording.on_mac.files.some(isCallVideo)) {
         return { kind: "absent", reason: stemsOnly };
       }
-      return fromFilesOnMac(meeting, recording.on_mac, { local_files: "on_disk" }, played);
+      return fromFilesOnMac(
+        meeting,
+        recording.on_mac,
+        { local_files: "on_disk" },
+        "all_media",
+        played,
+      );
     case "imported_on_drive": {
       if (recording.drive_copies.length === 0 && recording.unreadable_drive_copies.length > 0) {
         return { kind: "absent", reason: unreadableOnDrive };
@@ -255,6 +287,9 @@ export function playerMediaOf(
     case "purge_due":
     case "purge_kept":
     case "purged":
+    case "video_purge_due":
+    case "video_purge_kept":
+    case "video_purged":
       return whenLoaded(callMedia, (media) =>
         fromCallMedia(meeting, media, played, () => void callMedia.refetch()),
       );
