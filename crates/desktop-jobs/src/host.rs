@@ -1,5 +1,6 @@
 //! The job host loop: claims the oldest due job, runs it, stores the event its run gives. One job
-//! at a time.
+//! at a time. While no job is due, it releases the video fragments of finalized calls
+//! (`fragment_pass`).
 //!
 //! An app quit is not a crash. The app holds the host's stdin open and closes it at quit; the
 //! host then puts its running job back in the queue with `HostStopped`, which counts no
@@ -21,6 +22,7 @@ use crate::engines::{
 };
 use crate::error::DesktopJobError;
 use crate::failure::failure_event;
+use crate::fragment_pass::FragmentPass;
 use crate::host_lock::HostLock;
 use crate::job::{DesktopJobEvent, DesktopJobId, JobFailure, OwnerAction};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
@@ -83,6 +85,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
     let mut speaker_models = SpeakerModels::new(options.models.clone());
     let mut local_model = LocalModel::NotInstalled;
     let slot: SharedSlot = Arc::new(Mutex::new(JobSlot::Idle));
+    let mut fragment_pass = FragmentPass::new();
     queue.requeue_interrupted()?;
     match options.app_link {
         AppLink::StdinPipe => stop_when_stdin_closes(Arc::clone(&queue), Arc::clone(&slot))?,
@@ -91,6 +94,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
     loop {
         let Some(job) = claim(&queue, &slot)? else {
             requeue_for_installed_models(&queue, options, &speaker_models)?;
+            fragment_pass.run_if_due(&queue);
             std::thread::sleep(IDLE_POLL);
             continue;
         };
