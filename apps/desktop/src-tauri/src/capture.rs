@@ -250,8 +250,7 @@ impl CaptureDriver {
             CallAudio::Recording
             | CallAudio::Held
             | CallAudio::StartDue { .. }
-            | CallAudio::ResumeDue { .. }
-            | CallAudio::GaveUp => {
+            | CallAudio::ResumeDue { .. } => {
                 driving.calls.insert(call_key, next);
             }
         }

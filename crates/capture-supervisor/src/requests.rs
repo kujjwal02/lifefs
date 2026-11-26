@@ -60,12 +60,11 @@ impl CallRun {
             }
             CaptureProcess::Idle
             | CaptureProcess::Spawning { .. }
-            | CaptureProcess::Recording
+            | CaptureProcess::Recording { .. }
             | CaptureProcess::Asleep { .. }
             | CaptureProcess::Paused
             | CaptureProcess::Stopping
-            | CaptureProcess::Restarting { .. }
-            | CaptureProcess::Failed => Ok(()),
+            | CaptureProcess::Restarting { .. } => Ok(()),
         }
     }
 

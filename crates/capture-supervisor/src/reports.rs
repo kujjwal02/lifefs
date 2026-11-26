@@ -22,14 +22,13 @@ impl CallRun {
         match output {
             HelperOutput::Closed => match self.state {
                 CaptureProcess::Spawning { .. }
-                | CaptureProcess::Recording
+                | CaptureProcess::Recording { .. }
                 | CaptureProcess::Asleep { .. } => self.fail(Failure::Exited),
                 CaptureProcess::Idle
                 | CaptureProcess::Pausing
                 | CaptureProcess::Paused
                 | CaptureProcess::Stopping
-                | CaptureProcess::Restarting { .. }
-                | CaptureProcess::Failed => {}
+                | CaptureProcess::Restarting { .. } => {}
             },
             HelperOutput::Line(line) => match capture_protocol::decode::<AudioReport>(&line) {
                 Ok(report) => self.take_report(&report.message),

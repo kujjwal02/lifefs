@@ -12,13 +12,14 @@ use lifefs_core::CallKey;
 use lifefs_outbox::Outbox;
 use tokio::sync::broadcast;
 
+use crate::audio_state::SharedAudioState;
 use crate::closing::HelperClose;
 use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperLogFolders, HelperOutput};
 use crate::helper_slot::{HelperRole, PauseId, SharedHelperSlot, SlotSpawn};
-use crate::lifecycle::{CaptureEvent, CaptureProcess, step};
+use crate::lifecycle::{CaptureEvent, CaptureProcess, Recovery, step};
 use crate::liveness::Liveness;
 use crate::notices::Notices;
-use crate::restart_backoff::{Restart, RestartBackoff};
+use crate::restart_backoff::RestartBackoff;
 use crate::segments::SegmentStore;
 use crate::stem_watch::StemWatch;
 use crate::video::VideoRun;
@@ -72,6 +73,8 @@ pub(crate) enum Input {
     Window(capture_protocol::WindowHint),
     /// A user Stop's cut is held for the folder: run it now if no helper writes the folder.
     RunHeldCut,
+    /// A device changed during the restart wait that began at `generation`.
+    DevicesChanged { generation: u32 },
 }
 
 /// Why a helper run ended without a request.
@@ -115,6 +118,8 @@ pub(crate) struct CallRun {
     /// For the stdout thread of each helper.
     pub(crate) inputs_from_helper: Sender<Input>,
     pub(crate) state: CaptureProcess,
+    /// What the app reads of `state`.
+    pub(crate) audio_state: SharedAudioState,
     /// `Some` while a helper process runs: in `Spawning`, `Recording` and `Asleep`, unless a pause
     /// barred the spawn or the spawn failed.
     pub(crate) helper: Option<Helper>,
@@ -161,6 +166,7 @@ impl CallRun {
                         self.run_held_cut();
                     }
                 }
+                Ok(Input::DevicesChanged { generation }) => self.devices_changed(generation),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -172,7 +178,9 @@ impl CallRun {
         match step(self.state, event) {
             Ok(next) => {
                 log_moved(self.state, next, event);
+                let from = self.state;
                 self.state = next;
+                self.note_moved(from, next);
                 Ok(())
             }
             Err(error) => {
@@ -268,48 +276,42 @@ impl CallRun {
         Ok(())
     }
 
-    /// Ends the helper after a failure and picks the restart.
+    /// Ends the helper after a failure and picks the restart. Restarts never end while the call
+    /// is live; a device change during the wait brings the restart closer.
     pub(crate) fn fail(&mut self, failure: Failure) {
         self.drop_helper(HelperClose::Failed);
         let now = Instant::now();
-        match self.backoff.note_failure(now) {
-            Restart::After { delay, attempt } => {
-                tracing::warn!(
-                    error.kind = failure.name(),
-                    retry.delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
-                    job.attempt = attempt,
-                    "capture helper failed and restarts"
-                );
-                if self.apply(CaptureEvent::HelperFailed { attempt }).is_ok() {
-                    self.deadline = now + delay;
-                }
-            }
-            Restart::GiveUp => self.give_up(failure),
-        }
-    }
-
-    fn give_up(&mut self, failure: Failure) {
-        tracing::error!(
+        let restart = self.backoff.note_audio_failure(now);
+        tracing::warn!(
             error.kind = failure.name(),
-            "capture helper failed for good"
+            retry.delay_ms = u64::try_from(restart.delay.as_millis()).unwrap_or(u64::MAX),
+            job.attempt = restart.attempt,
+            "capture helper failed and restarts"
         );
-        if self.apply(CaptureEvent::RestartsExhausted).is_ok() {
-            self.report(CaptureReport::Failed {
-                call_key: self.call_key.clone(),
-            });
+        let failed = CaptureEvent::HelperFailed {
+            attempt: restart.attempt,
+            pace: restart.pace,
+            at: Timestamp::now(),
+        };
+        if self.apply(failed).is_ok() {
+            self.deadline = now + restart.delay;
+            self.watch_devices(restart);
         }
     }
 
     fn check_clock(&mut self) {
         let now = Instant::now();
         match self.state {
-            CaptureProcess::Recording => {
+            CaptureProcess::Recording { recovery } => {
                 let files = capture_protocol::Stem::ALL.map(|stem| {
                     self.folder
                         .join(stem_writer::stem_file_name(self.liveness.segment, stem))
                 });
                 if self.liveness.is_hung(&files) {
                     self.fail(Failure::Hung);
+                } else if matches!(recovery, Recovery::From(_)) && self.backoff.is_run_steady(now) {
+                    // A refused event is logged by `apply`; the state stays as it was.
+                    self.apply(CaptureEvent::RunSteady).ok();
                 }
             }
             CaptureProcess::Spawning { .. } => {
@@ -326,8 +328,7 @@ impl CallRun {
             | CaptureProcess::Asleep { .. }
             | CaptureProcess::Pausing
             | CaptureProcess::Paused
-            | CaptureProcess::Stopping
-            | CaptureProcess::Failed => {}
+            | CaptureProcess::Stopping => {}
         }
         self.check_video_clock(now);
     }

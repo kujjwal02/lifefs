@@ -3,7 +3,8 @@
 //! Video follows the audio. It starts when an audio segment is open and the huddle watcher has
 //! named the call's window. It closes whenever the audio segment closes: at a pause, a stop, a
 //! sleep, a rotation and an audio failure, so no process writes frames while the call is paused.
-//! A failed video process restarts on the backoff the audio uses, beside the same audio segment.
+//! A failed video process restarts on its own backoff table, beside the same audio segment, and
+//! gives up within that segment when the table runs out.
 
 mod run;
 mod state;
