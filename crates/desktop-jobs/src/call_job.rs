@@ -15,7 +15,8 @@
 //! its output: a call whose mux fails still gets its transcript and its speakers, and a finalized
 //! call is archived whatever the transcript or the speakers did. Each failed step is logged with
 //! its kind. The job then ends with the first failure, so the queue's retry rule and
-//! `requeue_failed` run the rest later.
+//! `requeue_failed` run the rest later. A job that fails for good in the archive step alone is
+//! queued again by the host's hourly archive sweep (`archive_sweep`).
 
 use std::path::Path;
 
@@ -30,7 +31,7 @@ use crate::drive_grant::{DriveGrantClient, GrantFailure};
 use crate::error::DesktopJobError;
 use crate::failure::is_for_good;
 use crate::finalize_step::{finalize_call, report_finalize_failed};
-use crate::job::{DesktopJobEvent, DesktopJobId, JobStep};
+use crate::job::{DesktopJobEvent, DesktopJobId, JobStep, Unfinished};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
 use crate::stems::capture_span;
@@ -67,6 +68,22 @@ impl JobProgress<'_> {
     }
 }
 
+/// A run's failure, and what the job has left to do after it.
+pub(crate) struct FailedRun {
+    pub error: DesktopJobError,
+    pub unfinished: Unfinished,
+}
+
+/// A failure before the archive step, or before any step.
+impl From<DesktopJobError> for FailedRun {
+    fn from(error: DesktopJobError) -> Self {
+        Self {
+            error,
+            unfinished: Unfinished::EarlierStep,
+        }
+    }
+}
+
 /// Runs every step of the job and returns what the diarise step did: a Mac with no diarise
 /// models skips that step, and its job is done.
 ///
@@ -76,19 +93,20 @@ impl JobProgress<'_> {
 /// or a Stop's cut holds the folder, and `StopMarkNotHeld` or `Finalize(StemCut)` while a user
 /// Stop is not cut. Otherwise the first failure in step order, after
 /// every step that could run has run. `Speech` carries the provider's failure, which decides
-/// whether the job is tried again.
+/// whether the job is tried again. A failure of the archive step is returned only when every
+/// earlier step succeeded, and says so, which lets the archive sweep queue the job again.
 pub(crate) fn run_call_job(
     job: &ClaimedJob,
     context: &JobContext<'_>,
     speaker_models: &mut SpeakerModels,
-) -> Result<SpeakerStep, DesktopJobError> {
+) -> Result<SpeakerStep, FailedRun> {
     let progress = JobProgress {
         queue: context.queue,
         job_id: job.job_id,
     };
     // Held to the end of the run, so a user Stop's cut never shortens a file a step reads. A cut
     // that finds it held runs at the next `ready_to_read`.
-    let held = call_finalize::hold_folder(&job.folder)?;
+    let held = call_finalize::hold_folder(&job.folder).map_err(DesktopJobError::from)?;
     let ready_to_read = || ready_to_read(job, context.queue, &held);
     // `claim_due` stored the repair step, so no `StepStarted` is written for it.
     ready_to_read()?;
@@ -143,7 +161,10 @@ pub(crate) fn run_call_job(
     let window_count = transcribed?;
     finalized?;
     let speaker_step = diarized?;
-    archived?;
+    archived.map_err(|error| FailedRun {
+        error,
+        unfinished: Unfinished::ArchiveOnly,
+    })?;
     log_window_count(job.job_id, window_count);
     Ok(speaker_step)
 }

@@ -177,7 +177,7 @@ impl ArchiveCheck {
         let receipt = if let Some(receipt) = saved {
             receipt
         } else {
-            let receipt = rebuild_receipt(drive_folder_id, manifest, drive)
+            let receipt = rebuild_receipt(folder, drive_folder_id, manifest, drive)
                 .await
                 .map_err(PurgeRefusal::Drive)?;
             save_record(folder, RECEIPT_FILE_NAME, &receipt)?;

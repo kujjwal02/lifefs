@@ -11,6 +11,7 @@ use crate::error::ArchiveError;
 const READ_BLOCK_BYTES: usize = 1024 * 1024;
 
 /// Size in bytes and SHA-256 of one local file.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LocalStamp {
     pub bytes: u64,
     pub sha256: Sha256Hex,

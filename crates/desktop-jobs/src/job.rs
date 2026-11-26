@@ -87,8 +87,26 @@ pub enum DesktopJob {
         #[serde(default = "legacy_speakers")]
         speakers: SpeakerStep,
     },
-    /// A failure that a retry repeats.
-    Failed { failure: JobFailure },
+    /// A failure that a retry repeats, or the last of the passing failures a job may spend.
+    /// `unfinished` says whether the archive sweep queues the job again.
+    Failed {
+        failure: JobFailure,
+        #[serde(default)]
+        unfinished: Unfinished,
+    },
+}
+
+/// What a failed job has left to do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unfinished {
+    /// A step before the archive failed, or no step ran. A row written before the field
+    /// existed reads as this.
+    #[default]
+    EarlierStep,
+    /// Every step before the archive left its record and the archive failed, so a run that
+    /// follows only archives.
+    ArchiveOnly,
 }
 
 /// A `Done` row written before the field existed reads as diarised. Hosts of that time wrote no
@@ -201,40 +219,28 @@ pub enum DesktopJobEvent {
     /// an attempt nor an interrupted run.
     HostStopped,
     /// The running job moved on to `step`.
-    StepStarted {
-        step: JobStep,
-    },
+    StepStarted { step: JobStep },
     /// Every step ran; `speakers` says what the diarise step did.
-    RunSucceeded {
-        speakers: SpeakerStep,
-    },
+    RunSucceeded { speakers: SpeakerStep },
     /// The run failed in a way that may pass.
     RunFailedPassing {
         at: Timestamp,
+        unfinished: Unfinished,
     },
     /// The server's budget for this device is spent until `retry_after_s` from `at`. The run
     /// spends no attempt: the request was not at fault.
-    RunFailedOverBudget {
-        at: Timestamp,
-        retry_after_s: u64,
-    },
+    RunFailedOverBudget { at: Timestamp, retry_after_s: u64 },
     /// Only the owner clears the failure, by `action`. The job waits and spends no attempt.
-    RunFailedAwaitingOwner {
-        at: Timestamp,
-        action: OwnerAction,
-    },
+    RunFailedAwaitingOwner { at: Timestamp, action: OwnerAction },
     /// Every step but the archive ran, and a call records on this Mac now. The job waits and
     /// spends no attempt.
-    ArchiveHeldForLiveCall {
-        at: Timestamp,
-    },
+    ArchiveHeldForLiveCall { at: Timestamp },
     /// The lifefs server was out of reach or failed inside. The job waits and spends no attempt:
     /// the same request works once the server is back.
-    RunFailedServerDown {
-        at: Timestamp,
-    },
+    RunFailedServerDown { at: Timestamp },
     RunFailedForGood {
         failure: JobFailure,
+        unfinished: Unfinished,
     },
     /// The user asked for a failed or waiting job to run now.
     RequeueRequested,
@@ -248,6 +254,8 @@ pub enum DesktopJobEvent {
     SpeakerMediaGone,
     /// The job's row holds a call key that is not a call key, so no run can start.
     RowUnreadable,
+    /// The host's hourly archive sweep reached the job.
+    ArchiveSweepDue,
 }
 
 impl DesktopJobEvent {
@@ -272,6 +280,7 @@ impl DesktopJobEvent {
             Self::SpeakerModelsInstalled => "speaker_models_installed",
             Self::SpeakerMediaGone => "speaker_media_gone",
             Self::RowUnreadable => "row_unreadable",
+            Self::ArchiveSweepDue => "archive_sweep_due",
         }
     }
 }

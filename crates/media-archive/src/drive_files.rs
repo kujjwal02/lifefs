@@ -9,7 +9,12 @@ use crate::error::DriveError;
 
 pub(crate) const FILES_URL: &str = "https://www.googleapis.com/drive/v3/files";
 const FOLDER_MEDIA_TYPE: &str = "application/vnd.google-apps.folder";
-pub(crate) const FILE_FIELDS: &str = "id,name,mimeType,size,sha256Checksum,trashed,parents";
+pub(crate) const FILE_FIELDS: &str =
+    "id,name,mimeType,size,sha256Checksum,trashed,parents,appProperties";
+/// The app properties a stem's FLAC carries: the size and SHA-256 of the WAV it decodes to.
+/// Drive shows app properties only to the OAuth client that wrote them.
+pub(crate) const SOURCE_BYTES_PROPERTY: &str = "lifefsSourceBytes";
+pub(crate) const SOURCE_SHA256_PROPERTY: &str = "lifefsSourceSha256";
 const ROOT_FOLDER_ID: &str = "root";
 /// The most Drive returns in one page of a file list.
 const LIST_PAGE_SIZE: &str = "1000";
@@ -24,9 +29,24 @@ pub(crate) struct RemoteFile {
     pub is_folder: bool,
     pub is_trashed: bool,
     pub parents: Vec<DriveFileId>,
+    /// For a stem's FLAC, the size and SHA-256 of the WAV the archive run decoded it to.
+    pub flac_of: Option<(u64, Sha256Hex)>,
 }
 
 impl RemoteFile {
+    /// Whether the archive run wrote this file as the FLAC of a stem with `bytes` bytes and
+    /// SHA-256 `sha256`. It reads what the run wrote beside the file, not the file's bytes, so
+    /// it finds a file to play and proves no copy.
+    pub fn is_flac_of(&self, bytes: u64, sha256: &Sha256Hex) -> bool {
+        !self.is_trashed
+            && self
+                .flac_of
+                .as_ref()
+                .is_some_and(|(source_bytes, source_sha256)| {
+                    *source_bytes == bytes && source_sha256 == sha256
+                })
+    }
+
     /// Whether Drive holds `bytes` bytes with SHA-256 `sha256` in this file.
     pub fn has_content(&self, bytes: u64, sha256: &Sha256Hex) -> bool {
         !self.is_trashed && self.size_bytes == Some(bytes) && self.sha256.as_ref() == Some(sha256)
@@ -48,6 +68,8 @@ pub(crate) struct WireFile {
     trashed: bool,
     #[serde(default)]
     parents: Vec<String>,
+    #[serde(default)]
+    app_properties: std::collections::BTreeMap<String, String>,
 }
 
 impl TryFrom<WireFile> for RemoteFile {
@@ -64,7 +86,10 @@ impl TryFrom<WireFile> for RemoteFile {
             .iter()
             .map(|parent| drive_file_id(parent))
             .collect::<Result<_, _>>()?;
+        // Properties that do not read name no stem: the file then counts as no FLAC copy.
+        let flac_of = flac_stamp(&wire.app_properties);
         Ok(Self {
+            flac_of,
             id: drive_file_id(&wire.id)?,
             name: wire.name,
             size_bytes: wire.size.and_then(|size| size.parse().ok()),
@@ -73,6 +98,31 @@ impl TryFrom<WireFile> for RemoteFile {
             is_trashed: wire.trashed,
             parents,
         })
+    }
+}
+
+/// The size and SHA-256 of the WAV a FLAC decodes to, from the app properties the archive run
+/// wrote. A property that is there but does not parse is logged: it points at a foreign writer
+/// or a format change, and the file would otherwise just fail to match.
+fn flac_stamp(
+    app_properties: &std::collections::BTreeMap<String, String>,
+) -> Option<(u64, Sha256Hex)> {
+    let bytes = app_properties
+        .get(SOURCE_BYTES_PROPERTY)
+        .map(|bytes| bytes.parse::<u64>());
+    let sha256 = app_properties
+        .get(SOURCE_SHA256_PROPERTY)
+        .map(|sha256| Sha256Hex::parse(sha256));
+    match (bytes, sha256) {
+        (Some(Ok(bytes)), Some(Ok(sha256))) => Some((bytes, sha256)),
+        (Some(Err(_)), _) | (_, Some(Err(_))) => {
+            tracing::debug!(
+                error.kind = "archive.drive_property_unreadable",
+                "a Drive file's source app property does not parse; it counts as no FLAC copy"
+            );
+            None
+        }
+        (None, _) | (_, None) => None,
     }
 }
 

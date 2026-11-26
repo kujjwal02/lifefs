@@ -10,16 +10,24 @@ license.workspace = true
 [dependencies]
 backon.workspace = true
 bytes.workspace = true
+# Decodes a stem's FLAC, to check an encode and to restore the WAV.
+claxon.workspace = true
+# Encodes a WAV stem as FLAC for the Drive copy.
+flacenc.workspace = true
 futures.workspace = true
 http-range-header.workspace = true
 jiff.workspace = true
 lifefs-core = { path = "../core" }
+# FLAC's stream header holds the MD5 of the samples.
+md-5.workspace = true
 oauth2.workspace = true
 # `query` builds the Drive list and field parameters.
 reqwest = { workspace = true, features = ["query"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# The stem's WAV header, which a decoded FLAC gets back.
+stem-writer.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

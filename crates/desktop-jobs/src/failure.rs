@@ -9,7 +9,7 @@ use lifefs_stt::{FailureClass, OwnerFix};
 
 use crate::drive_grant::GrantFailure;
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJobEvent, JobFailure, OwnerAction};
+use crate::job::{DesktopJobEvent, JobFailure, OwnerAction, Unfinished};
 
 /// The class of a failure, before it becomes an event with a time.
 enum RunOutcome {
@@ -28,17 +28,24 @@ enum RunOutcome {
     ForGood(JobFailure),
 }
 
-/// The queue event for a run that ended with `error` at `at`.
-pub(crate) fn failure_event(error: &DesktopJobError, at: Timestamp) -> DesktopJobEvent {
+/// The queue event for a run that ended with `error` at `at`, with `unfinished` left to do.
+pub(crate) fn failure_event(
+    error: &DesktopJobError,
+    at: Timestamp,
+    unfinished: Unfinished,
+) -> DesktopJobEvent {
     match outcome_of(error) {
-        RunOutcome::Passing => DesktopJobEvent::RunFailedPassing { at },
+        RunOutcome::Passing => DesktopJobEvent::RunFailedPassing { at, unfinished },
         RunOutcome::OverBudget { retry_after_s } => {
             DesktopJobEvent::RunFailedOverBudget { at, retry_after_s }
         }
         RunOutcome::AwaitingOwner(action) => DesktopJobEvent::RunFailedAwaitingOwner { at, action },
         RunOutcome::LiveCall => DesktopJobEvent::ArchiveHeldForLiveCall { at },
         RunOutcome::ServerDown => DesktopJobEvent::RunFailedServerDown { at },
-        RunOutcome::ForGood(failure) => DesktopJobEvent::RunFailedForGood { failure },
+        RunOutcome::ForGood(failure) => DesktopJobEvent::RunFailedForGood {
+            failure,
+            unfinished,
+        },
     }
 }
 
@@ -96,7 +103,8 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         DesktopJobError::LanguageNeedsLocalModel { .. } => {
             RunOutcome::AwaitingOwner(OwnerAction::InstallMultilingualModel)
         }
-        // Only the owner's Google sign-in clears it; `requeue_failed` then runs the archive.
+        // Only the owner's Google sign-in clears it; `requeue_failed` or the next archive sweep
+        // then runs the archive.
         DesktopJobError::DriveNeedsConsent { .. } => {
             RunOutcome::ForGood(JobFailure::DriveNeedsConsent)
         }

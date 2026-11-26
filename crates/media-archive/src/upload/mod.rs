@@ -12,7 +12,9 @@ use reqwest::StatusCode;
 use reqwest::header::{CONTENT_RANGE, LOCATION, RANGE};
 
 use crate::drive::{DriveClient, METADATA_TIMEOUT, is_transient, log_retry, refusal, retry_policy};
-use crate::drive_files::{FILE_FIELDS, RemoteFile, read_file};
+use crate::drive_files::{
+    FILE_FIELDS, RemoteFile, SOURCE_BYTES_PROPERTY, SOURCE_SHA256_PROPERTY, read_file,
+};
 use crate::error::{ArchiveError, DriveError};
 use crate::sessions::{SavedSession, SessionBook, SessionUri};
 
@@ -43,7 +45,16 @@ pub(crate) struct UploadFile<'a> {
     pub parent: &'a DriveFileId,
     pub role: MediaRole,
     pub bytes: u64,
-    /// From the manifest.
+    /// Of the bytes to send: the manifest's, or the staged FLAC's.
+    pub sha256: &'a Sha256Hex,
+    /// For a staged FLAC, the stem it decodes to. Drive keeps it with the file.
+    pub flac_of: Option<SourceStamp<'a>>,
+}
+
+/// The size and SHA-256 of the manifest file a FLAC decodes to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SourceStamp<'a> {
+    pub bytes: u64,
     pub sha256: &'a Sha256Hex,
 }
 
@@ -68,7 +79,7 @@ enum SessionReply {
 
 impl DriveClient {
     /// Uploads `upload` into its Drive folder and returns what Drive reports for the finished
-    /// file. The local file is only read. A finished file whose bytes differ from the manifest
+    /// file. The local file is only read. A finished file whose bytes differ from `upload.sha256`
     /// is deleted at Drive again and the run fails with [`ArchiveError::LocalMismatch`].
     pub(crate) async fn upload(
         &self,
@@ -195,7 +206,19 @@ impl DriveClient {
         upload: &UploadFile<'_>,
         sessions: &mut SessionBook,
     ) -> Result<SessionUri, ArchiveError> {
-        let metadata = serde_json::json!({ "name": upload.name, "parents": [upload.parent] });
+        // A reader with the manifest alone, as the server's player, finds the FLAC of a stem by
+        // its app properties. They are this app's claim, so no delete rests on them.
+        let metadata = match upload.flac_of {
+            None => serde_json::json!({ "name": upload.name, "parents": [upload.parent] }),
+            Some(source) => serde_json::json!({
+                "name": upload.name,
+                "parents": [upload.parent],
+                "appProperties": {
+                    SOURCE_BYTES_PROPERTY: source.bytes.to_string(),
+                    SOURCE_SHA256_PROPERTY: source.sha256.as_str(),
+                },
+            }),
+        };
         let media_type = media_type_for(upload.name);
         let response = self
             .call("the call folder", |http| {
@@ -361,6 +384,7 @@ fn media_type_for(name: &str) -> &'static str {
     match extension.as_deref() {
         Some("mp4") => "video/mp4",
         Some("wav") => "audio/wav",
+        Some("flac") => "audio/flac",
         Some("json") => "application/json",
         Some(_) | None => "application/octet-stream",
     }
