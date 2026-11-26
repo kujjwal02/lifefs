@@ -357,18 +357,22 @@ fn log_step(next: &FragmentRelease) {
             unplaced_segments,
             ..
         } => log_released(next, *file_count, *bytes, unplaced_segments.len()),
-        FragmentRelease::Kept { reason, .. } => tracing::warn!(
-            lifecycle.name = "video_fragments",
-            lifecycle.to = next.as_str(),
-            media.fragments_kept = reason.as_str(),
-            "kept a finalized call's video fragments"
-        ),
+        FragmentRelease::Kept { reason, .. } => log_kept(next, *reason),
         FragmentRelease::Held => {}
     }
 }
 
 // Each tracing field adds branches to the expansion, so one log line per function keeps
-// `log_step` readable.
+// `log_step` under the cognitive complexity limit.
+fn log_kept(next: &FragmentRelease, reason: FragmentsKept) {
+    tracing::warn!(
+        lifecycle.name = "video_fragments",
+        lifecycle.to = next.as_str(),
+        media.fragments_kept = reason.as_str(),
+        "kept a finalized call's video fragments"
+    );
+}
+
 fn log_released(next: &FragmentRelease, file_count: u64, bytes: u64, unplaced_count: usize) {
     tracing::info!(
         lifecycle.name = "video_fragments",
