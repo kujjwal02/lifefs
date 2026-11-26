@@ -14,7 +14,7 @@ use lifefs_store::{InputObservation, NewTranscript, Store, TranscriptVerdict};
 use crate::echo;
 use crate::fault::StepFault;
 use crate::imported;
-use crate::short_call;
+use crate::short_call::{self, MinHuddleLength};
 use crate::speaker_labels;
 use crate::windows::{self, Merged};
 
@@ -34,8 +34,9 @@ pub(crate) async fn run(
         audio_observations,
         unreadable_bodies,
     } = merge_of(store, meeting, revision).await?;
+    let min_huddle_length = MinHuddleLength::of(settings);
     // A call already too short for a note gets no echo judgement; muting only shortens it.
-    let merged = match short_call::judge(&merged.transcript) {
+    let merged = match short_call::judge(&merged.transcript, min_huddle_length) {
         TranscriptVerdict::Kept => echo::applied(store, meeting, merged, settings).await?,
         TranscriptVerdict::TooShort => merged,
     };
@@ -46,6 +47,7 @@ pub(crate) async fn run(
         pipeline_version,
         &transcript,
         unreadable_bodies,
+        min_huddle_length,
     )?;
     // Before the transcript: a failure between the two leaves no transcript without its audio
     // record, and the retry writes both.
@@ -73,7 +75,7 @@ pub(crate) async fn echo_pass(
     settings: &Settings,
 ) -> Result<(), StepFault> {
     let RevisionMerge { merged, .. } = merge_of(store, meeting, revision).await?;
-    match short_call::judge(&merged.transcript) {
+    match short_call::judge(&merged.transcript, MinHuddleLength::of(settings)) {
         TranscriptVerdict::TooShort => return Ok(()),
         TranscriptVerdict::Kept => {}
     }
@@ -149,6 +151,7 @@ fn new_transcript(
     pipeline_version: &PipelineVersion,
     transcript: &Transcript,
     unreadable_bodies: usize,
+    min_huddle_length: MinHuddleLength,
 ) -> Result<NewTranscript, StepFault> {
     let transcript_json = serde_json::to_value(transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;
@@ -157,7 +160,7 @@ fn new_transcript(
         meeting,
         input_revision: revision,
         pipeline_version: pipeline_version.clone(),
-        verdict: short_call::judge(transcript),
+        verdict: short_call::judge(transcript, min_huddle_length),
         segment_count: u32::try_from(transcript.segments.len()).unwrap_or(u32::MAX),
         unreadable_bodies: u32::try_from(unreadable_bodies).unwrap_or(u32::MAX),
         duration_ms: transcript

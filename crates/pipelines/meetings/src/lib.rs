@@ -33,7 +33,7 @@ use lifefs_store::{
 pub use extract::ExtractionUse;
 pub use fault::StepFault;
 pub use reprocess::{ReprocessError, ReprocessReport};
-pub use short_call::{MIN_CAPTION_SEGMENTS, MIN_HUDDLE_LENGTH};
+pub use short_call::MIN_CAPTION_SEGMENTS;
 pub use title::generate_title;
 pub use transcribe::unreadable_count;
 
