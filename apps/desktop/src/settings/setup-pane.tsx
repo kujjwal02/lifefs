@@ -2,10 +2,11 @@
 // summarises a call, then what adds more. Each open step's button opens the row whose own control
 // fixes it, so Setup never holds a second copy of a fix.
 import { Button, Skeleton } from "@lifefs/ui";
-import { jobRowOf, jobsNeedingYou, useCallJobs, useRequeueCallJob } from "../call-jobs";
+import { JobFixButtons } from "../call-job-fixes";
+import { callFolderName, jobRowOf, jobsNeedingYou, useCallJobs } from "../call-jobs";
 import { istStamp } from "../format";
 import type { CallJob } from "../gen/bindings";
-import { failureMessage } from "../server/api";
+import { useOpenSettings } from "../open-settings";
 import { useSetupChecklist } from "../setup/query";
 import { type StepReadiness, stepRowStatus } from "../setup/readiness";
 import {
@@ -15,7 +16,6 @@ import {
   type SetupProgress,
   type SetupStep,
 } from "../setup/steps";
-import { showSettingsRow } from "./row-anchor";
 import type { RowStatus } from "./row-status";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
@@ -57,6 +57,7 @@ function StepRow({
   readonly step: SetupStep;
   readonly readiness: StepReadiness;
 }) {
+  const { openRow, errorMessage } = useOpenSettings();
   return (
     <SettingRow
       title={stepTitle(step)}
@@ -70,13 +71,14 @@ function StepRow({
             // Several steps share a label such as Fix, so the name says which step it fixes.
             aria-label={`${readiness.fix.label}: ${stepTitle(step)}`}
             onClick={() => {
-              showSettingsRow(readiness.fix.row);
+              openRow(readiness.fix.row);
             }}
           >
             {readiness.fix.label}
           </Button>
         ) : undefined
       }
+      detail={errorMessage === null ? undefined : <SettingError message={errorMessage} />}
     />
   );
 }
@@ -91,15 +93,14 @@ function progressLine(progress: SetupProgress): string {
 function callTitle(job: CallJob): string {
   switch (job.started.state) {
     case "known":
-      return `Call of ${istStamp(job.started.at)} IST`;
+      return `Call of ${istStamp(job.started.at)}`;
     case "unknown":
-      return job.folder.split("/").at(-1) ?? job.folder;
+      return callFolderName(job);
   }
 }
 
-/** A call job that needs the owner, with the same Try again its meeting page offers. */
+/** A call job that needs the owner, with the same buttons its meeting page offers. */
 function JobRow({ job }: { readonly job: CallJob }) {
-  const requeue = useRequeueCallJob();
   const row = jobRowOf(job.progress);
   if (row?.group !== "needs_you") return null;
   return (
@@ -107,23 +108,7 @@ function JobRow({ job }: { readonly job: CallJob }) {
       title={callTitle(job)}
       status="needs_you"
       subtitle={row.text}
-      control={
-        row.canRequeue ? (
-          <Button
-            size="sm"
-            variant="primary"
-            isPending={requeue.isPending}
-            onClick={() => {
-              requeue.mutate(job.folder);
-            }}
-          >
-            Try again
-          </Button>
-        ) : undefined
-      }
-      detail={
-        requeue.isError ? <SettingError message={failureMessage(requeue.error)} /> : undefined
-      }
+      control={<JobFixButtons job={job} fixes={row.fixes} variant="primary" />}
     />
   );
 }

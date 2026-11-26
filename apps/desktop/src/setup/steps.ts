@@ -1,7 +1,16 @@
 // The Setup checklist, derived from live state on every read (decision 109). Nothing stores that a
 // step is done, so a revoked grant opens its step again. Each open step names the Settings row
 // that holds its fix: Setup links to the fix and never copies it.
+import {
+  agentStatus,
+  modelInstallStatus,
+  type NotesAi,
+  notesAiStatus,
+  permissionStatus,
+  sourceStatus,
+} from "../settings/row-status";
 import type {
+  ChosenAi,
   GoogleFact,
   ModelSetInstall,
   NotesAiFact,
@@ -10,7 +19,7 @@ import type {
   SetupServerFacts,
 } from "../gen/bindings";
 import { extensionReadiness } from "./extension-readiness";
-import type { StepReadiness } from "./readiness";
+import { type StepReadiness, stepReadiness } from "./readiness";
 
 /** Required steps first, in the order they depend on each other. */
 export const requiredSteps = ["hear_calls", "speech_model", "google", "notes_ai"] as const;
@@ -21,76 +30,62 @@ export type SetupStep = RequiredStep | OptionalStep;
 
 export type SetupChecklist = Readonly<Record<SetupStep, StepReadiness>>;
 
-/**
- * `unknown` counts as allowed, as in the app's launch check: macOS gives no system audio answer
- * until a capture meets one, so the step would stay open for a fact nobody can read.
- */
-function isAllowed(answer: PermissionAnswer): boolean {
-  switch (answer) {
-    case "granted":
-    case "unknown":
-      return true;
-    case "denied":
-    case "not_determined":
-      return false;
-  }
-}
-
 function hearCallsReadiness(
   microphone: PermissionAnswer,
   systemAudio: PermissionAnswer,
 ): StepReadiness {
-  const fix = { row: "call-audio", label: "Allow" } as const;
-  if (microphone === "denied" || systemAudio === "denied") {
-    const refused = microphone === "denied" ? "the microphone" : "system audio";
-    return {
-      state: "open",
-      status: "needs_you",
-      reason: `macOS refused ${refused}. Allow it in System Settings.`,
-      fix: { ...fix, label: "Fix" },
-    };
+  const fix = { row: "call-audio", label: "Grant" } as const;
+  const statuses = [
+    permissionStatus("microphone", microphone, "required"),
+    permissionStatus("system_audio", systemAudio, "required"),
+  ];
+  const refused = [
+    microphone === "denied" ? "the microphone" : null,
+    systemAudio === "denied" ? "system audio" : null,
+  ].filter((name) => name !== null);
+  if (refused.length > 0) {
+    return stepReadiness(
+      "needs_you",
+      `macOS refused ${refused.join(" and ")}. Allow it in System Settings.`,
+      { ...fix, label: "Open System Settings" },
+    );
   }
-  if (!isAllowed(microphone) || !isAllowed(systemAudio)) {
-    return {
-      state: "open",
-      status: "not_set_up",
-      reason: "lifefs needs the microphone and system audio to record a call.",
+  if (statuses.includes("not_set_up")) {
+    return stepReadiness(
+      "not_set_up",
+      "lifefs needs the microphone and system audio to record a call.",
       fix,
-    };
+    );
   }
-  return {
-    state: "done",
-    reason:
-      systemAudio === "unknown"
-        ? "The microphone is allowed. macOS asks for system audio at the first call."
-        : "The microphone and system audio are allowed.",
-  };
+  // The microphone is granted here. macOS gives no system audio answer until a capture meets one.
+  return stepReadiness(
+    "on",
+    systemAudio === "unknown"
+      ? "The microphone is allowed. macOS asks for system audio at the first call."
+      : "The microphone and system audio are allowed.",
+    fix,
+  );
 }
 
 function speechModelReadiness(install: ModelSetInstall): StepReadiness {
-  const fix = { row: "speech-model", label: "Download" } as const;
+  const fix = { row: "speech-model", label: "Install" } as const;
+  const status = modelInstallStatus(install);
   switch (install.state) {
     case "installed":
-      return { state: "done", reason: "Calls are transcribed on this Mac." };
+      return stepReadiness(status, "Calls are transcribed on this Mac.", fix);
     case "installing":
-      return {
-        state: "working",
-        reason: `Downloading, ${String(install.downloaded_megabytes)} of ${String(install.total_megabytes)} MB.`,
-      };
-    case "not_installed":
-      return {
-        state: "open",
-        status: "not_set_up",
-        reason: "Transcribes calls on this Mac. It downloads once.",
+      return stepReadiness(
+        status,
+        `Downloading, ${String(install.downloaded_megabytes)} of ${String(install.total_megabytes)} MB.`,
         fix,
-      };
+      );
+    case "not_installed":
+      return stepReadiness(status, "Transcribes calls on this Mac. It downloads once.", fix);
     case "failed":
-      return {
-        state: "open",
-        status: "needs_you",
-        reason: "The download failed. Try it again.",
-        fix: { ...fix, label: "Try again" },
-      };
+      return stepReadiness(status, "The download failed. Try it again.", {
+        ...fix,
+        label: "Install again",
+      });
   }
 }
 
@@ -101,99 +96,95 @@ function speechModelReadiness(install: ModelSetInstall): StepReadiness {
 function googleReadiness(google: GoogleFact): StepReadiness {
   const fix = { row: "google", label: "Connect" } as const;
   if (google.state === "not_connected") {
-    return {
-      state: "open",
-      status: "not_set_up",
-      reason: "Names calls from your calendar and keeps copies in Drive.",
+    return stepReadiness(
+      "not_set_up",
+      "Names calls from your calendar and keeps copies in Drive.",
       fix,
-    };
+    );
   }
+  const status = sourceStatus(google.calendar);
   switch (google.calendar) {
     case "healthy":
     case "degraded":
-      return { state: "done", reason: "Calls are named from your calendar." };
+      return stepReadiness(status, "Calls are named from your calendar.", fix);
     case "paused":
-      return { state: "done", reason: "Connected. Calendar reads are turned off." };
+      // Reads turned off by the user still count as connected: the sign-in is what the step needs.
+      return stepReadiness("on", "Connected. Calendar reads are turned off.", fix);
     case "needs_auth":
-      return {
-        state: "open",
-        status: "needs_you",
-        reason: "The Google sign-in expired or was removed. Sign in again.",
-        fix: { ...fix, label: "Sign in" },
-      };
+      return stepReadiness(status, "The Google sign-in expired or was removed. Sign in again.", {
+        ...fix,
+        label: "Sign in again",
+      });
+  }
+}
+
+function notesAiOf(chosen: ChosenAi): NotesAi {
+  switch (chosen) {
+    case "none":
+      return "off";
+    case "claude_code":
+      return "claude-code";
+    case "anthropic":
+    case "openai_compatible":
+      return "cannot_run_yet";
   }
 }
 
 function notesAiReadiness(ai: NotesAiFact): StepReadiness {
   const fix = { row: "notes-ai", label: "Set up" } as const;
-  switch (ai.chosen) {
-    case "none":
-      return {
-        state: "open",
-        status: "not_set_up",
-        reason: "No AI is chosen, so notes get a transcript and no summary.",
-        fix: { ...fix, label: "Choose" },
-      };
-    case "anthropic":
-    case "openai_compatible":
-      return {
-        state: "open",
-        status: "needs_you",
-        reason: "Only Claude Code writes notes today. Choose it instead.",
-        fix: { ...fix, label: "Change" },
-      };
-    case "claude_code":
+  const choice = notesAiOf(ai.chosen);
+  const choiceStatus = notesAiStatus(choice);
+  switch (choice) {
+    case "off":
+      return stepReadiness(
+        choiceStatus,
+        "No AI is chosen, so notes get a transcript and no summary.",
+        { ...fix, label: "Choose" },
+      );
+    case "cannot_run_yet":
+      return stepReadiness(
+        choiceStatus,
+        "Only Claude Code writes notes today. Choose it instead.",
+        { ...fix, label: "Change" },
+      );
+    case "claude-code":
       break;
   }
+  const status = agentStatus(ai.runner);
   switch (ai.runner) {
     case "ready":
-      return { state: "done", reason: "Claude Code writes the summaries." };
+      return stepReadiness(status, "Claude Code writes the summaries.", fix);
     case "checking":
-      return { state: "working", reason: "Checking Claude Code." };
+      return stepReadiness(status, "Checking Claude Code.", fix);
     case "missing":
-      return {
-        state: "open",
-        status: "needs_you",
-        reason: "Claude Code is not installed, so notes get no summary.",
-        fix,
-      };
+      return stepReadiness(status, "Claude Code is not installed, so notes get no summary.", fix);
     case "signed_out":
-      return {
-        state: "open",
-        status: "needs_you",
-        reason: "Claude Code is installed. Sign in to finish.",
-        fix,
-      };
+      return stepReadiness(status, "Claude Code is installed. Sign in to finish.", fix);
     case "failing":
-      return {
-        state: "open",
-        status: "needs_you",
-        reason: "Claude Code did not answer its last check.",
-        fix,
-      };
+      return stepReadiness(status, "Claude Code did not answer its last check.", fix);
   }
 }
 
+/** Optional: a refusal reads Off, because the user may never use huddle captions. */
 function huddleCaptionsReadiness(accessibility: PermissionAnswer): StepReadiness {
   const fix = { row: "slack-huddle", label: "Turn on" } as const;
+  const status = permissionStatus("accessibility", accessibility, "optional");
   switch (accessibility) {
     case "granted":
-      return { state: "done", reason: "Captions turn on when a huddle starts." };
+      return stepReadiness(status, "Captions turn on when a huddle starts.", fix);
     case "denied":
-      return {
-        state: "open",
-        status: "needs_you",
-        reason: "macOS refused Accessibility. Allow it in System Settings.",
-        fix: { ...fix, label: "Fix" },
-      };
+      return stepReadiness(
+        status,
+        "macOS refused Accessibility, so huddle captions stay off. Allow it in System Settings to use them.",
+        { ...fix, label: "Open System Settings" },
+      );
     case "not_determined":
     case "unknown":
-      return {
-        state: "open",
-        status: "not_set_up",
-        reason: "Needs Accessibility to turn on captions when a huddle starts.",
-        fix,
-      };
+      return stepReadiness(
+        status,
+        "Needs Accessibility to turn on captions when a huddle starts.",
+        { ...fix, label: "Grant" },
+      );
   }
 }
 

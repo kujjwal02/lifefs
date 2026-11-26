@@ -1,14 +1,13 @@
 // This call's transcription job on this Mac, above its tabs: the step it is on, or what the owner
-// must do, with Try again when a requeue can help. Nothing shows once the job is done.
-import { Badge, Button, Notice } from "@lifefs/ui";
+// must do, with a button that fixes it. Nothing shows once the job is done.
+import { Badge, Notice } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
-import { jobRowOf, jobsOfCall, useCallJobs, useRequeueCallJob } from "../../call-jobs";
+import { JobFixButtons } from "../../call-job-fixes";
+import { jobRowOf, jobsOfCall, useCallJobs } from "../../call-jobs";
 import { istStamp } from "../../format";
 import type { CallJob } from "../../gen/bindings";
-import { failureMessage } from "../../server/api";
 
 function JobLine({ job }: { readonly job: CallJob }) {
-  const requeue = useRequeueCallJob();
   const row = jobRowOf(job.progress);
   if (row === null) return null;
   switch (row.group) {
@@ -22,26 +21,14 @@ function JobLine({ job }: { readonly job: CallJob }) {
     case "needs_you":
       return (
         <Notice
-          tone={requeue.isError ? "danger" : "neutral"}
-          action={
-            row.canRequeue ? (
-              <Button
-                size="sm"
-                variant="tinted"
-                isPending={requeue.isPending}
-                onClick={() => {
-                  requeue.mutate(job.folder);
-                }}
-              >
-                Try again
-              </Button>
-            ) : undefined
-          }
+          tone="neutral"
+          action={<JobFixButtons job={job} fixes={row.fixes} variant="tinted" />}
         >
-          <span className="font-medium text-ink">Transcription needs you.</span> {row.text}{" "}
-          {requeue.isError ? failureMessage(requeue.error) : null}
+          <span className="font-medium text-ink">Transcription needs you.</span> {row.text}
         </Notice>
       );
+    case "off":
+      return <p className="text-caption text-muted">{row.text}</p>;
   }
 }
 

@@ -39,6 +39,24 @@ function paneFrom(params: URLSearchParams): SettingsPane {
   return pane;
 }
 
+/** The pane that renders a row's anchor, as the Rust `SettingsRow::pane` maps it. */
+function paneOfRow(row: SettingsRow): SettingsPane {
+  switch (row) {
+    case "call-audio":
+    case "meet":
+    case "slack-huddle":
+    case "speech-model":
+    case "chrome-extension":
+      return "recording";
+    case "google":
+      return "accounts";
+    case "notes-ai":
+      return "notes";
+    case "server":
+      return "advanced";
+  }
+}
+
 /** The row to scroll to. No `row` shows the pane's top. */
 function rowFrom(params: URLSearchParams): SettingsRow | null {
   const requested = params.get("row");
@@ -59,8 +77,15 @@ export function routeFrom(query: string): Route {
     throw new Error(`window: "${String(requested)}" is not one of ${windows.join(", ")}`);
   }
   switch (window) {
-    case "settings":
-      return { window: "settings", pane: paneFrom(params), row: rowFrom(params) };
+    case "settings": {
+      // A row names its own pane, so a request that pairs a row with another pane still lands.
+      const row = rowFrom(params);
+      return {
+        window: "settings",
+        pane: row === null ? paneFrom(params) : paneOfRow(row),
+        row,
+      };
+    }
     case "inspector":
       return { window: "inspector", jobId: params.get("job") };
     case "main":

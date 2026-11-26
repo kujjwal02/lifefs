@@ -22,16 +22,33 @@ type RecordedSource = (typeof recordedSources)[number];
 function needsOf(source: RecordedSource): readonly PermissionNeed[] {
   switch (source) {
     case "meet":
-      return [{ permission: "accessibility", purpose: "The key press that starts Meet tab video" }];
+      return [
+        {
+          permission: "accessibility",
+          purpose: "The key press that starts Meet tab video",
+          importance: "optional",
+        },
+      ];
     case "slack-huddle":
-      return [{ permission: "accessibility", purpose: "Turns on captions when a huddle starts" }];
+      return [
+        {
+          permission: "accessibility",
+          purpose: "Turns on captions when a huddle starts",
+          importance: "optional",
+        },
+      ];
     case "call-audio":
       return [
-        { permission: "microphone", purpose: "Your voice in calls" },
-        { permission: "system_audio", purpose: "The other people in a call" },
+        { permission: "microphone", purpose: "Your voice in calls", importance: "required" },
+        {
+          permission: "system_audio",
+          purpose: "The other people in a call",
+          importance: "required",
+        },
         {
           permission: "screen_recording",
           purpose: "Call video. Without it, calls record audio only",
+          importance: "optional",
         },
       ];
   }

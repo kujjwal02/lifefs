@@ -7,7 +7,7 @@ import { useDriveConnection, useDriveStreamAccess } from "../server/queries";
 import type { AuthProblem, DriveConnection } from "../server/schema";
 import { GoogleSignInSteps } from "./google-sign-in";
 import { driveStatus, driveStreamStatus } from "./row-status";
-import { SettingRow } from "./rows";
+import { SettingError, SettingRow } from "./rows";
 
 function driveProblemText(problem: AuthProblem): string {
   switch (problem) {
@@ -47,9 +47,8 @@ export function DriveRow() {
     return (
       <SettingRow
         title="Google Drive"
-        subtitle={
-          drive.isError ? failureMessage(drive.error) : <Skeleton className="mt-1 h-3 w-48" />
-        }
+        subtitle={drive.isError ? undefined : <Skeleton className="mt-1 h-3 w-48" />}
+        detail={drive.isError ? <SettingError message={failureMessage(drive.error)} /> : undefined}
       />
     );
   }
@@ -70,18 +69,27 @@ export function DriveRow() {
  */
 export function DriveStreamRow() {
   const access = useDriveStreamAccess();
+  const drive = useDriveConnection();
   if (access.data === undefined) return null;
   const status = driveStreamStatus(access.data);
+  // The Drive row above shows the same sign-in steps, so they show once.
+  const isDriveShowingSteps = drive.data !== undefined && driveStatus(drive.data) === "needs_you";
+  let subtitle = "Plays recordings stored only on Drive.";
+  if (status === "needs_you") {
+    subtitle = isDriveShowingSteps
+      ? "Drive needs a new sign-in to play recordings stored only on Drive. Use the steps above."
+      : "Drive needs a new sign-in to play recordings stored only on Drive.";
+  }
   return (
     <SettingRow
       title="Drive playback"
       status={status}
-      subtitle={
-        status === "needs_you"
-          ? "Drive needs a new sign-in to play recordings stored only on Drive."
-          : "Plays recordings stored only on Drive."
+      subtitle={subtitle}
+      detail={
+        status === "needs_you" && !isDriveShowingSteps ? (
+          <GoogleSignInSteps grant="google-drive" />
+        ) : undefined
       }
-      detail={status === "needs_you" ? <GoogleSignInSteps grant="google-drive" /> : undefined}
     />
   );
 }

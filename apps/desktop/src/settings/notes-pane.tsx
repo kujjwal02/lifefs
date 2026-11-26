@@ -10,12 +10,9 @@ import type { AgentHealth, OwnerSettings } from "../server/schema";
 import { useChangeSetting, useOwnerSettings } from "../server/settings-queries";
 import { DeepgramKeyRow, useDeepgramStatus } from "./deepgram-key";
 import { type FixStep, FixSteps } from "./fix-steps";
-import { agentStatus, type RowStatus } from "./row-status";
+import { agentStatus, type NotesAi, notesAiStatus, type RowStatus } from "./row-status";
 import { RowAnchor } from "./row-anchor";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
-
-/** What the notes step runs: no AI, Claude Code, or a provider the server stores but cannot run. */
-type NotesAi = "off" | "claude-code" | "cannot_run_yet";
 
 function notesAiOf(llm: OwnerSettings["llm"]): NotesAi {
   switch (llm.provider ?? null) {
@@ -37,7 +34,7 @@ export function useNotesStatuses(): RowStatus[] {
   const statuses: RowStatus[] = [];
   if (settings !== undefined) {
     const ai = notesAiOf(settings.llm);
-    statuses.push(ai === "claude-code" ? "on" : "needs_you");
+    statuses.push(notesAiStatus(ai));
     if (ai === "claude-code" && agent !== undefined) statuses.push(agentStatus(agent.status));
   }
   if (deepgram !== undefined) statuses.push(deepgram);
@@ -90,7 +87,7 @@ function agentReason(agent: AgentHealth): string {
   switch (agent.status) {
     case "ready":
     case "checking":
-      return `${agent.runner} · checked ${istClock(agent.checked_at)}`;
+      return `Claude Code · checked ${istClock(agent.checked_at)}`;
     case "missing":
       return "Claude Code is not installed, so notes get no summary.";
     case "signed_out":
@@ -125,16 +122,34 @@ function agentSteps(status: AgentHealth["status"]): readonly FixStep[] {
 
 // Only Claude Code has a runner today. The server stores the other providers, but a note then
 // fails with "no runner yet", so the select offers Off and Claude Code alone.
-const aiOptions: readonly SelectOption<string>[] = [
+const aiOptions: readonly SelectOption<NotesAi>[] = [
   { value: "off", label: "Off" },
   { value: "claude-code", label: "Claude Code" },
 ];
 
+function storedProviderName(provider: "anthropic" | "openai-compatible"): string {
+  switch (provider) {
+    case "anthropic":
+      return "Anthropic API";
+    case "openai-compatible":
+      return "OpenAI-compatible API";
+  }
+}
+
 /** The offered choices, plus a stored provider that cannot write notes, so the select shows it. */
-function aiChoices(settings: OwnerSettings): readonly SelectOption<string>[] {
-  const stored = settings.llm.provider ?? null;
-  if (notesAiOf(settings.llm) !== "cannot_run_yet" || stored === null) return aiOptions;
-  return [...aiOptions, { value: stored, label: `${stored} (cannot write notes yet)` }];
+function aiChoices(llm: OwnerSettings["llm"]): readonly SelectOption<NotesAi>[] {
+  const provider = llm.provider ?? null;
+  switch (provider) {
+    case null:
+    case "claude-code":
+      return aiOptions;
+    case "anthropic":
+    case "openai-compatible":
+      return [
+        ...aiOptions,
+        { value: "cannot_run_yet", label: `${storedProviderName(provider)} (not available yet)` },
+      ];
+  }
 }
 
 function aiReason(ai: NotesAi): string {
@@ -156,7 +171,7 @@ function AiChoiceRow() {
   return (
     <SettingRow
       title="AI for notes"
-      status={ai === undefined ? undefined : ai === "claude-code" ? "on" : "needs_you"}
+      status={ai === undefined ? undefined : notesAiStatus(ai)}
       subtitle={ai === undefined ? "Checking…" : aiReason(ai)}
       control={
         settings.data === undefined ? (
@@ -165,13 +180,20 @@ function AiChoiceRow() {
           <Select
             aria-label="AI for notes"
             className="w-44"
-            value={settings.data.llm.provider ?? "off"}
-            options={aiChoices(settings.data)}
+            value={notesAiOf(settings.data.llm)}
+            options={aiChoices(settings.data.llm)}
             isPending={change.isPending}
             onValueChange={(choice) => {
-              if (choice === "off") change.mutate({ field: "llm", value: { provider: "off" } });
-              if (choice === "claude-code") {
-                change.mutate({ field: "llm", value: { provider: "claude-code", model: null } });
+              switch (choice) {
+                case "off":
+                  change.mutate({ field: "llm", value: { provider: "off" } });
+                  return;
+                case "claude-code":
+                  change.mutate({ field: "llm", value: { provider: "claude-code", model: null } });
+                  return;
+                case "cannot_run_yet":
+                  // The stored provider is already the value, so the select never reports it.
+                  return;
               }
             }}
           />

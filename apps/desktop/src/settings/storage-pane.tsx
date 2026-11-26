@@ -1,5 +1,5 @@
-// Where call recordings go after a call, how long they stay on this Mac (decision 84), and the calls the last removal check
-// kept here, with why and a way to check again (decision 79).
+// Where call recordings go after a call, how long they stay on this Mac (decision 84), and the
+// calls the last removal check kept here, with why and a way to check again (decision 79).
 import { AsyncView, Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";

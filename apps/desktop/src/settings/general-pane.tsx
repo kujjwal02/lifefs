@@ -12,13 +12,25 @@ import type { RowStatus } from "./row-status";
 import { SavedTextRow } from "./saved-text-row";
 import { PaneHeading, SettingCell, SettingError, SettingList, SettingRow } from "./rows";
 
-const notificationNeeds: readonly PermissionNeed[] = [
-  { permission: "notifications", purpose: "Note ready alerts and calendar reminders" },
-];
+/** A refused notification permission breaks the two alert switches, so it matters only when one is on. */
+function notificationNeeds(preferences: DesktopPreferences): readonly PermissionNeed[] {
+  const isAlertOn = preferences.notify_note_ready || preferences.remind_calendar_events;
+  return [
+    {
+      permission: "notifications",
+      purpose: "Note ready alerts and calendar reminders",
+      importance: isAlertOn ? "required" : "optional",
+    },
+  ];
+}
 
 /** Every General row's status, for the pane's Needs you dot. */
 export function useGeneralStatuses(): RowStatus[] {
-  return permissionStatuses(usePermissionRows().data, notificationNeeds);
+  const preferences = usePreferences().data;
+  const permissions = usePermissionRows().data;
+  return preferences === undefined
+    ? []
+    : permissionStatuses(permissions, notificationNeeds(preferences));
 }
 
 const appearances = [
@@ -107,20 +119,20 @@ function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences
           label="Open at login"
           hint="Starts lifefs in the menu bar"
         />
-        <PreferenceSwitch
-          preferences={preferences}
-          setting="notify_note_ready"
-          label="Notify when a note is ready"
-          hint="Click the notification to open the note"
-        />
         <div className="flex flex-col">
+          <PreferenceSwitch
+            preferences={preferences}
+            setting="notify_note_ready"
+            label="Notify when a note is ready"
+            hint="Click the notification to open the note"
+          />
           <PreferenceSwitch
             preferences={preferences}
             setting="remind_calendar_events"
             label="Remind me when a calendar event starts"
             hint="Only when no recording of it runs"
           />
-          <PermissionNeeds needs={notificationNeeds} />
+          <PermissionNeeds needs={notificationNeeds(preferences)} />
         </div>
       </SettingList>
       <SettingError message={change.isError ? failureMessage(change.error) : null} />
@@ -130,8 +142,6 @@ function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences
 
 /** Every zone the browser engine knows, so the field offers real names as the user types. */
 const timeZones: readonly string[] = Intl.supportedValuesOf("timeZone");
-
-const defaultTimeZone = "Asia/Kolkata";
 
 function IdentityRows() {
   const settings = useOwnerSettings();
@@ -153,9 +163,9 @@ function IdentityRows() {
           <SavedTextRow
             field="time_zone"
             title="Time zone"
-            subtitle="The zone for note names and shown times. Clear it to use the default."
+            subtitle="The zone for dates and times written in note files and their names. The app shows IST. Clear it to use the server default."
             savedValue={owner.time_zone ?? null}
-            placeholder={`${defaultTimeZone} (default)`}
+            placeholder="Server default"
             suggestions={timeZones}
           />
         </SettingList>

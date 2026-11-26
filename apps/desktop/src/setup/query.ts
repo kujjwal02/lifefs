@@ -1,11 +1,12 @@
 // The Setup checklist as Settings and the main window read it. Both read the same facts from the
 // app: the main window's token cannot read the server's settings, so the app reads them with the
 // device token for both.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
-import { useEffect } from "react";
+import { useCallback } from "react";
 import { commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
+import { useRefetchOnWindowFocus } from "../window-focus";
 import { type SetupChecklist, type SetupProgress, setupChecklist, setupProgress } from "./steps";
 
 /** A grant, a download or a sign-in elsewhere changes a step while the window is open. */
@@ -23,7 +24,18 @@ export type ChecklistRead =
       readonly progress: SetupProgress;
     };
 
-/** The checklist, read again on a poll and whenever the window gains focus. */
+/** Reads the checklist's facts again when the window regains focus. Call it once per window. */
+export function useRefreshSetupOnFocus(): void {
+  const client = useQueryClient();
+  useRefetchOnWindowFocus(
+    useCallback(() => {
+      void client.invalidateQueries({ queryKey: ["desktop", "setup-facts"] });
+      void client.invalidateQueries({ queryKey: ["desktop", "setup-server-facts"] });
+    }, [client]),
+  );
+}
+
+/** The checklist, read again on a poll. */
 export function useSetupChecklist(): ChecklistRead {
   const local = useQuery({
     queryKey: ["desktop", "setup-facts"],
@@ -38,20 +50,6 @@ export function useSetupChecklist(): ChecklistRead {
     enabled: isTauri(),
     refetchInterval: POLL_MS,
   });
-  const refetchLocal = local.refetch;
-  const refetchServer = server.refetch;
-  useEffect(() => {
-    // System Settings changes a grant while this window stays visible, so the query's own focus
-    // check misses it.
-    const onFocus = () => {
-      void refetchLocal();
-      void refetchServer();
-    };
-    window.addEventListener("focus", onFocus);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [refetchLocal, refetchServer]);
   if (!isTauri()) return { state: "outside_app" };
   if (local.isError) return { state: "failed", message: failureMessage(local.error) };
   if (server.isError) return { state: "failed", message: failureMessage(server.error) };

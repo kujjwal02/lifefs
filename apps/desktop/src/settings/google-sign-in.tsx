@@ -4,7 +4,7 @@ import { Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import type { ServerInUse } from "../gen/bindings";
 import { failureMessage } from "../server/api";
-import { type FixStep, FixSteps } from "./fix-steps";
+import { type FixStep, FixSteps, shellWord } from "./fix-steps";
 import { SettingError } from "./rows";
 import { useServerChoice } from "./server-choice-query";
 
@@ -18,11 +18,6 @@ function grantName(grant: GoogleGrant): string {
     case "google-drive":
       return "Google Drive";
   }
-}
-
-/** `text` as one single-quoted shell word. */
-function shellWord(text: string): string {
-  return `'${text.replaceAll("'", `'\\''`)}'`;
 }
 
 const buildCli: FixStep = {
@@ -57,7 +52,7 @@ function stepsFor(grant: GoogleGrant, server: ServerInUse): FixStep[] {
       return [
         buildCli,
         {
-          text: `This Mac uses the server at ${server.base_url}. On that server's machine, set DATABASE_URL to its database and run this, with the secrets_key_path from its server config.`,
+          text: `This Mac uses the server at ${server.base_url}. On that server's machine, set DATABASE_URL to its database and run this, with the path of the secrets key file from its server config.`,
           command: `lifefs sources sign-in ${grant} --secrets-key "$SECRETS_KEY_PATH"`,
         },
       ];

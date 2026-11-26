@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { commands as appCommands } from "../../gen/bindings";
 import { keptReasonText } from "../../media-kept";
+import { useOpenSettings } from "../../open-settings";
 import { failureMessage } from "../../server/api";
 import { type PlayedClock, sideWords } from "./played-file";
 import type {
@@ -75,6 +76,31 @@ export function StemNote({
   }
 }
 
+/** Opens Settings on Storage. Outside the app there is no window, so nothing shows. */
+function OpenStorageSettings() {
+  const settings = useOpenSettings();
+  // Outside the app there is no Settings window to open.
+  if (!isTauri()) return null;
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          settings.openPane("storage");
+        }}
+      >
+        Open Settings
+      </Button>
+      {settings.errorMessage === null ? null : (
+        <span role="alert" className="text-caption text-danger">
+          {settings.errorMessage}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** Says when the files on show are due to leave this Mac, or why the last removal kept them. */
 export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocalFiles }) {
   switch (localFiles.local_files) {
@@ -93,18 +119,7 @@ export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocal
             <span className="font-medium text-ink">Kept on this Mac:</span>{" "}
             {keptReasonText(localFiles.reason)}
           </p>
-          {/* Outside the app there is no Settings window to open. */}
-          {isTauri() ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                void appCommands.openSettings("storage");
-              }}
-            >
-              Open Settings
-            </Button>
-          ) : null}
+          <OpenStorageSettings />
         </div>
       );
   }

@@ -12,23 +12,23 @@ import { SettingCell, SettingError } from "./rows";
 import { StatusBadge } from "./status-badge";
 
 /** What a pause of a device source does, so the user knows a call in progress goes on. */
-function pauseScope(health: SourceHealth): string {
-  if (!isDeviceSource(health.source)) return "";
+function pauseScope(health: SourceHealth): string | null {
+  if (!isDeviceSource(health.source)) return null;
   return health.connection === "paused"
-    ? " · New calls are not recorded"
-    : " · Turning off stops new calls; a call in progress records to its end";
+    ? "New calls are not recorded"
+    : "Turning off stops new calls; a call in progress records to its end";
 }
 
 /** Why the status is what it is, when the purpose alone does not say. */
-function stateCaption(health: SourceHealth): string {
+function stateCaption(health: SourceHealth): string | null {
   switch (health.connection) {
     case "healthy":
     case "paused":
-      return "";
+      return null;
     case "degraded":
-      return " · Some pulls failed. lifefs tries again on its own";
+      return "Some pulls failed. lifefs tries again on its own";
     case "needs_auth":
-      return " · The sign-in expired or was removed. Sign in again with the steps below";
+      return "The sign-in expired or was removed. Sign in again with the steps below";
   }
 }
 
@@ -45,6 +45,14 @@ export function SourceSwitch({
   // The field is absent or null when no pull has finished.
   const syncedAt = health.last_synced_at ?? null;
   const synced = syncedAt === null ? "" : ` · last sync ${istClock(syncedAt)}`;
+  // Outside the app the switch cannot act, but the source's job and sync time still hold.
+  const caption = [
+    stateCaption(health),
+    isOutsideApp ? DEVICE_PAUSE_OUTSIDE_APP : pauseScope(health),
+  ]
+    .filter((line) => line !== null)
+    .map((line) => line.replace(/\.$/, ""))
+    .join(". ");
   return (
     <div className="flex flex-col">
       <SettingCell>
@@ -55,10 +63,18 @@ export function SourceSwitch({
               <StatusBadge status={sourceStatus(health.connection)} />
             </span>
           }
-          // Outside the app the switch cannot act, but the source's job and sync time still hold.
-          hint={`${sourcePurpose(health.source)}${synced}${stateCaption(health)}${
-            isOutsideApp ? ` · ${DEVICE_PAUSE_OUTSIDE_APP}` : pauseScope(health)
-          }`}
+          hint={
+            <>
+              {sourcePurpose(health.source)}
+              {synced}
+              {caption === "" ? null : (
+                <>
+                  <br />
+                  {caption}.
+                </>
+              )}
+            </>
+          }
           checked={health.connection !== "paused"}
           disabled={isOutsideApp}
           isPending={setPaused.isPending}

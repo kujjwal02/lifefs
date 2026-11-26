@@ -119,7 +119,6 @@ function ModelSetRows({
   );
 }
 
-/** One model set's row, from its first read to its install. */
 /** The statuses of both model sets, for the Recording pane's Needs you dot. */
 export function useModelStatuses(): RowStatus[] {
   const speech = useLocalModelSet("speech").data;
@@ -129,6 +128,7 @@ export function useModelStatuses(): RowStatus[] {
   );
 }
 
+/** One model set's row, from its first read to its install. */
 export function ModelSetSetting({
   set,
   purpose,
