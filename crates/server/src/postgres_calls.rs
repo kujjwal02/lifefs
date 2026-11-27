@@ -10,7 +10,8 @@ use lifefs_store::Error;
 
 use crate::call_port::{
     AudioLineWrite, CallId, CallIntake, CallRecord, CallStore, CallStoreError,
-    CallTransitionRecord, ConnectionKey, IdleSweep, IntakeOpen, RecentCall, StoredConnection,
+    CallTransitionRecord, ConnectionKey, IdleSweep, IntakeOpen, RecentCall, SessionStop,
+    StoredConnection,
 };
 use crate::postgres_store::PostgresStore;
 use crate::store_port::{NewObservation, ObservationWrite};
@@ -91,6 +92,19 @@ impl CallStore for PostgresStore {
     ) -> Result<CallRecord, CallStoreError> {
         self.0
             .stop_call(id, pressed_at, version)
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn stop_session(
+        &self,
+        source: SourceKind,
+        session_id: &str,
+        pressed_at: Timestamp,
+        version: &PipelineVersion,
+    ) -> Result<SessionStop, CallStoreError> {
+        self.0
+            .stop_session((source, session_id), pressed_at, version)
             .await
             .map_err(CallStoreError::from)
     }

@@ -3,7 +3,7 @@
 import type { LinkStatus } from "../shared/native-messages";
 import { MEET_TABS } from "../shared/names";
 import type { CaptionLook, CaptionProblem } from "../shared/tab-messages";
-import type { CaptionLooks } from "./caption-looks";
+import { type CaptionLooks, captionLookOf } from "./caption-looks";
 import { type SessionBook, sessionOfTab } from "./session-book";
 
 type Icon = "recording" | "idle" | "off";
@@ -56,7 +56,7 @@ function problemTitle(problem: CaptionProblem): string {
 
 // Badge states from meeting-capture `extension/background.js:306-348` at 9ea7e3a: "!" for a
 // call with a problem, "REC!" when the tab's video still records, "…" while captions are awaited.
-function capturingLook(tabId: number, facts: TabFacts): Look {
+function capturingLook(tabId: number, sessionId: string, facts: TabFacts): Look {
   // Chrome gives the tab's video only after the user invokes the extension on the tab.
   if (tabId === facts.clickTabId) {
     return {
@@ -67,7 +67,9 @@ function capturingLook(tabId: number, facts: TabFacts): Look {
     };
   }
   // A tab that has not posted yet has read no caption.
-  const look: CaptionLook = facts.captionLooks[String(tabId)] ?? { kind: "waiting" };
+  const look: CaptionLook = captionLookOf(facts.captionLooks, tabId, sessionId) ?? {
+    kind: "waiting",
+  };
   switch (look.kind) {
     case "flowing":
       return { icon: "recording", badge: "", tone: "none", title: "lifefs: capturing this call" };
@@ -116,7 +118,8 @@ function lookOf(
         case "unjudged":
           return idle("lifefs: not recorded, its start was missed");
         case "capturing":
-          return capturingLook(tabId, facts);
+        case "resuming":
+          return capturingLook(tabId, held[0], facts);
       }
     // eslint-disable-next-line no-fallthrough -- the inner switch returns on every recording kind.
     case "ended":

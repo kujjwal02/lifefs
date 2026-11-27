@@ -52,6 +52,7 @@ pub use access::{
 };
 pub use calls::{
     CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress, RecentCall,
+    SessionStop,
 };
 pub use caption_verdicts::{CaptionVerdictKey, CaptionVerdictWrite, NewCaptionVerdict};
 pub use chats::{

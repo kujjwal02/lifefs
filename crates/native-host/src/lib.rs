@@ -16,6 +16,7 @@ pub mod frames;
 mod gate;
 pub mod message;
 mod presence;
+mod relay;
 mod serve;
 mod settings;
 mod video;

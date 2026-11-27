@@ -19,7 +19,7 @@ pub enum OutboxError {
         field: &'static str,
         reason: String,
     },
-    #[error("a stop request has an unreadable requested_at")]
+    #[error("a stop request has a press time out of range")]
     CorruptStopRequest,
     #[error("the pause of source {source_kind} has an invalid {field} column")]
     CorruptPause {

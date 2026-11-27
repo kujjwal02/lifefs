@@ -54,6 +54,9 @@ export const appMessageSchema = z.discriminatedUnion("type", [
   // The user pressed Stop on the call in the desktop app. A new host sends a request again until
   // the worker confirms its id, so the worker applies each id once.
   z.object({ type: z.literal("stop_session"), session_id: z.string(), request_id: z.number() }),
+  // The user pressed Resume on a call the desktop app stopped. Sent again by a new host until the
+  // worker confirms its id, so the worker applies each id once.
+  z.object({ type: z.literal("resume_session"), session_id: z.string(), request_id: z.number() }),
 ]);
 /** `Super`, when `Sub` is assignable to it; a compile error otherwise. */
 type Within<Sub extends Super, Super> = Sub extends Super ? Super : never;

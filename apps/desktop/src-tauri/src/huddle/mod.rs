@@ -5,7 +5,9 @@
 
 mod channel_secret;
 mod cursor;
+mod cursor_on_server;
 mod lines;
+mod reader_notices;
 mod reader_view;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,7 +15,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_huddle_captions::{
-    ChannelKeys, HuddleId, HuddleWindow, Notice, ReaderState, Resume, WatchPaths, WatchSettings,
+    ChannelKeys, HuddleId, HuddleWindow, Resume, WatchPaths, WatchSettings,
 };
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
@@ -23,6 +25,7 @@ use crate::DesktopState;
 use crate::capture::CaptureWish;
 use crate::device_pauses::{DevicePauses, DeviceSource};
 use cursor::{CursorEvent, HuddleCursor};
+use reader_notices::ReaderMessage;
 use reader_view::{ReaderEvent, ReaderView};
 
 /// The example's wait before it says no huddle is open, kept for the same live check.
@@ -30,18 +33,12 @@ const NO_WINDOW_AFTER: Duration = Duration::from_secs(5);
 /// How often an unusable channel secret file is read again, so a fixed file needs no restart.
 const KEY_RETRY: Duration = Duration::from_secs(5);
 
-/// What reaches the notice task, in the reader's order.
-enum ReaderMessage {
-    View(ReaderEvent),
-    /// The outbox took lines; the reader stands here now.
-    CursorMoved(Box<ReaderState>),
-    /// The open huddle started while `slack-huddle` was paused, so nothing of it is recorded.
-    Declined(Box<ReaderState>),
-    /// The huddle content showed in this window. Video records it.
-    WindowFound {
-        huddle_id: HuddleId,
-        window: HuddleWindow,
-    },
+/// Whether a menu Resume reached the huddle it stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HuddleResume {
+    Resumed,
+    /// The reader holds no Stop of that huddle: it ended, or the reader follows another.
+    NotStopped,
 }
 
 /// The window the watcher last confirmed as a huddle's.
@@ -102,6 +99,51 @@ impl HuddleControl {
             .send_modify(|cursor| *cursor = cursor.clone().step(event));
         if !matches!(*self.cursor.borrow(), HuddleCursor::Stopped { .. }) {
             tracing::info!("a Stop named a huddle the reader no longer follows");
+        }
+    }
+
+    /// The menu's Resume of its Stop of `session_id`, pressed at `resumed_at`: the reader sends
+    /// the huddle's content again from its next poll, and the capture records again, while content
+    /// seen between the Stop and `resumed_at` is still not sent (decision 104). Only the stopped
+    /// huddle the reader still follows resumes; any other changes nothing. Returns whether it
+    /// resumed.
+    pub fn resume(&self, session_id: &str, resumed_at: Timestamp) -> HuddleResume {
+        let Ok(huddle_id) = HuddleId::parse(session_id) else {
+            crate::log::warn(
+                "huddle.resume_session_invalid",
+                "a Resume named a huddle call whose session id is not a huddle id",
+            );
+            return HuddleResume::NotStopped;
+        };
+        let event = CursorEvent::ResumeRequested {
+            huddle_id,
+            at: resumed_at,
+        };
+        let mut resume = HuddleResume::NotStopped;
+        self.cursor.send_modify(|cursor| {
+            let next = cursor.clone().step(event);
+            if matches!(
+                (&*cursor, &next),
+                (HuddleCursor::Stopped { .. }, HuddleCursor::Resumed { .. })
+            ) {
+                resume = HuddleResume::Resumed;
+            }
+            *cursor = next;
+        });
+        resume
+    }
+
+    /// The huddle the reader records now, stopped or not. `None` with no huddle open, or a
+    /// declined one. Its id is the huddle call's session id.
+    pub fn recorded_huddle(&self) -> Option<HuddleId> {
+        match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
+            ReaderView::Recording { huddle_id } => Some(huddle_id.clone()),
+            ReaderView::Starting
+            | ReaderView::PermissionMissing
+            | ReaderView::KeyUnreadable { .. }
+            | ReaderView::CursorUnreadable
+            | ReaderView::NoHuddle
+            | ReaderView::Declined { .. } => None,
         }
     }
 
@@ -219,9 +261,9 @@ pub fn start(
         if !spawn_reader(&control, paths, loaded.resume(), Arc::clone(&outbox)) {
             return;
         }
-        let notices = follow_notices(Arc::clone(&control), received);
+        let notices = reader_notices::follow_notices(Arc::clone(&control), received);
         let cursor_on_mac = cursor::keep_on_mac(outbox, newest_on_mac);
-        let cursor_on_server = cursor::store_newest(server, newest);
+        let cursor_on_server = cursor_on_server::store_newest(server, newest);
         tokio::join!(notices, cursor_on_mac, cursor_on_server);
     });
     held
@@ -278,7 +320,7 @@ fn spawn_reader(
         },
         move |notice| {
             // The receiver closes only when the app quits.
-            if let Some(message) = reader_message(notice) {
+            if let Some(message) = reader_notices::reader_message(notice) {
                 messages.send(message).ok();
             }
         },
@@ -301,86 +343,6 @@ fn spawn_reader(
                 "could not start the huddle reader thread",
             );
             false
-        }
-    }
-}
-
-/// The notices the app acts on. The rest are logged here, on the reader thread.
-fn reader_message(notice: Notice) -> Option<ReaderMessage> {
-    let event = match notice {
-        Notice::StateAdvanced(state) => return Some(ReaderMessage::CursorMoved(Box::new(state))),
-        Notice::HuddleDeclined { reader } => {
-            return Some(ReaderMessage::Declined(Box::new(reader)));
-        }
-        Notice::PermissionMissing => ReaderEvent::PermissionMissing,
-        Notice::PermissionGranted => ReaderEvent::PermissionGranted,
-        Notice::HuddleStarted { huddle_id, .. } => ReaderEvent::HuddleStarted { huddle_id },
-        Notice::HuddleEnded { huddle_id, .. } => ReaderEvent::HuddleEnded { huddle_id },
-        Notice::Health { state, .. } => {
-            tracing::info!(
-                huddle.health = format!("{state:?}"),
-                "huddle health changed"
-            );
-            return None;
-        }
-        Notice::OutboxRefused { .. } => {
-            crate::log::error(
-                "huddle.outbox_refused",
-                "the outbox refused a huddle line; the reader keeps it",
-            );
-            return None;
-        }
-        Notice::Problem { .. } => {
-            crate::log::warn(
-                "huddle.layout_invalid",
-                "a huddle layout profile is invalid",
-            );
-            return None;
-        }
-        Notice::HuddleWindowFound { huddle_id, window } => {
-            return Some(ReaderMessage::WindowFound { huddle_id, window });
-        }
-        Notice::CaptionsRead { .. } => return None,
-    };
-    Some(ReaderMessage::View(event))
-}
-
-/// Applies events to the view and the cursor. An ended huddle's cursor is `Closed`, and a late
-/// move of that huddle (its last lines drained after the end) keeps it so.
-async fn follow_notices(
-    control: Arc<HuddleControl>,
-    mut received: mpsc::UnboundedReceiver<ReaderMessage>,
-) {
-    let step_cursor = |event: CursorEvent| {
-        control
-            .cursor
-            .send_modify(|cursor| *cursor = cursor.clone().step(event));
-    };
-    let mut ended: Vec<HuddleId> = Vec::new();
-    while let Some(message) = received.recv().await {
-        match message {
-            ReaderMessage::CursorMoved(state) if ended.contains(&state.huddle_id) => {}
-            ReaderMessage::CursorMoved(state) => step_cursor(CursorEvent::Moved(*state)),
-            ReaderMessage::Declined(state) => {
-                control.apply(ReaderEvent::HuddleDeclined {
-                    huddle_id: state.huddle_id.clone(),
-                });
-                step_cursor(CursorEvent::Declined(*state));
-            }
-            ReaderMessage::View(event) => {
-                if let ReaderEvent::HuddleEnded { huddle_id } = &event {
-                    ended.push(huddle_id.clone());
-                    step_cursor(CursorEvent::Ended);
-                }
-                control.apply(event);
-            }
-            ReaderMessage::WindowFound { huddle_id, window } => {
-                *control
-                    .window
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) =
-                    HuddleWindowSeen::Seen { huddle_id, window };
-            }
         }
     }
 }

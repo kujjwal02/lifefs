@@ -139,6 +139,9 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
     case "stop_session":
       serially(() => onStopSession(context, message));
       return;
+    case "resume_session":
+      serially(() => onResumeSession(context, message));
+      return;
     // The port layer handles a protocol_mismatch before this switch.
     case "protocol_mismatch":
     case "app_unavailable":
@@ -161,6 +164,24 @@ async function onStopSession(
   });
   const applied: ExtensionMessage = {
     type: "stop_applied",
+    session_id: message.session_id,
+    request_id: message.request_id,
+  };
+  context.native.send(applied);
+}
+
+// As `onStopSession`, for the desktop's Resume.
+async function onResumeSession(
+  context: WorkerContext,
+  message: Extract<AppMessage, { type: "resume_session" }>,
+): Promise<void> {
+  await apply(context, {
+    kind: "resume_session",
+    sessionId: message.session_id,
+    requestId: message.request_id,
+  });
+  const applied: ExtensionMessage = {
+    type: "resume_applied",
     session_id: message.session_id,
     request_id: message.request_id,
   };

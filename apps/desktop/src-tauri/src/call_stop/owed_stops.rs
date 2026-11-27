@@ -2,6 +2,7 @@
 //! server learns of it, with the press time, at the first live read that reaches it, so a Stop
 //! pressed while the server is down or slow still ends the server's call at the press. The
 //! Stops live in a private file in the app's data folder, so an app restart still delivers them.
+//! A Resume pressed before the server recorded the Stop takes it out unsent ([`ServerStop`]).
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -9,12 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
+use lifefs_core::{ClosedSet as _, SourceKind};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _};
 
-use super::server_stop::{ServerAnswer, ServerStop};
-use super::{Repeat, StopTarget, relay_stop};
+use super::server_stop::{ServerAnswer, ServerStop, StopEvent, StopRoute};
+use super::{Repeat, StopKey, StopPress, relay_stop};
 use crate::DesktopState;
 use crate::live_calls::{LiveCalls, LiveCallsRead};
 use crate::server::{ServerClient, ServerError};
@@ -28,20 +29,23 @@ const UNREADABLE_FILE_NAME: &str = "owed_stops.unreadable.json";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MenuStop {
-    pub call_id: String,
+    pub key: StopKey,
     pub source: SourceKind,
     /// The sessions the Mac stopped at the press.
     pub session_ids: Vec<String>,
     /// The call's title, for the menu's row only.
     pub title: Option<String>,
+    /// The press, on the Mac's clock: the Stop's instant here and on the server.
+    pub pressed_at: Timestamp,
     pub server: ServerStop,
 }
 
-/// The owed Stops, by call id. Managed state.
+/// The owed Stops, by what each names. Managed state.
 pub struct OwedStops {
     file: PathBuf,
-    stops: Mutex<BTreeMap<String, MenuStop>>,
-    /// One delivery at a time, so a press and a live read never send the same Stop twice.
+    stops: Mutex<BTreeMap<StopKey, MenuStop>>,
+    /// One delivery or Resume at a time, so a press and a live read never send the same Stop
+    /// twice, and a Resume never lands while its Stop is on the way.
     delivering: tokio::sync::Mutex<()>,
 }
 
@@ -66,13 +70,14 @@ pub fn start(app: &AppHandle) {
 }
 
 /// Keeps a Stop pressed at `pressed_at` until the server records it.
-pub fn owe(app: &AppHandle, target: &StopTarget, title: Option<String>, pressed_at: Timestamp) {
+pub fn owe(app: &AppHandle, press: StopPress, pressed_at: Timestamp) {
     let stop = MenuStop {
-        call_id: target.call_id.clone(),
-        source: target.source,
-        session_ids: target.session_ids.clone(),
-        title,
-        server: ServerStop::pressed(pressed_at),
+        key: press.key,
+        source: press.source,
+        session_ids: press.session_ids,
+        title: press.title,
+        pressed_at,
+        server: ServerStop::PRESSED,
     };
     show(app, &stop);
     let Some(owed) = app.try_state::<OwedStops>() else {
@@ -83,14 +88,30 @@ pub fn owe(app: &AppHandle, target: &StopTarget, title: Option<String>, pressed_
         return;
     };
     let mut stops = owed.stops.lock().unwrap_or_else(PoisonError::into_inner);
-    stops.insert(stop.call_id.clone(), stop);
+    stops.insert(stop.key.clone(), stop);
     save(&owed.file, &stops);
 }
 
+/// Steps the Stop `key` names, if the server still owes it, to `Resumed`, so it is never sent.
+/// Waits for a delivery under way, so the server records a Stop it is sent before the Resume
+/// reaches the source. Returns where the Stop stood before, `None` when it was not owed.
+pub async fn resume(app: &AppHandle, key: &StopKey) -> Option<ServerStop> {
+    let owed = app.try_state::<OwedStops>()?;
+    let _delivering = owed.delivering.lock().await;
+    let mut stops = owed.stops.lock().unwrap_or_else(PoisonError::into_inner);
+    let stop = stops.remove(key)?;
+    log_step(
+        stop.server,
+        StopEvent::ResumePressed,
+        stop.server.step(StopEvent::ResumePressed),
+    );
+    save(&owed.file, &stops);
+    Some(stop.server)
+}
+
 /// Sends each owed Stop to the server once, and relays the Stop to every session the server's
-/// reply names that the press did not stop. Returns where each Stop stands after its try, by
-/// call id.
-pub async fn deliver(app: &AppHandle) -> BTreeMap<String, ServerStop> {
+/// reply names that the press did not stop. Returns where each Stop stands after its try.
+pub async fn deliver(app: &AppHandle) -> BTreeMap<StopKey, ServerStop> {
     let mut tried = BTreeMap::new();
     let Some(owed) = app.try_state::<OwedStops>() else {
         return tried;
@@ -105,21 +126,22 @@ pub async fn deliver(app: &AppHandle) -> BTreeMap<String, ServerStop> {
         .collect();
     let server = app.state::<DesktopState>().server();
     for stop in pending {
-        let pressed_at = match stop.server {
-            ServerStop::Owed { pressed_at, .. } => pressed_at,
-            // `keep` drops these, so the list never holds one.
-            ServerStop::Recorded | ServerStop::Refused => continue,
+        match stop.server {
+            ServerStop::Owed { .. } => {}
+            // `keep` and `resume` drop these, so the list never holds one.
+            ServerStop::Recorded | ServerStop::Refused | ServerStop::Resumed => continue,
+        }
+        let pressed_at = stop.pressed_at;
+        let (answer, ended_sessions) = match stop_on_server(&server, &stop).await {
+            Ok(ended_sessions) => (ServerAnswer::Recorded, ended_sessions),
+            Err(error) => {
+                crate::log::warn(error.kind(), "the server did not record a menu Stop yet");
+                (ServerAnswer::of(&error, route_of(&stop.key)), Vec::new())
+            }
         };
-        let (answer, ended_sessions) =
-            match stop_on_server(&server, &stop.call_id, pressed_at).await {
-                Ok(ended_sessions) => (ServerAnswer::Recorded, ended_sessions),
-                Err(error) => {
-                    crate::log::warn(error.kind(), "the server did not record a menu Stop yet");
-                    (ServerAnswer::of(&error), Vec::new())
-                }
-            };
-        let next = stop.server.step(answer);
-        log_step(stop.server, answer, next);
+        let event = StopEvent::Answered(answer);
+        let next = stop.server.step(event);
+        log_step(stop.server, event, next);
         let unrelayed: Vec<String> = ended_sessions
             .into_iter()
             .filter(|session_id| !stop.session_ids.contains(session_id))
@@ -132,7 +154,7 @@ pub async fn deliver(app: &AppHandle) -> BTreeMap<String, ServerStop> {
             ..stop
         };
         show(app, &stepped);
-        tried.insert(stepped.call_id.clone(), next);
+        tried.insert(stepped.key.clone(), next);
         keep(&owed, stepped);
     }
     tried
@@ -143,10 +165,10 @@ fn keep(owed: &OwedStops, stop: MenuStop) {
     let mut stops = owed.stops.lock().unwrap_or_else(PoisonError::into_inner);
     match stop.server {
         ServerStop::Owed { .. } => {
-            stops.insert(stop.call_id.clone(), stop);
+            stops.insert(stop.key.clone(), stop);
         }
-        ServerStop::Recorded | ServerStop::Refused => {
-            stops.remove(&stop.call_id);
+        ServerStop::Recorded | ServerStop::Refused | ServerStop::Resumed => {
+            stops.remove(&stop.key);
         }
     }
     save(&owed.file, &stops);
@@ -176,19 +198,24 @@ async fn deliver_on_reads(app: AppHandle) {
     }
 }
 
-/// `POST /calls/{id}/stop` with the press time: ends the call with `user_stopped` at the press,
-/// or records the Stop on a call that already ended. Returns every session the Stop ended, which
-/// may include a tab that joined after the last read, or one a split moved into the next meeting.
+/// `POST /calls/{id}/stop`, or `POST /sessions/{source}/{id}/stop` for a session the server
+/// never listed, with the press time: ends the call with `user_stopped` at the press, or records
+/// the Stop on a call that already ended. Returns every session the Stop ended, which may include
+/// a tab that joined after the last read, or one a split moved into the next meeting.
 async fn stop_on_server(
     server: &ServerClient,
-    call_id: &str,
-    pressed_at: Timestamp,
+    stop: &MenuStop,
 ) -> Result<Vec<String>, ServerError> {
-    let path = format!("/calls/{call_id}/stop");
+    let path = match &stop.key {
+        StopKey::Call { call_id } => format!("/calls/{call_id}/stop"),
+        StopKey::Session { session_id } => {
+            format!("/sessions/{}/{session_id}/stop", stop.source.as_str())
+        }
+    };
     let request = server
         .request(reqwest::Method::POST, &path)?
         .json(&StopBody {
-            stopped_at: pressed_at,
+            stopped_at: stop.pressed_at,
         });
     let response = ServerClient::send(request).await?;
     let stopped: crate::server_replies::CallView =
@@ -201,23 +228,30 @@ struct StopBody {
     stopped_at: Timestamp,
 }
 
+const fn route_of(key: &StopKey) -> StopRoute {
+    match key {
+        StopKey::Call { .. } => StopRoute::Call,
+        StopKey::Session { .. } => StopRoute::Session,
+    }
+}
+
 fn show(app: &AppHandle, stop: &MenuStop) {
     tray::update(app, Rebuild::WhenChanged, |state| {
-        state.show_stop(stop.call_id.clone(), stop.title.clone(), stop.server);
+        state.show_stop(stop.clone());
     });
 }
 
-fn log_step(from: ServerStop, answer: ServerAnswer, to: ServerStop) {
+pub(super) fn log_step(from: ServerStop, event: StopEvent, to: ServerStop) {
     tracing::info!(
         lifecycle.name = "server_stop",
-        lifecycle.event = answer.name(),
+        lifecycle.event = event.name(),
         lifecycle.from = from.name(),
         lifecycle.to = to.name(),
         "a menu Stop's server record moved"
     );
 }
 
-fn load(file: &Path) -> BTreeMap<String, MenuStop> {
+fn load(file: &Path) -> BTreeMap<StopKey, MenuStop> {
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return BTreeMap::new(),
@@ -245,13 +279,13 @@ fn load(file: &Path) -> BTreeMap<String, MenuStop> {
     };
     stops
         .into_iter()
-        .map(|stop| (stop.call_id.clone(), stop))
+        .map(|stop| (stop.key.clone(), stop))
         .collect()
 }
 
 /// Writes `stops` whole through a temporary file, so a crash never leaves half a list. A
 /// failed write keeps the Stops in memory: they are still delivered while the app runs.
-fn save(file: &Path, stops: &BTreeMap<String, MenuStop>) {
+fn save(file: &Path, stops: &BTreeMap<StopKey, MenuStop>) {
     let listed: Vec<&MenuStop> = stops.values().collect();
     let written = serde_json::to_vec(&listed)
         .map_err(std::io::Error::other)
