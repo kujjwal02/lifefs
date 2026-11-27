@@ -72,8 +72,9 @@ pub(super) fn audio(row: AudioRow, ist: impl Fn(Timestamp) -> String) -> Option<
         AudioRow::Recording => Some("Audio: recording".to_owned()),
         AudioRow::Restarting => Some("Audio: the recorder stopped, restarting".to_owned()),
         AudioRow::Down { since } => Some(format!(
-            "Audio: down since {} IST, retrying every 30 s",
-            ist(since)
+            "Audio: down since {} IST, retrying every {} s",
+            ist(since),
+            lifefs_capture_supervisor::AUDIO_LATE_DELAY.as_secs()
         )),
         AudioRow::Asleep => Some("Audio: paused while the Mac sleeps".to_owned()),
     }
