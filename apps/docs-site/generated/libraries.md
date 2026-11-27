@@ -21,7 +21,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `clap` | 4.6.8 | MIT OR Apache-2.0 | `lifefs-ax`, `lifefs-capture-helper`, `lifefs-cli`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-live`, `lifefs-server`, `lifefs-settings`, `lifefs-stt-local` |
 | `claxon` | 0.4.3 | Apache-2.0 | `lifefs-media-archive` |
 | `cpal` | 0.18.2 | Apache-2.0 | `lifefs-capture-audio` |
-| `directories` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host` |
+| `directories` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-projector` |
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos` |
 | `flacenc` | 0.5.1 | Apache-2.0 | `lifefs-media-archive` |
 | `fs2` | 0.4.3 | MIT/Apache-2.0 | `lifefs-stt-local` |
