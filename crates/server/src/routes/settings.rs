@@ -192,7 +192,7 @@ pub async fn agents_health(State(app): State<AppState>) -> Result<Json<AgentHeal
     };
     let target = HealthTarget {
         model,
-        effort: lifefs_meetings::claude_effort(&settings),
+        effort: lifefs_agents::ClaudeEffort::from(settings.llm.effort),
         profile: ClaudeProfile::from_config_dir(settings.llm.claude_config_dir.as_deref()),
     };
     Ok(Json(app.agent_health.current(&target)))

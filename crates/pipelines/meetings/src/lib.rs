@@ -38,7 +38,7 @@ use lifefs_store::{Advance, ChainLink, StepTarget, Store, WhenDone};
 
 use crate::transcribe::Transcribed;
 
-pub use extract::{ExtractionUse, claude_effort};
+pub use extract::ExtractionUse;
 pub use fault::StepFault;
 pub use lifefs_projector::EditPolicy;
 pub use reprocess::{ReprocessError, ReprocessReport};

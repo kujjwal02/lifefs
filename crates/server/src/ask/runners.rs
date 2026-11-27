@@ -50,7 +50,7 @@ impl AskRunners {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         by_choice.retain(|(_, _, kept_profile), _| *kept_profile == profile);
-        let effort = lifefs_meetings::claude_effort(settings);
+        let effort = ClaudeEffort::from(settings.llm.effort);
         let runner = by_choice
             .entry((model, effort, profile.clone()))
             .or_insert_with(|| Arc::new(ClaudeCode::new(model, profile).with_effort(effort)));
