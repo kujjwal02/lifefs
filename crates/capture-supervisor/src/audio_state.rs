@@ -84,7 +84,10 @@ impl CallRun {
         self.audio_state.write(CallAudioState::of(to));
         match OutageMove::of(from, to) {
             OutageMove::Began { since } => self.report_down(since),
-            OutageMove::Ended => self.report_back(),
+            OutageMove::Ended(AudioOutageEnd::Recorded) => self.report_back(),
+            OutageMove::Ended(end @ (AudioOutageEnd::Paused | AudioOutageEnd::Stopped)) => {
+                log_outage_closed(end);
+            }
             OutageMove::Unchanged => {}
         }
     }
@@ -104,6 +107,7 @@ impl CallRun {
     fn report_back(&self) {
         tracing::info!(
             event.name = "capture.audio.back",
+            audio.outage_end = %AudioOutageEnd::Recorded,
             "call audio has recorded steadily after a long outage"
         );
         self.report(CaptureReport::AudioBack {
@@ -112,28 +116,44 @@ impl CallRun {
     }
 }
 
-/// What one move did to a long outage, for its report.
+/// The detectors close the outage on this line whatever ended it, so a pause or a stop does not
+/// leave the call's audio down in their view.
+fn log_outage_closed(end: AudioOutageEnd) {
+    tracing::info!(
+        event.name = "capture.audio.back",
+        audio.outage_end = %end,
+        "a long call audio outage ended with no recording"
+    );
+}
+
+/// What one move did to a long outage, for its line.
 enum OutageMove {
-    Began {
-        since: Timestamp,
-    },
-    /// A steady run ended it. A pause or a stop ends one with no report: the owner chose it.
-    Ended,
+    Began { since: Timestamp },
+    Ended(AudioOutageEnd),
     Unchanged,
 }
 
 impl OutageMove {
     const fn of(from: CaptureProcess, to: CaptureProcess) -> Self {
-        match (long_outage_since(from), long_outage_since(to), to) {
-            (None, Some(since), _) => Self::Began { since },
-            (
-                Some(_),
-                None,
+        match (long_outage_since(from), long_outage_since(to)) {
+            (None, Some(since)) => Self::Began { since },
+            (Some(_), None) => match to {
                 CaptureProcess::Recording {
                     recovery: Recovery::Fresh,
-                },
-            ) => Self::Ended,
-            (Some(_) | None, None, _) | (Some(_), Some(_), _) => Self::Unchanged,
+                } => Self::Ended(AudioOutageEnd::Recorded),
+                CaptureProcess::Pausing | CaptureProcess::Paused => {
+                    Self::Ended(AudioOutageEnd::Paused)
+                }
+                CaptureProcess::Stopping | CaptureProcess::Idle => {
+                    Self::Ended(AudioOutageEnd::Stopped)
+                }
+                // The lifecycle keeps the outage on every other move out of one.
+                CaptureProcess::Spawning { .. }
+                | CaptureProcess::Recording { .. }
+                | CaptureProcess::Asleep { .. }
+                | CaptureProcess::Restarting { .. } => Self::Unchanged,
+            },
+            (None, None) | (Some(_), Some(_)) => Self::Unchanged,
         }
     }
 }

@@ -1505,9 +1505,9 @@ export interface components {
             /** @enum {string} */
             event: "finalize_started" | "finalize_succeeded" | "finalize_failed" | "archive_verified" | "restored" | "purge_due" | "purge_kept" | "local_files_deleted" | "video_purge_due" | "video_purge_withdrawn" | "erase_requested" | "erased" | "archive_id_repaired";
             /** @enum {string} */
-            from: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "finalize_failed" | "erase_due" | "erased";
+            from: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "video_purge_withdrawn" | "finalize_failed" | "erase_due" | "erased";
             /** @enum {string} */
-            to: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "finalize_failed" | "erase_due" | "erased";
+            to: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "video_purge_withdrawn" | "finalize_failed" | "erase_due" | "erased";
         };
         CallMediaView: components["schemas"]["LocalFilesView"] & {
             /** Format: date-time */
@@ -1552,7 +1552,7 @@ export interface components {
              */
             restored_at?: string | null;
             /** @enum {string} */
-            state: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "finalize_failed" | "erase_due" | "erased";
+            state: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "video_purge_due" | "video_purge_kept" | "video_purged" | "video_purge_withdrawn" | "finalize_failed" | "erase_due" | "erased";
             /**
              * @description The meeting's title, else the call's. Set by `GET /media/purge-kept` only, and absent
              *     when the call has none.
@@ -2537,7 +2537,7 @@ export interface components {
             /** Format: date-time */
             kept_at: string;
             /** @enum {string} */
-            reason: "too_recent" | "no_archive_folder" | "duplicate_path" | "no_media" | "no_matching_folder" | "archive_not_verified" | "job_open" | "delete_failed" | "archive_off" | "drive_needs_consent" | "other_drive_folder" | "local_fault";
+            reason: "too_recent" | "no_archive_folder" | "duplicate_path" | "no_media" | "no_matching_folder" | "archive_not_verified" | "job_open" | "delete_failed" | "archive_off" | "drive_needs_consent" | "other_drive_folder" | "local_fault" | "unsafe_fragment_path";
         };
         /**
          * @description Quotes per verdict over the accepted reply, failed ones included, and the items dropped

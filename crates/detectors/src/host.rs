@@ -152,8 +152,7 @@ impl Host {
         evidence: Evidence,
     ) {
         let key = &about.trace;
-        // A call that opens again stopped logs its stop just before `call.started` or
-        // `call.resumed`.
+        // A call that opens again logs its stop just before `call.resumed`.
         let is_opening = matches!(
             signal,
             CallSignal::Moment(
