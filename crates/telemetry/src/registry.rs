@@ -120,7 +120,7 @@ static FIELDS: &[FieldSpec] = &[
     field("input.revision", FieldClass::Id, "Input revision a pipeline run reads"),
     field("iokit.status", FieldClass::Code, "Status an IOKit power call returned"),
     field("job.attempt", FieldClass::Count, "Attempt number of a job, from 1"),
-    field("job.count", FieldClass::Count, "Jobs a deploy, a lease sweep or the menu's Retry failed moved"),
+    field("job.count", FieldClass::Count, "Jobs a deploy, a lease sweep, the pipeline sweep, the archive sweep, the Drive copy check or the menu's Retry failed moved"),
     field("job.id", FieldClass::Id, "Job row id"),
     field("job.kind", FieldClass::Code, "Job kind"),
     field("job.owner_action", FieldClass::Code, "What the owner does so a waiting desktop job can run"),
