@@ -9,8 +9,8 @@ use tauri_specta::{collect_commands, collect_events};
 
 use crate::{
     bundle, call_jobs, call_route, commands, drive_copy, google_links, local_models, logs_folder,
-    media_purge, pause_menu, permission_rows, purge_retry, server_choice, setup_facts, state,
-    updater, webview_failures, windows,
+    media_purge, note_template, pause_menu, permission_rows, purge_retry, server_choice,
+    setup_facts, state, updater, webview_failures, windows,
 };
 
 pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
@@ -57,6 +57,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             server_choice::set_server_choice,
             logs_folder::reveal_logs_folder,
             updater::check_for_updates,
+            note_template::note_template_row,
+            note_template::open_note_template,
         ])
         .events(collect_events![
             state::AppearanceChanged,

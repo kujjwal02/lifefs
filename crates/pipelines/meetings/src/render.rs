@@ -23,7 +23,7 @@ use lifefs_store::{
 
 use crate::extract::note_extraction;
 use crate::fault::StepFault;
-use crate::{LeaseCheck, StepSettings, imported, note_model, transcribe};
+use crate::{LeaseCheck, StepSettings, imported, note_model, note_template, recording, transcribe};
 
 /// What a render wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +47,7 @@ pub(crate) async fn run<L: LeaseCheck>(
             "notes.folder must be an absolute path".to_owned(),
         ));
     }
-    let model = note(store, meeting, revision, &step_settings.settings).await?;
+    let mut model = note(store, meeting, revision, &step_settings.settings).await?;
     let status = match model.extraction {
         Extraction::Complete { .. } => NoteStatus::Complete,
         Extraction::Partial => NoteStatus::Partial,
@@ -58,7 +58,7 @@ pub(crate) async fn run<L: LeaseCheck>(
         .map_err(|error| StepFault::store(&error))?;
     let plan = plan(
         store,
-        &model,
+        &mut model,
         &corrections,
         &step_settings.notes_folder,
         edit_policy,
@@ -103,26 +103,44 @@ pub(crate) async fn run<L: LeaseCheck>(
 
 /// The projector's plan, with the editors' stored corrections replayed on the fresh note. The
 /// replay runs under both edit policies: `Overwrite` discards what the owner typed into the file,
-/// not the corrections the store keeps (decision 76).
+/// not the corrections the store keeps (decision 76). An owner's template that fails gives way to
+/// the built-in one, so a broken template never costs the note; Settings shows the owner why.
 async fn plan(
     store: &Store,
-    model: &NoteModel,
+    model: &mut NoteModel,
     corrections: &[StoredCorrection],
     notes_folder: &std::path::Path,
     edit_policy: EditPolicy,
 ) -> Result<NotePlan, StepFault> {
     let ownership = ownership(store, model.meeting_id, notes_folder).await?;
     let correct = |note: &str| reapply_corrections(note, corrections, &changes_only_section_text);
-    plan_note(
-        notes_folder,
-        model,
-        &ownership,
-        WriteScope::WholeNote,
-        edit_policy,
-        Timestamp::now(),
-        &correct,
-    )
-    .map_err(|error| projector_fault(&error, &model.template))
+    let planned = |model: &NoteModel| {
+        plan_note(
+            notes_folder,
+            model,
+            &ownership,
+            WriteScope::WholeNote,
+            edit_policy,
+            Timestamp::now(),
+            &correct,
+        )
+    };
+    let first = planned(model);
+    let is_owner_template_fault = match (&first, &model.template) {
+        (
+            Err(ProjectorError::Template(_) | ProjectorError::TemplateMarkers(_)),
+            NoteTemplate::Owner(_),
+        ) => true,
+        (Err(_) | Ok(_), NoteTemplate::Owner(_) | NoteTemplate::BuiltIn) => false,
+    };
+    let plan = if is_owner_template_fault {
+        note_template::log_fallback();
+        model.template = NoteTemplate::BuiltIn;
+        planned(model)
+    } else {
+        first
+    };
+    plan.map_err(|error| projector_fault(&error, &model.template))
 }
 
 struct NoteOnDisk {
@@ -195,6 +213,7 @@ async fn note(
     let time_zone = TimeZone::get(settings.time_zone_in_effect())
         .map_err(|error| StepFault::needs_user(format!("time_zone: {error}")))?;
     let library_title = library_title(store, meeting).await?;
+    let recording = recording::links(store, meeting, &time_zone).await?;
     let (legacy_meeting_id, transcription) =
         imported::note_source(store, meeting, revision).await?;
     let owner_notes_markdown = store
@@ -211,12 +230,11 @@ async fn note(
         extraction,
         my_name: settings.my_name.clone(),
         time_zone,
-        recording: None,
+        recording,
         transcription,
         library_title,
         owner_notes_markdown,
-        // The settings have no key for the owner's template file yet.
-        template: NoteTemplate::BuiltIn,
+        template: note_template::owner_or_built_in(),
     })
 }
 

@@ -15,8 +15,7 @@ pub struct AgentFailure {
 /// provider's own text is discarded: it can quote the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Failure {
-    /// No runner binary in the login `PATH` or the standard install folders, or none at the
-    /// configured path.
+    /// No runner binary in the login `PATH` or the standard install folders.
     #[error("the agent CLI is not installed. Install it, then run the check again")]
     NotInstalled,
     /// The login shell environment could not be captured, so the runner cannot start.

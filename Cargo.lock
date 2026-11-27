@@ -3367,6 +3367,7 @@ dependencies = [
  "lifefs-native-host",
  "lifefs-outbox",
  "lifefs-permissions",
+ "lifefs-projector",
  "lifefs-server-config",
  "lifefs-settings",
  "lifefs-source-meet",
@@ -3727,6 +3728,7 @@ name = "lifefs-projector"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "directories",
  "jiff",
  "lifefs-core",
  "minijinja",

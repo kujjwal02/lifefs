@@ -157,6 +157,7 @@ async fn settle_moves(
 /// later skips the locked row until the move commits, and then reads the moved lines.
 async fn has_transcribe_due(connection: &mut PgConnection, call: CallId) -> Result<bool> {
     let due_states = [JobState::Queued.as_str(), JobState::WaitingRetry.as_str()];
+    // Joins a call to its meeting by the key `calls::read::meeting_of` states.
     let due_jobs = sqlx::query_scalar!(
         "SELECT j.id FROM calls c
          JOIN meetings m ON m.source_id = c.source_kind AND m.stream_key = c.id::text

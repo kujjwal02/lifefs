@@ -151,6 +151,33 @@ impl ServerSource {
     }
 }
 
+/// Which machine the server runs on, for the files it reads from the user's home folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerMachine {
+    /// The app's own server, or one at a loopback address, such as the owner's live server: it
+    /// runs as this Mac's user and reads this Mac's files.
+    ThisMac,
+    /// A server at another host, which reads the files of its own machine.
+    Other,
+}
+
+impl ServerSource {
+    #[must_use]
+    pub fn machine(&self) -> ServerMachine {
+        match self {
+            Self::Own(_) => ServerMachine::ThisMac,
+            Self::External(external) => match external.address.base_url.host() {
+                Some(url::Host::Domain(name)) if name.eq_ignore_ascii_case("localhost") => {
+                    ServerMachine::ThisMac
+                }
+                Some(url::Host::Ipv4(ip)) if ip.is_loopback() => ServerMachine::ThisMac,
+                Some(url::Host::Ipv6(ip)) if ip.is_loopback() => ServerMachine::ThisMac,
+                Some(_) | None => ServerMachine::Other,
+            },
+        }
+    }
+}
+
 /// The files of pgvector that the bundle ships for the server's Postgres.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PgvectorFiles {

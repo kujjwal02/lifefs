@@ -69,6 +69,7 @@ impl Store {
         let mut rows = Vec::new();
         for due_state in [MeetingErasure::HIDDEN, MeetingErasure::CONTENT_ERASED] {
             rows.extend(
+                // Joins a call to its meeting by the key `calls::read::meeting_of` states.
                 sqlx::query_as!(
                     DueRow,
                     r#"WITH due AS (

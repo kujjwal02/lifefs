@@ -135,23 +135,12 @@ impl ClaudeEffort {
     }
 }
 
-/// Which `claude` binary a run starts.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-pub enum ClaudeBinary {
-    /// The first `claude` in the login `PATH`, then in the standard install folders.
-    #[default]
-    FromLoginPath,
-    /// This file, for an install outside those folders.
-    At(PathBuf),
-}
-
 /// Runs calls through the `claude` CLI with the login shell's environment.
 #[derive(Debug)]
 pub struct ClaudeCode {
     model: ClaudeModel,
     profile: ClaudeProfile,
     effort: ClaudeEffort,
-    binary: ClaudeBinary,
     environment: EnvironmentCell,
 }
 
@@ -162,7 +151,6 @@ impl ClaudeCode {
             model,
             profile,
             effort: ClaudeEffort::default(),
-            binary: ClaudeBinary::default(),
             environment: EnvironmentCell::new(),
         }
     }
@@ -174,25 +162,6 @@ impl ClaudeCode {
         self
     }
 
-    /// The same runner, started from `binary`.
-    #[must_use]
-    pub fn with_binary(mut self, binary: ClaudeBinary) -> Self {
-        self.binary = binary;
-        self
-    }
-
-    /// The binary to start. A configured file that is gone is `NotInstalled`, never a silent
-    /// fall back to another install with another sign-in.
-    fn binary_path(&self, environment: &LoginEnvironment) -> Result<PathBuf, Failure> {
-        match &self.binary {
-            ClaudeBinary::FromLoginPath => {
-                environment::locate(environment, "claude").ok_or(Failure::NotInstalled)
-            }
-            ClaudeBinary::At(path) if path.is_file() => Ok(path.clone()),
-            ClaudeBinary::At(_) => Err(Failure::NotInstalled),
-        }
-    }
-
     fn command(
         &self,
         environment: &LoginEnvironment,
@@ -200,7 +169,8 @@ impl ClaudeCode {
         system: &str,
         schema: &str,
     ) -> Result<Command, Failure> {
-        let mut command = Command::new(self.binary_path(environment)?);
+        let binary = environment::locate(environment, "claude").ok_or(Failure::NotInstalled)?;
+        let mut command = Command::new(binary);
         environment.apply(&mut command);
         for name in ROUTING_ENV_VARS {
             command.env_remove(name);

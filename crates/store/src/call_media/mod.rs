@@ -44,6 +44,7 @@ pub use purge_mark::PurgeSweep;
 pub use replay::MediaReplay;
 pub use transitions::{CallMediaCause, CallMediaTransition};
 
+use crate::meeting_pipeline::rerender_note_of_call_in;
 use crate::{Error, Result, Store, clock};
 
 /// Whether the call's media files are on the Mac, with the times of the record's state.
@@ -141,7 +142,8 @@ pub enum MediaLineChange {
     EraseReported,
 }
 
-/// Writes one state change of `call`'s record to `call_media_transitions`.
+/// Writes one state change of `call`'s record to `call_media_transitions`. A change to where the
+/// files are renders the call's note again, since its Recording section shows it (decision 115).
 pub(crate) async fn record_transition(
     connection: &mut PgConnection,
     call: CallId,
@@ -157,9 +159,33 @@ pub(crate) async fn record_transition(
         <&'static str>::from(to),
         <&'static str>::from(event),
     )
-    .execute(connection)
+    .execute(&mut *connection)
     .await?;
+    if moves_note_links(event) {
+        rerender_note_of_call_in(connection, call).await?;
+    }
     Ok(())
+}
+
+/// Whether the event changes what the note's Recording section shows: the files, the place of
+/// each, or the Drive folder.
+const fn moves_note_links(event: CallMediaEvent) -> bool {
+    match event {
+        CallMediaEvent::FinalizeSucceeded
+        | CallMediaEvent::FinalizeFailed
+        | CallMediaEvent::ArchiveVerified
+        | CallMediaEvent::Restored
+        | CallMediaEvent::LocalFilesDeleted => true,
+        // A mark or a keep leaves the files where they are, and an erase follows the meeting's
+        // purge, which leaves no note to render.
+        CallMediaEvent::FinalizeStarted
+        | CallMediaEvent::PurgeDue
+        | CallMediaEvent::PurgeKept
+        | CallMediaEvent::VideoPurgeDue
+        | CallMediaEvent::VideoPurgeWithdrawn
+        | CallMediaEvent::EraseRequested
+        | CallMediaEvent::Erased => false,
+    }
 }
 
 /// One `call_media` row as stored.

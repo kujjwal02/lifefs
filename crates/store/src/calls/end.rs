@@ -87,6 +87,7 @@ pub(super) async fn title_untitled(
     )
     .execute(&mut *connection)
     .await?;
+    // Joins a call to its meeting by the key `calls::read::meeting_of` states.
     let meeting = sqlx::query_scalar!(
         "UPDATE meetings m SET title = $2
          FROM calls c

@@ -30,6 +30,7 @@ mod log;
 mod logs_folder;
 mod main_view_ids;
 // macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
+mod io_failure;
 #[cfg(target_os = "macos")]
 mod media_links;
 mod media_protocol;
@@ -37,6 +38,7 @@ mod media_purge;
 mod meet_extension;
 mod menu_actions;
 mod native_manifest;
+mod note_template;
 mod notifications;
 mod opener_failure;
 pub mod outbox_drain;

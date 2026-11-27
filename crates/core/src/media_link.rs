@@ -100,6 +100,20 @@ impl MediaLink {
     }
 }
 
+/// The `lifefs://call/<folder>/<target>` URL that [`MediaLink::parse`] reads back.
+impl fmt::Display for MediaLink {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}{}/", LINK_PREFIXES[0], self.folder_name)?;
+        match self.target {
+            MediaTarget::Video => formatter.write_str("video"),
+            MediaTarget::Folder => formatter.write_str("folder"),
+            MediaTarget::Stem { number, stem } => {
+                write!(formatter, "{}/{number}", stem_link_name(stem))
+            }
+        }
+    }
+}
+
 // A call folder name is one path component the app made: a call key and a UTC time. Anything
 // else in a link could reach outside the calls folder.
 fn check_folder_name(folder_name: &str) -> Result<(), MediaLinkError> {

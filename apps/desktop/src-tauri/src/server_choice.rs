@@ -22,7 +22,7 @@ use crate::app_dirs::AppDirs;
 use crate::commands::CommandError;
 use crate::server::TokenStore;
 use crate::server::{forget_remote_tokens, holds_both_remote_tokens, store_remote_tokens};
-use crate::server_source::{ServerInUse, ServerSource};
+use crate::server_source::{ServerInUse, ServerMachine, ServerSource};
 use crate::state::DesktopState;
 
 /// Whether the stored token files of a remote choice are there and usable.
@@ -94,6 +94,7 @@ enum SinceLaunch {
 /// The server this launch chose, and whether the user saved a choice since.
 pub struct LaunchedServer {
     in_use: ServerInUse,
+    machine: ServerMachine,
     /// The token folder this launch reads. A save keeps it, so a reconnect finds its tokens.
     launch_token_folder: Option<PathBuf>,
     since_launch: Mutex<SinceLaunch>,
@@ -108,9 +109,16 @@ impl LaunchedServer {
         };
         Self {
             in_use,
+            machine: source.machine(),
             launch_token_folder,
             since_launch: Mutex::new(SinceLaunch::Unchanged),
         }
+    }
+
+    /// The machine this launch's server runs on.
+    #[must_use]
+    pub const fn machine(&self) -> ServerMachine {
+        self.machine
     }
 
     fn view(&self, choice: &ServerChoice, dirs: &AppDirs) -> ServerChoiceView {

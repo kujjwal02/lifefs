@@ -126,9 +126,11 @@ pub(crate) struct RecordingView {
     video_url: Option<String>,
     /// "24 min, 69 MB".
     video_length: Option<String>,
+    video_is_on_drive: bool,
     video_purged_on: Option<String>,
     parts: Vec<RecordingPartView>,
     folder_url: String,
+    drive_folder_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -146,7 +148,11 @@ pub(crate) fn recording_view(recording: &RecordingLinks) -> RecordingView {
         video_length: recording
             .video
             .as_ref()
-            .map(|video| video.length_label.clone()),
+            .and_then(|video| video.length_label.clone()),
+        video_is_on_drive: recording
+            .video
+            .as_ref()
+            .is_some_and(|video| video.is_on_drive),
         video_purged_on: recording.video_purged_on.clone(),
         parts: recording
             .parts
@@ -159,5 +165,6 @@ pub(crate) fn recording_view(recording: &RecordingLinks) -> RecordingView {
             })
             .collect(),
         folder_url: recording.folder_url.clone(),
+        drive_folder_url: recording.drive_folder_url.clone(),
     }
 }
