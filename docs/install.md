@@ -56,6 +56,10 @@ installs while a call is live.
 
 Settings, General has "Check for updates" for a check on demand.
 
+An extension from a build older than native protocol 9 cannot reload itself. After the first
+update from such a build, open `chrome://extensions` and press the lifefs extension's reload
+button once. Later updates reload it on their own.
+
 Homebrew leaves the app alone, because the cask is marked as self-updating.
 `brew upgrade --cask --greedy lifefs` forces it.
 

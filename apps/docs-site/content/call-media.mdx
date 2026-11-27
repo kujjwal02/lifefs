@@ -417,15 +417,14 @@ the record's state says which purge it was. A finalize or restore event is refus
 four video purge states. A Drive copy verified while a video purge is due ends the mark, and the
 purge of every file takes over.
 
-The desktop deletes `call.mp4` and its video fragments alone (`PurgeScope::VideoOnly`). It skips
-the Drive check and keeps the stems, the transcript records, the finalize record and both
-manifests. The stems count as kept files when it matches the folder, so it refuses a folder whose
-stems are missing or changed (`no_matching_folder`). It closes the folder's job first. While the
-job's speaker step waits for its models, the gate refuses with `job_open`, so the call keeps its
-speakers. `GET /calls/{call_id}/media` shows a `video_purged` record as
-`local_files: video_deleted` with `deleted_at`, and the meeting page reads "Video deleted from
-this Mac; audio kept" with the IST date. `GET /media/purge-kept` lists `video_purge_kept` records
-too.
+The desktop deletes `call.mp4` and its video fragments alone (`PurgeScope::VideoOnly`). It skips the
+Drive check and keeps the stems, the transcript records, the finalize record and both manifests. The
+stems count as kept files when it matches the folder, so it refuses a folder whose stems are missing
+or changed (`no_matching_folder`). It closes the folder's job first. While the job's speaker step
+waits for its models, the gate refuses with `job_open`, so the call keeps its speakers.
+`GET /calls/{call_id}/media` shows a `video_purged` record as `local_files: video_deleted` with
+`deleted_at`, and the meeting page plays the audio from this Mac and says the video was deleted on
+the IST date. `GET /media/purge-kept` lists `video_purge_kept` records too.
 
 A finalize that fails for good writes a `media_finalize_failed` line with the call folder name and
 the `at` the `media_finalized` line would have had. A finalize that is busy or still recording

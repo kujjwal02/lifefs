@@ -182,7 +182,10 @@ with the id, and the host then forgets the request. A declined session ignores S
 The desktop's Resume arrives as `resume_session` with a request id. The worker applies the popup's
 Resume rules to that session: within 5 min of the Stop it records again, later the stopped session
 ends with reason `stopped` at the end of the 5 min and the tab starts a new one. A page that is away
-or a session that is not stopped changes nothing. The session keeps the newest id it applied
+(a reload) keeps the Resume: within the 5 min the session is `resuming`, and it records again when
+the tab attaches; past them it ends as above. A session that already records is told its state
+again, so a tab that missed the Stop hears the Resume. A session that is not stopped changes
+nothing. The session keeps the newest id it applied
 (`resumeRequestId`), so each request applies once, and the worker answers `resume_applied` with the
 id.
 
@@ -191,7 +194,8 @@ id.
 Each tab posts its caption look to the worker when it changes and with each keepalive: `flowing`,
 `waiting`, or a problem. A problem is a call where the captions notice showed or was dismissed
 (`no_captions`, or `captions_refused` when Meet refuses captions), or where caption frames fail to
-decode with no reader left (`frames_failing`). The worker keeps the looks in session storage.
+decode with no reader left (`frames_failing`). The worker keeps the looks in session storage, each
+with the session it was read in, so a new call in the same tab never shows the last call's look.
 
 | Badge | Tab state |
 |---|---|
@@ -211,7 +215,9 @@ caption problems and the worker's faults, each with its IST time. No caption tex
 The host's `welcome` and `settings` frames carry `hide_captions`. The worker stores it and each
 tab hides or shows Meet's caption box by it. `welcome` also names the version of the extension
 folder on disk. When that differs from the running manifest's version, the worker reloads the
-extension once no call is open, and once per folder version.
+extension once no call is open, and once per folder version. A `protocol_mismatch` carries the
+same version from protocol 9 on, so an extension older than the host reloads too; one from
+protocol 8 or older needs a reload by hand.
 
 ## Theme and debug report
 
