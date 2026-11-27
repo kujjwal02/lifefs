@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_core::{ClosedSet as _, SourceKind};
+use lifefs_native_host::carries_content;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _};
 
@@ -149,7 +150,9 @@ pub async fn stop(app: &AppHandle, press: StopPress) {
 /// Cuts the audio each session of a stopped call captured after `stopped_at`, then tells each to
 /// stop capturing from `stopped_at`: a stop request in the outbox for each Meet tab, or a stop of
 /// the huddle in the reader, so lines and audio seen from then on are not sent. The reader keeps
-/// the first Stop's time, so a second Stop changes nothing there. Nothing on this Mac captures
+/// the first Stop's time, so a second Stop changes nothing there. A Meet line captured after the
+/// press that the host stored before the stop request is dropped by the request's write, unless
+/// the drainer is already sending it. Nothing on this Mac captures
 /// calendar or import calls, so the server's stop is the whole stop; audio joins the call Meet or
 /// the huddle opened. The cut is held first, so the pause the stop causes runs it.
 async fn relay_stop(
@@ -323,10 +326,10 @@ async fn request_tab_stop(
         return MacStop::Partly;
     };
     let written = on_outbox(&shared.outbox, move |outbox| match repeat {
-        Repeat::Write => outbox.request_stop(&session_id, stopped_at),
+        Repeat::Write => outbox.request_stop(&session_id, stopped_at, carries_content),
         Repeat::SkipWaiting => match outbox.stop_requested_at(&session_id)? {
             Some(_) => Ok(()),
-            None => outbox.request_stop(&session_id, stopped_at),
+            None => outbox.request_stop(&session_id, stopped_at, carries_content),
         },
     })
     .await;
