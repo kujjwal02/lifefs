@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                 SELECT 1 FROM call_media\n                 WHERE state = ANY($1)\n                   AND GREATEST(media_at, restored_at) <= now() - make_interval(days => $2)\n                   AND manifest -> 'files' @> '[{\"role\": \"call_video\"}]'::jsonb\n               ) AS \"is_any!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_any!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d2350800dcc9ed93d50dc258aeee39534cc7a9be2e2f9c375873b8a495e2fdd9"
+}

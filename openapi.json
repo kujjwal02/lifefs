@@ -7164,6 +7164,7 @@
               "video_purge_due",
               "video_purge_kept",
               "video_purged",
+              "video_purge_withdrawn",
               "finalize_failed",
               "erase_due",
               "erased"
@@ -7182,6 +7183,7 @@
               "video_purge_due",
               "video_purge_kept",
               "video_purged",
+              "video_purge_withdrawn",
               "finalize_failed",
               "erase_due",
               "erased"
@@ -7254,6 +7256,7 @@
                   "video_purge_due",
                   "video_purge_kept",
                   "video_purged",
+                  "video_purge_withdrawn",
                   "finalize_failed",
                   "erase_due",
                   "erased"
@@ -9705,7 +9708,8 @@
               "archive_off",
               "drive_needs_consent",
               "other_drive_folder",
-              "local_fault"
+              "local_fault",
+              "unsafe_fragment_path"
             ]
           }
         }
