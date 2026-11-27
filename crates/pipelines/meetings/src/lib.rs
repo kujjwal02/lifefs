@@ -184,14 +184,15 @@ impl MeetingPipeline {
     }
 
     /// Runs the transcribe step, then queues the calendar match and, beside the chain, the
-    /// caption check. A call too short for a note queues nothing.
+    /// caption check when the revision holds call audio. A call too short for a note queues
+    /// nothing.
     async fn run_transcribe(
         &self,
         meeting: MeetingId,
         revision: InputRevision,
         settings: &Settings,
     ) -> Result<StepOutcome, StepFault> {
-        let verdict = transcribe::run(
+        let transcribed = transcribe::run(
             &self.store,
             &self.pipeline_version,
             meeting,
@@ -199,15 +200,19 @@ impl MeetingPipeline {
             settings,
         )
         .await?;
-        match verdict {
-            TranscriptVerdict::TooShort => return Ok(StepOutcome::TooShort),
-            TranscriptVerdict::Kept => {}
-        }
-        self.advance(meeting, JobKind::MatchCalendar, revision, WhenDone::Leave)
-            .await?;
+        let held = match transcribed {
+            Transcribed::TooShort => return Ok(StepOutcome::TooShort),
+            Transcribed::Kept { held } => held,
+        };
         // Beside the chain: the note waits for neither judgement (decisions 90, 122).
-        self.advance(meeting, JobKind::CaptionCheck, revision, WhenDone::Leave)
-            .await?;
+        self.queue_successors(
+            meeting,
+            JobKind::Transcribe,
+            revision,
+            held,
+            WhenDone::Leave,
+        )
+        .await?;
         Ok(StepOutcome::Done)
     }
 
