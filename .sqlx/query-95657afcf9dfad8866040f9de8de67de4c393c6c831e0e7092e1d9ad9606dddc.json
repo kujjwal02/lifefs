@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.source_kind, c.meeting_key, c.title, c.call, c.started_at\n         FROM calls c\n         WHERE c.id IN (\n             SELECT l.call_id FROM call_lines l JOIN observations o ON o.id = l.observation_id\n             WHERE o.source_id = $1 AND o.stream_key = $2)\n         ORDER BY c.started_at <= $3 DESC,\n                  CASE WHEN c.started_at <= $3 THEN c.started_at END DESC,\n                  c.started_at, c.id\n         LIMIT 1 FOR UPDATE OF c",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "source_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "meeting_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "meeting_key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "call",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "call"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "started_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "95657afcf9dfad8866040f9de8de67de4c393c6c831e0e7092e1d9ad9606dddc"
+}

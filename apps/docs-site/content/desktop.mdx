@@ -21,7 +21,7 @@ once, before the menu starts tracking.
 | Audio rows (disabled) | One row for each live call this Mac captures: `Audio: recording`, `Audio: starting`, `Audio: the recorder stopped, restarting`, `Audio: down since HH:MM IST, retrying every 30 s` or `Audio: paused while the Mac sleeps`. A paused or ending call, and a call this Mac does not capture, has none. With more than one live call, each row reads `<title> · Audio: ...` (see [Call audio](/call-audio)) |
 | Stop recording | Shows while a call is live; with several live calls, one `Stop recording: <title>` row each. While a server read fails, it shows one named Stop row for each call of the last answered read. The Mac stops first, at the press, and the server gets the Stop when it answers (see Stop from the menu below). A capture session on this Mac that no listed or stopped call holds gets its own `Stop recording: <title>` row, also with the server down (decision 118) |
 | Stopped rows (disabled) | `Stopped: <title> · the server gets the Stop when it answers` while the server's record of a Stop is owed, and `Stopped: <title> · the server did not record the Stop` when the server refused it. `Stopped: <title>` after the server recorded it, and `Stopped: <title> · Resume did not start; see the inspector` after a Resume that did not restart, while the source still holds the session |
-| Resume recording | Shows under a stopped row while the source still holds the stopped session: the huddle is open, or the Meet tab's session has not ended or gone 180 s without a line. With several, one `Resume recording: <title>` row each (see Resume from the menu below) |
+| Resume recording | Shows under a stopped row while the source still holds the stopped session: the huddle has not ended, or the Meet tab's session has not ended or been dropped. With several, one `Resume recording: <title>` row each (see Resume from the menu below) |
 | Retry failed (N) | Shows when N server jobs are failed. Sends `POST /jobs/{id}/retry` for each job `GET /jobs?state=failed` lists, then reads the count again |
 | Reconnect to server | Shows when a server read fails or the drainer is paused. Reads both token files again, wakes the drainer and reads the server at once. The server address stays the one chosen at launch |
 | Screen Recording is off: calls record audio only | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Recording. The app reads the answer once a minute |
@@ -82,20 +82,25 @@ Each Stop's server record is one `ServerStop`, stepped by a pure `step`:
 
 | From | Server answer | To |
 |---|---|---|
-| `Owed { pressed_at, faults }` | `Recorded`: a 2xx | `Recorded` |
-| `Owed` | `Refused`: 404 on the call route, 409 or 422 | `Refused` |
+| `Owed { faults, retry_from }` | `Recorded`: a 2xx | `Recorded` |
+| `Owed` | `Refused`: 404 on the call route, or 422 | `Refused` |
 | `Owed` | `Unanswered`: no answer, 401, 403, 503, or a missing or exposed token | `Owed`, unchanged |
-| `Owed { faults }` | `Faulted`: 404 on the session route, or any other status | `Owed { faults + 1 }`, or `Refused` after 291 faults (decision 39) |
+| `Owed { faults }` | `Faulted`: 404 on the session route, or any other status | `Owed { faults + 1, retry_from }`, or `Refused` after 291 faults (decision 39) |
 | any | `ResumePressed` | `Resumed` |
 | `Recorded`, `Refused`, `Resumed` | any | unchanged |
 
-Only `Owed` Stops stay in the file. The app loads the file at launch, shows its rows, and tries
-each owed Stop again after every live read the server answers. One delivery runs at a time. Each
-move logs `lifecycle.name=server_stop`.
+A new Stop is `Owed` with `retry_from` at the press. A fault sets `retry_from` to the answer time
+plus the network schedule's wait for that fault: 5 min, 30 min, 2 h, then every 5 min. Only `Owed`
+Stops stay in the file. The app loads the file at launch, shows its rows, and tries each owed Stop
+whose `retry_from` has passed after every live read the server answers. A second press of a Stop
+still owed joins it: the earliest press, every session id of both, and the earlier server record.
+One delivery runs at a time. Each move logs `lifecycle.name=server_stop`.
 
 The press gives one notice. It waits at most 2 s for the server's answer. Its title is "Recording
 stopped", or "Stop did not reach every recorder" when a session or the audio cut could not be
-reached. The body says whether the server recorded the Stop. A click opens the menu.
+reached. The body says whether the server recorded the Stop. When the server has not answered within
+the 2 s, the body says the server has not recorded the Stop yet and that lifefs sends it until it
+does. A click opens the menu.
 
 A Stop from another client (`POST /calls/{id}/stop` or the MCP stop tool) reaches the session at
 the capture's next live read: the same stop request for a Meet tab, or the same stop to the
@@ -103,10 +108,13 @@ huddle reader, at the server's stop time.
 
 A menu Stop names a `StopKey`: a server call, or a capture session on this Mac.
 `call_stop/mac_sessions.rs` lists those sessions every 2 s without the server: the huddle the reader
-records, and each Meet session whose lines the native host wrote to the outbox, read by an
-incremental tail. A session drops after its end line or 180 s with no line. A session the server has
-not listed gets a Stop row, so a call that started while the server was down can still be stopped
-(decision 118). Its owed Stop goes to `POST /sessions/{source}/{session_id}/stop` with the press
+records, and each Meet session the capture driver follows from the lines the native host wrote to
+the outbox. A Meet session drops after its end line or 180 s with no line. Each session is listed
+as recording or stopped, from the same capture wish the driver acts on: a Meet tab the user
+stopped, or a session the server's audio state stopped, is stopped. A recording session the server
+has not listed gets a Stop row. A stopped one gets none, and a menu Stop of it stays resumable while
+it is listed. A call that started while the server was down can thus still be stopped (decision
+118). Its owed Stop goes to `POST /sessions/{source}/{session_id}/stop` with the press
 time. A 404 there counts as a fault, since the session's lines may still wait in the outbox, so the
 Stop is tried again until they drain.
 
@@ -146,7 +154,7 @@ nav. The order is derived on each read, so a revoked grant brings Setup back to 
 | Notes | Notes folder, with the fixed file name `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` | The server settings, `notes.folder` |
 | Notes | AI for notes: Off or Claude Code | The server, `GET /settings` and `PATCH /settings` (`llm`) |
 | Notes | Claude Code: the runner's health and Check, shown while Claude Code is chosen | The server, `GET /agents/health` |
-| Notes | Note template: built-in, yours, or yours with an error, which shows under the row. Open creates the file from the built-in template when it is absent and opens it in the default text editor (see [Projector](/projector)) | `note_template_row`, `open_note_template` |
+| Notes | Note template: built-in, yours, or yours with an error, which shows under the row. Open creates the file from the built-in template when it is absent and opens it in the default text editor (see [Projector](/projector)). The row reads this Mac's file only when the server runs here: the app's own server, or one at a loopback address. For a server at another host it says that server reads its own machine's file, and offers no Open. A browser page shows the row with no Open | `note_template_row`, `open_note_template` |
 | Notes | Deepgram key: set, not set or unreadable, with Save and Remove | The server, `GET /settings/api-keys`, `PUT` and `DELETE /settings/api-keys/transcription_api_key` |
 | Storage | Copy recordings to Google Drive: Off, or one of the accounts that granted Drive | The server, `GET /google/accounts` and `PUT /google/drive-copy` |
 | Storage | Remove recordings from this Mac after the copy | The server, `PATCH /settings` (`media_purge_enabled`) |
@@ -515,9 +523,10 @@ video. The `open_drive_copy` command opens the link in the default browser, and 
 
 Each media state shows as itself. A meeting row's badge reads Archived, Leaving this Mac
 (`purge_due`), Kept on this Mac (`purge_kept`) or Media purged. A video purge reads Video leaving
-this Mac (`video_purge_due`), Kept on this Mac (`video_purge_kept`) or Video deleted
-(`video_purged`). The player of a `video_purged` call says "Video deleted from this Mac on" the
-IST date, then "audio kept", and plays no file. An imported meeting's badge reads
+this Mac (`video_purge_due`), Video kept on this Mac (`video_purge_kept`) or Video deleted
+(`video_purged`). The player of a `video_purged` call plays the audio left on this Mac: the mixed
+audio, or else the first segment's stem, and says the video was deleted from this Mac on the IST
+date. An imported meeting's badge reads
 Recording (`imported_on_mac`) or On Drive (`imported_on_drive`). Only a purged meeting's media is
 erased (decision 93), and the library hides a deleted meeting, so the app reads `erase_due` or
 `erased` in a meeting or call media reply as a broken reply.

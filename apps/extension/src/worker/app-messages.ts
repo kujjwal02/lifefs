@@ -2,13 +2,12 @@
 import { z } from "zod";
 import type { ExtensionMessage } from "../gen/ExtensionMessage";
 import type { AppMessage, RejectionReason } from "../shared/native-messages";
-import { APPEARANCE_KEY, DEBUG_MODE_KEY } from "../shared/worker-state";
+import { APPEARANCE_KEY, DEBUG_MODE_KEY, MEET_SETTINGS_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
 import { apply } from "./session-runner";
 import { refreshLooks, serially, type WorkerContext } from "./worker-context";
 import { readBook, readLocalValue, removeAcked, removeQueued, unacked } from "./worker-storage";
 
-const SETTINGS_KEY = "settings";
 const RELOADED_FOR_KEY = "reloaded_for";
 
 // The folder version to reload for once no call is open.
@@ -21,8 +20,8 @@ async function resendUnacked(context: WorkerContext): Promise<void> {
 /** The host's answer to one event. */
 type Verdict = "acked" | RejectionReason;
 
-// A decline, an unjudged session or a Stop refusal is the host's gate doing its job. Only an event the host can never
-// store is a fault.
+// A decline, an unjudged session or a Stop refusal is the host's gate doing its job. Only an
+// event the host can never store is a fault.
 function noteRejection(message: Extract<AppMessage, { type: "rejected" }>): void {
   switch (message.reason) {
     case "declined":
@@ -76,10 +75,19 @@ export async function closeIfIdle(context: WorkerContext): Promise<void> {
 // The app stamps the extension folder with its version and sends it in welcome. Chrome reads new
 // files only on a reload, and a reload mid-call would orphan the Meet tab's content scripts, so
 // the reload waits for idle. Once per folder version, so an unmanaged folder does not loop.
-async function noteFolderVersion(folderVersion: string | null | undefined): Promise<void> {
+async function noteFolderVersion(folderVersion: string | null): Promise<void> {
   if (!folderVersion || folderVersion === chrome.runtime.getManifest().version) return;
   const reloadedFor = await readLocalValue(RELOADED_FOR_KEY, z.string());
   if (reloadedFor !== folderVersion) pendingReloadFor = folderVersion;
+}
+
+// A host on another protocol records nothing from this extension, so no call needs the reload to
+// wait: a folder the app copied in its update is loaded at once, once per folder version.
+export function reloadForMismatch(folderVersion: string | null | undefined): void {
+  serially(async () => {
+    await noteFolderVersion(folderVersion ?? null);
+    await reloadIfPending();
+  });
 }
 
 async function reloadIfPending(): Promise<void> {
@@ -100,7 +108,7 @@ async function requestSnapshots(context: WorkerContext, sessionIds: readonly str
 
 function onWelcome(context: WorkerContext, message: Extract<AppMessage, { type: "welcome" }>) {
   console.info("lifefs-meet: app", message.app_version);
-  if (message.settings) void chrome.storage.local.set({ [SETTINGS_KEY]: message.settings });
+  void chrome.storage.local.set({ [MEET_SETTINGS_KEY]: message.settings });
   serially(() => noteFolderVersion(message.folder_version));
   serially(() => resendUnacked(context));
   // A check-in opens the port with no work; it closes once the host has the hello.
@@ -123,7 +131,7 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       serially(() => onAck(context, message.session_id, message.seq, message.reason));
       return;
     case "settings":
-      void chrome.storage.local.set({ [SETTINGS_KEY]: message.settings });
+      void chrome.storage.local.set({ [MEET_SETTINGS_KEY]: message.settings });
       return;
     case "debug_mode":
       void (message.until === null

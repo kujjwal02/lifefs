@@ -27,10 +27,13 @@ saw. Version 6 judges a session once, at its `call_started` (decision 72), and `
 reason from a closed set: `declined`, `unjudged`, `stopped` or `invalid`. Version 5 adds the tab
 video frames. Each drops a frame type it does not know: stop is a `stop_session` and `stop_applied`
 pair with a request id, which version 1 has not. A host that gets another version in `hello` answers
-`protocol_mismatch` with its own, stores nothing and ends. An extension that gets a `welcome` or
-`protocol_mismatch` with another version closes the port and the popup shows "Update needed". A
-version 1 extension cannot read `protocol_mismatch`; its port closes and it shows the app as not
-reachable.
+`protocol_mismatch` with its own and the folder's `folder_version`, stores nothing and ends. An
+extension that gets a `welcome` or `protocol_mismatch` with another version closes the port and the
+popup shows "Update needed". From protocol 9 on, after a `protocol_mismatch` it reloads itself
+when the folder holds another version, so an extension older than the host updates without a
+click. An extension on protocol 8 or older reads no `folder_version` there, and needs one reload
+by hand in `chrome://extensions`. A version 1 extension cannot read `protocol_mismatch`; its port
+closes and it shows the app as not reachable.
 
 Within one version, a heartbeat the host cannot decode cannot happen: the host refuses a peer on
 another version, and every extension of this version sends the heartbeat shape the host's parser
@@ -150,7 +153,8 @@ profile that does not bind the command still gets the key down in its focused pa
 `welcome` carries `folder_version`: the `version` in `extension/manifest.json` inside the data
 folder, or `null` when that file is missing. The extension reloads itself when it runs another
 version. `welcome` also carries `settings` with `hide_captions`, read from `meet_hide_captions` in
-`settings.json` and `true` when the key is missing. While a welcomed port is open the host reads
+`settings.json` through `lifefs-settings`, the desktop's own reader, and `true` when the file or the
+key is missing. `get_appearance` reads the same file. While a welcomed port is open the host reads
 the key once a second and sends a `settings` frame when it changed.
 
 ## Caption events
@@ -161,7 +165,9 @@ with the `meet.caption.*` fields and the tab's session id as `meet.session.id`. 
 frame, so an event is logged only under one of
 10 known names, and each attribute only as a flag, a count or a code from a closed list. The host
 drops the counters, and skips `telemetry_frames`, `frame_failed` and `page_snapshot`: this Mac has
-no per-call debug folder to hold them.
+no per-call debug folder to hold them. A frame whose session id cannot name a session is skipped,
+and the port logs `native_host.telemetry_session_invalid` for the first one only. A frame in
+another layout is logged once per session.
 
 ## Logs
 

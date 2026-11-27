@@ -66,12 +66,16 @@ pub struct TrayState {
     /// The calls of the last read the server answered, so Stop stays in the menu while the
     /// server is down or slow: the Mac stops without it.
     last_live: CallNow,
+    /// The calls of the last read the server answered, stopped ones included, so a Stop row of
+    /// a call the server still lists stays while it does.
+    last_listed: CallNow,
     pub notes: Feed<Vec<NoteRow>>,
     pub sources: Feed<Vec<(SourceKind, ConnectionName)>>,
     pub uploads: Feed<UploadsStatus>,
     /// Calls stopped from this menu, by what each Stop names. A poll that read the live calls
     /// before a stop can land after it, and the server may not know of the stop yet, so their
-    /// rows stay hidden until a Resume.
+    /// rows stay hidden until a Resume, or until the Stop is no longer owed and neither this Mac
+    /// nor the server holds its call.
     stopped_here: BTreeMap<StopKey, MenuStop>,
     /// The capture sessions on this Mac, read without the server (decision 118).
     mac_sessions: Vec<MacSession>,
@@ -92,6 +96,7 @@ impl Default for TrayState {
         Self {
             call: Feed::Loading,
             last_live: CallNow::Idle,
+            last_listed: CallNow::Idle,
             notes: Feed::Loading,
             sources: Feed::Loading,
             uploads: Feed::Loading,

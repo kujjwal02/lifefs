@@ -134,10 +134,10 @@ fn body_text(seq: u64, received_at: Timestamp, event: impl std::fmt::Display) ->
     format!(r#"{{"seq":{seq},"received_at":"{received_at}","event":{event}}}"#)
 }
 
-/// Decodes one event. Its body is mc's log line, which the Meet parser reads: `seq`,
-/// `received_at` and the event. The host reads it with the same parser, for its pause check,
-/// its Stop rule and the line's time. A body the parser cannot read is stored as it came: the host must not
-/// drop a line a newer extension wrote.
+/// Decodes one event. Its body is mc's log line, which the Meet parser reads: `seq`, `received_at`
+/// and the event. The host reads it with the same parser, for its pause check, its Stop rule and
+/// the line's time. A body the parser cannot read is stored as it came: the host must not drop a
+/// line a newer extension wrote.
 ///
 /// # Errors
 ///
@@ -170,7 +170,7 @@ pub fn decode_event(
     })
 }
 
-fn check_session_id(session_id: &str) -> Result<(), InvalidEvent> {
+pub(crate) fn check_session_id(session_id: &str) -> Result<(), InvalidEvent> {
     if session_id.is_empty() {
         return Err(InvalidEvent("is empty"));
     }

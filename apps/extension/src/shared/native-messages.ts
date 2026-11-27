@@ -17,18 +17,32 @@ const rejectionReasonSchema = z.enum([
   "invalid",
 ]) satisfies z.ZodType<RejectionReason>;
 
-const appSettingsSchema = z.object({
+/** The desktop settings the tab acts on. The worker stores them and the tab reads them. */
+export const meetSettingsSchema = z.object({
   hide_captions: z.boolean(),
 }) satisfies z.ZodType<MeetSettings>;
+
+/** The first answer to a hello, read before the full schema: a host on another protocol may
+ * send a `welcome` or `protocol_mismatch` with fields this build does not know or lacks, and its
+ * version must still read. Each field here is one every protocol version sends. */
+export const hostGreetingSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("welcome"), protocol: z.number() }),
+  z.object({
+    type: z.literal("protocol_mismatch"),
+    host_protocol: z.number(),
+    // Sent from protocol 9 on; a host before it leaves it out.
+    folder_version: z.string().nullable().optional(),
+  }),
+]);
 
 export const appMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("welcome"),
     protocol: z.number(),
     app_version: z.string(),
-    folder_version: z.string().nullable().optional(),
-    open_sessions: z.array(z.string()).optional(),
-    settings: appSettingsSchema.optional(),
+    folder_version: z.string().nullable(),
+    open_sessions: z.array(z.string()),
+    settings: meetSettingsSchema,
   }),
   // seq counts one session's events, so the pair (session_id, seq) names the event.
   z.object({ type: z.literal("ack"), session_id: z.string(), seq: z.number() }),
@@ -44,9 +58,10 @@ export const appMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("protocol_mismatch"),
     host_protocol: z.number(),
     app_version: z.string(),
+    folder_version: z.string().nullable(),
   }),
   z.object({ type: z.literal("pong") }),
-  z.object({ type: z.literal("settings"), settings: appSettingsSchema }),
+  z.object({ type: z.literal("settings"), settings: meetSettingsSchema }),
   z.object({ type: z.literal("debug_mode"), until: z.string().nullable() }),
   z.object({ type: z.literal("snapshot_request"), session_ids: z.array(z.string()) }),
   z.object({ type: z.literal("app_unavailable") }),

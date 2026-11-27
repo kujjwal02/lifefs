@@ -81,7 +81,7 @@ async fn relay_resume(app: &AppHandle, stop: &MenuStop, resumed_at: Timestamp) -
             let stopped_at = stop.pressed_at;
             let written = on_outbox(&shared.outbox, move |outbox| {
                 for session_id in &session_ids {
-                    outbox.request_resume(session_id, stopped_at)?;
+                    outbox.request_resume(session_id, stopped_at, resumed_at)?;
                 }
                 Ok(())
             })

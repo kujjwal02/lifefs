@@ -166,10 +166,14 @@ pub enum HostMessage {
         appearance: Appearance,
     },
     /// The `hello` named another protocol version. The host ends the port after this frame, and
-    /// the extension shows the state instead of retrying as if the app were missing.
+    /// the extension shows the state instead of retrying as if the app were missing. A peer on
+    /// any version reads this frame, so it only gains fields. `folder_version` is as in
+    /// `welcome`: an extension older than the folder the app copied reloads itself into it, so an
+    /// app update that bumps the protocol needs no hand reload in Chrome.
     ProtocolMismatch {
         host_protocol: u32,
         app_version: &'static str,
+        folder_version: Option<String>,
     },
     /// The user pressed Stop on the call in the desktop. The extension applies its Stop for
     /// that session once per `request_id` and answers `stop_applied` each time, so a stop sent

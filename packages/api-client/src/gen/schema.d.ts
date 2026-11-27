@@ -7308,15 +7308,6 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The session's call started after the Stop */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
             /** @description source is not `meet` or `slack-huddle`, the session id is empty or too long, or the body is not a StopCallBody */
             422: {
                 headers: {

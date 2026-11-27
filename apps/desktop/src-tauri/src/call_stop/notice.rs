@@ -9,11 +9,21 @@ use crate::notifications::{CAPTURE_ALERT_ID, NoteAlert};
 
 const UNTITLED_CALL: &str = "Untitled call";
 
+/// What the Stop's notice knows of the server when it is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ServerHeard {
+    /// The delivery tried this Stop within the notice's wait, and it stands here.
+    Tried(ServerStop),
+    /// The delivery had not tried this Stop by the notice's wait: the server is slow, or another
+    /// delivery held the line.
+    NotYet,
+}
+
 pub(super) fn of_stop(
     title: Option<&str>,
     source: SourceKind,
     mac: MacStop,
-    server: ServerStop,
+    server: ServerHeard,
 ) -> NoteAlert {
     let title = title.unwrap_or(UNTITLED_CALL);
     let (heading, body) = match mac {
@@ -33,12 +43,26 @@ pub(super) fn of_stop(
     }
 }
 
-fn stopped_body(title: &str, server: ServerStop) -> String {
+fn stopped_body(title: &str, server: ServerHeard) -> String {
+    let server = match server {
+        ServerHeard::Tried(server) => server,
+        ServerHeard::NotYet => {
+            return format!(
+                "{title}: stopped on this Mac. The server has not recorded the Stop yet; lifefs \
+                 sends it until it does."
+            );
+        }
+    };
     match server {
         ServerStop::Recorded => format!("{title}: nothing after the Stop is kept."),
+        // No answer, or a session whose lines the server has not received yet.
+        ServerStop::Owed { faults: 0, .. } => format!(
+            "{title}: stopped on this Mac. The server has not recorded the Stop yet; lifefs sends \
+             it again when the server answers."
+        ),
         ServerStop::Owed { .. } => format!(
-            "{title}: stopped on this Mac. The server did not answer; lifefs sends it the Stop \
-             when it does."
+            "{title}: stopped on this Mac. The server answered with an error; lifefs tries again \
+             later."
         ),
         ServerStop::Refused => format!(
             "{title}: stopped on this Mac. The server did not record the Stop; see the inspector."

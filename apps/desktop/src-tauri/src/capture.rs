@@ -7,9 +7,11 @@
 //! a recording call: a call declined at its start has no lines, so it never asks to record.
 
 mod call_audio;
+mod call_vote;
 mod huddle_server;
 mod huddle_video;
 mod meet_calls;
+mod meet_follower;
 mod notices;
 mod orders;
 mod quit;
@@ -39,7 +41,9 @@ use crate::sibling_binary::{self, SiblingBinary};
 use call_audio::CallAudio;
 pub use call_audio::CaptureWish;
 use huddle_server::HuddleServer;
+pub use meet_calls::LiveMeetSession;
 use meet_calls::MeetCalls;
+pub use meet_follower::MeetSessionReader;
 pub use quit::QuitProgress;
 pub use server_view::{ServerEndCause, SessionCapture};
 use video_permission::VideoPermission;
@@ -95,15 +99,18 @@ pub struct CaptureDriver {
 }
 
 /// Builds the supervisor and starts the reconcile loop and the report reader. With no helper
-/// binary or no supervisor, call audio is off and the rest of the app runs.
+/// binary or no supervisor, call audio is off and the rest of the app runs; the menu then reads
+/// the Meet sessions on its own. Either way a [`MeetSessionReader`] is managed.
 pub fn start(app: &AppHandle, dirs: &AppDirs, outbox: Arc<Outbox>, huddle: Arc<HuddleControl>) {
-    let Some(driver) = driver(app, dirs, outbox, huddle) else {
+    let Some(driver) = driver(app, dirs, Arc::clone(&outbox), huddle) else {
+        meet_follower::follow_menu_only(app, outbox);
         return;
     };
     let driver = Arc::new(driver);
     // Tauri exits the process after `RunEvent::Exit` and never drops managed state, so the
     // quit fetches the driver from here.
     app.manage(Arc::clone(&driver));
+    meet_follower::follow_with_driver(app, &driver);
     // Subscribed before the first start, so no report is missed.
     let reports = driver.supervisor.reports();
     tauri::async_runtime::spawn(reports::follow_reports(Arc::clone(&driver), reports));
@@ -253,6 +260,14 @@ impl CaptureDriver {
             | CallAudio::ResumeDue { .. } => {
                 driving.calls.insert(call_key, next);
             }
+        }
+    }
+
+    /// The Meet sessions as of the last reconcile. Empty while the app quits.
+    fn live_meet_sessions(&self, now: Timestamp) -> Vec<LiveMeetSession> {
+        match &*self.driven.lock().unwrap_or_else(PoisonError::into_inner) {
+            Driven::Driving(driving) => driving.meet.live_sessions(now),
+            Driven::Closing | Driven::Closed => Vec::new(),
         }
     }
 

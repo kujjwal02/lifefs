@@ -3677,6 +3677,7 @@ dependencies = [
  "jiff",
  "lifefs-core",
  "lifefs-outbox",
+ "lifefs-settings",
  "lifefs-source-meet",
  "lifefs-video-capture",
  "serde",

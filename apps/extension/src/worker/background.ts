@@ -7,7 +7,7 @@ import { tabToWorkerSchema } from "../shared/tab-messages";
 import { VIDEO_CAPTURE_KEY } from "../tab-video/capture-driver";
 import { createTabVideo } from "../tab-video/tab-video";
 import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
-import { closeIfIdle, onAppMessage } from "./app-messages";
+import { closeIfIdle, onAppMessage, reloadForMismatch } from "./app-messages";
 import { NativeConnection } from "./native-port";
 import { capturingSessions, isCapturing, type Session } from "./session-book";
 import { apply, PENDING_END_ALARM } from "./session-runner";
@@ -36,6 +36,7 @@ const native: NativeConnection = new NativeConnection({
     onAppMessage(context, message);
     if (message.type === "welcome") tabVideo.onAppWelcomed();
   },
+  onProtocolMismatch: reloadForMismatch,
   onLinkChanged: () => {
     serially(refreshLooks);
   },

@@ -1,14 +1,16 @@
-use std::path::Path;
+//! The desktop settings the host passes on, read through `lifefs-settings`, which owns the file,
+//! its keys and their defaults. The read is all or nothing: a missing file, a value that does not
+//! parse, or a key this build does not know (a file a newer app wrote) gives the defaults for
+//! every key. A first run and a broken file then follow the OS theme and hide Meet's caption box.
+//! The port's reader warns once when the file stops reading, and again after it read once more.
 
+use std::path::{Path, PathBuf};
+
+use lifefs_settings::{DesktopSettings, SettingsError};
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::message::Appearance;
-
-const SETTINGS_FILE: &str = "settings.json";
-
-/// The key of the Meet caption box switch in the desktop's settings file.
-const HIDE_CAPTIONS_KEY: &str = "meet_hide_captions";
 
 /// The desktop settings the extension acts on, as the tab reads them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -18,34 +20,91 @@ pub struct MeetSettings {
     pub hide_captions: bool,
 }
 
-/// The desktop's `appearance` setting. It is `System` when the file, the key or the value is
-/// missing, so a first run and a broken file both follow the OS.
-#[must_use]
-pub fn read_appearance(data_dir: &Path) -> Appearance {
-    read_key(data_dir, "appearance").unwrap_or(Appearance::System)
+/// How the last read of the settings file went, so a file that stays broken is logged once and
+/// not once a second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LastRead {
+    Read,
+    Unreadable,
 }
 
-/// The settings the extension acts on. The caption box is hidden when the file, the key or the
-/// value is missing, which is what a tab does before it hears from the host.
-#[must_use]
-pub fn read_meet_settings(data_dir: &Path) -> MeetSettings {
-    MeetSettings {
-        hide_captions: read_key(data_dir, HIDE_CAPTIONS_KEY).unwrap_or(true),
+/// One port's reads of the desktop settings.
+pub struct SettingsReader {
+    file: PathBuf,
+    last_read: LastRead,
+}
+
+impl SettingsReader {
+    #[must_use]
+    pub fn new(data_dir: &Path) -> Self {
+        Self {
+            file: DesktopSettings::file_in(data_dir),
+            last_read: LastRead::Read,
+        }
+    }
+
+    /// The desktop's `appearance` setting.
+    pub fn appearance(&mut self) -> Appearance {
+        match self.read().appearance {
+            lifefs_settings::Appearance::System => Appearance::System,
+            lifefs_settings::Appearance::Light => Appearance::Light,
+            lifefs_settings::Appearance::Dark => Appearance::Dark,
+        }
+    }
+
+    /// The settings the extension acts on.
+    pub fn meet_settings(&mut self) -> MeetSettings {
+        MeetSettings {
+            hide_captions: self.read().meet_hide_captions,
+        }
+    }
+
+    /// The settings to send on an open port: those on disk, when they differ from `sent`. A
+    /// switch in the desktop's Settings then reaches an open call within a second. The worker
+    /// stores them, so they hold while the host is away.
+    /// Behaviour from meeting-capture `crates/app/src/browser_calls.rs:826-835,1600` at 9ea7e3a.
+    pub fn changed_meet_settings(&mut self, sent: MeetSettings) -> Option<MeetSettings> {
+        let on_disk = self.meet_settings();
+        (sent != on_disk).then_some(on_disk)
+    }
+
+    fn read(&mut self) -> DesktopSettings {
+        match DesktopSettings::load(&self.file) {
+            Ok(settings) => {
+                self.last_read = LastRead::Read;
+                settings
+            }
+            Err(error) => {
+                if self.last_read == LastRead::Read {
+                    log_unreadable(&error);
+                }
+                self.last_read = LastRead::Unreadable;
+                DesktopSettings::default()
+            }
+        }
     }
 }
 
-/// The settings to send on an open port: those on disk, when they differ from `sent`. A switch
-/// in the desktop's Settings then reaches an open call within a second. The worker stores them, so
-/// they hold while the host is away.
-/// Behaviour from meeting-capture `crates/app/src/browser_calls.rs:826-835,1600` at 9ea7e3a.
-#[must_use]
-pub fn changed_meet_settings(data_dir: &Path, sent: Option<MeetSettings>) -> Option<MeetSettings> {
-    let on_disk = read_meet_settings(data_dir);
-    (sent != Some(on_disk)).then_some(on_disk)
+/// The error's text can quote a value from the file, so only its kind is logged.
+fn log_unreadable(error: &SettingsError) {
+    tracing::warn!(
+        error.kind = "native_host.settings_unreadable",
+        error.type = error_code(error),
+        "the desktop settings file did not read, so the host sends the default settings"
+    );
 }
 
-fn read_key<T: serde::de::DeserializeOwned>(data_dir: &Path, key: &str) -> Option<T> {
-    let text = std::fs::read_to_string(data_dir.join(SETTINGS_FILE)).ok()?;
-    let document = serde_json::from_str::<serde_json::Value>(&text).ok()?;
-    serde_json::from_value(document.get(key)?.clone()).ok()
+const fn error_code(error: &SettingsError) -> &'static str {
+    match error {
+        SettingsError::Invalid { .. } => "invalid",
+        SettingsError::DesktopFile { .. } => "desktop_file",
+        // `DesktopSettings::load` returns neither of these; they belong to the other stores.
+        SettingsError::KeyFile { .. }
+        | SettingsError::KeyFileMode { .. }
+        | SettingsError::Seal { .. }
+        | SettingsError::Open { .. }
+        | SettingsError::StaleWrite
+        | SettingsError::McFile { .. }
+        | SettingsError::Repository(_) => "other",
+    }
 }

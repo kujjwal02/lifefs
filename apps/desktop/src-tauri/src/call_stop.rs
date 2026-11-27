@@ -33,7 +33,7 @@ use crate::outbox_drain::on_outbox;
 use crate::server::{ServerClient, ServerError};
 use crate::server_replies::{CallTransitionView, CallTransitionViewCause, CallTransitionViewTo};
 use crate::uploads::SharedOutbox;
-use server_stop::ServerStop;
+use notice::ServerHeard;
 
 pub use resume::{ResumePress, resume};
 
@@ -135,21 +135,23 @@ pub async fn stop(app: &AppHandle, press: StopPress) {
         async move { owed_stops::deliver(&app).await }
     });
     let server = match tokio::time::timeout(NOTICE_WAIT, delivery).await {
-        Ok(Ok(tried)) => tried.get(&key).copied(),
-        Ok(Err(_)) | Err(_) => None,
-    }
-    .unwrap_or(ServerStop::PRESSED);
+        Ok(Ok(tried)) => tried
+            .get(&key)
+            .copied()
+            .map_or(ServerHeard::NotYet, ServerHeard::Tried),
+        Ok(Err(_)) | Err(_) => ServerHeard::NotYet,
+    };
     let alert = notice::of_stop(title.as_deref(), source, mac, server);
     // The submission logs its own failure; the menu row says the same.
     crate::notifications::send(app, alert).await.ok();
 }
 
-/// Cuts the audio each session of a stopped call captured after `stopped_at`, then tells each to stop capturing: a stop request in the outbox for each Meet
-/// tab, or a stop of the huddle in the reader from `stopped_at`, so lines and audio seen from
-/// then on are not sent. The reader keeps the first Stop's time, so a second Stop changes
-/// nothing there. Nothing on this Mac captures calendar or import calls, so the server's stop
-/// is the whole stop; audio joins the call Meet or the huddle opened. The cut is held first, so
-/// the pause the stop causes runs it.
+/// Cuts the audio each session of a stopped call captured after `stopped_at`, then tells each to
+/// stop capturing from `stopped_at`: a stop request in the outbox for each Meet tab, or a stop of
+/// the huddle in the reader, so lines and audio seen from then on are not sent. The reader keeps
+/// the first Stop's time, so a second Stop changes nothing there. Nothing on this Mac captures
+/// calendar or import calls, so the server's stop is the whole stop; audio joins the call Meet or
+/// the huddle opened. The cut is held first, so the pause the stop causes runs it.
 async fn relay_stop(
     app: &AppHandle,
     source: SourceKind,
@@ -162,7 +164,7 @@ async fn relay_stop(
         SourceKind::Meet => {
             let mut told = MacStop::Stopped;
             for session_id in session_ids {
-                told = told.and(request_tab_stop(app, session_id, repeat).await);
+                told = told.and(request_tab_stop(app, session_id, repeat, stopped_at).await);
             }
             told
         }
@@ -305,9 +307,14 @@ enum Repeat {
     SkipWaiting,
 }
 
-/// Asks the Meet tab capturing `session_id` to stop: the native host reads the request from the
-/// outbox and tells the extension.
-async fn request_tab_stop(app: &AppHandle, session_id: String, repeat: Repeat) -> MacStop {
+/// Asks the Meet tab capturing `session_id` to stop from `stopped_at`: the native host reads the
+/// request from the outbox, tells the extension, and refuses content captured from that instant.
+async fn request_tab_stop(
+    app: &AppHandle,
+    session_id: String,
+    repeat: Repeat,
+    stopped_at: Timestamp,
+) -> MacStop {
     let Some(shared) = app.try_state::<SharedOutbox>() else {
         crate::log::warn(
             "stop.outbox_missing",
@@ -316,10 +323,10 @@ async fn request_tab_stop(app: &AppHandle, session_id: String, repeat: Repeat) -
         return MacStop::Partly;
     };
     let written = on_outbox(&shared.outbox, move |outbox| match repeat {
-        Repeat::Write => outbox.request_stop(&session_id),
+        Repeat::Write => outbox.request_stop(&session_id, stopped_at),
         Repeat::SkipWaiting => match outbox.stop_requested_at(&session_id)? {
             Some(_) => Ok(()),
-            None => outbox.request_stop(&session_id),
+            None => outbox.request_stop(&session_id, stopped_at),
         },
     })
     .await;

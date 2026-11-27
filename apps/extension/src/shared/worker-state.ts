@@ -4,6 +4,8 @@ import { z } from "zod";
 
 export const LINK_KEY = "link";
 export const APPEARANCE_KEY = "appearance";
+/** The desktop settings the tab acts on, in local storage, as the host last sent them. */
+export const MEET_SETTINGS_KEY = "settings";
 export const ERROR_KINDS_KEY = "error_kinds";
 export const DEBUG_MODE_KEY = "debugModeUntil";
 /** The worker's one tab video capture, as `tabCaptureSchema` reads it. */

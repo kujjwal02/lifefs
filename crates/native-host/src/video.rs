@@ -169,8 +169,9 @@ impl TabVideos {
     /// Writes one fragment unless the session was declined at its start (decision 72), or the
     /// user's Stop holds its frames (`stop_gate`). The extension stops its capture in both cases;
     /// the host refuses here so a late or wrong fragment of such a session never reaches disk. A
-    /// refusal also ends the session's open segment. A fragment of a session not judged yet waits: the tab sends video apart from the
-    /// events, so it can come before the `call_started` that judges the session.
+    /// refusal also ends the session's open segment. A fragment of a session not judged yet waits:
+    /// the tab sends video apart from the events, so it can come before the `call_started` that
+    /// judges the session.
     ///
     /// # Errors
     ///
