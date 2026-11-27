@@ -122,6 +122,7 @@ impl CoherenceFailure {
                 | Failure::Unavailable
                 | Failure::Exited
                 | Failure::Timeout
+                | Failure::TurnTimeout
                 | Failure::Truncated
                 | Failure::InvalidReply
                 | Failure::Rejected,

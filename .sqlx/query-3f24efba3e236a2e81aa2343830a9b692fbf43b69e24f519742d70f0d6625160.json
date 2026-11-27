@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.marked_at AS \"marked_at?\"\n             FROM meetings m LEFT JOIN meeting_speech_marks s ON s.meeting_id = m.id\n             WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "marked_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "meeting_speech_marks",
+            "name": "marked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3f24efba3e236a2e81aa2343830a9b692fbf43b69e24f519742d70f0d6625160"
+}

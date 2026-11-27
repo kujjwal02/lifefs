@@ -140,7 +140,7 @@ async fn plan(
     } else {
         first
     };
-    plan.map_err(|error| projector_fault(&error, &model.template))
+    plan.map_err(|error| projector_fault(&error))
 }
 
 struct NoteOnDisk {

@@ -18,7 +18,7 @@ use lifefs_core::MediaManifest;
 use lifefs_media_archive::ArchiveLock;
 
 use crate::idle_pass::PassClock;
-use crate::job::DesktopJob;
+use crate::job::{DesktopJob, Unfinished};
 use crate::queue::DesktopJobQueue;
 use crate::queue_read::ListedState;
 use crate::step_record::{MANIFEST_FILE_NAME, saved_record};

@@ -1,6 +1,7 @@
 //! One call folder's job: repair, speech-to-text, finalize, diarise, the archive when it is on,
-//! then the spoken-language check when the transcribe step left it pending. The archive waits while a capture records a call on this Mac, so an upload never competes
-//! with a live call for the uplink.
+//! then the spoken-language check when the transcribe step left it pending. The archive waits
+//! while a capture records a call on this Mac, so an upload never competes with a live call for
+//! the uplink.
 //!
 //! Each step leaves a record in the call folder (`transcript-record.json`,
 //! `media-manifest.json`, `diarization.json`, `archive-receipt.json`) and the outbox keeps one

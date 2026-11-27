@@ -358,6 +358,9 @@ fn log_step(next: &FragmentRelease) {
             ..
         } => log_released(next, *file_count, *bytes, unplaced_segments.len()),
         FragmentRelease::Kept { reason, .. } => log_kept(next, *reason),
+        FragmentRelease::Purged {
+            file_count, bytes, ..
+        } => log_purged(next, *file_count, *bytes),
         FragmentRelease::Held => {}
     }
 }
@@ -381,5 +384,15 @@ fn log_released(next: &FragmentRelease, file_count: u64, bytes: u64, unplaced_co
         media.fragment_bytes_freed = bytes,
         media.unplaced_segment_count = unplaced_count,
         "deleted the video fragments call.mp4 holds"
+    );
+}
+
+fn log_purged(next: &FragmentRelease, file_count: u64, bytes: u64) {
+    tracing::info!(
+        lifecycle.name = "video_fragments",
+        lifecycle.to = next.as_str(),
+        video.fragment_count = file_count,
+        media.fragment_bytes_freed = bytes,
+        "the media purge deleted a call's video fragments"
     );
 }

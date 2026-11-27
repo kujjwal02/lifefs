@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO meeting_speech_marks (meeting_id)\n             SELECT id FROM meetings WHERE id = $1\n             ON CONFLICT (meeting_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6dbbd5af47424344605ad81b5982eb8958ebf73680b01f9c2fd41a24a8ed91ff"
+}
