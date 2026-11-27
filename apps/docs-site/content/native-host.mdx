@@ -155,7 +155,10 @@ folder, or `null` when that file is missing. The extension reloads itself when i
 version. `welcome` also carries `settings` with `hide_captions`, read from `meet_hide_captions` in
 `settings.json` through `lifefs-settings`, the desktop's own reader, and `true` when the file or the
 key is missing. `get_appearance` reads the same file. While a welcomed port is open the host reads
-the key once a second and sends a `settings` frame when it changed.
+the key once a second and sends a `settings` frame when it changed. The read is all or nothing: a
+value that does not parse, or a key this build does not know, gives the defaults for every key. The
+port then logs `native_host.settings_unreadable` with `error.type` `invalid` or `desktop_file`,
+once until a read works again.
 
 ## Caption events
 
