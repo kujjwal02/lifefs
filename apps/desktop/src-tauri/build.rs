@@ -54,6 +54,7 @@ const COMMANDS: &[&str] = &[
     "set_server_choice",
     "setup_server_facts",
     "reveal_logs_folder",
+    "check_for_updates",
 ];
 
 /// The server's API description, which `just check` keeps equal to what the server's routes

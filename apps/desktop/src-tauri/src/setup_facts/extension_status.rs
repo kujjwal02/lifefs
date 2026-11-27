@@ -1,6 +1,7 @@
 //! The Chrome extension as the app sees it: whether it reaches this Mac, from the last hello the
-//! native host stored, and where the user gets it. The extension loads unpacked from the source
-//! checkout the app was built from; the app bundle does not ship it.
+//! native host stored, and where the user gets it. The installed app loads it unpacked from the
+//! copy `meet_extension` keeps in the data folder. A dev build loads it from the source checkout
+//! the app was built from.
 
 #![allow(
     clippy::needless_pass_by_value,
@@ -18,6 +19,7 @@ use tauri_plugin_opener::OpenerExt as _;
 
 use crate::commands::CommandError;
 use crate::log;
+use crate::meet_extension::{self, Recopy};
 use crate::uploads::SharedOutbox;
 
 /// The extension checks in every 15 minutes with no call, and an open port moves the time on
@@ -27,8 +29,7 @@ const STALE_AFTER: SignedDuration = SignedDuration::from_mins(35);
 
 /// The extension's source folder in the checkout this app was built from. Only a debug build
 /// offers it: a release binary would carry the builder's home path, and the checkout may hold a
-/// build for another protocol version. Release builds show `no_source` until the extension ships
-/// as a bundled resource.
+/// build for another protocol version. A release build offers the data folder's copy.
 const SOURCE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extension");
 /// The build output Chrome loads, inside `SOURCE_FOLDER`.
 const BUILT_FOLDER: &str = "dist";
@@ -154,14 +155,25 @@ pub enum ExtensionInstallRoute {
     Unpacked { folder: String },
     /// The source is here but not built: `bun run build` in `source_folder` writes it.
     NotBuilt { source_folder: String },
-    /// This Mac has no copy of the source the app was built from.
+    /// A dev build with no source checkout on this Mac, or an installed app whose bundle holds
+    /// no extension.
     NoSource,
 }
 
-fn install_route() -> ExtensionInstallRoute {
-    if !cfg!(debug_assertions) {
-        return ExtensionInstallRoute::NoSource;
+fn install_route(app: &AppHandle) -> ExtensionInstallRoute {
+    if cfg!(debug_assertions) {
+        return checkout_route();
     }
+    let folder = meet_extension::data_folder(app);
+    if folder.join("manifest.json").is_file() {
+        return ExtensionInstallRoute::Unpacked {
+            folder: shown(&folder),
+        };
+    }
+    ExtensionInstallRoute::NoSource
+}
+
+fn checkout_route() -> ExtensionInstallRoute {
     let source = Path::new(SOURCE_FOLDER);
     let built = source.join(BUILT_FOLDER);
     if built.join("manifest.json").is_file() {
@@ -188,23 +200,48 @@ fn shown(folder: &Path) -> String {
 
 #[tauri::command]
 #[specta::specta]
-pub fn extension_install_route() -> ExtensionInstallRoute {
-    install_route()
+pub fn extension_install_route(app: AppHandle) -> ExtensionInstallRoute {
+    install_route(&app)
 }
 
-/// Shows the built extension folder in Finder.
+/// Shows the built extension folder in Finder. The installed app copies the bundled extension
+/// again first, which repairs a folder with missing files.
 ///
 /// # Errors
 ///
-/// A `CommandError` when the folder is not built or Finder did not open.
+/// A `CommandError` when the folder is not built, the copy failed or Finder did not open.
 #[tauri::command]
 #[specta::specta]
-pub fn reveal_extension_folder(app: AppHandle) -> Result<(), CommandError> {
-    let folder = match install_route() {
+pub async fn reveal_extension_folder(app: AppHandle) -> Result<(), CommandError> {
+    if !cfg!(debug_assertions) {
+        // The copy reads and writes the whole folder and may wait behind the launch copy, so it
+        // runs off the async runtime's threads.
+        let copy_app = app.clone();
+        let copy_outcome = tauri::async_runtime::spawn_blocking(move || {
+            meet_extension::copy_bundled(&copy_app, Recopy::Always)
+        })
+        .await;
+        let failure_kind = match copy_outcome {
+            Ok(Ok(_)) => None,
+            Ok(Err(failure)) => Some(failure.kind()),
+            Err(_) => Some("extension.copy_panicked"),
+        };
+        if let Some(kind) = failure_kind {
+            tracing::warn!(
+                error.kind = "extension.repair_failed",
+                error.type = kind,
+                "the bundled extension did not copy into the data folder"
+            );
+            return Err(CommandError::new(
+                "lifefs could not copy the extension into its data folder. Reinstall lifefs.",
+            ));
+        }
+    }
+    let folder = match install_route(&app) {
         ExtensionInstallRoute::Unpacked { folder } => folder,
         ExtensionInstallRoute::NotBuilt { .. } | ExtensionInstallRoute::NoSource => {
             return Err(CommandError::new(
-                "The extension is not built on this Mac, so there is no folder to show.",
+                "This Mac has no built extension, so there is no folder to show.",
             ));
         }
     };

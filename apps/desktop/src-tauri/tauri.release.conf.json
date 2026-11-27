@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "bun run build && (cd ../extension && bun run build) && src-tauri/stage-helpers.sh"
+  },
+  "bundle": {
+    "category": "Productivity",
+    "shortDescription": "Personal context store for meetings, chat, mail and calendars",
+    "createUpdaterArtifacts": true,
+    "resources": {
+      "../../extension/dist/": "extension/",
+      "../../extension/LICENSE-transcriptonic": "notices/extension-LICENSE-transcriptonic"
+    }
+  }
+}
