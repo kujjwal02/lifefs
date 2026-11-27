@@ -59,7 +59,8 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   A host reads `resume_requests_for(held sessions)`, which skips a session with a stop request
   written after its Resume, and calls `forget_resume_request` once the extension answers
   `resume_applied`. `is_between_stop_and_resume` tells the gate whether a line was captured inside
-  such a stretch, and `has_stop_stretch` whether the session has any.
+  such a stretch, `overlaps_stop_stretch` tells the video gate whether a fragment's span meets
+  one, and `has_stop_stretch` whether the session has any.
 - Source pauses (decision 72): `source_pause(source)` reads core's `SourcePause` for `meet` or
   `slack-huddle`, and `step_source_pause(source, change)` applies the user's pause or resume
   through `SourcePause::step` and commits. The change takes its time once the write holds the
