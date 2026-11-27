@@ -489,6 +489,12 @@
           "markdownDescription": "Enables the call_language_route command without any pre-configured scope."
         },
         {
+          "description": "Enables the check_for_updates command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-check-for-updates",
+          "markdownDescription": "Enables the check_for_updates command without any pre-configured scope."
+        },
+        {
           "description": "Enables the choose_notes_folder command without any pre-configured scope.",
           "type": "string",
           "const": "allow-choose-notes-folder",
@@ -531,6 +537,12 @@
           "markdownDescription": "Enables the local_models command without any pre-configured scope."
         },
         {
+          "description": "Enables the note_template_row command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-note-template-row",
+          "markdownDescription": "Enables the note_template_row command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_drive_copy command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-drive-copy",
@@ -553,6 +565,12 @@
           "type": "string",
           "const": "allow-open-main-view",
           "markdownDescription": "Enables the open_main_view command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_note_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-note-template",
+          "markdownDescription": "Enables the open_note_template command without any pre-configured scope."
         },
         {
           "description": "Enables the open_settings command without any pre-configured scope.",
@@ -663,6 +681,18 @@
           "markdownDescription": "Enables the set_media_retention_days command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_media_video_purge_without_drive_copy command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-media-video-purge-without-drive-copy",
+          "markdownDescription": "Enables the set_media_video_purge_without_drive_copy command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_meet_hide_captions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-meet-hide-captions",
+          "markdownDescription": "Enables the set_meet_hide_captions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_notify_note_ready command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-notify-note-ready",
@@ -717,6 +747,12 @@
           "markdownDescription": "Denies the call_language_route command without any pre-configured scope."
         },
         {
+          "description": "Denies the check_for_updates command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-check-for-updates",
+          "markdownDescription": "Denies the check_for_updates command without any pre-configured scope."
+        },
+        {
           "description": "Denies the choose_notes_folder command without any pre-configured scope.",
           "type": "string",
           "const": "deny-choose-notes-folder",
@@ -759,6 +795,12 @@
           "markdownDescription": "Denies the local_models command without any pre-configured scope."
         },
         {
+          "description": "Denies the note_template_row command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-note-template-row",
+          "markdownDescription": "Denies the note_template_row command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_drive_copy command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-drive-copy",
@@ -781,6 +823,12 @@
           "type": "string",
           "const": "deny-open-main-view",
           "markdownDescription": "Denies the open_main_view command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_note_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-note-template",
+          "markdownDescription": "Denies the open_note_template command without any pre-configured scope."
         },
         {
           "description": "Denies the open_settings command without any pre-configured scope.",
@@ -889,6 +937,18 @@
           "type": "string",
           "const": "deny-set-media-retention-days",
           "markdownDescription": "Denies the set_media_retention_days command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_media_video_purge_without_drive_copy command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-media-video-purge-without-drive-copy",
+          "markdownDescription": "Denies the set_media_video_purge_without_drive_copy command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_meet_hide_captions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-meet-hide-captions",
+          "markdownDescription": "Denies the set_meet_hide_captions command without any pre-configured scope."
         },
         {
           "description": "Denies the set_notify_note_ready command without any pre-configured scope.",

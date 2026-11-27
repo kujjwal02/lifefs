@@ -182,11 +182,12 @@ export const commands = {
 	extensionStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ExtensionStatus>("extension_status", undefined, options),
 	extensionInstallRoute: (options?: InvokeOptions) => __TAURI_INVOKE<ExtensionInstallRoute>("extension_install_route", undefined, options),
 	/**
-	 *  Shows the built extension folder in Finder.
+	 *  Shows the built extension folder in Finder. The installed app copies the bundled extension
+	 *  again first, which repairs a folder with missing files.
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` when the folder is not built or Finder did not open.
+	 *  A `CommandError` when the folder is not built, the copy failed or Finder did not open.
 	 */
 	revealExtensionFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_extension_folder", undefined, options),
 	/**
@@ -228,6 +229,28 @@ export const commands = {
 	 *  A `CommandError` when Finder does not open the folder.
 	 */
 	revealLogsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_logs_folder", undefined, options),
+	/**
+	 *  Checks now, for "Check for updates" in Settings, General. A found update downloads before
+	 *  the reply, so the menu bar offers it at once.
+	 */
+	checkForUpdates: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateCheck>("check_for_updates", undefined, options),
+	/**
+	 *  Reads the owner's template file and checks it as a render will.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the OS reports no home folder.
+	 */
+	noteTemplateRow: (options?: InvokeOptions) => __TAURI_INVOKE<NoteTemplateRow>("note_template_row", undefined, options),
+	/**
+	 *  Opens the owner's template in the default text editor, first writing the built-in template
+	 *  there when no file exists.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the file cannot be written or the editor does not open.
+	 */
+	openNoteTemplate: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_note_template", undefined, options),
 };
 
 /** Events */
@@ -442,8 +465,10 @@ export type ExtensionInstallRoute =
 { route: "unpacked"; folder: string } | 
 /**  The source is here but not built: `bun run build` in `source_folder` writes it. */
 { route: "not_built"; source_folder: string } | 
-/**  This Mac has no copy of the source the app was built from. */
-{ route: "no_source" };
+/**  A dev build with no source checkout on this Mac. */
+{ route: "no_source" } | 
+/**  An installed app whose bundle holds no extension. */
+{ route: "not_bundled" };
 
 /**  Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows IST. */
 export type ExtensionStatus = 
@@ -494,6 +519,21 @@ export type MeetingId = string;
 export type ModelSet = "speech" | "speakers";
 
 export type ModelSetInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
+
+/**  The template row: the file's place and what notes render with. */
+export type NoteTemplateRow = {
+	path: string,
+	template_use: NoteTemplateUse,
+};
+
+/**  What notes render with now. */
+export type NoteTemplateUse = 
+/**  No file yet: notes use the built-in template. */
+{ kind: "built_in" } | 
+/**  The owner's file parses, and notes use it. */
+{ kind: "owner" } | 
+/**  The owner's file fails, so notes use the built-in template. */
+{ kind: "broken"; error: string };
 
 export type NotesAiFact = {
 	chosen: ChosenAi,
@@ -617,6 +657,15 @@ export type StemSide = "local" | "remote";
 
 /**  Whether the stored token files of a remote choice are there and usable. */
 export type TokenFiles = "stored" | "missing";
+
+/**  What one check found. */
+export type UpdateCheck = 
+/**  A dev build, or a build with no update address. It never checks. */
+{ outcome: "off" } | 
+/**  Another check or an install runs now. */
+{ outcome: "busy" } | { outcome: "up_to_date" } | 
+/**  This version is downloaded. It installs from the menu bar or at quit. */
+{ outcome: "ready"; version: string } | { outcome: "failed" };
 
 /**  What failed in the page. */
 export type WebviewFailure = 
