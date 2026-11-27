@@ -153,8 +153,8 @@ fn path_for(
 /// named from its start time and title. An existing one keeps the path in `ownership`. Text the
 /// user added outside the markers survives. An edit inside a marked section is refused under
 /// `EditPolicy::Keep`; `EditPolicy::Overwrite` replaces a note lifefs wrote with the render,
-/// edits inside and outside the sections included. `correct` then rewrites the fitted note, such as the store's replay of
-/// the editors' corrections; it returns its input to change nothing.
+/// edits inside and outside the sections included. `correct` then rewrites the fitted note, such
+/// as the store's replay of the editors' corrections; it returns its input to change nothing.
 ///
 /// # Errors
 ///

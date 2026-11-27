@@ -2,8 +2,8 @@
 //! [`step`] is the only way a [`CallMedia`] state changes. The retention purge deletes the local
 //! files only from [`CallMedia::PurgeDue`] or [`CallMedia::PurgeKept`], which follow a verified
 //! archive. The video purge of decision 112 deletes the video alone, with no Drive copy, from
-//! [`CallMedia::VideoPurgeDue`] or [`CallMedia::VideoPurgeKept`]. The erase of a purged meeting's media (decision 93) runs from
-//! [`CallMedia::EraseDue`] and removes every copy.
+//! [`CallMedia::VideoPurgeDue`] or [`CallMedia::VideoPurgeKept`]. The erase of a purged
+//! meeting's media (decision 93) runs from [`CallMedia::EraseDue`] and removes every copy.
 
 use jiff::Timestamp;
 use schemars::JsonSchema;

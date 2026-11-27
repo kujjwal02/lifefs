@@ -6,8 +6,8 @@
 //! kinds that start after it ([`JobKind::starts_after`]) on the same input revision.
 //!
 //! [`MeetingPipeline::run_step`] is the server worker's entry; [`MeetingPipeline::reprocess`] is
-//! the CLI's, and the only one that takes the owner's [`EditPolicy`]. Both read the store only through `lifefs-store` and the note folder only through
-//! the projector.
+//! the CLI's, and the only one that takes the owner's [`EditPolicy`]. Both read the store only
+//! through `lifefs-store` and the note folder only through the projector.
 
 mod calendar;
 mod caption_check;
