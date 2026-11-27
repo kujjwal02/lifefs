@@ -1079,8 +1079,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * A user Stop of the call the session is linked to, at the press time, as
-         *     `POST /calls/{call_id}/stop` with a body does. The call ends at the press, capped at the
+         * A user Stop, at the press time, of the call that held the session at the press, as
+         *     `POST /calls/{call_id}/stop` with a body does. A split since the press may have moved the
+         *     session into a later call; that call stays open. The call ends at the press, capped at the
          *     server's clock.
          */
         post: operations["stop_session"];

@@ -5474,7 +5474,7 @@
     "/sessions/{source}/{session_id}/stop": {
       "post": {
         "tags": ["calls"],
-        "summary": "A user Stop of the call the session is linked to, at the press time, as\n`POST /calls/{call_id}/stop` with a body does. The call ends at the press, capped at the\nserver's clock.",
+        "summary": "A user Stop, at the press time, of the call that held the session at the press, as\n`POST /calls/{call_id}/stop` with a body does. A split since the press may have moved the\nsession into a later call; that call stays open. The call ends at the press, capped at the\nserver's clock.",
         "operationId": "stop_session",
         "parameters": [
           {
