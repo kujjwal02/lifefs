@@ -33,6 +33,7 @@ pub enum TrayAction {
     SwitchAll(SwitchTo),
     OpenSettings,
     OpenInspector,
+    CheckForUpdates,
     InstallUpdate,
     Quit,
 }
@@ -65,6 +66,7 @@ impl TrayAction {
             Self::SwitchAll(SwitchTo::Resume) => "resume-all".to_owned(),
             Self::OpenSettings => "settings".to_owned(),
             Self::OpenInspector => "inspector".to_owned(),
+            Self::CheckForUpdates => "check-for-updates".to_owned(),
             Self::InstallUpdate => "install-update".to_owned(),
             Self::Quit => "quit".to_owned(),
         }

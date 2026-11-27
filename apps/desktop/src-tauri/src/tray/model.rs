@@ -43,11 +43,18 @@ pub struct NoteRow {
     pub progress: NoteProgress,
 }
 
-/// Whether the menu offers an update.
+/// The menu's update row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateOffer {
-    NoneReady,
-    Ready { version: String },
+    /// A dev build, or a build with no update address.
+    Off,
+    /// "Check for updates".
+    CheckOffered,
+    Checking,
+    Ready {
+        version: String,
+    },
+    Installing,
 }
 
 /// Everything the menu shows. Server rows and `uploads` come from the 10 s poll; `paused_here`
@@ -94,7 +101,7 @@ impl Default for TrayState {
             paused_here: BTreeSet::new(),
             pause: PauseLabel::PauseAll,
             screen_recording: PermissionState::Unknown,
-            update: UpdateOffer::NoneReady,
+            update: UpdateOffer::Off,
             own_server: OwnServerShown::NotRun,
         }
     }
@@ -172,17 +179,26 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
             Some("Alt+Cmd+I"),
         ),
     ]);
-    match &state.update {
-        UpdateOffer::NoneReady => {}
-        UpdateOffer::Ready { version } => entries.push(MenuEntry::Action {
-            text: text::install_update(version),
-            action: TrayAction::InstallUpdate,
-            accelerator: None,
-        }),
-    }
+    entries.push(update_entry(&state.update));
     entries.push(MenuEntry::Separator);
     entries.push(action(text::QUIT, TrayAction::Quit, Some("Cmd+Q")));
     entries
+}
+
+fn update_entry(offer: &UpdateOffer) -> MenuEntry {
+    match offer {
+        UpdateOffer::Off => MenuEntry::Status(text::UPDATES_OFF.to_owned()),
+        UpdateOffer::CheckOffered => {
+            action(text::CHECK_FOR_UPDATES, TrayAction::CheckForUpdates, None)
+        }
+        UpdateOffer::Checking => MenuEntry::Status(text::CHECKING_FOR_UPDATES.to_owned()),
+        UpdateOffer::Ready { version } => MenuEntry::Action {
+            text: text::install_update(version),
+            action: TrayAction::InstallUpdate,
+            accelerator: None,
+        },
+        UpdateOffer::Installing => MenuEntry::Status(text::INSTALLING_UPDATE.to_owned()),
+    }
 }
 
 fn note_entries(notes: &Feed<Vec<NoteRow>>, own_server: OwnServerShown) -> Vec<MenuEntry> {

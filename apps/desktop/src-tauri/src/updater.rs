@@ -1,6 +1,7 @@
 //! The signed updater, lifted from mc (`updates.rs`, 0.14.0) and mrec (`updater.rs`, 0.2.19).
 //! It checks hourly and downloads in the background. Settings, General can start a check too
-//! (mc `tray.rs:803-812` at 9ea7e3a). The update installs when the user picks it in the tray menu
+//! (mc `tray.rs:803-812` at 9ea7e3a), and so can the menu bar's "Check for updates", which
+//! notifies how the check went (mc `updates.rs:118-140`). The update installs when the user picks it in the tray menu
 //! or quits, and never while a call is live: the server's call list decides, and an unreachable
 //! server counts as a live call.
 
@@ -14,6 +15,7 @@ use tauri_plugin_updater::{Update, UpdaterExt as _};
 use crate::DesktopState;
 use crate::notifications::{self, NoteAlert};
 use crate::tray;
+use crate::tray::model::UpdateOffer;
 
 const CHECK_INTERVAL: Duration = Duration::from_hours(1);
 const CHECK_TIMEOUT: Duration = Duration::from_mins(1);
@@ -74,6 +76,17 @@ impl UpdatePhase {
             Self::Idle | Self::Checking | Self::Installing => None,
         }
     }
+
+    fn offer(&self) -> UpdateOffer {
+        match self {
+            Self::Idle => UpdateOffer::CheckOffered,
+            Self::Checking => UpdateOffer::Checking,
+            Self::Downloaded { update, .. } => UpdateOffer::Ready {
+                version: update.version.clone(),
+            },
+            Self::Installing => UpdateOffer::Installing,
+        }
+    }
 }
 
 pub struct Updates(Mutex<UpdatePhase>);
@@ -127,6 +140,27 @@ impl Updates {
             .ready_version()
             .map(str::to_owned)
     }
+
+    fn offer(&self) -> UpdateOffer {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .offer()
+    }
+}
+
+fn is_off(app: &AppHandle) -> bool {
+    cfg!(debug_assertions) || !is_configured(app)
+}
+
+/// Shows the phase in the menu bar's update row.
+fn show_in_tray(app: &AppHandle) {
+    let offer = if is_off(app) {
+        UpdateOffer::Off
+    } else {
+        app.state::<Updates>().offer()
+    };
+    tray::show_update(app, offer);
 }
 
 /// Whether the updater has a public key and an endpoint. A build without them never checks.
@@ -146,7 +180,7 @@ pub fn is_configured(app: &AppHandle) -> bool {
 
 /// Starts the hourly check. Dev builds run from `target/`, with no bundle to replace.
 pub fn start(app: &AppHandle) {
-    if cfg!(debug_assertions) || !is_configured(app) {
+    if is_off(app) {
         tracing::info!("update checks are off in this build");
         return;
     }
@@ -178,7 +212,7 @@ pub enum UpdateCheck {
 /// Checks once and downloads a newer version. The hourly loop, Settings and the menu bar share
 /// it, so only one check runs at a time.
 pub async fn check(app: &AppHandle) -> UpdateCheck {
-    if cfg!(debug_assertions) || !is_configured(app) {
+    if is_off(app) {
         return UpdateCheck::Off;
     }
     let updates = app.state::<Updates>();
@@ -188,6 +222,7 @@ pub async fn check(app: &AppHandle) -> UpdateCheck {
     if !updates.apply(UpdateEvent::CheckStarted) {
         return UpdateCheck::Busy;
     }
+    show_in_tray(app);
     let found = checked(app).await;
     let is_failed = match &found {
         UpdateEvent::CheckFailed => true,
@@ -199,7 +234,7 @@ pub async fn check(app: &AppHandle) -> UpdateCheck {
     };
     updates.apply(found);
     let ready_version = updates.ready_version();
-    tray::show_update(app, ready_version.as_deref());
+    show_in_tray(app);
     match ready_version {
         Some(version) => UpdateCheck::Ready { version },
         None if is_failed => UpdateCheck::Failed,
@@ -213,6 +248,39 @@ pub async fn check(app: &AppHandle) -> UpdateCheck {
 #[specta::specta]
 pub async fn check_for_updates(app: AppHandle) -> UpdateCheck {
     check(&app).await
+}
+
+/// The menu bar's "Check for updates". Only a check the user asked for says how it went.
+pub async fn check_from_menu(app: &AppHandle) {
+    let (title, body) = match check(app).await {
+        // The menu shows a disabled row in this build, so no click gets here.
+        UpdateCheck::Off => return,
+        UpdateCheck::Busy => (
+            "Checking for updates",
+            "A check is already running.".to_owned(),
+        ),
+        UpdateCheck::UpToDate => (
+            "No update",
+            format!(
+                "lifefs {} is the latest version.",
+                app.package_info().version
+            ),
+        ),
+        UpdateCheck::Ready { version } => (
+            "Update ready",
+            format!("Pick \"Install update {version} and restart\" in the menu bar."),
+        ),
+        UpdateCheck::Failed => (
+            "Could not check for updates",
+            "Check the network, then try again.".to_owned(),
+        ),
+    };
+    let alert = NoteAlert {
+        title: title.to_owned(),
+        body,
+        click_target: crate::notifications::UPDATE_ALERT_ID.to_owned(),
+    };
+    notifications::send(app, alert).await.ok();
 }
 
 async fn checked(app: &AppHandle) -> UpdateEvent {
@@ -278,7 +346,9 @@ pub fn install_from_menu(app: &AppHandle) {
             notifications::send(&app, alert).await.ok();
             return;
         }
-        if install_now(&app) {
+        let is_installed = install_now(&app);
+        show_in_tray(&app);
+        if is_installed {
             app.restart();
         }
     });

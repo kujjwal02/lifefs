@@ -65,6 +65,9 @@ pub fn run(app: &AppHandle, action: TrayAction) {
         }),
         TrayAction::OpenSettings => windows::open_settings(app, SettingsPane::General),
         TrayAction::OpenInspector => windows::open_inspector(app, None),
+        TrayAction::CheckForUpdates => spawn(app, span.clone(), move |app| async move {
+            updater::check_from_menu(&app).await;
+        }),
         TrayAction::InstallUpdate => updater::install_from_menu(app),
         TrayAction::Quit => app.exit(0),
     }
@@ -96,6 +99,7 @@ fn span_of(action: &TrayAction) -> Span {
         TrayAction::SwitchAll(_) => tracing::info_span!("tray.switch_all"),
         TrayAction::OpenSettings => tracing::info_span!("tray.open_settings"),
         TrayAction::OpenInspector => tracing::info_span!("tray.open_inspector"),
+        TrayAction::CheckForUpdates => tracing::info_span!("tray.check_for_updates"),
         TrayAction::InstallUpdate => tracing::info_span!("tray.install_update"),
         TrayAction::Quit => tracing::info_span!("tray.quit"),
     }
