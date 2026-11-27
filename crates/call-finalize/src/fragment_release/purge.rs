@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use jiff::Timestamp;
 
 use super::delete::Freed;
-use super::{FragmentRelease, FragmentReleaseEvent, fragment_release, log_step, save_release};
+use super::release_log::log_step;
+use super::{FragmentRelease, FragmentReleaseEvent, fragment_release, save_release};
 
 /// Why the media purge could not delete a call folder's fragments.
 #[derive(Debug, thiserror::Error)]

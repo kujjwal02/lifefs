@@ -20,8 +20,10 @@
 mod check;
 mod delete;
 mod purge;
+mod release_log;
 
 pub use purge::{FragmentPurgeError, purge_fragments};
+use release_log::log_step;
 
 use std::path::Path;
 use std::time::Duration;
@@ -347,62 +349,4 @@ fn is_pass_due(current: &FragmentRelease, folder: &Path, now: Timestamp) -> bool
         FragmentRelease::Held => crate::record::written_run(folder)
             .is_some_and(|run| is_after(run.recorded_at, FRAGMENT_KEEP_AFTER_FINALIZE)),
     }
-}
-
-fn log_step(next: &FragmentRelease) {
-    match next {
-        FragmentRelease::Released {
-            file_count,
-            bytes,
-            unplaced_segments,
-            ..
-        } => log_released(next, *file_count, *bytes, unplaced_segments.len()),
-        FragmentRelease::Kept { reason, .. } => log_kept(next, *reason),
-        FragmentRelease::GaveUp { reason, .. } => log_gave_up(next, *reason),
-        FragmentRelease::Purged {
-            file_count, bytes, ..
-        } => log_purged(next, *file_count, *bytes),
-        FragmentRelease::Held => {}
-    }
-}
-
-// Each tracing field adds branches to the expansion, so one log line per function keeps
-// `log_step` under the cognitive complexity limit.
-fn log_kept(next: &FragmentRelease, reason: FragmentsKept) {
-    tracing::warn!(
-        lifecycle.name = "video_fragments",
-        lifecycle.to = next.as_str(),
-        media.fragments_kept = reason.as_str(),
-        "kept a finalized call's video fragments"
-    );
-}
-
-fn log_gave_up(next: &FragmentRelease, reason: FragmentsKept) {
-    tracing::warn!(
-        lifecycle.name = "video_fragments",
-        lifecycle.to = next.as_str(),
-        media.fragments_kept = reason.as_str(),
-        "gave up releasing a finalized call's video fragments; they stay until the media purge"
-    );
-}
-
-fn log_released(next: &FragmentRelease, file_count: u64, bytes: u64, unplaced_count: usize) {
-    tracing::info!(
-        lifecycle.name = "video_fragments",
-        lifecycle.to = next.as_str(),
-        video.fragment_count = file_count,
-        media.fragment_bytes_freed = bytes,
-        media.unplaced_segment_count = unplaced_count,
-        "deleted the video fragments call.mp4 holds"
-    );
-}
-
-fn log_purged(next: &FragmentRelease, file_count: u64, bytes: u64) {
-    tracing::info!(
-        lifecycle.name = "video_fragments",
-        lifecycle.to = next.as_str(),
-        video.fragment_count = file_count,
-        media.fragment_bytes_freed = bytes,
-        "the media purge deleted a call's video fragments"
-    );
 }
