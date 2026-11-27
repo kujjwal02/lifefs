@@ -152,6 +152,15 @@ fn purge_record(
             return;
         }
     };
+    // The pass may have run for minutes since the list was read; a switch turned off since
+    // then keeps the video, and the server's withdrawal ends the mark.
+    if scope == PurgeScope::VideoOnly && !video_purge_switch(&settings()).is_on() {
+        crate::log::debug(
+            "media_purge.video_purge_switched_off",
+            "the video purge switch went off during the pass; the video stays",
+        );
+        return;
+    }
     if let Err(reason) = gate.opens(&folder, record, &left, scope) {
         report_kept(outbox, record, reason);
         return;
@@ -234,8 +243,9 @@ async fn check_once(
     server: &ServerClient,
     settings: &SettingsReader,
 ) {
-    let retention = settings.media_retention_days;
-    let video_purge = VideoPurgeWithoutCopy::of(settings.media_video_purge_without_drive_copy);
+    let listed_settings = settings();
+    let retention = listed_settings.media_retention_days;
+    let video_purge = video_purge_switch(&listed_settings);
     let PurgeDueReply { records, erase } = match purge_due(server, retention, video_purge).await {
         Ok(reply) => reply,
         // A reply that does not parse would stop every purge with no other sign.
@@ -275,7 +285,8 @@ async fn check_once(
 /// Checks the server's purge list after start and then every six hours, for as long as the app
 /// runs, and at once on each `retry` (Settings' Retry). `server` gives the current client, so a
 /// reconnect is followed, and `settings` the current desktop settings, so a changed
-/// `media_retention_days` or video purge switch counts at the next check. `queue_file` is the desktop job queue.
+/// `media_retention_days` counts at the next check, and a video purge switch turned off counts
+/// before the next video delete. `queue_file` is the desktop job queue.
 pub async fn run(
     calls_dir: PathBuf,
     queue_file: PathBuf,
