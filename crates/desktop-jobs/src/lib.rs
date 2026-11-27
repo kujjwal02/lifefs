@@ -54,9 +54,7 @@ pub use job::{
 pub use job_history::{JobTransition, read_job_history};
 pub use language::{NextCallRoute, SpeechRoute, next_call_route};
 pub use owner_alerts::{AnnouncedAlert, OwnerAlert};
-pub use purge_gate::{
-    ArchiveCheck, DriveRefusal, PurgeLeaves, PurgeRefusal, purge_video_fragments,
-};
+pub use purge_gate::{ArchiveCheck, DriveRefusal, PurgeLeaves, PurgeRefusal, refuse_landed_copy};
 pub use queue::DesktopJobQueue;
 pub use queue_read::{ListedJob, ListedState};
 pub use restore_gate::RestoreRefusal;

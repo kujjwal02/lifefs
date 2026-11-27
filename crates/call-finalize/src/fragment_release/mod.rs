@@ -358,6 +358,7 @@ fn log_step(next: &FragmentRelease) {
             ..
         } => log_released(next, *file_count, *bytes, unplaced_segments.len()),
         FragmentRelease::Kept { reason, .. } => log_kept(next, *reason),
+        FragmentRelease::GaveUp { reason, .. } => log_gave_up(next, *reason),
         FragmentRelease::Purged {
             file_count, bytes, ..
         } => log_purged(next, *file_count, *bytes),
@@ -373,6 +374,15 @@ fn log_kept(next: &FragmentRelease, reason: FragmentsKept) {
         lifecycle.to = next.as_str(),
         media.fragments_kept = reason.as_str(),
         "kept a finalized call's video fragments"
+    );
+}
+
+fn log_gave_up(next: &FragmentRelease, reason: FragmentsKept) {
+    tracing::warn!(
+        lifecycle.name = "video_fragments",
+        lifecycle.to = next.as_str(),
+        media.fragments_kept = reason.as_str(),
+        "gave up releasing a finalized call's video fragments; they stay until the media purge"
     );
 }
 
