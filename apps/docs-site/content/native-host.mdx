@@ -70,8 +70,9 @@ worker answers `resume_applied` with that id or a newer one. The gate refuses a 
 session captured between a Stop and the Resume that followed it (decision 104), also from a tab
 that never heard the Stop.
 
-The host also reads the Meet pause the desktop wrote. A pause stops new calls only (decision 72). `gate.rs`
-judges a session once, when its `call_started` arrives, by the call's start time, not the arrival:
+The host also reads the Meet pause the desktop wrote. A pause stops new calls only (decision 72).
+`gate.rs` judges a session once, when its `call_started` arrives, by the call's start time, not
+the arrival:
 the line can wait in a tab or worker queue across a host outage. A call that started while `meet`
 was paused is declined, unless it rejoins a call this Mac records. `continuation.rs` judges the
 other recorded sessions of the same meeting code that started no later, each by its lines and its

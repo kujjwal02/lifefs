@@ -101,14 +101,14 @@ A Stop from another client (`POST /calls/{id}/stop` or the MCP stop tool) reache
 the capture's next live read: the same stop request for a Meet tab, or the same stop to the
 huddle reader, at the server's stop time.
 
-A menu Stop names a `StopKey`: a server call, or a capture session on this Mac. `call_stop/mac_sessions.rs`
-lists those sessions every 2 s without the server: the huddle the reader records, and each Meet
-session whose lines the native host wrote to the outbox, read by an incremental tail. A session
-drops after its end line or 180 s with no line. A session the server has not listed gets a Stop
-row, so a call that started while the server was down can still be stopped (decision 118). Its
-owed Stop goes to `POST /sessions/{source}/{session_id}/stop` with the press time. A 404 there
-counts as a fault, since the session's lines may still wait in the outbox, so the Stop is tried
-again until they drain.
+A menu Stop names a `StopKey`: a server call, or a capture session on this Mac.
+`call_stop/mac_sessions.rs` lists those sessions every 2 s without the server: the huddle the reader
+records, and each Meet session whose lines the native host wrote to the outbox, read by an
+incremental tail. A session drops after its end line or 180 s with no line. A session the server has
+not listed gets a Stop row, so a call that started while the server was down can still be stopped
+(decision 118). Its owed Stop goes to `POST /sessions/{source}/{session_id}/stop` with the press
+time. A 404 there counts as a fault, since the session's lines may still wait in the outbox, so the
+Stop is tried again until they drain.
 
 ### Resume from the menu
 
@@ -121,7 +121,8 @@ host gate refuse it. The capture restarts as a new segment of the same capture f
 
 A Resume moves the Stop's `ServerStop` to `Resumed` from any state. A Resume pressed while the
 Stop is still owed drops the Stop unsent, under the delivery lock, so the server call stays one
-call. A Resume after a recorded Stop opens a new server call. The move logs `lifecycle.name=server_stop` with the event `resume_pressed`.
+call. A Resume after a recorded Stop opens a new server call. The move logs
+`lifecycle.name=server_stop` with the event `resume_pressed`.
 
 ## Settings
 
@@ -394,14 +395,14 @@ publishing with the owner.
 ### The extension copy
 
 Chrome loads an extension from outside the Web Store only unpacked, so the user loads
-`<data dir>/extension/` once. At each launch a release build copies the bundled extension there
-when the folder's manifest version differs from the app's, in either direction, since the host and
-the extension speak one protocol version (decision 69). The copy goes to `extension.new` beside
-the folder, its manifest takes the app's version, and one `renameat` exchange swaps it in (a first copy is a plain rename), so
-Chrome never reads half a folder. Settings' Show in Finder copies it again first, which repairs a
-folder with missing files. After an update the native host names the new folder version in
-`welcome`, and the extension reloads itself from it. A dev build copies nothing: `just dev` loads
-the extension from the source checkout.
+`<data dir>/extension/` once. At each launch a release build copies the bundled extension there when
+the folder's manifest version differs from the app's, in either direction, since the host and the
+extension speak one protocol version (decision 69). The copy goes to `extension.new` beside the
+folder, its manifest takes the app's version, and one `renameat` exchange swaps it in, so Chrome
+never reads half a folder. A first copy is a plain rename. Settings' Show in Finder copies it again
+first, which repairs a folder with missing files. After an update the native host names the new
+folder version in `welcome`, and the extension reloads itself from it. A dev build copies nothing:
+`just dev` loads the extension from the source checkout.
 
 ## Updates
 
