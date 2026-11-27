@@ -27,7 +27,7 @@ use std::process::ExitCode;
 use directories::BaseDirs;
 use lifefs_outbox::Outbox;
 
-pub use extension_folder::EXTENSION_FOLDER;
+pub use extension_folder::{EXTENSION_FOLDER, folder_version};
 pub use presence::{ExtensionPresence, extension_presence};
 pub use serve::{HostError, serve};
 pub use settings::read_appearance;

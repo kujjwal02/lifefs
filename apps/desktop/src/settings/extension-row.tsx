@@ -72,6 +72,8 @@ function installSteps(route: ExtensionInstallRoute): readonly FixStep[] {
           text: "This Mac has no copy of the extension. Build it from the lifefs source folder, then load it unpacked in Chrome.",
         },
       ];
+    case "not_bundled":
+      return [{ text: "This copy of lifefs holds no extension. Reinstall lifefs." }];
   }
 }
 
@@ -83,7 +85,7 @@ function InstallSteps() {
   return (
     <div className="flex flex-col gap-2">
       <FixSteps label="Load the Chrome extension" steps={installSteps(route.data)} />
-      {route.data.route === "no_source" ? null : (
+      {route.data.route === "no_source" || route.data.route === "not_bundled" ? null : (
         <div>
           <Button
             size="sm"

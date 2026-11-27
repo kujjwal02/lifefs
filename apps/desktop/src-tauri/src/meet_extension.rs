@@ -12,7 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use lifefs_native_host::EXTENSION_FOLDER;
+use lifefs_native_host::{EXTENSION_FOLDER, folder_version};
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager as _};
 
@@ -70,10 +70,11 @@ impl CopyFailure {
 /// The folder Chrome loads, inside the app's data folder.
 #[must_use]
 pub fn data_folder(app: &AppHandle) -> PathBuf {
-    app.state::<DesktopState>()
-        .dirs()
-        .data_dir()
-        .join(EXTENSION_FOLDER)
+    data_dir(app).join(EXTENSION_FOLDER)
+}
+
+fn data_dir(app: &AppHandle) -> PathBuf {
+    app.state::<DesktopState>().dirs().data_dir().to_path_buf()
 }
 
 /// Copies the bundled extension into the data folder when that folder holds another version.
@@ -105,17 +106,13 @@ pub fn copy_bundled(app: &AppHandle, recopy: Recopy) -> Result<PathBuf, CopyFail
     match recopy {
         Recopy::Always => {}
         Recopy::WhenVersionDiffers => {
-            if manifest_version(&folder).as_deref() == Some(APP_VERSION) {
+            // A missing or unreadable manifest reads as no version, which copies a fresh folder.
+            if folder_version(&data_dir(app)).as_deref() == Some(APP_VERSION) {
                 return Ok(folder);
             }
         }
     }
-    let bundled = app
-        .path()
-        .resolve(BUNDLED_FOLDER, BaseDirectory::Resource)
-        .ok()
-        .filter(|bundled| bundled.join(MANIFEST_FILE).is_file())
-        .ok_or(CopyFailure::NotBundled)?;
+    let bundled = bundled_folder(app).ok_or(CopyFailure::NotBundled)?;
     // Chrome reads the folder whenever the worker starts, so the new copy is written beside it
     // and swapped in whole.
     let staging = folder.with_extension("new");
@@ -130,11 +127,17 @@ pub fn copy_bundled(app: &AppHandle, recopy: Recopy) -> Result<PathBuf, CopyFail
     Ok(folder)
 }
 
-/// A missing or unreadable manifest reads as no version, which copies a fresh folder.
-fn manifest_version(folder: &Path) -> Option<String> {
-    let text = std::fs::read(folder.join(MANIFEST_FILE)).ok()?;
-    let document: serde_json::Value = serde_json::from_slice(&text).ok()?;
-    Some(document.get("version")?.as_str()?.to_owned())
+/// Whether the app bundle holds the built extension, which `copy_bundled` can put back.
+#[must_use]
+pub fn is_bundled(app: &AppHandle) -> bool {
+    bundled_folder(app).is_some()
+}
+
+fn bundled_folder(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .resolve(BUNDLED_FOLDER, BaseDirectory::Resource)
+        .ok()
+        .filter(|bundled| bundled.join(MANIFEST_FILE).is_file())
 }
 
 fn stamp_version(manifest: &Path) -> io::Result<()> {

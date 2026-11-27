@@ -155,9 +155,10 @@ pub enum ExtensionInstallRoute {
     Unpacked { folder: String },
     /// The source is here but not built: `bun run build` in `source_folder` writes it.
     NotBuilt { source_folder: String },
-    /// A dev build with no source checkout on this Mac, or an installed app whose bundle holds
-    /// no extension.
+    /// A dev build with no source checkout on this Mac.
     NoSource,
+    /// An installed app whose bundle holds no extension.
+    NotBundled,
 }
 
 fn install_route(app: &AppHandle) -> ExtensionInstallRoute {
@@ -165,12 +166,13 @@ fn install_route(app: &AppHandle) -> ExtensionInstallRoute {
         return checkout_route();
     }
     let folder = meet_extension::data_folder(app);
-    if folder.join("manifest.json").is_file() {
+    // "Show in Finder" copies a bundled extension back into a folder that lost it.
+    if folder.join("manifest.json").is_file() || meet_extension::is_bundled(app) {
         return ExtensionInstallRoute::Unpacked {
             folder: shown(&folder),
         };
     }
-    ExtensionInstallRoute::NoSource
+    ExtensionInstallRoute::NotBundled
 }
 
 fn checkout_route() -> ExtensionInstallRoute {
@@ -239,7 +241,9 @@ pub async fn reveal_extension_folder(app: AppHandle) -> Result<(), CommandError>
     }
     let folder = match install_route(&app) {
         ExtensionInstallRoute::Unpacked { folder } => folder,
-        ExtensionInstallRoute::NotBuilt { .. } | ExtensionInstallRoute::NoSource => {
+        ExtensionInstallRoute::NotBuilt { .. }
+        | ExtensionInstallRoute::NoSource
+        | ExtensionInstallRoute::NotBundled => {
             return Err(CommandError::new(
                 "This Mac has no built extension, so there is no folder to show.",
             ));
