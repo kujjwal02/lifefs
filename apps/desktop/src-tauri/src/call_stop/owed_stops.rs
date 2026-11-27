@@ -69,18 +69,20 @@ pub fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(deliver_on_reads(app.clone()));
 }
 
-/// Keeps a Stop pressed at `pressed_at` until the server records it.
+/// Keeps a Stop pressed at `pressed_at` until the server records it. A second press of a Stop
+/// the server still owes joins the first: the first press holds, and the sessions of both are
+/// stopped and resumed together.
 pub fn owe(app: &AppHandle, press: StopPress, pressed_at: Timestamp) {
-    let stop = MenuStop {
+    let pressed = MenuStop {
         key: press.key,
         source: press.source,
         session_ids: press.session_ids,
         title: press.title,
         pressed_at,
-        server: ServerStop::PRESSED,
+        server: ServerStop::pressed(pressed_at),
     };
-    show(app, &stop);
     let Some(owed) = app.try_state::<OwedStops>() else {
+        show(app, &pressed);
         crate::log::error(
             "stop.owed_missing",
             "the owed Stops did not load, so an app restart loses this Stop's server record",
@@ -88,8 +90,28 @@ pub fn owe(app: &AppHandle, press: StopPress, pressed_at: Timestamp) {
         return;
     };
     let mut stops = owed.stops.lock().unwrap_or_else(PoisonError::into_inner);
+    let stop = match stops.remove(&pressed.key) {
+        Some(earlier) => earlier.joined(pressed),
+        None => pressed,
+    };
+    show(app, &stop);
     stops.insert(stop.key.clone(), stop);
     save(&owed.file, &stops);
+}
+
+impl MenuStop {
+    /// This Stop with a later press or delivery of the same key folded in: the earliest press,
+    /// every session either stopped, and this Stop's server record.
+    fn joined(mut self, later: Self) -> Self {
+        self.pressed_at = self.pressed_at.min(later.pressed_at);
+        for session_id in later.session_ids {
+            if !self.session_ids.contains(&session_id) {
+                self.session_ids.push(session_id);
+            }
+        }
+        self.title = self.title.or(later.title);
+        self
+    }
 }
 
 /// Steps the Stop `key` names, if the server still owes it, to `Resumed`, so it is never sent.
@@ -126,10 +148,10 @@ pub async fn deliver(app: &AppHandle) -> BTreeMap<StopKey, ServerStop> {
         .collect();
     let server = app.state::<DesktopState>().server();
     for stop in pending {
-        match stop.server {
-            ServerStop::Owed { .. } => {}
-            // `keep` and `resume` drop these, so the list never holds one.
-            ServerStop::Recorded | ServerStop::Refused | ServerStop::Resumed => continue,
+        // `keep` and `resume` drop a Stop the server no longer owes, so only a Stop waiting out a
+        // fault's wait is skipped here.
+        if !stop.server.is_due(Timestamp::now()) {
+            continue;
         }
         let pressed_at = stop.pressed_at;
         let (answer, ended_sessions) = match stop_on_server(&server, &stop).await {
@@ -139,39 +161,53 @@ pub async fn deliver(app: &AppHandle) -> BTreeMap<StopKey, ServerStop> {
                 (ServerAnswer::of(&error, route_of(&stop.key)), Vec::new())
             }
         };
-        let event = StopEvent::Answered(answer);
+        let event = StopEvent::Answered {
+            answer,
+            at: Timestamp::now(),
+            pressed_at,
+        };
         let next = stop.server.step(event);
         log_step(stop.server, event, next);
         let unrelayed: Vec<String> = ended_sessions
             .into_iter()
             .filter(|session_id| !stop.session_ids.contains(session_id))
             .collect();
-        if !unrelayed.is_empty() {
-            relay_stop(app, stop.source, Repeat::Write, pressed_at, unrelayed).await;
-        }
-        let stepped = MenuStop {
+        // The sessions join the Stop before they are relayed, so a Resume of it resumes them too.
+        let mut stepped = MenuStop {
             server: next,
             ..stop
         };
+        stepped.session_ids.extend(unrelayed.iter().cloned());
+        let stepped = keep(&owed, stepped);
+        if !unrelayed.is_empty() {
+            relay_stop(app, stepped.source, Repeat::Write, pressed_at, unrelayed).await;
+        }
         show(app, &stepped);
         tried.insert(stepped.key.clone(), next);
-        keep(&owed, stepped);
     }
     tried
 }
 
-/// Writes `stop` back, or drops it once the server no longer owes it.
-fn keep(owed: &OwedStops, stop: MenuStop) {
+/// Writes the server record and sessions of `stepped` into the stored Stop, or drops it once the
+/// server no longer owes it. A press made during the delivery joined the stored Stop, so it is
+/// merged into, never written over. Returns the Stop as it now stands.
+fn keep(owed: &OwedStops, stepped: MenuStop) -> MenuStop {
     let mut stops = owed.stops.lock().unwrap_or_else(PoisonError::into_inner);
+    let stop = match stops.remove(&stepped.key) {
+        Some(stored) => MenuStop {
+            server: stepped.server,
+            ..stored.joined(stepped)
+        },
+        None => stepped,
+    };
     match stop.server {
         ServerStop::Owed { .. } => {
-            stops.insert(stop.key.clone(), stop);
+            stops.insert(stop.key.clone(), stop.clone());
         }
-        ServerStop::Recorded | ServerStop::Refused | ServerStop::Resumed => {
-            stops.remove(&stop.key);
-        }
+        ServerStop::Recorded | ServerStop::Refused | ServerStop::Resumed => {}
     }
     save(&owed.file, &stops);
+    stop
 }
 
 /// Delivers the owed Stops after each live read the server answered: the server is reachable.

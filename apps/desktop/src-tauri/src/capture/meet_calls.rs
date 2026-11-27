@@ -16,9 +16,11 @@ use lifefs_outbox::{Outbox, OutboxError, OutboxId, TailFrom, TailRow};
 use lifefs_source_meet::{CallEvent, read_lines};
 
 use super::call_audio::CaptureWish;
+use super::call_vote::CallVote;
 use super::server_view::{
     ServerAudio, ServerEnd, ServerEndCause, ServerView, SessionCapture, log_server_view,
 };
+use crate::call_stop::mac_sessions::MacRecording;
 
 /// The tab sends a heartbeat every 60 s. Three missed ones mean the tab died with no end line.
 const SILENT_SESSION_AFTER: Duration = Duration::from_secs(180);
@@ -41,9 +43,19 @@ enum TabRecording {
     Unread,
 }
 
+/// A Meet session this Mac follows, for the menu's Stop and Resume rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveMeetSession {
+    pub session_id: String,
+    /// The Meet title, or the meeting code when the tab read none.
+    pub title: String,
+    pub recording: MacRecording,
+}
+
 #[derive(Debug, Clone)]
 struct MeetSession {
     call_key: CallKey,
+    title: String,
     tab: TabRecording,
     started_at: Timestamp,
     last_line_at: Timestamp,
@@ -60,46 +72,29 @@ impl MeetSession {
         }
     }
 
+    /// The menu's view of the session. A tab the popup or the menu stopped, or whose server call
+    /// another client stopped, is stopped. A tab whose line did not read records here, so the
+    /// menu still offers its Stop. A tab silent past `SILENT_SESSION_AFTER` gets no Stop row, and
+    /// a Stop of it stays resumable until the session is dropped.
+    fn menu_recording(&self, now: Timestamp) -> MacRecording {
+        if self.silence(now) >= SILENT_SESSION_AFTER {
+            return MacRecording::Stopped;
+        }
+        match (self.tab, self.server.audio()) {
+            (
+                TabRecording::Recording | TabRecording::Unread,
+                ServerAudio::FollowsSession | ServerAudio::Held,
+            ) => MacRecording::Recording,
+            (TabRecording::Recording | TabRecording::Unread, ServerAudio::Stopped)
+            | (
+                TabRecording::StoppedByUser,
+                ServerAudio::FollowsSession | ServerAudio::Held | ServerAudio::Stopped,
+            ) => MacRecording::Stopped,
+        }
+    }
+
     fn silence(&self, now: Timestamp) -> Duration {
         now.duration_since(self.last_line_at).unsigned_abs()
-    }
-}
-
-/// What the kept sessions of one call key say, folded one session at a time. A live session
-/// outvotes a silent one, and among live sessions a hold outvotes a record, so a second tab or a
-/// rejoin never resumes audio while another tab of the call is stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CallVote {
-    /// Only silent held sessions are kept.
-    SilentHold,
-    LiveRecord,
-    LiveHold,
-}
-
-impl CallVote {
-    const fn first(wish: CaptureWish, is_live: bool) -> Self {
-        match (wish, is_live) {
-            (CaptureWish::Record, true) => Self::LiveRecord,
-            (CaptureWish::Hold | CaptureWish::Ended, true) => Self::LiveHold,
-            (CaptureWish::Record | CaptureWish::Hold | CaptureWish::Ended, false) => {
-                Self::SilentHold
-            }
-        }
-    }
-
-    const fn with(self, wish: CaptureWish, is_live: bool) -> Self {
-        match (self, Self::first(wish, is_live)) {
-            (Self::LiveHold, _) | (_, Self::LiveHold) => Self::LiveHold,
-            (Self::LiveRecord, _) | (_, Self::LiveRecord) => Self::LiveRecord,
-            (Self::SilentHold, Self::SilentHold) => Self::SilentHold,
-        }
-    }
-
-    const fn wish(self) -> CaptureWish {
-        match self {
-            Self::LiveRecord => CaptureWish::Record,
-            Self::LiveHold | Self::SilentHold => CaptureWish::Hold,
-        }
     }
 }
 
@@ -171,6 +166,19 @@ impl MeetCalls {
         std::mem::take(&mut self.popup_stops)
             .into_iter()
             .map(|(_, call_key, at)| (call_key, at))
+            .collect()
+    }
+
+    /// Every session this reader keeps, until its end line or its drop (`wishes` keeps a held
+    /// session `HELD_SESSION_KEPT_FOR`), so one silent read never ends a menu Resume.
+    pub(super) fn live_sessions(&self, now: Timestamp) -> Vec<LiveMeetSession> {
+        self.sessions
+            .iter()
+            .map(|(session_id, session)| LiveMeetSession {
+                session_id: session_id.clone(),
+                title: session.title.clone(),
+                recording: session.menu_recording(now),
+            })
             .collect()
     }
 
@@ -278,24 +286,11 @@ impl MeetCalls {
             return;
         };
         match line.event {
-            CallEvent::CallStarted { meeting_code, .. } => match CallKey::parse(&meeting_code) {
-                Ok(call_key) => {
-                    self.sessions.insert(
-                        row.stream_key,
-                        MeetSession {
-                            call_key,
-                            tab: TabRecording::Recording,
-                            started_at: line.received_at,
-                            last_line_at: line.received_at,
-                            server: ServerView::Unlisted,
-                        },
-                    );
-                }
-                Err(_) => crate::log::warn(
-                    "capture.call_key_invalid",
-                    "a Meet call's code is not a call key, so its audio is not recorded",
-                ),
-            },
+            CallEvent::CallStarted {
+                meeting_code,
+                title,
+                ..
+            } => self.started(row.stream_key, meeting_code, title, line.received_at),
             CallEvent::CallEnded { .. } => {
                 self.sessions.remove(&row.stream_key);
             }
@@ -320,12 +315,45 @@ impl MeetCalls {
                 );
             }
             CallEvent::Unknown => self.heard_unread(&row.stream_key, Some(line.received_at)),
-            CallEvent::Titled { .. }
-            | CallEvent::Caption { .. }
+            CallEvent::Titled { title, .. } => {
+                if let Some(session) = self.sessions.get_mut(&row.stream_key) {
+                    session.title = title;
+                }
+                self.heard(&row.stream_key, line.received_at, None);
+            }
+            CallEvent::Caption { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Health { .. }
             | CallEvent::Heartbeat { .. } => self.heard(&row.stream_key, line.received_at, None),
+        }
+    }
+
+    fn started(
+        &mut self,
+        session_id: String,
+        meeting_code: String,
+        title: Option<String>,
+        at: Timestamp,
+    ) {
+        match CallKey::parse(&meeting_code) {
+            Ok(call_key) => {
+                self.sessions.insert(
+                    session_id,
+                    MeetSession {
+                        call_key,
+                        title: title.unwrap_or(meeting_code),
+                        tab: TabRecording::Recording,
+                        started_at: at,
+                        last_line_at: at,
+                        server: ServerView::Unlisted,
+                    },
+                );
+            }
+            Err(_) => crate::log::warn(
+                "capture.call_key_invalid",
+                "a Meet call's code is not a call key, so its audio is not recorded",
+            ),
         }
     }
 

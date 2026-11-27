@@ -7,7 +7,7 @@ use super::{
     Feed, MenuEntry, OwnServerShown, STATUS_TITLE_CHARS, TrayAction, TrayState, action, shorten,
     text,
 };
-use crate::call_stop::mac_sessions::MacSession;
+use crate::call_stop::mac_sessions::{MacRecording, MacSession};
 use crate::call_stop::owed_stops::MenuStop;
 use crate::call_stop::server_stop::ServerStop;
 use crate::call_stop::{ResumePress, StopKey, StopPress, StopTarget};
@@ -112,6 +112,8 @@ impl TrayState {
     pub fn show_calls(&mut self, read: Feed<CallNow>) {
         self.call = match read {
             Feed::Read(call) => {
+                self.last_listed = call.clone();
+                self.forget_settled_stops();
                 let shown = call.without(&self.stopped_here);
                 self.last_live = shown.clone();
                 Feed::Read(shown)
@@ -122,12 +124,15 @@ impl TrayState {
     }
 
     /// Hides the stopped call's rows now, before the server is read again, and shows where the
-    /// server's record of the Stop stands.
+    /// server's record of the Stop stands. The rows come from the last answered read as the
+    /// server gave it, so `last_listed` keeps the stopped calls that `forget_settled_stops` reads.
     pub fn show_stop(&mut self, stop: MenuStop) {
         self.stopped_here.insert(stop.key.clone(), stop);
-        self.last_live = self.last_live.without(&self.stopped_here);
-        let shown = std::mem::replace(&mut self.call, Feed::Loading);
-        self.show_calls(shown);
+        self.last_live = self.last_listed.without(&self.stopped_here);
+        match &mut self.call {
+            Feed::Read(shown) => *shown = self.last_live.clone(),
+            Feed::Loading | Feed::Failed(_) => {}
+        }
     }
 
     /// Drops a resumed Stop. Its call shows again from the next read of the live calls.
@@ -137,6 +142,24 @@ impl TrayState {
 
     pub fn show_mac_sessions(&mut self, sessions: Vec<MacSession>) {
         self.mac_sessions = sessions;
+        self.forget_settled_stops();
+    }
+
+    /// Drops each Stop the server no longer owes whose call neither this Mac nor the server holds:
+    /// there is nothing left to resume, and its status row would stay until the app quits. A Mac
+    /// session is listed until its end: a Meet session's end line or its drop from the capture's
+    /// sessions, a huddle's end. So a source that passes through a state with no session (a huddle
+    /// reader checking its permission, a silent Meet tab) keeps the Stop.
+    fn forget_settled_stops(&mut self) {
+        let (sessions, listed) = (&self.mac_sessions, &self.last_listed);
+        self.stopped_here
+            .retain(|key, stopped| match stopped.server {
+                ServerStop::Owed { .. } => true,
+                ServerStop::Recorded | ServerStop::Refused | ServerStop::Resumed => {
+                    is_held_here(stopped, sessions)
+                        || listed.calls().any(|live| key.names(&live.stop))
+                }
+            });
     }
 
     pub const fn show_failed_jobs(&mut self, count: u32) {
@@ -307,9 +330,10 @@ fn unlisted_stops(state: &TrayState) -> Vec<MenuEntry> {
         .mac_sessions
         .iter()
         .filter(|session| {
-            !listed
-                .calls()
-                .any(|live| live.stop.session_ids.contains(&session.session_id))
+            session.recording == MacRecording::Recording
+                && !listed
+                    .calls()
+                    .any(|live| live.stop.session_ids.contains(&session.session_id))
                 && !state
                     .stopped_here
                     .values()

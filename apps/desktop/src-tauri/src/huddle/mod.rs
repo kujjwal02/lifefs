@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_huddle_captions::{
-    ChannelKeys, HuddleId, HuddleWindow, Resume, WatchPaths, WatchSettings,
+    ChannelKeys, HuddleId, HuddleWindow, Resume, StoppedHuddle, WatchPaths, WatchSettings,
 };
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
@@ -133,20 +133,6 @@ impl HuddleControl {
         resume
     }
 
-    /// The huddle the reader records now, stopped or not. `None` with no huddle open, or a
-    /// declined one. Its id is the huddle call's session id.
-    pub fn recorded_huddle(&self) -> Option<HuddleId> {
-        match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
-            ReaderView::Recording { huddle_id } => Some(huddle_id.clone()),
-            ReaderView::Starting
-            | ReaderView::PermissionMissing
-            | ReaderView::KeyUnreadable { .. }
-            | ReaderView::CursorUnreadable
-            | ReaderView::NoHuddle
-            | ReaderView::Declined { .. } => None,
-        }
-    }
-
     /// The window the watcher last confirmed as a huddle's. The capture driver checks that the
     /// huddle id is the call it records before it starts video.
     pub fn window_seen(&self) -> HuddleWindowSeen {
@@ -190,6 +176,19 @@ impl HuddleControl {
             | ReaderView::CursorUnreadable
             | ReaderView::NoHuddle
             | ReaderView::Declined { .. } => None,
+        }
+    }
+
+    /// The huddle the menu offers Stop or Resume for: the one the reader records, or the one a
+    /// Stop holds until that huddle ends, also while the reader shows no huddle (its permission
+    /// check, a restart of the reader). The cursor's Stop ends only at the huddle's end.
+    pub fn menu_wish(&self) -> Option<(HuddleId, CaptureWish)> {
+        if let Some(recorded) = self.capture_wish() {
+            return Some(recorded);
+        }
+        match self.cursor.borrow().stopped_huddle() {
+            StoppedHuddle::Stopped { huddle_id } => Some((huddle_id, CaptureWish::Hold)),
+            StoppedHuddle::NoStop => None,
         }
     }
 
