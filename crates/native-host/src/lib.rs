@@ -15,6 +15,7 @@ mod extension_folder;
 pub mod frames;
 mod gate;
 pub mod message;
+mod port;
 mod presence;
 mod relay;
 mod serve;
@@ -30,7 +31,6 @@ use lifefs_outbox::Outbox;
 pub use extension_folder::{EXTENSION_FOLDER, folder_version};
 pub use presence::{ExtensionPresence, extension_presence};
 pub use serve::{HostError, serve};
-pub use settings::read_appearance;
 
 /// The native messaging host name the extension connects to.
 pub const HOST_NAME: &str = "app.lifefs.host";

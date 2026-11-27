@@ -161,7 +161,9 @@ with the `meet.caption.*` fields and the tab's session id as `meet.session.id`. 
 frame, so an event is logged only under one of
 10 known names, and each attribute only as a flag, a count or a code from a closed list. The host
 drops the counters, and skips `telemetry_frames`, `frame_failed` and `page_snapshot`: this Mac has
-no per-call debug folder to hold them.
+no per-call debug folder to hold them. A frame whose session id cannot name a session is skipped,
+and the port logs `native_host.telemetry_session_invalid` for the first one only. A frame in
+another layout is logged once per session.
 
 ## Logs
 

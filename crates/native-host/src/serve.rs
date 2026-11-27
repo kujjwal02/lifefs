@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -7,17 +6,13 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use lifefs_outbox::{Outbox, OutboxError};
 
-use crate::caption_events::{CaptionEventLog, TelemetryFrame};
 use crate::click_request::follow_capture_state;
 use crate::event::decode_event;
-use crate::extension_folder::folder_version;
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
-use crate::message::{ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason};
-use crate::presence::{SeenNote, note_alive, note_hello};
-use crate::relay::InFlight;
-use crate::settings::{MeetSettings, changed_meet_settings, read_appearance, read_meet_settings};
-use crate::video::TabVideos;
+use crate::message::{ExtensionMessage, HostMessage, RejectionReason};
+use crate::port::{Port, PortPhase};
+use crate::presence::{note_alive, note_hello};
 
 /// How often the host looks for stop requests the desktop wrote. A timer sets
 /// it, not an idle port: a tab in a busy call sends frames faster than once a second.
@@ -43,80 +38,19 @@ pub enum HostError {
     Encode(#[source] serde_json::Error),
 }
 
-/// What the host knows of the port between frames.
-struct Port {
-    is_welcomed: bool,
-    /// Sessions this host saw in `hello` or in an event. A second Chrome profile runs a second
-    /// host on the same outbox, and it must not take this host's stop requests.
-    held_sessions: Vec<String>,
-    /// The desktop's Stop and Resume requests this host sent and the worker has not confirmed.
-    in_flight: InFlight,
-    /// When the request relay last ran. `None` runs it at the next turn.
-    last_relay: Option<Instant>,
-    /// The Meet tab videos this port writes into call folders.
-    tab_videos: TabVideos,
-    /// When this port last told the outbox the extension is there.
-    seen: SeenNote,
-    /// Sessions this port refused as unjudged. The worker drops a session's queue at the first
-    /// refusal, but events already in flight are refused too, and one log line per session says
-    /// it all. A new host logs a session again.
-    unjudged_sessions: HashSet<String>,
-    /// The settings the extension last heard from this port. `None` before the welcome.
-    settings_sent: Option<MeetSettings>,
-    caption_events: CaptionEventLog,
-}
-
-impl Port {
-    fn hold(&mut self, session_id: &str) {
-        if !self.held_sessions.iter().any(|held| held == session_id) {
-            self.held_sessions.push(session_id.to_owned());
-        }
-    }
-
-    /// Logs a tab's caption events. The hello is the version gate, as for events.
-    fn take_telemetry(&mut self, telemetry: &TelemetryFrame) {
-        if self.is_welcomed {
-            self.caption_events.take(telemetry);
-        }
-    }
-
-    /// Answers a hello. Only a hello at this host's protocol opens the port.
-    fn greet(&mut self, protocol: u32, sessions: &[String], data_dir: &Path) -> HostMessage {
-        if protocol != PROTOCOL_VERSION {
-            return HostMessage::ProtocolMismatch {
-                host_protocol: PROTOCOL_VERSION,
-                app_version: env!("CARGO_PKG_VERSION"),
-            };
-        }
-        self.is_welcomed = true;
-        for session_id in sessions {
-            self.hold(session_id);
-        }
-        let settings = read_meet_settings(data_dir);
-        self.settings_sent = Some(settings);
-        HostMessage::Welcome {
-            protocol: PROTOCOL_VERSION,
-            app_version: env!("CARGO_PKG_VERSION"),
-            folder_version: folder_version(data_dir),
-            open_sessions: Vec::new(),
-            settings,
-        }
-    }
-}
-
-/// Reads frames from `from_extension` until it ends and answers each on `to_extension`. An
-/// event is acked only after `enqueue` returned `Ok`. A frame that is not JSON ends the port: the
-/// extension never writes one. A known frame that does not decode is skipped, and an event is
-/// answered `rejected`, so it cannot block the frames behind it. Once the extension has said
-/// hello, the host also sends a `stop_session` or `resume_session` for each desktop request of a
-/// session it holds (kept until the worker confirms its id), checked on a 1 s timer. A session whose `call_started` came
-/// while Meet was paused is declined, and each of its events is answered `rejected` with reason
-/// `declined` and not stored. Each event of a session whose `call_started` never came is answered
-/// `rejected` with reason `unjudged`. A `hello` on another protocol version is answered
+/// Reads frames from `from_extension` until it ends and answers each on `to_extension`. An event is
+/// acked only after `enqueue` returned `Ok`. A frame that is not JSON ends the port: the extension
+/// never writes one. A known frame that does not decode is skipped, and an event is answered
+/// `rejected`, so it cannot block the frames behind it. Once the extension has said hello, the host
+/// also sends a `stop_session` or `resume_session` for each desktop request of a session it holds
+/// (kept until the worker confirms its id), checked on a 1 s timer. A session whose `call_started`
+/// came while Meet was paused is declined, and each of its events is answered `rejected` with
+/// reason `declined` and not stored. Each event of a session whose `call_started` never came is
+/// answered `rejected` with reason `unjudged`. A `hello` on another protocol version is answered
 /// `protocol_mismatch` and the host ends. A tab video that waits for a click becomes a click
-/// request the desktop answers with a press of the extension's shortcut (decision 91). An event
-/// the Meet parser cannot read is stored as it came, so a newer extension loses no line. On the
-/// same timer the host sends `settings` when the desktop changed what the extension acts on.
+/// request the desktop answers with a press of the extension's shortcut (decision 91). An event the
+/// Meet parser cannot read is stored as it came, so a newer extension loses no line. On the same
+/// timer the host sends `settings` when the desktop changed what the extension acts on.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
 /// with the process, which is the host's whole life.
@@ -142,17 +76,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
             }
         }
     });
-    let mut port = Port {
-        is_welcomed: false,
-        held_sessions: Vec::new(),
-        in_flight: InFlight::default(),
-        last_relay: None,
-        tab_videos: TabVideos::new(data_dir),
-        unjudged_sessions: HashSet::new(),
-        seen: SeenNote::NotYet,
-        settings_sent: None,
-        caption_events: CaptionEventLog::default(),
-    };
+    let mut port = Port::new(data_dir);
     loop {
         let wait = port
             .last_relay
@@ -175,12 +99,17 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
-        if port.is_welcomed && port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
+        let PortPhase::Welcomed { settings_sent } = port.phase else {
+            continue;
+        };
+        if port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
             port.in_flight
                 .relay(to_extension, outbox, &port.held_sessions)?;
-            if let Some(settings) = changed_meet_settings(data_dir, port.settings_sent) {
+            if let Some(settings) = port.settings.changed_meet_settings(settings_sent) {
                 send(to_extension, &HostMessage::Settings { settings })?;
-                port.settings_sent = Some(settings);
+                port.phase = PortPhase::Welcomed {
+                    settings_sent: settings,
+                };
             }
             port.last_relay = Some(Instant::now());
             port.seen = note_alive(outbox, port.seen);
@@ -227,7 +156,7 @@ fn answer(
             port.greet(protocol, &sessions, data_dir)
         }
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
-            appearance: read_appearance(data_dir),
+            appearance: port.settings.appearance(),
         },
         quiet @ (ExtensionMessage::StopApplied { .. }
         | ExtensionMessage::ResumeApplied { .. }
@@ -237,7 +166,7 @@ fn answer(
             take_unanswered(outbox, port, quiet)?;
             return Ok(None);
         }
-        ExtensionMessage::Event { .. } if !port.is_welcomed => {
+        ExtensionMessage::Event { .. } if !port.is_welcomed() => {
             log_event_before_hello();
             return Ok(None);
         }
@@ -270,13 +199,13 @@ fn take_unanswered(
             .confirm_resume(outbox, &session_id, request_id)?,
         ExtensionMessage::VideoFragment(fragment) => {
             // The hello is the version gate, as for events.
-            if port.is_welcomed {
+            if port.is_welcomed() {
                 port.tab_videos.take_gated_fragment(outbox, &fragment)?;
             }
         }
         ExtensionMessage::VideoState(state) => {
             port.tab_videos.take_state(&state);
-            if port.is_welcomed {
+            if port.is_welcomed() {
                 follow_capture_state(outbox, &state);
             }
         }

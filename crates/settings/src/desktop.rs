@@ -42,8 +42,7 @@ impl Appearance {
 #[serde(deny_unknown_fields, default)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "each bool is one independent Settings switch, not a hidden state; the native host \
-              reads `meet_hide_captions` as a flat key of this file"
+    reason = "each bool is one independent Settings switch, not a hidden state"
 )]
 pub struct DesktopSettings {
     pub appearance: Appearance,

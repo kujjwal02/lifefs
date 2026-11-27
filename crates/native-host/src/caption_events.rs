@@ -12,6 +12,8 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::event::check_session_id;
+
 /// The frame layout this host reads. The extension names its layout in each frame.
 const SCHEMA: u32 = 2;
 
@@ -85,22 +87,44 @@ const PRESS_ACTIVE_ELEMENTS: &[&str] = &[
     "none", "other", "body", "button", "div", "iframe", "input", "textarea",
 ];
 
+/// A port serves one Chrome profile's calls, a handful at a time. Past this many the set starts
+/// over, so a page that forges a new session id each second cannot grow it.
+const MAX_OTHER_SCHEMA_SESSIONS: usize = 64;
+
 /// Which sessions sent a frame in a layout this host does not read, so the warning comes once
-/// per session and not once a second.
+/// per session and not once a second. A frame whose session id is invalid is warned once per
+/// port: a broken or forged page sends one a second.
 #[derive(Default)]
 pub struct CaptionEventLog {
     other_schema_sessions: std::collections::HashSet<String>,
+    invalid_session: InvalidSessionWarning,
+}
+
+#[derive(Default)]
+enum InvalidSessionWarning {
+    #[default]
+    NotLogged,
+    Logged,
 }
 
 impl CaptionEventLog {
-    /// Writes the frame's events to the host log.
+    /// Writes the frame's events to the host log. A session id that could not name an
+    /// observation is not one the worker sent, so its frame is skipped before the id is logged.
     pub fn take(&mut self, frame: &TelemetryFrame) {
+        if check_session_id(&frame.session_id).is_err() {
+            match self.invalid_session {
+                InvalidSessionWarning::NotLogged => log_invalid_session(),
+                InvalidSessionWarning::Logged => {}
+            }
+            self.invalid_session = InvalidSessionWarning::Logged;
+            return;
+        }
         if frame.schema != SCHEMA {
+            if self.other_schema_sessions.len() >= MAX_OTHER_SCHEMA_SESSIONS {
+                self.other_schema_sessions.clear();
+            }
             if self.other_schema_sessions.insert(frame.session_id.clone()) {
-                tracing::warn!(
-                    error.kind = "native_host.telemetry_schema",
-                    "skipped caption telemetry in another layout; the extension and the app differ in version"
-                );
+                log_other_schema();
             }
             return;
         }
@@ -108,6 +132,20 @@ impl CaptionEventLog {
             log_event(&frame.session_id, event);
         }
     }
+}
+
+fn log_invalid_session() {
+    tracing::warn!(
+        error.kind = "native_host.telemetry_session_invalid",
+        "skipped caption telemetry whose session id cannot name a session"
+    );
+}
+
+fn log_other_schema() {
+    tracing::warn!(
+        error.kind = "native_host.telemetry_schema",
+        "skipped caption telemetry in another layout; the extension and the app differ in version"
+    );
 }
 
 /// The attribute as a code from `allowed`, or `None` when the page sent anything else.
