@@ -248,7 +248,8 @@ export const commands = {
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` when the file cannot be written or the editor does not open.
+	 *  A `CommandError` when the server reads another machine's file, or when the file cannot be
+	 *  written or the editor does not open.
 	 */
 	openNoteTemplate: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_note_template", undefined, options),
 };
@@ -521,10 +522,11 @@ export type ModelSet = "speech" | "speakers";
 export type ModelSetInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
 
 /**  The template row: the file's place and what notes render with. */
-export type NoteTemplateRow = {
-	path: string,
-	template_use: NoteTemplateUse,
-};
+export type NoteTemplateRow = 
+/**  The server runs on this Mac and reads this file. */
+{ kind: "this_mac"; path: string; template_use: NoteTemplateUse } | 
+/**  The server runs on another machine and reads the template file there. */
+{ kind: "other_machine" };
 
 /**  What notes render with now. */
 export type NoteTemplateUse = 

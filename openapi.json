@@ -5548,16 +5548,6 @@
               }
             }
           },
-          "409": {
-            "description": "The session's call started after the Stop",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
           "422": {
             "description": "source is not `meet` or `slack-huddle`, the session id is empty or too long, or the body is not a StopCallBody",
             "content": {
