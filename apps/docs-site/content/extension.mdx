@@ -184,7 +184,9 @@ Resume rules to that session: within 5 min of the Stop it records again, later t
 ends with reason `stopped` at the end of the 5 min and the tab starts a new one. A page that is away
 (a reload) keeps the Resume: within the 5 min the session is `resuming`, and it records again when
 the tab attaches; past them it ends as above. A session that already records is told its state
-again, so a tab that missed the Stop hears the Resume. A session that is not stopped changes
+again, so a tab that missed the Stop hears the Resume. A page that is away while its session
+records keeps the Resume as `resuming` too, so that tab says it resumed when it comes back. A
+session that is not stopped changes
 nothing. The session keeps the newest id it applied
 (`resumeRequestId`), so each request applies once, and the worker answers `resume_applied` with the
 id.
