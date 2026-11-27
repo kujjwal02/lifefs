@@ -5471,6 +5471,121 @@
         ]
       }
     },
+    "/sessions/{source}/{session_id}/stop": {
+      "post": {
+        "tags": ["calls"],
+        "summary": "A user Stop of the call the session is linked to, at the press time, as\n`POST /calls/{call_id}/stop` with a body does. The call ends at the press, capped at the\nserver's clock.",
+        "operationId": "stop_session",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "The session's stream key: a Meet tab's session id, or the huddle id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The press time",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopCallBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stopped call, with every session the Stop ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No line of the session has reached the server yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session's call started after the Stop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "source is not `meet` or `slack-huddle`, the session id is empty or too long, or the body is not a StopCallBody",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/settings": {
       "get": {
         "tags": ["settings"],
