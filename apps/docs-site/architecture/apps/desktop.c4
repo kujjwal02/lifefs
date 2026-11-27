@@ -12,7 +12,7 @@ model {
 
       tray = module 'Menu bar menu' {
         technology 'Rust, Tauri menu (NSMenu)'
-        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, then one audio row for each live call this Mac captures, from its CallAudioState: Audio: recording, starting, the recorder stopped, restarting, down since HH:MM IST, retrying every 30 s, or paused while the Mac sleeps; none for a paused or ending call. Stop recording shows under a live call, and while a read fails, one named Stop for each call of the last answered read. A call stopped here whose Stop the server has not recorded, or refused, shows a Stopped row in its place. Retry failed (N) shows when server jobs failed. Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes Meet or Slack huddles and opens Settings at the row of any other source, without the meeting-capture import; Pause all sources; Settings, Inspector, an update when ready, and Quit. While the app\'s own server starts, restarts or failed to start, a failed read names that state, such as Starting the lifefs server…, instead of Server unreachable. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
+        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, then one audio row for each live call this Mac captures, from its CallAudioState: Audio: recording, starting, the recorder stopped, restarting, down since HH:MM IST, retrying every 30 s, or paused while the Mac sleeps; none for a paused or ending call. Stop recording shows under a live call, and while a read fails, one named Stop for each call of the last answered read. A capture session on this Mac that no listed or stopped call holds gets its own Stop row, also with the server down (decision 118). A call stopped here shows a Stopped row in its place, and Resume recording under it while its source still holds the session. Retry failed (N) shows when server jobs failed. Reconnect to server when the server does not answer, and a row when macOS refused Screen Recording; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes Meet or Slack huddles and opens Settings at the row of any other source, without the meeting-capture import; Pause all sources; Settings, Inspector, the update row (Check for updates, Checking for updates…, Install update and restart, Installing update…, or a disabled row in a build that never checks), and Quit. While the app\'s own server starts, restarts or failed to start, a failed read names that state, such as Starting the lifefs server…, instead of Server unreachable. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
         summary 'Native menu from one state'
       }
       settings-window = module 'Settings window' {
@@ -37,7 +37,7 @@ model {
         }
         notes-pane = module 'Notes pane' {
           technology 'React'
-          description 'The notes folder and its fixed file names; the AI for notes select (Off or Claude Code); the AI runner that writes summaries, with Check and, when it is missing or signed out, the steps that install Claude Code and sign in; and the Deepgram key, which goes to the server in one request and is never held in React state.'
+          description 'The notes folder and its fixed file names; the AI for notes select (Off or Claude Code); the AI runner that writes summaries, with Check and, when it is missing or signed out, the steps that install Claude Code and sign in; the Note template row, built-in, yours or broken, with Open; and the Deepgram key, which goes to the server in one request and is never held in React state.'
           summary 'Notes folder and AI runner'
         }
         storage-pane = module 'Storage pane' {
@@ -47,7 +47,7 @@ model {
         }
         general-pane = module 'General pane' {
           technology 'React'
-          description 'Your name and Time zone; appearance, open at login, note notifications and calendar reminders, with the Notifications permission under both switches.'
+          description 'Your name and Time zone; appearance, open at login, note notifications and calendar reminders, with the Notifications permission under both switches; Updates, with Check for updates and the outcome of the check.'
           summary 'Per-Mac preferences'
         }
         advanced-pane = module 'Advanced pane' {
@@ -149,8 +149,13 @@ model {
       }
       call-stop = module 'Menu Stop' {
         technology 'Rust, tokio'
-        description 'The menu Stop never waits for the server. It relays the Stop at the press to every capture of the call on this Mac: the capture driver cuts the audio at the press, each Meet tab gets a stop request in the outbox, and the huddle reader stops the huddle. It then records the Stop as owed in owed_stops.json, an owner-only file in the data folder, and sends POST /calls/{id}/stop with {"stopped_at": <press>} on a spawned task. ServerStop is one enum with a pure step: Owed, Recorded or Refused, moved by the server answer; a 404 or 422 refuses, no answer keeps it owed, and other errors count toward decision 39\'s limit. Owed Stops load at launch and go again after every live read the server answers. Sessions in the reply that the press did not stop are relayed from the press time. One notice per press waits at most 2 s for the server and says whether this Mac stopped and whether the server recorded it.'
+        description 'The menu Stop never waits for the server. It relays the Stop at the press to every capture of the call on this Mac: the capture driver cuts the audio at the press, each Meet tab gets a stop request in the outbox, and the huddle reader stops the huddle. It then records the Stop as owed in owed_stops.json, an owner-only file in the data folder, and sends POST /calls/{id}/stop with {"stopped_at": <press>} on a spawned task. A Stop names a StopKey: a server call, or a capture session on this Mac (mac_sessions lists them every 2 s from the huddle reader and an outbox tail, without the server), whose owed Stop goes to POST /sessions/{source}/{session_id}/stop. ServerStop is one enum with a pure step: Owed, Recorded, Refused or Resumed, moved by the server answer or a Resume press; a 404 on the call route, 409 or 422 refuses, no answer keeps it owed, and other errors, a session route 404 among them, count toward decision 39\'s limit. The menu Resume resumes the huddle in the reader or writes a resume request to the outbox for the Meet tab; a Resume while the Stop is owed drops it unsent, and content between the Stop and the Resume press stays on the Mac (decision 104). Owed Stops load at launch and go again after every live read the server answers. Sessions in the reply that the press did not stop are relayed from the press time. One notice per press waits at most 2 s for the server and says whether this Mac stopped and whether the server recorded it.'
         summary 'Stops at the press, owes the server'
+      }
+      meet-extension = module 'Extension copy' {
+        technology 'Rust, rustix'
+        description 'A release build copies the bundled extension from Contents/Resources/extension to <data dir>/extension at launch, when the folder\'s manifest version differs from the app\'s, and before Show in Finder. The copy is written to extension.new, its manifest takes the app\'s version, and one renameat exchange swaps it in. The native host names that version in welcome, and the extension reloads itself from the folder. A dev build copies nothing.'
+        summary 'Keeps the unpacked extension in step'
       }
       job-retry = module 'Retry failed' {
         technology 'Rust, tokio'
@@ -175,7 +180,17 @@ model {
       description 'Opens the Drive copy of an imported recording. The main window shows only the app\'s own pages.'
       summary 'Drive copies of imported recordings'
     }
+
+    release = tool 'Release scripts' {
+      technology 'bash, just, GitHub Actions'
+      description 'scripts/release/ and just/release.just (decision 114). config.sh names the release repository, the tap, the signing identity and the updater key files. bundle.sh builds the app with tauri.release.conf.json, which bundles the built extension, then writes the DMG, the updater package and its signature, latest.json, the SHA-256 and install.sh to <target>/dist, checks the bundle and uploads nothing. publish.sh is the one script that writes to the network: the GitHub release and the Homebrew cask. The release workflow runs the same steps on a v* tag. docs/install.md holds the install, update and release steps.'
+      summary 'Bundle, sign and publish'
+    }
   }
+
+  owner -> lifefs.release 'runs just release and just publish' { #runtime }
+  lifefs.release -> lifefs.desktop 'bundles with its helpers and the extension' { #runtime }
+  lifefs.release -> lifefs.extension 'builds' { #runtime }
 
   lifefs.desktop -> lifefs.capture-supervisor 'orders start, pause, resume and end per call'
   lifefs.desktop -> lifefs.desktop-jobs 'enqueues a finished call folder'
@@ -212,7 +227,10 @@ model {
   lifefs.desktop -> lifefs.accessibility 'reads the Accessibility grant before a key press'
   lifefs.desktop.click-presser -> lifefs.outbox.click-requests 'reads requests, counts presses' { #runtime }
   lifefs.desktop.click-presser -> lifefs.desktop-macos 'posts the key event to the browser pid' { #runtime }
-  lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin'
+  lifefs.desktop.meet-extension -> lifefs.native-host 'reads the extension folder\'s version' { #runtime }
+  lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.meet-extension 'Show in Finder copies the extension again' { #runtime }
+  lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin, the extension folder\'s version'
+  lifefs.desktop -> lifefs.projector 'the owner template\'s path and check for the Note template row'
   lifefs.desktop -> lifefs.outbox 'drains rows, writes stop requests and source pauses, reads click requests and counts presses'
   lifefs.desktop -> lifefs.telemetry 'logs and crash dumps'
   lifefs.desktop -> lifefs.ui 'tokens and components'
@@ -239,7 +257,7 @@ model {
   lifefs.desktop.inspector -> lifefs.desktop.shell 'writes the debug bundle through' { #runtime }
   lifefs.desktop.inspector -> lifefs.server 'reads calls, jobs and transitions; retries a job' { #runtime }
   lifefs.desktop.shell -> lifefs.desktop.inspector 'opens it on a failed job' { #runtime }
-  lifefs.desktop.settings-window.general-pane -> lifefs.desktop.shell 'saves per-Mac settings through' { #runtime }
+  lifefs.desktop.settings-window.general-pane -> lifefs.desktop.shell 'saves per-Mac settings and checks for updates through' { #runtime }
   lifefs.desktop.tray -> lifefs.server 'reads calls, sources and notes' { #runtime }
   lifefs.desktop.settings-window.notes-pane -> lifefs.server 'reads and saves the notes folder, reads the AI runner health' { #runtime }
   lifefs.desktop.settings-window.accounts-pane -> lifefs.server.google-routes 'the OAuth client, sign-ins, accounts, uses, match order, Remove' { #runtime }

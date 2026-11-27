@@ -179,6 +179,13 @@ one changes nothing, so a stop the next host sends again after a closed port nev
 the user resumed in the popup since. After the worker stores the book, it answers `stop_applied`
 with the id, and the host then forgets the request. A declined session ignores Stop.
 
+The desktop's Resume arrives as `resume_session` with a request id. The worker applies the popup's
+Resume rules to that session: within 5 min of the Stop it records again, later the stopped session
+ends with reason `stopped` at the end of the 5 min and the tab starts a new one. A page that is away
+or a session that is not stopped changes nothing. The session keeps the newest id it applied
+(`resumeRequestId`), so each request applies once, and the worker answers `resume_applied` with the
+id.
+
 ## Toolbar badge and popup rows
 
 Each tab posts its caption look to the worker when it changes and with each keepalive: `flowing`,

@@ -19,8 +19,9 @@ once, before the menu starts tracking.
 |---|---|
 | Status (disabled) | `● Recording: <title>`, `Call detected: …` or `Paused: …` for the first live call, with `(+N)` when more are live. A second row below it reads `Since <HH:MM> IST`. `No call right now` when idle. When a read fails it names the cause: `Server unreachable`, the state of the app's own server (`Starting the lifefs server…` and the rest, see [Own server and database](/embedded-postgres)), `No device token: …`, `Device token file is readable by others: …`, `The server refused this Mac's device token`, a server error, or a reply the app does not understand |
 | Audio rows (disabled) | One row for each live call this Mac captures: `Audio: recording`, `Audio: starting`, `Audio: the recorder stopped, restarting`, `Audio: down since HH:MM IST, retrying every 30 s` or `Audio: paused while the Mac sleeps`. A paused or ending call, and a call this Mac does not capture, has none. With more than one live call, each row reads `<title> · Audio: ...` (see [Call audio](/call-audio)) |
-| Stop recording | Shows while a call is live; with several live calls, one `Stop recording: <title>` row each. While a server read fails, it shows one named Stop row for each call of the last answered read. The Mac stops first, at the press, and the server gets the Stop when it answers (see Stop from the menu below) |
-| Stopped rows (disabled) | `Stopped: <title> · the server gets the Stop when it answers` while the server's record of a Stop is owed, and `Stopped: <title> · the server did not record the Stop` when the server refused it |
+| Stop recording | Shows while a call is live; with several live calls, one `Stop recording: <title>` row each. While a server read fails, it shows one named Stop row for each call of the last answered read. The Mac stops first, at the press, and the server gets the Stop when it answers (see Stop from the menu below). A capture session on this Mac that no listed or stopped call holds gets its own `Stop recording: <title>` row, also with the server down (decision 118) |
+| Stopped rows (disabled) | `Stopped: <title> · the server gets the Stop when it answers` while the server's record of a Stop is owed, and `Stopped: <title> · the server did not record the Stop` when the server refused it. `Stopped: <title>` after the server recorded it, and `Stopped: <title> · Resume did not start; see the inspector` after a Resume that did not restart, while the source still holds the session |
+| Resume recording | Shows under a stopped row while the source still holds the stopped session: the huddle is open, or the Meet tab's session has not ended or gone 180 s without a line. With several, one `Resume recording: <title>` row each (see Resume from the menu below) |
 | Retry failed (N) | Shows when N server jobs are failed. Sends `POST /jobs/{id}/retry` for each job `GET /jobs?state=failed` lists, then reads the count again |
 | Reconnect to server | Shows when a server read fails or the drainer is paused. Reads both token files again, wakes the drainer and reads the server at once. The server address stays the one chosen at launch |
 | Screen Recording is off: calls record audio only | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Recording. The app reads the answer once a minute |
@@ -32,7 +33,8 @@ once, before the menu starts tracking.
 | Pause all sources | Pauses or resumes new calls from Meet and Slack huddles. A call already recording goes on. The label says when the last switch failed on this Mac |
 | Settings… ⌘, | Opens Settings |
 | Inspector ⌥⌘I | Opens the dev inspector |
-| Install update and restart | Shows only when an update is downloaded |
+| Check for updates | Checks now; a notice says the outcome. `Check for updates (release builds only)`, disabled, in a dev build or a build with no update address. `Checking for updates…` while a check runs |
+| Install update and restart | Replaces Check for updates when an update is downloaded. `Installing update…` while it installs |
 | Quit lifefs ⌘Q | Quits |
 
 The menu is a pure function of one `TrayState` (`tray/model.rs`): the server's live call, recent
@@ -81,10 +83,11 @@ Each Stop's server record is one `ServerStop`, stepped by a pure `step`:
 | From | Server answer | To |
 |---|---|---|
 | `Owed { pressed_at, faults }` | `Recorded`: a 2xx | `Recorded` |
-| `Owed` | `Refused`: 404 or 422 | `Refused` |
+| `Owed` | `Refused`: 404 on the call route, 409 or 422 | `Refused` |
 | `Owed` | `Unanswered`: no answer, 401, 403, 503, or a missing or exposed token | `Owed`, unchanged |
-| `Owed { faults }` | `Faulted`: any other status | `Owed { faults + 1 }`, or `Refused` after 291 faults (decision 39) |
-| `Recorded`, `Refused` | any | unchanged |
+| `Owed { faults }` | `Faulted`: 404 on the session route, or any other status | `Owed { faults + 1 }`, or `Refused` after 291 faults (decision 39) |
+| any | `ResumePressed` | `Resumed` |
+| `Recorded`, `Refused`, `Resumed` | any | unchanged |
 
 Only `Owed` Stops stay in the file. The app loads the file at launch, shows its rows, and tries
 each owed Stop again after every live read the server answers. One delivery runs at a time. Each
@@ -97,6 +100,28 @@ reached. The body says whether the server recorded the Stop. A click opens the m
 A Stop from another client (`POST /calls/{id}/stop` or the MCP stop tool) reaches the session at
 the capture's next live read: the same stop request for a Meet tab, or the same stop to the
 huddle reader, at the server's stop time.
+
+A menu Stop names a `StopKey`: a server call, or a capture session on this Mac. `call_stop/mac_sessions.rs`
+lists those sessions every 2 s without the server: the huddle the reader records, and each Meet
+session whose lines the native host wrote to the outbox, read by an incremental tail. A session
+drops after its end line or 180 s with no line. A session the server has not listed gets a Stop
+row, so a call that started while the server was down can still be stopped (decision 118). Its
+owed Stop goes to `POST /sessions/{source}/{session_id}/stop` with the press time. A 404 there
+counts as a fault, since the session's lines may still wait in the outbox, so the Stop is tried
+again until they drain.
+
+### Resume from the menu
+
+`call_stop/resume.rs` resumes a call the menu stopped, while its source still holds the session.
+A huddle resumes in the reader at once. A Meet session gets a resume request in the outbox, which
+the native host relays as `resume_session`; the extension applies the popup's Resume rules, so
+within 5 min of the Stop the session goes on, and later the tab starts a new one. What was said
+between the Stop and the Resume press stays on the Mac (decision 104): the huddle cursor and the
+host gate refuse it. The capture restarts as a new segment of the same capture folder.
+
+A Resume moves the Stop's `ServerStop` to `Resumed` from any state. A Resume pressed while the
+Stop is still owed drops the Stop unsent, under the delivery lock, so the server call stays one
+call. A Resume after a recorded Stop opens a new server call. The move logs `lifecycle.name=server_stop` with the event `resume_pressed`.
 
 ## Settings
 
@@ -113,13 +138,14 @@ nav. The order is derived on each read, so a revoked grant brings Setup back to 
 | Accounts | Add Google account: starts a sign-in, opens Google in the browser and waits for it | The server, `POST /google/sign-ins` and `GET /google/sign-ins/{id}`; `open_google_consent` |
 | Accounts | Google OAuth client: the client ID, and a form for the ID and secret when none is set or Change is pressed. After a client change, a line under the client row says how the revoke at Google went, names each account to finish at `myaccount.google.com/connections`, and counts the sign-ins left at Google for meeting-capture | The server, `GET` and `PUT /google/oauth-client`; `open_google_cloud_credentials` |
 | Recording | Meet extension, Slack huddle captions and Call audio: status and pause switch, each with the macOS permissions it needs under it | The outbox on this Mac for Meet and Slack huddles; the server for call audio; macOS for permissions |
-| Recording | Chrome extension: Connected with its browser and version, Off when stale, Not set up when never seen, Needs you on a version mismatch. When never seen or mismatched, the steps to load it unpacked and Show in Finder, or the `bun run build` command when it is not built | `extension_status`, `extension_install_route` |
+| Recording | Chrome extension: Connected with its browser and version, Off when stale, Not set up when never seen, Needs you on a version mismatch. When never seen or mismatched, the steps to load it unpacked and Show in Finder, or the `bun run build` command when it is not built. An installed app whose bundle holds no extension says "This copy of lifefs holds no extension. Reinstall lifefs." | `extension_status`, `extension_install_route` |
 | Recording | Speech recognition and speaker detection: install and its progress | The models folder in the data folder |
 | Recording | Call language | `settings.json`, `call_language` |
 | Recording | Hide Meet captions, under the Meet extension: on by default. lifefs still reads the captions; Meet's caption box stays hidden | `settings.json`, `meet_hide_captions`, which the native host reads (see [Native host](/native-host)) |
 | Notes | Notes folder, with the fixed file name `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` | The server settings, `notes.folder` |
 | Notes | AI for notes: Off or Claude Code | The server, `GET /settings` and `PATCH /settings` (`llm`) |
 | Notes | Claude Code: the runner's health and Check, shown while Claude Code is chosen | The server, `GET /agents/health` |
+| Notes | Note template: built-in, yours, or yours with an error, which shows under the row. Open creates the file from the built-in template when it is absent and opens it in the default text editor (see [Projector](/projector)) | `note_template_row`, `open_note_template` |
 | Notes | Deepgram key: set, not set or unreadable, with Save and Remove | The server, `GET /settings/api-keys`, `PUT` and `DELETE /settings/api-keys/transcription_api_key` |
 | Storage | Copy recordings to Google Drive: Off, or one of the accounts that granted Drive | The server, `GET /google/accounts` and `PUT /google/drive-copy` |
 | Storage | Remove recordings from this Mac after the copy | The server, `PATCH /settings` (`media_purge_enabled`) |
@@ -128,6 +154,7 @@ nav. The order is derived on each read, so a revoked grant brings Setup back to 
 | Storage | Kept on this Mac: the calls the last purge kept, each with its title or call key, IST time and reason, and Try again | The server, `GET /media/purge-kept` |
 | General | Your name and Time zone | The server, `PATCH /settings` (`my_name`, `time_zone`) |
 | General | Appearance, Open at login, Notify when a note is ready, Remind me when a calendar event starts, with the Notifications permission under it | `settings.json`; a macOS login item; macOS |
+| General | Updates: Check for updates, and the outcome of the check: off in this build, already running, up to date, a downloaded version to install from the menu bar or at quit, or failed | `check_for_updates` |
 | Advanced | The server in use: its own server with its address, folder and secrets key, the remote server chosen in Settings, or the URL in `LIFEFS_SERVER_URL`. Read only | `server_in_use`, chosen at launch |
 | Advanced | Server choice: This Mac or Remote, with the address and both tokens in password fields that clear after each save. The saved choice and when it takes effect | `server_choice`, `set_server_choice` |
 | Advanced | Logs: Open logs folder | `reveal_logs_folder` |
@@ -343,10 +370,47 @@ then runs `stage-pgvector.sh`. The bundle carries `vector.dylib` as a framework 
 `Contents/Frameworks/` and the pgvector SQL files in `Contents/Resources/pgvector/`. A plain cargo
 build bundles nothing and finds the binaries through `LIFEFS_BIN_DIR` or the target folder.
 
+A release build also merges `tauri.release.conf.json`. Its `beforeBuildCommand` builds the
+extension, and the bundle carries it in `Contents/Resources/extension/` with its licence in
+`Contents/Resources/notices/`. It turns on the updater artifacts. `Info.plist` sets `LSUIElement`,
+so the app starts with no Dock icon, and `Entitlements.plist` grants
+`com.apple.security.device.audio-input` under the hardened runtime. `docs/install.md` lists the
+bundle's contents, and the install, update and release steps.
+
+### Release files
+
+`scripts/release/` holds the release scripts, and `just/release.just` runs them
+(`signing-cert`, `release-bundle`, `release`, `publish`, `clean`). `config.sh` is the one place for
+the release repository, the tap, the signing identity and the updater key file names; every script
+sources it. `bundle.sh` builds the DMG, the updater package and its `.sig`, `latest.json`, the
+`.sha256` and `install.sh` into `<target>/dist`, checks the bundle's contents and uploads nothing.
+It writes the updater endpoint into a generated config from the release repository, so
+`tauri.conf.json` keeps `endpoints: []` and a build without `bundle.sh` never checks.
+`publish.sh` is the only script that writes to the network: `check`, `upload` and `cask`.
+`install.sh` and the cask `lifefs.rb` are templates that `bundle.sh` and `publish.sh` fill.
+`.github/workflows/release.yml` runs the same steps on a `v*` tag push. Decision 114 keeps
+publishing with the owner.
+
+### The extension copy
+
+Chrome loads an extension from outside the Web Store only unpacked, so the user loads
+`<data dir>/extension/` once. At each launch a release build copies the bundled extension there
+when the folder's manifest version differs from the app's, in either direction, since the host and
+the extension speak one protocol version (decision 69). The copy goes to `extension.new` beside
+the folder, its manifest takes the app's version, and one `renameat` exchange swaps it in (a first copy is a plain rename), so
+Chrome never reads half a folder. Settings' Show in Finder copies it again first, which repairs a
+folder with missing files. After an update the native host names the new folder version in
+`welcome`, and the extension reloads itself from it. A dev build copies nothing: `just dev` loads
+the extension from the source checkout.
+
 ## Updates
 
 A release build checks for an update every hour and downloads it. It installs at quit, or from
-the menu. While a call is live it refuses to install and says why in a notification.
+the menu. While a call is live it refuses to install and says why in a notification. Settings,
+General and the menu's Check for updates start a check at once; one check runs at a time. The
+menu's update row follows the updater's `UpdatePhase`: Check for updates while idle, Checking for
+updates… during a check, Install update and restart once a version is downloaded, and Installing
+update… during the install. A dev build, or a build with no update address, never checks.
 
 ## Uploads
 

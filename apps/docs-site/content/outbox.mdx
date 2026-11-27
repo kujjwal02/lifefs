@@ -46,6 +46,12 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   confirmed the stop, so a lost frame loses no stop and a second Chrome profile's host never takes
   another's. The
   newest 100 requests are kept.
+- Resume requests (migration 10, table `resume_requests`): the menu's Resume writes
+  `request_resume(session_id)`, which deletes the session's stop requests and keeps the stretch
+  from the Stop to the Resume. A host reads `resume_requests_for(held sessions)`, which skips a
+  session with a stop request written after its Resume, and calls `forget_resume_request` once the
+  extension answers `resume_applied`. `is_between_stop_and_resume` tells the gate whether a line was
+  captured inside such a stretch.
 - Source pauses (decision 72): `source_pause(source)` reads core's `SourcePause` for `meet` or
   `slack-huddle`, and `step_source_pause(source, change)` applies the user's pause or resume
   through `SourcePause::step` and commits. The change takes its time once the write holds the

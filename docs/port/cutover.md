@@ -204,7 +204,8 @@ extensions in one profile.
 
 Needs: phase 3, which covers Meet and huddles, and mic-holder detection for Zoom and Teams
 (`docs/tech-debt.md`). Sign off any video or Drive archive gap with the user first: calls in that
-window keep no video, or local media grows by about 230 MB per hour.
+window keep no video, or local media grows by about 230 MB per hour. Install lifefs from a release
+first, as `docs/install.md` describes.
 
 | # | Step | Check | Rollback |
 |---|---|---|---|

@@ -10,7 +10,7 @@ model {
     }
     extension-status = module 'Extension status' {
       technology 'Rust, Tauri commands'
-      description 'extension_status reads the hello the native host stored and returns never_seen, connected with the version and browser, stale after 35 min with no hello or open port, or version_mismatch when the hello spoke another protocol. extension_install_route returns unpacked with the built folder, not_built with the source folder, or no_source; the app bundle does not ship the extension. reveal_extension_folder shows the built folder in Finder.'
+      description 'extension_status reads the hello the native host stored and returns never_seen, connected with the version and browser, stale after 35 min with no hello or open port, or version_mismatch when the hello spoke another protocol. extension_install_route returns unpacked with the built folder, not_built with the source folder, or no_source in a dev build; in a release build, unpacked with <data dir>/extension when it or the bundle holds the extension, else not_bundled. reveal_extension_folder copies the bundled extension again in a release build, then shows the folder in Finder.'
       summary 'Is the extension there'
     }
     server-choice = module 'Server choice' {

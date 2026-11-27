@@ -17,8 +17,9 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 8. The host and the extension must match. The export example writes it into
-the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 8 adds the
+`PROTOCOL_VERSION` is 9. The host and the extension must match. The export example writes it into
+the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 9 adds the
+desktop's Resume: `resume_session` and `resume_applied`. Version 8 adds the
 host's `settings` frame, fills `welcome`'s `settings` and `folder_version`, and logs the tab's
 `telemetry` frames. Version 7 adds the
 `unjudged` reason, so the popup no longer says Meet was paused for a call whose start the host never
@@ -45,6 +46,7 @@ reads.
 | `event` with `seq` and `session_id` | `ack` after the outbox commit, or `rejected` when the event can never be stored |
 | `get_appearance` | `appearance`: `system`, `light` or `dark`. `system` when the setting is missing |
 | `stop_applied` with `session_id` and `request_id` | none. The worker stored that stop, or had applied it before |
+| `resume_applied` with `session_id` and `request_id` | none. The worker applied that Resume, had applied it before, or found the session ended or not stopped |
 | `telemetry` with a tab's caption channel counters and events | none. The host logs each event |
 | any other type | none |
 
@@ -59,8 +61,16 @@ After `hello`, the host checks the outbox every second for stop requests of the 
 (those in `hello` and in events) and sends `stop_session` with the request's id for each, once per
 host. The request stays in the outbox until the worker answers `stop_applied` with that id, so a
 host that starts after a closed port sends it again. The worker applies each id once and confirms a
-repeat without acting, so a repeat never stops a session the user resumed in the popup since. It
-also reads the Meet pause the desktop wrote. A pause stops new calls only (decision 72). `gate.rs`
+repeat without acting, so a repeat never stops a session the user resumed in the popup since.
+
+The menu's Resume works the same way. The host sends `resume_session` with the request's id for the
+newest Resume of each held session that has no stop request written after it. A stop request
+written later is the newer wish, so the host relays that instead. The request is relayed until the
+worker answers `resume_applied` with that id or a newer one. The gate refuses a content line of a
+session captured between a Stop and the Resume that followed it (decision 104), also from a tab
+that never heard the Stop.
+
+The host also reads the Meet pause the desktop wrote. A pause stops new calls only (decision 72). `gate.rs`
 judges a session once, when its `call_started` arrives, by the call's start time, not the arrival:
 the line can wait in a tab or worker queue across a host outage. A call that started while `meet`
 was paused is declined, unless it rejoins a call this Mac records. `continuation.rs` judges the
