@@ -85,7 +85,8 @@ Each Stop's server record is one `ServerStop`, stepped by a pure `step`:
 | `Owed { faults, retry_from }` | `Recorded`: a 2xx | `Recorded` |
 | `Owed` | `Refused`: 404 on the call route, or 422 | `Refused` |
 | `Owed` | `Unanswered`: no answer, 401, 403, 503, or a missing or exposed token | `Owed`, unchanged |
-| `Owed { faults }` | `Faulted`: 404 on the session route, or any other status | `Owed { faults + 1, retry_from }`, or `Refused` after 291 faults (decision 39) |
+| `Owed` | `NotDrained`: 404 on the session route | `Owed`, unchanged, or `Refused` 24 h after the press (decision 39's span) |
+| `Owed { faults }` | `Faulted`: any other status | `Owed { faults + 1, retry_from }`, or `Refused` after 291 faults (decision 39) |
 | any | `ResumePressed` | `Resumed` |
 | `Recorded`, `Refused`, `Resumed` | any | unchanged |
 
@@ -100,7 +101,9 @@ The press gives one notice. It waits at most 2 s for the server's answer. Its ti
 stopped", or "Stop did not reach every recorder" when a session or the audio cut could not be
 reached. The body says whether the server recorded the Stop. When the server has not answered within
 the 2 s, the body says the server has not recorded the Stop yet and that lifefs sends it until it
-does. A click opens the menu.
+does. An owed Stop with no fault says the server has not recorded it yet and lifefs sends it again
+when the server answers; one after a fault says the server answered with an error and lifefs tries
+again later. A click opens the menu.
 
 A Stop from another client (`POST /calls/{id}/stop` or the MCP stop tool) reaches the session at
 the capture's next live read: the same stop request for a Meet tab, or the same stop to the
@@ -108,15 +111,19 @@ huddle reader, at the server's stop time.
 
 A menu Stop names a `StopKey`: a server call, or a capture session on this Mac.
 `call_stop/mac_sessions.rs` lists those sessions every 2 s without the server: the huddle the reader
-records, and each Meet session the capture driver follows from the lines the native host wrote to
-the outbox. A Meet session drops after its end line or 180 s with no line. Each session is listed
-as recording or stopped, from the same capture wish the driver acts on: a Meet tab the user
-stopped, or a session the server's audio state stopped, is stopped. A recording session the server
-has not listed gets a Stop row. A stopped one gets none, and a menu Stop of it stays resumable while
-it is listed. A call that started while the server was down can thus still be stopped (decision
-118). Its owed Stop goes to `POST /sessions/{source}/{session_id}/stop` with the press
-time. A 404 there counts as a fault, since the session's lines may still wait in the outbox, so the
-Stop is tried again until they drain.
+records, or the one a Stop holds until that huddle ends, and each Meet session followed from the
+lines the native host wrote to the outbox. The capture driver follows the Meet sessions; with call
+audio off (no call log key, job queue or helper binary) a reader of its own follows them for the
+menu alone (`capture/meet_follower.rs`). A Meet session is listed until its end line, or until the
+reader drops it: 180 s with no line while it records, 4 h while it is held. Each session is listed
+as recording or stopped by one exhaustive match over the tab's state and the server's audio state:
+a Meet tab the user stopped, a session the server's audio state stopped, or a tab silent 180 s is
+stopped. A recording session the server has not listed gets a Stop row. A stopped one gets none,
+and a menu Stop of it stays resumable while it is listed, so a source that passes through a state
+with no session never ends the Resume. A call that started while the server was down can thus still
+be stopped (decision 118). Its owed Stop goes to `POST /sessions/{source}/{session_id}/stop` with
+the press time. A 404 there means the session's lines have not drained yet, so the Stop is tried
+again at each live read the server answers, and refused 24 h after the press.
 
 ### Resume from the menu
 

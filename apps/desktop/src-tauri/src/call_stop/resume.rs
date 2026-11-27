@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
+use lifefs_native_host::carries_content;
 use tauri::{AppHandle, Manager as _};
 
 use super::owed_stops::{self, MenuStop};
@@ -81,7 +82,7 @@ async fn relay_resume(app: &AppHandle, stop: &MenuStop, resumed_at: Timestamp) -
             let stopped_at = stop.pressed_at;
             let written = on_outbox(&shared.outbox, move |outbox| {
                 for session_id in &session_ids {
-                    outbox.request_resume(session_id, stopped_at, resumed_at)?;
+                    outbox.request_resume(session_id, stopped_at, resumed_at, carries_content)?;
                 }
                 Ok(())
             })
