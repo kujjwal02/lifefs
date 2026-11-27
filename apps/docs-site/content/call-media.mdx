@@ -167,9 +167,9 @@ Any failed check keeps every fragment and steps to `Kept` with one reason: `not_
 
 `CallMedia` is the lifecycle of the media of a call. It is one enum with a pure `step` in
 `lifefs-core`: stems, finalizing, finalized, archived, purge due, purge kept, purged, video purge
-due, video purge kept, video purge withdrawn, video purged, finalize failed, erase due or erased. Each purge and erase
-step is a state of its own, so no reader works it out from empty columns. A call keeps its own
-four states, and media never moves a call.
+due, video purge kept, video purge withdrawn, video purged, finalize failed, erase due or erased.
+Each purge and erase step is a state of its own, so no reader works it out from empty columns. A
+call keeps its own four states, and media never moves a call.
 
 The server holds one media record per call: the state, the manifest and the call folder name. The
 record moves only through `step`, and each change is written to `call_media_transitions` with its
@@ -396,10 +396,10 @@ With the switch on, the server marks every `finalized` record whose capture ende
 restore happened, the retention days ago, and whose manifest holds a `call_video` file, with the
 event `video_purge_due`. `finalized` means Drive holds no verified copy. With the switch off, it
 moves every `video_purge_due` and `video_purge_kept` record to `video_purge_withdrawn`. A desktop
-pass that took the mark before the switch went off may still delete the video; the desktop reads
-the switch again under the folder's `archive.lock` before it deletes, and a delete it reports
-moves the record to `video_purged`. The meeting page shows `video_purge_withdrawn` as finalized. The reply's `records` lists
-the records due for a video purge beside the others.
+pass that took the mark before the switch went off may still delete the video; the desktop reads the
+switch again under the folder's `archive.lock` before it deletes, and a delete it reports moves the
+record to `video_purged`. The meeting page shows `video_purge_withdrawn` as finalized. The reply's
+`records` lists the records due for a video purge beside the others.
 
 | From | Event | To |
 |---|---|---|
