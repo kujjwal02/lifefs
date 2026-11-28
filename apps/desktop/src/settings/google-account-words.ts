@@ -86,7 +86,7 @@ export function usesNeedingSignIn(account: GoogleAccount): GoogleUse[] {
     .map(([use]) => use);
 }
 
-/** "Calendar and Drive playback · keeps recordings · calendar read 26 Nov, 10:42 IST", in the shown zone. */
+/** "Calendar and Drive playback · keeps recordings · calendar read 26 Nov, 10:42 UTC+05:30", in the shown zone. */
 export function accountSummary(
   account: GoogleAccount,
   isKeeper: boolean,

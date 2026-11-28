@@ -4,7 +4,8 @@
 //! labelled UTC is true, where a guessed zone could be wrong.
 
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
+use jiff::civil::DateTime;
+use jiff::tz::{Offset, TimeZone};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::SettingsError;
@@ -51,13 +52,58 @@ impl ShownZone {
         &self.name
     }
 
-    /// "15:40 IST": the clock time at `at` and the zone's abbreviation then, which follows a
-    /// clock change.
+    /// "15:40 UTC+05:30": the clock time at `at` and its zone label.
     #[must_use]
     pub fn clock(&self, at: Timestamp) -> String {
-        at.to_zoned(self.zone.clone())
-            .strftime("%H:%M %Z")
-            .to_string()
+        self.shown(at, "%H:%M")
+    }
+
+    /// "2026-11-18 16:07:03 UTC+05:30": the date and time at `at` and its zone label.
+    #[must_use]
+    pub fn stamp(&self, at: Timestamp) -> String {
+        self.shown(at, "%Y-%m-%d %H:%M:%S")
+    }
+
+    /// `at` written with the jiff `strftime` `format`, then a space and the zone label.
+    #[must_use]
+    pub fn shown(&self, at: Timestamp, format: &str) -> String {
+        let zoned = at.to_zoned(self.zone.clone());
+        format!("{} {}", zoned.strftime(format), offset_label(zoned.offset()))
+    }
+
+    /// The wall time `wall` names in this zone. A time a clock change skips moves forward and a
+    /// time it repeats takes the earlier instant, as jiff's default disambiguation does.
+    ///
+    /// # Errors
+    ///
+    /// The jiff error when `wall` is out of jiff's range.
+    pub fn instant_of(&self, wall: DateTime) -> Result<Timestamp, jiff::Error> {
+        wall.to_zoned(self.zone.clone()).map(|zoned| zoned.timestamp())
+    }
+
+    /// The zone itself, for code that does date arithmetic in it.
+    #[must_use]
+    pub fn zone(&self) -> &TimeZone {
+        &self.zone
+    }
+}
+
+/// The one zone label every surface shows (decision 127): "UTC" at offset zero, else
+/// "UTC+05:30" or "UTC-04:00", with ":SS" only for an offset with seconds. An abbreviation such
+/// as IST or BST comes from a zone database's names, which jiff and each browser's ICU write
+/// differently; the offset is the same number in every engine and changes with daylight saving.
+fn offset_label(offset: Offset) -> String {
+    let total_s = offset.seconds();
+    if total_s == 0 {
+        return UTC_NAME.to_owned();
+    }
+    let sign = if total_s < 0 { '-' } else { '+' };
+    let abs_s = total_s.unsigned_abs();
+    let (hours, minutes, seconds) = (abs_s / 3600, abs_s / 60 % 60, abs_s % 60);
+    if seconds == 0 {
+        format!("UTC{sign}{hours:02}:{minutes:02}")
+    } else {
+        format!("UTC{sign}{hours:02}:{minutes:02}:{seconds:02}")
     }
 }
 

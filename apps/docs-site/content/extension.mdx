@@ -212,8 +212,9 @@ The popup shows the call's start as a clock time, the age of the last caption li
 caption source, the tab video state and the last 5 problems since the call began: the tab's
 caption problems and the worker's faults, each with its time. No caption text reaches the popup.
 Times are in the server's `time_zone` setting, as the host sends it in `settings` (decision 127),
-with the zone's short name, such as `15:40 IST`. Before the worker first hears from the app, the
-popup shows UTC. The debug report adds the UTC time to each and names the zone.
+with the zone label every surface shows, such as `15:40 UTC+05:30` (`zoneLabel` in `@lifefs/ui`).
+Before the worker first hears from the app, the popup shows UTC. The debug report adds the UTC
+time to each and names the zone.
 
 ## Settings and self-reload
 

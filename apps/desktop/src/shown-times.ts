@@ -1,6 +1,8 @@
 // How a window words a moment: in the zone the server writes notes in, as the desktop caches it
 // (decision 127). Stored and sent times stay UTC; only the words carry the zone.
 
+import { zoneLabel, zoneOffsetMs } from "@lifefs/ui";
+
 /** The zone before the desktop has read the server's settings, and in a plain browser preview. */
 export const UTC_ZONE = "UTC";
 
@@ -10,19 +12,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface ShownTimes {
   /** The IANA name. */
   readonly timeZone: string;
-  /** "IST", the zone's short name at `atMs`, which follows a clock change. */
-  readonly zoneName: (atMs: number) => string;
-  /** "15:40 IST". */
+  /** "UTC+05:30", the zone label at `atMs`, which follows a clock change. */
+  readonly zoneLabel: (atMs: number) => string;
+  /** "15:40 UTC+05:30". */
   readonly clock: (utc: string) => string;
   /** "15:40", without the zone, for dense rows. */
   readonly hourMinute: (utc: string) => string;
   /** "15:34:40". */
   readonly seconds: (utc: string) => string;
-  /** "19 Nov, 15:34:40 IST". Logs and journeys carry the date; rows show `seconds`. */
+  /** "15:34:40 UTC+05:30". */
+  readonly secondsClock: (utc: string) => string;
+  /** "19 Nov, 15:34:40 UTC+05:30". Logs and journeys carry the date; rows show `seconds`. */
   readonly stamp: (utc: string) => string;
   /** "19 Nov 2026". */
   readonly date: (utc: string) => string;
-  /** "24 Nov, 11:48 IST". */
+  /** "24 Nov, 11:48 UTC+05:30". */
   readonly dayClock: (utc: string) => string;
   /** "Thursday 19 November", the day of `atMs` written out. */
   readonly longDay: (atMs: number) => string;
@@ -47,25 +51,17 @@ function keyBefore(dayKey: string, days: number): string {
   return new Date(Date.UTC(year, month - 1, day - days)).toISOString().slice(0, 10);
 }
 
-/** The zone's wall clock at `atMs` minus UTC's, whole seconds, read from `wall`'s parts. */
-function offsetMs(wall: Intl.DateTimeFormat, atMs: number): number {
-  const parts = wall.formatToParts(atMs);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((found) => found.type === type)?.value ?? 0);
-  const wallMs = Date.UTC(
-    part("year"),
-    part("month") - 1,
-    part("day"),
-    part("hour"),
-    part("minute"),
-    part("second"),
-  );
-  return wallMs - Math.floor(atMs / 1000) * 1000;
-}
-
 type MomentWords = Pick<
   ShownTimes,
-  "zoneName" | "clock" | "hourMinute" | "seconds" | "stamp" | "date" | "dayClock" | "longDay"
+  | "zoneLabel"
+  | "clock"
+  | "hourMinute"
+  | "seconds"
+  | "secondsClock"
+  | "stamp"
+  | "date"
+  | "dayClock"
+  | "longDay"
 >;
 
 function momentWords(timeZone: string): MomentWords {
@@ -81,18 +77,14 @@ function momentWords(timeZone: string): MomentWords {
   const dateFormat = format(timeZone, { day: "numeric", month: "short", year: "numeric" });
   const dayMonthFormat = format(timeZone, { day: "numeric", month: "short" });
   const longDayFormat = format(timeZone, { weekday: "long", day: "numeric", month: "long" });
-  // en-IN names the owner's zone "IST" and writes an offset ("GMT+1") for a zone it has no short
-  // name for, so every label reads unambiguously.
-  const zoneNameFormat = format(timeZone, { timeZoneName: "short" }, "en-IN");
-  const zoneName = (atMs: number) =>
-    zoneNameFormat.formatToParts(atMs).find((part) => part.type === "timeZoneName")?.value ??
-    timeZone;
-  const withZone = (text: string, moment: Date) => `${text} ${zoneName(moment.getTime())}`;
+  const label = (atMs: number) => zoneLabel(timeZone, atMs);
+  const withZone = (text: string, moment: Date) => `${text} ${label(moment.getTime())}`;
   return {
-    zoneName,
+    zoneLabel: label,
     clock: (utc) => withZone(clockFormat.format(new Date(utc)), new Date(utc)),
     hourMinute: (utc) => clockFormat.format(new Date(utc)),
     seconds: (utc) => secondsFormat.format(new Date(utc)),
+    secondsClock: (utc) => withZone(secondsFormat.format(new Date(utc)), new Date(utc)),
     stamp: (utc) => withZone(stampFormat.format(new Date(utc)), new Date(utc)),
     date: (utc) => dateFormat.format(new Date(utc)),
     // Two formats joined by hand, since engines differ on the joiner ("," or "at").
@@ -114,14 +106,6 @@ function dayWords(timeZone: string): DayWords {
     "en-CA",
   );
   const dayLabelFormat = format(timeZone, { weekday: "short", day: "numeric", month: "short" });
-  const wallFormat = format(timeZone, {
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-  });
   const dayKey = (atMs: number) => dayKeyFormat.format(atMs);
   return {
     dayKey,
@@ -139,7 +123,7 @@ function dayWords(timeZone: string): DayWords {
     // On the night of a clock change this is off by the change; the day clock reads the time
     // again when its timer fires and sets the next one from there.
     untilMidnightMs: (nowMs) => {
-      const wallMs = nowMs + offsetMs(wallFormat, nowMs);
+      const wallMs = nowMs + zoneOffsetMs(timeZone, nowMs);
       return DAY_MS - (((wallMs % DAY_MS) + DAY_MS) % DAY_MS);
     },
   };

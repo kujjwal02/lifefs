@@ -17,7 +17,7 @@ once, before the menu starts tracking.
 
 | Row | Shows or does |
 |---|---|
-| Status (disabled) | `● Recording: <title>`, `Call detected: …` or `Paused: …` for the first live call, with `(+N)` when more are live. A second row below it reads `Since <HH:MM> <zone>`, such as `Since 15:40 IST` (see Time zone below). `No call right now` when idle. When a read fails it names the cause: `Server unreachable`, the state of the app's own server (`Starting the lifefs server…` and the rest, see [Own server and database](/embedded-postgres)), `No device token: …`, `Device token file is readable by others: …`, `The server refused this Mac's device token`, a server error, or a reply the app does not understand |
+| Status (disabled) | `● Recording: <title>`, `Call detected: …` or `Paused: …` for the first live call, with `(+N)` when more are live. A second row below it reads `Since <HH:MM> <zone>`, such as `Since 15:40 UTC+05:30` (see Time zone below). `No call right now` when idle. When a read fails it names the cause: `Server unreachable`, the state of the app's own server (`Starting the lifefs server…` and the rest, see [Own server and database](/embedded-postgres)), `No device token: …`, `Device token file is readable by others: …`, `The server refused this Mac's device token`, a server error, or a reply the app does not understand |
 | Audio rows (disabled) | One row for each live call this Mac captures: `Audio: recording`, `Audio: starting`, `Audio: the recorder stopped, restarting`, `Audio: down since HH:MM <zone>, retrying every 30 s` or `Audio: paused while the Mac sleeps`. A paused or ending call, and a call this Mac does not capture, has none. With more than one live call, each row reads `<title> · Audio: ...` (see [Call audio](/call-audio)) |
 | Stop recording | Shows while a call is live; with several live calls, one `Stop recording: <title>` row each. While a server read fails, it shows one named Stop row for each call of the last answered read. The Mac stops first, at the press, and the server gets the Stop when it answers (see Stop from the menu below). A capture session on this Mac that no listed or stopped call holds gets its own `Stop recording: <title>` row, also with the server down (decision 118) |
 | Stopped rows (disabled) | `Stopped: <title> · the server gets the Stop when it answers` while the server's record of a Stop is owed, and `Stopped: <title> · the server did not record the Stop` when the server refused it. `Stopped: <title>` after the server recorded it, and `Stopped: <title> · Resume did not start; see the inspector` after a Resume that did not restart, while the source still holds the session |
@@ -152,8 +152,10 @@ every window as `TimeZoneChanged`. The native host reads the same key and sends 
 A server that does not answer, or a zone the app does not know, leaves the cached zone. Until the
 first read the zone is UTC. A window reads the zone from `desktop_preferences` at start, checks it
 against the webview's zone database (UTC when the webview lacks it) and formats every time through
-`ShownTimes`. The menu writes the zone's tz database abbreviation (`IST`, `BST`, `+04`); the windows
-and the popup write the short name in the `en-IN` locale (`IST`, or an offset such as `GMT+1`).
+`ShownTimes`. Every surface writes one zone label, the offset at that moment: `UTC` at offset zero,
+else `UTC+05:30` or `UTC-04:00`. The menu and the CLI write it with `ShownZone` in Rust; the windows
+and the popup write it with `zoneLabel` in `@lifefs/ui`, which computes the offset from the wall
+clock. Zone abbreviations such as IST are not used, because jiff and ICU name zones differently.
 
 ## Settings
 

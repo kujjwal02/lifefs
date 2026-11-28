@@ -3,7 +3,7 @@
 import type { ShownTimes } from "../../shown-times";
 import type { MeetingSummary } from "../client/schema";
 
-/** "15:40 to 16:10 IST", or "From 15:40 IST" while the meeting has no end. */
+/** "15:40 to 16:10 UTC+05:30", or "From 15:40 UTC+05:30" while the meeting has no end. */
 export function meetingTimeRange(meeting: MeetingSummary, times: ShownTimes): string {
   if (meeting.ended_at === null) return `From ${times.clock(meeting.started_at)}`;
   return `${times.hourMinute(meeting.started_at)} to ${times.clock(meeting.ended_at)}`;

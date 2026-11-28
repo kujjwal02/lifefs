@@ -129,7 +129,7 @@ model {
       }
       shown-zone = module 'Shown time zone' {
         technology 'Rust, lifefs-settings ShownZone'
-        description 'At each 10 s server poll, reads time_zone_in_effect from GET /settings and checks it once against the zone database (decision 127). A new zone goes to time_zone in settings.json, where the native host reads it for the Meet popup, to the menu, and to every window as TimeZoneChanged. A failed read or an unknown zone keeps the cached zone; until the first read it is UTC. Each window reads it from desktop_preferences and formats times through ShownTimes.'
+        description 'At each 10 s server poll, reads time_zone_in_effect from GET /settings and checks it once against the zone database (decision 127). A new zone goes to time_zone in settings.json, where the native host reads it for the Meet popup, to the menu, and to every window as TimeZoneChanged. A failed read or an unknown zone keeps the cached zone; until the first read it is UTC. Each window reads it from desktop_preferences and formats times through ShownTimes. Every surface labels a time with its offset then, UTC or UTC+05:30, through ShownZone in Rust and zoneLabel in @lifefs/ui.'
         summary 'Caches the server zone'
       }
       live-calls = module 'Live calls read' {

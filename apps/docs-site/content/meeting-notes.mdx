@@ -85,7 +85,7 @@ search and the Ask and MCP read tools, which all read the vault note, get the ow
 Your notes is the owner's own text for a meeting. The model never writes it.
 
 - `GET /meetings/{meeting_id}/owner-notes` returns `blank` or the newest `written` revision.
-  The pane shows a written revision's time as "Saved 25 Nov, 14:03 IST", in the shown zone.
+  The pane shows a written revision's time as "Saved 25 Nov, 14:03 UTC+05:30", in the shown zone.
 - `POST /meetings/{meeting_id}/owner-notes` saves `markdown` with the `expected_revision` the
   editor read. A blank note sends `0`. Only the main window's token may save. An agent token
   gets 403, because the table keeps no writer and the text is the owner's.

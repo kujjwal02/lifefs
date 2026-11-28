@@ -44,7 +44,7 @@ function JobRow({
       </td>
       <td className="py-1 pr-3 text-right font-mono tabular-nums">{job.attempts}</td>
       <td className="py-1 pr-3 font-mono text-caption text-muted">
-        <time dateTime={job.updated_at}>{times.seconds(job.updated_at)}</time>
+        <time dateTime={job.updated_at}>{times.secondsClock(job.updated_at)}</time>
       </td>
       <td className="py-1 text-right">
         {job.state === "failed" ? (
@@ -65,12 +65,11 @@ function JobRow({
   );
 }
 
-// A time column names the zone its times are in.
 const COLUMNS = [
-  { title: "Job", className: "pr-3", isTime: false },
-  { title: "State", className: "pr-3", isTime: false },
-  { title: "Tries", className: "pr-3 text-right", isTime: false },
-  { title: "Updated", className: "pr-3", isTime: true },
+  { title: "Job", className: "pr-3" },
+  { title: "State", className: "pr-3" },
+  { title: "Tries", className: "pr-3 text-right" },
+  { title: "Updated", className: "pr-3" },
 ] as const;
 
 export function JobsTable({
@@ -86,7 +85,6 @@ export function JobsTable({
   readonly onRetry: (job: JobView) => void;
   readonly isRetrying: boolean;
 }) {
-  const times = useShownTimes();
   return (
     <table className="w-full border-collapse text-body">
       <caption className="sr-only">Jobs</caption>
@@ -98,7 +96,7 @@ export function JobsTable({
               scope="col"
               className={cn("py-1.5 font-medium", column.className)}
             >
-              {column.isTime ? `${column.title} (${times.timeZone})` : column.title}
+              {column.title}
             </th>
           ))}
           <th scope="col" className="w-24 py-1.5 font-medium">
