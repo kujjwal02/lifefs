@@ -61,7 +61,9 @@ pub(super) fn releasable(
     }
     let CallFileHolds {
         timeline,
-        placement: Placement { released, unplaced },
+        placement: Placement {
+            released, unplaced, ..
+        },
     } = call_file_holds(folder, manifest)?;
     let unplaced_segments: Vec<u32> = unplaced.into_iter().collect();
     if released.is_empty() {
@@ -84,6 +86,9 @@ struct Placement {
     released: BTreeSet<u32>,
     /// The plan skips some of the segment's video as more than empty.
     unplaced: BTreeSet<u32>,
+    /// The plan places no part of the segment and skips its video only as empty: it holds no
+    /// frame. A release pass leaves its folder; the media purge deletes it.
+    frameless: BTreeSet<u32>,
 }
 
 fn placement(timeline: &CallTimeline) -> Placement {
@@ -93,13 +98,24 @@ fn placement(timeline: &CallTimeline) -> Placement {
         .filter(|skip| skip.track == InputTrack::Video && skip.reason != SkipReason::Empty)
         .map(|skip| skip.segment)
         .collect();
-    let released = timeline
+    let released: BTreeSet<u32> = timeline
         .parts
         .iter()
         .map(|part| part.segment)
         .filter(|segment| !unplaced.contains(segment))
         .collect();
-    Placement { released, unplaced }
+    let frameless = timeline
+        .skipped
+        .iter()
+        .filter(|skip| skip.track == InputTrack::Video)
+        .map(|skip| skip.segment)
+        .filter(|segment| !unplaced.contains(segment) && !released.contains(segment))
+        .collect();
+    Placement {
+        released,
+        unplaced,
+        frameless,
+    }
 }
 
 /// The plan of a folder whose `call.mp4`, as the finalize record and `manifest` describe it,
@@ -134,8 +150,10 @@ fn call_file_holds(
     })
 }
 
-/// The segments whose every fragment `call.mp4` holds, by the checks of [`call_file_holds`].
-/// The media purge keeps every other segment folder while the video purge switch is off.
+/// The segments with no frame outside `call.mp4`, by the checks of [`call_file_holds`]: those it
+/// holds every fragment of, and those that hold no frame. The media purge keeps every other
+/// segment folder while the video purge switch is off, a folder `video.json` does not list
+/// among them.
 ///
 /// # Errors
 /// The reason no segment can be counted as held: then the purge keeps every folder.
@@ -143,7 +161,14 @@ pub(super) fn segments_in_call_file(
     folder: &Path,
     manifest: &MediaManifest,
 ) -> Result<BTreeSet<u32>, FragmentsKept> {
-    call_file_holds(folder, manifest).map(|holds| holds.placement.released)
+    call_file_holds(folder, manifest).map(|holds| {
+        let Placement {
+            released,
+            frameless,
+            ..
+        } = holds.placement;
+        released.union(&frameless).copied().collect()
+    })
 }
 
 /// The manifest lists `call.mp4` with the size the finalize record measured.

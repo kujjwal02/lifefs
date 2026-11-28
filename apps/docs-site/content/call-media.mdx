@@ -146,7 +146,9 @@ verified: checks 1, 4 and 5 below, and the record half of check 3. The gate's Dr
 hashed `call.mp4` against that manifest. While the switch `media_video_purge_without_drive_copy`
 is off, the purge keeps each such folder and lists it in `kept_unplaced_segments` (decision 126).
 It keeps every folder when a check fails: the finalize record or plan does not read or match, the
-manifest says `call.mp4` has no video, or `call.mp4` is shorter than its placed parts. With the switch
+manifest says `call.mp4` has no video, or `call.mp4` is shorter than its placed parts. A segment
+the plan skips only as empty holds no frame, so its folder goes. A folder `video.json` does not
+list stays, and counts as unplaced. With the switch
 on, every folder goes. The desktop reads the switch under the `archive.lock`. A later purge of the
 call, after a restore, deletes the kept folders if the switch is on by then. The purge checks every
 folder it deletes first and deletes nothing when one holds a symlink or a folder: the record is
