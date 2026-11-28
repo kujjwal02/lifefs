@@ -9,7 +9,7 @@ use lifefs_stt::{FailureClass, OwnerFix};
 
 use crate::drive_grant::GrantFailure;
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJobEvent, JobFailure, OwnerAction, Unfinished};
+use crate::job::{DesktopJobEvent, JobFailure, OwnerAction, RunBudget, Unfinished};
 
 /// The class of a failure, before it becomes an event with a time.
 enum RunOutcome {
@@ -52,6 +52,24 @@ pub(crate) fn failure_event(
 /// Whether `error` fails the job for good, with no retry of its own.
 pub(crate) fn is_for_good(error: &DesktopJobError) -> bool {
     matches!(outcome_of(error), RunOutcome::ForGood(_))
+}
+
+/// Whether `error`, met in a run with `budget`, ends the job: a failure for good, or a passing
+/// failure in the job's last run. A wait for the owner, the budget, a live call or the server
+/// spends no run, so it ends nothing.
+pub(crate) fn ends_job(error: &DesktopJobError, budget: RunBudget) -> bool {
+    match (outcome_of(error), budget) {
+        (RunOutcome::ForGood(_), RunBudget::MoreRuns | RunBudget::LastRun)
+        | (RunOutcome::Passing, RunBudget::LastRun) => true,
+        (RunOutcome::Passing, RunBudget::MoreRuns)
+        | (
+            RunOutcome::OverBudget { .. }
+            | RunOutcome::AwaitingOwner(_)
+            | RunOutcome::LiveCall
+            | RunOutcome::ServerDown,
+            RunBudget::MoreRuns | RunBudget::LastRun,
+        ) => false,
+    }
 }
 
 /// Whether `error` may pass by itself, with no owner and no change on this Mac.

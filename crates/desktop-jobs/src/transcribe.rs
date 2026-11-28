@@ -50,7 +50,7 @@ use crate::stems::{CaptureSpan, StemWindow, call_windows};
 use crate::step_record::{
     TRANSCRIPT_RECORD_FILE_NAME, delete_saved_replies, save_record, saved_record,
 };
-pub(crate) use language_step::{check_spoken_language_again, language_check};
+pub(crate) use language_step::{check_spoken_language_again, language_check, settle_as_english};
 use window_run::{Heard, WindowRun};
 
 /// What a finished transcribe step wrote. No words: the lines are in the outbox.

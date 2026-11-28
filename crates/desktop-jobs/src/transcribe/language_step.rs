@@ -3,6 +3,10 @@
 //! by Deepgram in `multi`, and ends with one `LanguageCheckComplete` line. The server queues the
 //! call's transcript again on that line alone, so the step costs one revision however many
 //! windows it sent.
+//!
+//! The check is optional. When its failure ends the job, as a Deepgram outage that spends the
+//! job's runs does, [`settle_as_english`] settles it as English and the job ends `Done`, so the
+//! media purge goes ahead (decision 125).
 
 use std::path::Path;
 
@@ -13,7 +17,7 @@ use super::spoken_language::{self, Detection, SpokenLanguages, WindowEngine, eng
 use super::window_run::WindowRun;
 use super::{CallEngines, LanguageCheck, TranscriptRecord, enqueue_line, send_window_line};
 use crate::error::DesktopJobError;
-use crate::job::DesktopJobId;
+use crate::job::{DesktopJobId, JobStep};
 use crate::language::{CallSpeech, pinned_speech};
 use crate::queue::ClaimedJob;
 use crate::stems::{CaptureSpan, StemWindow, call_windows};
@@ -62,6 +66,31 @@ pub(crate) fn check_spoken_language_again(
         // A record from a call the check does not run for: nothing is owed.
         Detection::NotApplicable => {}
     }
+    close_language_check(job, outbox, capture, record)
+}
+
+/// Settles a pending check as English after `error`, which ends the job, with one warning. The
+/// windows it heard in `multi` before the failure keep their lines; every other window stays
+/// English. The closing line still goes out, so the server merges those lines once.
+///
+/// # Errors
+///
+/// A record that does not read or write, or an outbox write that fails.
+pub(crate) fn settle_as_english(
+    job: &ClaimedJob,
+    outbox: &Outbox,
+    capture: &CaptureSpan,
+    error: &DesktopJobError,
+) -> Result<(), DesktopJobError> {
+    let Some(record) = saved_record::<TranscriptRecord>(&job.folder, TRANSCRIPT_RECORD_FILE_NAME)?
+    else {
+        return Ok(());
+    };
+    match record.spoken_language {
+        LanguageCheck::Settled => return Ok(()),
+        LanguageCheck::Pending => {}
+    }
+    log_settled_english(job.job_id, error);
     close_language_check(job, outbox, capture, record)
 }
 
@@ -129,6 +158,15 @@ fn log_detected(job_id: DesktopJobId, languages: &SpokenLanguages) {
         stt.not_english_windows = languages.not_english_count(),
         stt.clip_ms = languages.clip_ms,
         "the spoken-language check heard the call"
+    );
+}
+
+fn log_settled_english(job_id: DesktopJobId, error: &DesktopJobError) {
+    tracing::warn!(
+        job.id = job_id.as_i64(),
+        job.step = JobStep::SpokenLanguage.as_str(),
+        error.kind = error.kind(),
+        "the spoken-language check cannot run again; the call is settled as English"
     );
 }
 

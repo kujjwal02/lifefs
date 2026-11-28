@@ -112,8 +112,9 @@ pub(super) fn after_failed(
 /// out of reach or full may be right an hour later. A missing Drive consent is the copy
 /// check's: `DriveCopyReady` queues it once a sign-in gives consent. A local fault, such as a
 /// stem that differs from its manifest, repeats on every run until the owner looks, so it
-/// waits for the owner's requeue. A failed spoken-language check retries inside the job's 12
-/// runs, then waits for the owner's requeue.
+/// waits for the owner's requeue. A job fails with the spoken-language check unfinished only when
+/// settling it as English could not be written, a fault of this Mac, so it waits for the owner's
+/// requeue.
 const fn is_swept(failure: JobFailure, unfinished: Unfinished) -> bool {
     match (failure, unfinished) {
         (JobFailure::RetriesSpent | JobFailure::Refused, Unfinished::ArchiveOnly) => true,
