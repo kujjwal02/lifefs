@@ -2,7 +2,7 @@
 //! parses only the lines the ownership rule can give the call.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallId, ClosedSet, MeetingId, SourceKind};
+use lifefs_core::{CallAudioLine, CallId, ClosedSet, HeardAs, MeetingId, SourceKind};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -234,6 +234,32 @@ pub(crate) async fn line_times_of_key(
                 kind: LineKind::from_tag(&row.kind)?,
             })
         })
+        .collect()
+}
+
+/// When each `not_english` transcript window of `key` started, in no promised order. The bodies
+/// are not parsed: a window body holds its words, and a rerun asks only where such windows are.
+pub(crate) async fn not_english_window_starts(
+    connection: &mut PgConnection,
+    key: &str,
+) -> Result<Vec<Timestamp>> {
+    // As in `lines_of_call`, the cast sits in a CASE that only reaches the rows the filter keeps.
+    let rows = sqlx::query_scalar!(
+        r#"SELECT CASE WHEN source_id = $1 AND body ->> 'type' = $3 AND body ->> 'heard_as' = $4
+                    THEN (body ->> 'window_started_at')::timestamptz
+                  END AS "window_started_at!"
+           FROM observations
+           WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = $3
+             AND body ->> 'heard_as' = $4"#,
+        SourceKind::CallAudio.as_str(),
+        key,
+        LineKind::TranscriptWindow.tag(),
+        <&'static str>::from(HeardAs::NotEnglish),
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    rows.into_iter()
+        .map(|started_at| clock::from_db(started_at, "window_started_at"))
         .collect()
 }
 

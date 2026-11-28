@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallId, CallKey, HeardAs, MeetingId};
 use sqlx::PgConnection;
 
-use super::lines::{CaptureMoment, LineKind, lines_of_call};
+use super::lines::{CaptureMoment, LineKind, lines_of_call, not_english_window_starts};
 use super::moves::after_capture_edge;
 use super::ownership::KeyBook;
 use super::{key_book, owning_call_in, said_at};
@@ -134,21 +134,21 @@ async fn rerun_after_language_check(
     let Some(capture) = book.capture_started_near(capture_ended_at, CaptureMoment::End) else {
         return Ok(TranscriptRerun::NotDue);
     };
-    let kinds = [LineKind::TranscriptsComplete, LineKind::TranscriptWindow];
-    let lines = lines_of_capture(connection, call, capture, &kinds).await?;
-    let is_closed = lines
-        .iter()
-        .any(|line| matches!(line, CallAudioLine::TranscriptsComplete { .. }));
-    let has_not_english = lines.iter().any(|line| {
-        matches!(
-            line,
-            CallAudioLine::TranscriptWindow {
-                heard_as: HeardAs::NotEnglish,
-                ..
-            }
-        )
-    });
-    if is_closed && has_not_english {
+    let has_not_english = not_english_window_starts(connection, key.as_str())
+        .await?
+        .into_iter()
+        .any(|started_at| {
+            book.owning_call(started_at) == Some(call)
+                && book.capture_started_near(started_at, CaptureMoment::Inside) == Some(capture)
+        });
+    if !has_not_english {
+        return Ok(TranscriptRerun::NotDue);
+    }
+    let kinds = [LineKind::TranscriptsComplete];
+    let is_closed = !lines_of_capture(connection, call, capture, &kinds)
+        .await?
+        .is_empty();
+    if is_closed {
         rerun_transcript_in(connection, call).await
     } else {
         Ok(TranscriptRerun::NotDue)
