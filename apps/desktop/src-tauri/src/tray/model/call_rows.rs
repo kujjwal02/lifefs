@@ -8,7 +8,7 @@ use super::{
     text,
 };
 use crate::call_stop::mac_sessions::{MacRecording, MacSession};
-use crate::call_stop::owed_stops::MenuStop;
+use crate::call_stop::owed_stops::{MenuStop, PressedIn};
 use crate::call_stop::server_stop::ServerStop;
 use crate::call_stop::{ResumePress, StopKey, StopPress, StopTarget};
 use crate::uploads::{UploadsNow, UploadsStatus};
@@ -216,12 +216,16 @@ fn audio_rows<'a>(
 /// For each call stopped here: a disabled row while the server owes or refused the Stop, or
 /// while the source still holds the session, then Resume while it does. meeting-capture offered
 /// Resume for as long as the stopped call lasted (`crates/app/src/tray.rs:228-247` at 9ea7e3a).
-/// A recorded Stop of a call that is gone needs no row.
+/// A Stop pressed before an app restart offers no Resume (decision 124). A recorded Stop of a
+/// call that is gone needs no row.
 pub(super) fn stopped_entries(state: &TrayState) -> Vec<MenuEntry> {
     let resumable: Vec<&MenuStop> = state
         .stopped_here
         .values()
-        .filter(|stopped| is_held_here(stopped, &state.mac_sessions))
+        .filter(|stopped| match stopped.pressed_in {
+            PressedIn::ThisRun => is_held_here(stopped, &state.mac_sessions),
+            PressedIn::EarlierRun => false,
+        })
         .collect();
     let is_named = resumable.len() > 1;
     let mut entries = Vec::new();

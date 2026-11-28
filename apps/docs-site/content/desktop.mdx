@@ -134,8 +134,11 @@ within 5 min of the Stop the session goes on, and later the tab starts a new one
 between the Stop and the Resume press stays on the Mac (decision 104): the huddle cursor and the
 host gate refuse it. The capture restarts as a new segment of the same capture folder.
 
-An app restart forgets the Stops the server recorded, so the menu offers no Resume for a Stop
-pressed before the restart (decision 124). The popup still resumes a Meet session.
+The menu offers no Resume for a Stop pressed before an app restart (decision 124). A restart forgets
+the Stops the server recorded. An owed Stop survives in `owed_stops.json` and is still sent; its
+`PressedIn` is not stored, so a loaded Stop reads as `EarlierRun` and shows its owed row without
+Resume. A new press of the same call in this run makes it `ThisRun` again. The popup still
+resumes a Meet session.
 
 A Resume moves the Stop's `ServerStop` to `Resumed` from any state. A Resume pressed while the
 Stop is still owed drops the Stop unsent, under the delivery lock, so the server call stays one
