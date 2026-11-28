@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
 use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
@@ -210,8 +209,7 @@ async fn note(
         None => Extraction::Partial,
     };
     // Never the host zone: a render on Linux and on the Mac must give the same bytes.
-    let time_zone = TimeZone::get(settings.time_zone_in_effect())
-        .map_err(|error| StepFault::needs_user(format!("time_zone: {error}")))?;
+    let time_zone = settings.time_zone_in_effect().zone().clone();
     let library_title = library_title(store, meeting).await?;
     let recording = recording::links(store, meeting, &time_zone).await?;
     let (legacy_meeting_id, transcription) =

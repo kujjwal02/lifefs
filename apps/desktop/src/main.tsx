@@ -4,13 +4,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { type Backends, backendsFor } from "./backends";
 import { InspectorWindow } from "./inspector/inspector-window";
-import { reportCrash } from "./main-window/app-log";
+import { ZoneHeadingProvider } from "./inspector/zone-heading";
 import { MainWindow } from "./main-window/main-window";
 import { ServerProvider } from "./server/provider";
 import { useAppearance } from "./shell/appearance";
 import { CrashBoundary } from "./shell/crash-boundary";
 import { type Route, routeFrom } from "./shell/route";
 import { ShownZoneProvider } from "./shell/shown-zone";
+import { reportCrash } from "./shell/webview-failure";
 import { SettingsWindow } from "./settings/settings-window";
 
 function Page({ route, backends }: { readonly route: Route; readonly backends: Backends }) {
@@ -20,20 +21,13 @@ function Page({ route, backends }: { readonly route: Route; readonly backends: B
     case "settings":
       return <SettingsWindow initialPane={route.pane} initialRow={route.row} />;
     case "inspector":
-      return <InspectorWindow initialJobId={route.jobId} />;
+      return (
+        <ZoneHeadingProvider>
+          <InspectorWindow initialJobId={route.jobId} />
+        </ZoneHeadingProvider>
+      );
     case "main":
       return <MainWindow initialView={route.view} library={backends.library} />;
-  }
-}
-
-/** Only the main window may log through the app; Settings and the inspector have no grant. */
-function windowCrashReport(route: Route): () => void {
-  switch (route.window) {
-    case "main":
-      return reportCrash;
-    case "settings":
-    case "inspector":
-      return () => undefined;
   }
 }
 
@@ -46,7 +40,7 @@ createRoot(root).render(
     <UiProvider>
       <ServerProvider api={backends.server}>
         <ShownZoneProvider>
-          <CrashBoundary subject="This window" onCrash={windowCrashReport(route)}>
+          <CrashBoundary subject="This window" onCrash={reportCrash}>
             <Page route={route} backends={backends} />
           </CrashBoundary>
         </ShownZoneProvider>

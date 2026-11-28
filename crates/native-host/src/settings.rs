@@ -2,7 +2,8 @@
 //! its keys and their defaults. The read is all or nothing: a missing file, a value that does not
 //! parse, or a key this build does not know (a file a newer app wrote) gives the defaults for
 //! every key. A first run and a broken file then follow the OS theme, hide Meet's caption box and
-//! show times in UTC.
+//! show times in UTC. A cached `time_zone` this Mac's zone database refuses is not a broken file:
+//! the host sends UTC for it and every other key as read. The desktop logs that refusal.
 //! The port's reader warns once when the file stops reading, and again after it read once more.
 
 use std::path::{Path, PathBuf};
@@ -19,10 +20,17 @@ use crate::message::Appearance;
 pub struct MeetSettings {
     /// The tab hides Meet's caption box during a call, so the box covers no shared screen.
     pub hide_captions: bool,
-    /// The IANA zone the popup shows times in: the server's, as the desktop cached it
+    /// The zone the popup shows times in: the server's, as the desktop cached it
     /// (decision 127). "UTC" until the desktop first read the server's settings.
-    pub time_zone: String,
+    pub time_zone: ZoneName,
 }
+
+/// An IANA zone name the host's zone database knows. The worker checks it again against
+/// Chrome's, which can lack a zone the Mac knows.
+// A newtype struct serializes as its string, and ts-rs writes it as `type ZoneName = string`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct ZoneName(String);
 
 /// How the last read of the settings file went, so a file that stays broken is logged once and
 /// not once a second.
@@ -61,7 +69,7 @@ impl SettingsReader {
         let settings = self.read();
         MeetSettings {
             hide_captions: settings.meet_hide_captions,
-            time_zone: settings.time_zone.name().to_owned(),
+            time_zone: ZoneName(settings.time_zone.shown().name().to_owned()),
         }
     }
 

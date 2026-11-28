@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { InspectorCall, JobState, JobView } from "../server/inspector-schema";
 import { useShownTimes } from "../shell/shown-zone";
 import { callLook, jobStateWord } from "./labels";
+import { useZoneHeading } from "./zone-heading";
 
 export type Selection =
   | { readonly view: "call"; readonly callId: string }
@@ -68,6 +69,7 @@ function CallItems({
   onSelect,
 }: SectionProps & { readonly calls: readonly InspectorCall[] }) {
   const times = useShownTimes();
+  const zone = useZoneHeading();
   if (calls.length === 0) return <p className="px-2 py-1 text-caption text-muted">No calls yet</p>;
   return calls.map(({ call }) => {
     const next: Selection = { view: "call", callId: call.id };
@@ -88,7 +90,7 @@ function CallItems({
           <span className="font-normal text-muted"> · {call.source}</span>
         </span>
         <span className="font-mono text-caption font-normal tabular-nums">
-          {times.hourMinute(call.started_at)}
+          {times.hourMinuteUnder(call.started_at, zone)}
         </span>
         <Badge tone={look.tone}>{look.word}</Badge>
       </Item>
@@ -134,6 +136,12 @@ function JobItems({
   );
 }
 
+/** The inspector's one statement of its zone. */
+function ZoneNote() {
+  const zone = useZoneHeading();
+  return <p className="mt-auto px-2 pt-3 font-mono text-caption text-muted">Times in {zone}</p>;
+}
+
 export function Sidebar({
   calls,
   jobs,
@@ -164,6 +172,7 @@ export function Sidebar({
         <IconActivity size={16} aria-hidden />
         Live stream
       </Item>
+      <ZoneNote />
     </nav>
   );
 }

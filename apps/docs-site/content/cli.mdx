@@ -39,10 +39,10 @@ command tree.
 
 ### Times
 
-Every command prints times in the server's `time_zone` setting (decision 127), never the
-machine's zone. The CLI reads `time_zone_in_effect` from the settings row in `DATABASE_URL` and
-checks it once against its zone database; a zone it lacks stops the command with an error that
-names `time_zone`. Each time carries the zone label every surface shows:
+Every command prints times in the server's `time_zone` setting (decision 127), never the machine's
+zone. The CLI reads `time_zone_in_effect` from the settings row in `DATABASE_URL`. `Settings::parse`
+checks the zone against the zone database as it reads the row; a zone it lacks stops the command
+with an error that names `time_zone`. Each time carries the zone label every surface shows:
 `2026-11-18 16:07:03 UTC+05:30`, or `UTC` at offset zero. `debug timeline` and `agents check` also
 run without the database: they print one stderr line saying why and show UTC.
 

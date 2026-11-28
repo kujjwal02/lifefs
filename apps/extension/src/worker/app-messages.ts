@@ -1,9 +1,9 @@
 // What the worker does with each message from the desktop app.
+import { isKnownZone, UTC_ZONE } from "@lifefs/ui";
 import { z } from "zod";
 import type { ExtensionMessage } from "../gen/ExtensionMessage";
 import type { MeetSettings } from "../gen/MeetSettings";
 import type { AppMessage, RejectionReason } from "../shared/native-messages";
-import { isKnownZone, UTC_ZONE } from "../shared/shown-zone";
 import { APPEARANCE_KEY, DEBUG_MODE_KEY, MEET_SETTINGS_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
 import { apply } from "./session-runner";
@@ -11,6 +11,9 @@ import { refreshLooks, serially, type WorkerContext } from "./worker-context";
 import { readBook, readLocalValue, removeAcked, removeQueued, unacked } from "./worker-storage";
 
 const RELOADED_FOR_KEY = "reloaded_for";
+// The last zone name this browser refused, so the refusal is noted once per name, not at each
+// welcome. Local storage, since the worker stops and starts many times an hour.
+const REFUSED_ZONE_KEY = "refused_time_zone";
 
 // The folder version to reload for once no call is open.
 let pendingReloadFor: string | undefined;
@@ -110,19 +113,23 @@ async function requestSnapshots(context: WorkerContext, sessionIds: readonly str
 
 /** Stores the settings for the tab and the popup. The one check of `time_zone`: the host's zone
  * database and Chrome's can differ, and a zone Chrome lacks would stop the popup's clock. */
-function storeSettings(settings: MeetSettings): void {
-  const isKnown = isKnownZone(settings.time_zone);
-  if (!isKnown) {
-    console.warn("lifefs-meet: settings.time_zone is not a zone this browser knows; showing UTC");
-    void noteError({ kind: "time_zone_unknown" });
+async function storeSettings(settings: MeetSettings): Promise<void> {
+  if (isKnownZone(settings.time_zone)) {
+    await chrome.storage.local.set({ [MEET_SETTINGS_KEY]: settings });
+    await chrome.storage.local.remove(REFUSED_ZONE_KEY);
+    return;
   }
-  const checked = isKnown ? settings : { ...settings, time_zone: UTC_ZONE };
-  void chrome.storage.local.set({ [MEET_SETTINGS_KEY]: checked });
+  await chrome.storage.local.set({ [MEET_SETTINGS_KEY]: { ...settings, time_zone: UTC_ZONE } });
+  const refused = await readLocalValue(REFUSED_ZONE_KEY, z.string());
+  if (refused === settings.time_zone) return;
+  console.warn("lifefs-meet: settings.time_zone is not a zone this browser knows; showing UTC");
+  await chrome.storage.local.set({ [REFUSED_ZONE_KEY]: settings.time_zone });
+  await noteError({ kind: "time_zone_unknown" });
 }
 
 function onWelcome(context: WorkerContext, message: Extract<AppMessage, { type: "welcome" }>) {
   console.info("lifefs-meet: app", message.app_version);
-  storeSettings(message.settings);
+  serially(() => storeSettings(message.settings));
   serially(() => noteFolderVersion(message.folder_version));
   serially(() => resendUnacked(context));
   // A check-in opens the port with no work; it closes once the host has the hello.
@@ -145,7 +152,7 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       serially(() => onAck(context, message.session_id, message.seq, message.reason));
       return;
     case "settings":
-      storeSettings(message.settings);
+      serially(() => storeSettings(message.settings));
       return;
     case "debug_mode":
       void (message.until === null

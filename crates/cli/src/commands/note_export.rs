@@ -8,7 +8,7 @@ use anyhow::Context as _;
 use lifefs_core::MeetingId;
 use lifefs_meetings::notes_folder;
 use lifefs_projector::{export_file_name, write_export};
-use lifefs_settings::{Settings, SettingsRepository as _, ShownZone};
+use lifefs_settings::{Settings, SettingsRepository as _};
 use lifefs_store::NewProjectionFile;
 
 use crate::registry::{Context, RunCommand};
@@ -41,7 +41,7 @@ impl RunCommand for NoteExport {
             Some(row) => Settings::parse(row.document)?,
             None => Settings::default(),
         };
-        let zone = ShownZone::parse("time_zone", settings.time_zone_in_effect())?;
+        let zone = settings.time_zone_in_effect();
         let notes = notes_folder(&settings)
             .context("no home folder is known; set notes.folder in the settings")?;
         let folder = settings.notes.export_folder_or_default(&notes);

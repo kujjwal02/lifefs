@@ -12,7 +12,7 @@ use serde::de::IgnoredAny;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CallLanguage, MediaRetention, ServerChoice, SettingsError, ShownZone};
+use crate::{CachedZone, CallLanguage, MediaRetention, ServerChoice, ServerZone, SettingsError};
 
 const FILE_NAME: &str = "settings.json";
 
@@ -68,8 +68,9 @@ pub struct DesktopSettings {
     pub server: ServerChoice,
     /// The server's `time_zone_in_effect`, cached by the desktop at each server poll. The menu,
     /// the app's windows and, through the native host, the Meet popup show times in it, also
-    /// while the server is down (decision 127). UTC until the first read.
-    pub time_zone: ShownZone,
+    /// while the server is down (decision 127). UTC until the first read. A name this Mac's zone
+    /// database refuses reads as UTC and leaves every other key loaded.
+    pub time_zone: CachedZone,
     // A file a Mac saved while the purge erased old call logs names the old app's data folder.
     // lifefs no longer touches that folder (decision 103); the key is read and dropped, so the
     // next save leaves it out.
@@ -98,7 +99,7 @@ impl Default for DesktopSettings {
             media_video_purge_without_drive_copy: false,
             meet_hide_captions: true,
             server: ServerChoice::Local,
-            time_zone: ShownZone::utc(),
+            time_zone: CachedZone::Known(ServerZone::utc()),
             _meeting_capture_folder: None,
         }
     }

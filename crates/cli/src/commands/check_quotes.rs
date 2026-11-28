@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use lifefs_core::{ClosedSet, MeetingId};
 use lifefs_extraction::{Extraction, QuoteVerdict, StoredExtraction, StoredOutcome};
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 
 use crate::registry::{Context, RunCommand};
 use crate::shown_zone::server_zone;
@@ -64,7 +64,7 @@ impl RunCommand for CheckQuotes {
 
 fn write_header(
     stored: &StoredExtraction,
-    zone: &ShownZone,
+    zone: &ServerZone,
     out: &mut impl Write,
 ) -> std::io::Result<()> {
     writeln!(

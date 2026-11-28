@@ -3,6 +3,18 @@ import { IconRefresh } from "@tabler/icons-react";
 import { useShownTimes } from "../shell/shown-zone";
 import type { JobView } from "../server/inspector-schema";
 import { JobStateBadge, jobKindWord } from "./labels";
+import { useZoneHeading } from "./zone-heading";
+
+/** The job's last change, under the zone the header states. */
+function UpdatedCell({ updatedAt }: { readonly updatedAt: string }) {
+  const times = useShownTimes();
+  const zone = useZoneHeading();
+  return (
+    <td className="py-1 pr-3 font-mono text-caption text-muted">
+      <time dateTime={updatedAt}>{times.secondsUnder(updatedAt, zone)}</time>
+    </td>
+  );
+}
 
 function JobRow({
   job,
@@ -17,7 +29,6 @@ function JobRow({
   readonly onRetry: (job: JobView) => void;
   readonly isRetrying: boolean;
 }) {
-  const times = useShownTimes();
   return (
     <tr
       aria-current={isSelected ? "true" : undefined}
@@ -43,9 +54,7 @@ function JobRow({
         <JobStateBadge job={job} />
       </td>
       <td className="py-1 pr-3 text-right font-mono tabular-nums">{job.attempts}</td>
-      <td className="py-1 pr-3 font-mono text-caption text-muted">
-        <time dateTime={job.updated_at}>{times.secondsClock(job.updated_at)}</time>
-      </td>
+      <UpdatedCell updatedAt={job.updated_at} />
       <td className="py-1 text-right">
         {job.state === "failed" ? (
           <Button
@@ -69,7 +78,6 @@ const COLUMNS = [
   { title: "Job", className: "pr-3" },
   { title: "State", className: "pr-3" },
   { title: "Tries", className: "pr-3 text-right" },
-  { title: "Updated", className: "pr-3" },
 ] as const;
 
 export function JobsTable({
@@ -85,6 +93,7 @@ export function JobsTable({
   readonly onRetry: (job: JobView) => void;
   readonly isRetrying: boolean;
 }) {
+  const zone = useZoneHeading();
   return (
     <table className="w-full border-collapse text-body">
       <caption className="sr-only">Jobs</caption>
@@ -99,6 +108,9 @@ export function JobsTable({
               {column.title}
             </th>
           ))}
+          <th scope="col" className="py-1.5 pr-3 font-medium">
+            Updated <span className="font-mono">({zone})</span>
+          </th>
           <th scope="col" className="w-24 py-1.5 font-medium">
             <span className="sr-only">Actions</span>
           </th>

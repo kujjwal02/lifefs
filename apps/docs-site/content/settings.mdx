@@ -22,8 +22,10 @@ document: see [Google accounts](/google-accounts).
 
 1. Serde reads the JSON and refuses unknown fields. A wrong enum value fails with every valid
    option, such as `llm.provider: unknown variant "gpt", expected one of "anthropic",
-   "openai-compatible", "claude-code"`.
-2. `validate` checks what serde cannot: an IANA time zone, a Google client id, an https
+   "openai-compatible", "claude-code"`. `time_zone` reads as a `ServerZone`, an IANA name this
+   build's zone database knows. `PATCH /settings` checks it the same way as it enters, and
+   `time_zone_in_effect()` returns it or `Asia/Kolkata`, so no caller parses the name again.
+2. `validate` checks what serde cannot: a Google client id, an https
    model URL, a speech model name and language code, a Drive folder name.
    `llm.effort` and `llm.claude_config_dir` are for `claude-code` only, and the profile folder
    must be an absolute path.

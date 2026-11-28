@@ -99,12 +99,12 @@ model {
       }
       inspector = module 'Dev inspector' {
         technology 'React, TanStack Query'
-        description 'One window with every call and job lifecycle: the transitions of each, a jobs table, and a live stream that polls every 2 s. Retry job queues a failed job again. Copy journey puts lifefs debug journey text on the clipboard. Dump bundle writes the one debug bundle reply of the server (ids, states, transitions, fault kinds, server log lines), with the tail of the desktop log, to a folder. It reads the server API only.'
+        description 'One window with every call and job lifecycle: the transitions of each, a jobs table, and a live stream that polls every 2 s. Retry job queues a failed job again. Copy journey puts lifefs debug journey text on the clipboard. Dump bundle writes the one debug bundle reply of the server (ids, states, transitions, fault kinds, server log lines), with the tail of the desktop log, to a folder. It reads the server API only. It states its time zone once, in the sidebar and the jobs table header, and labels only a row whose offset differs.'
         summary 'Lifecycles, jobs, live stream'
       }
       shell = module 'Shell' {
         technology 'Tauri, tauri-specta, objc2'
-        description 'The menu bar icon and its record dot, windows and the Dock icon, appearance on every window, single instance, notifications whose click opens the note, the updater that refuses to install during a call.'
+        description 'The menu bar icon and its record dot, windows and the Dock icon, appearance on every window, single instance, notifications whose click opens the note, the updater that refuses to install during a call. In each window\'s page, ShownZoneProvider listens for TimeZoneChanged, then reads the zone from desktop_preferences, checks it with isKnownZone from @lifefs/ui (UTC and a webview.time_zone_unknown report when the webview lacks it) and gives every screen ShownTimes. Every window reports page failures by closed kind.'
         summary 'Native side'
       }
       outbox-drain = module 'Outbox drainer' {
@@ -128,8 +128,8 @@ model {
         summary 'Pauses new calls on this Mac'
       }
       shown-zone = module 'Shown time zone' {
-        technology 'Rust, lifefs-settings ShownZone'
-        description 'At each 10 s server poll, reads time_zone_in_effect from GET /settings and checks it once against the zone database (decision 127). A new zone goes to time_zone in settings.json, where the native host reads it for the Meet popup, to the menu, and to every window as TimeZoneChanged. A failed read or an unknown zone keeps the cached zone; until the first read it is UTC. Each window reads it from desktop_preferences and formats times through ShownTimes. Every surface labels a time with its offset then, UTC or UTC+05:30, through ShownZone in Rust and zoneLabel in @lifefs/ui.'
+        technology 'Rust, lifefs-settings ServerZone'
+        description 'At each 10 s server poll, reads time_zone_in_effect from GET /settings and checks it once against the zone database (decision 127). A new zone goes to time_zone in settings.json, where the native host reads it for the Meet popup, to the menu, and to every window as TimeZoneChanged. A failed read or an unknown zone keeps the cached zone, and an unknown zone is logged once per name; until the first read it is UTC. A cached zone this Mac refuses reads as UTC and leaves the rest of settings.json loaded. Each window reads it from desktop_preferences and formats times through ShownTimes. Every surface labels a time with its offset then, UTC or UTC+05:30, through ServerZone in Rust and zoneLabel in @lifefs/ui.'
         summary 'Caches the server zone'
       }
       live-calls = module 'Live calls read' {
@@ -221,6 +221,9 @@ model {
   lifefs.desktop.shown-zone -> lifefs.server 'GET /settings time_zone_in_effect every 10 s' { #runtime }
   lifefs.desktop.shown-zone -> lifefs.desktop.tray 'the zone its times show in' { #runtime }
   lifefs.desktop.shown-zone -> lifefs.native-host.host-settings 'time_zone in settings.json' { #runtime }
+  lifefs.desktop.shown-zone -> lifefs.desktop.main-window 'TimeZoneChanged, desktop_preferences' { #runtime }
+  lifefs.desktop.shown-zone -> lifefs.desktop.settings-window 'TimeZoneChanged, desktop_preferences' { #runtime }
+  lifefs.desktop.shown-zone -> lifefs.desktop.inspector 'TimeZoneChanged, desktop_preferences' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.desktop.live-calls 'ends Meet sessions the server ended, follows the huddle call' { #runtime }
   lifefs.desktop.media-purge -> lifefs.desktop-jobs 'verifies the archive on Drive, closes the job, deletes its records' { #runtime }
   lifefs.desktop.media-purge -> lifefs.call-folders 'deletes the media files' { #runtime }

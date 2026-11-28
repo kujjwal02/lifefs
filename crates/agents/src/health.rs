@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant as StdInstant};
 
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio::time::Instant;
@@ -47,7 +47,7 @@ impl RunnerHealth {
     /// `claude-code (sonnet) at 2026-11-18 21:26:17 UTC+05:30: ok in 2601 ms`, the check time in
     /// `zone`: the server's zone (decision 127), never the machine's, which is UTC on a server.
     #[must_use]
-    pub fn line(&self, zone: &ShownZone) -> String {
+    pub fn line(&self, zone: &ServerZone) -> String {
         let head = format!(
             "{} ({}) at {}",
             self.runner.as_str(),

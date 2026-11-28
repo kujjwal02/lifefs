@@ -5,9 +5,9 @@
 
 use std::path::PathBuf;
 
-use crate::SettingsError;
 use crate::document::{LlmProvider, Settings};
 use crate::secret::{SecretKind, SecretSlot, SecretValue};
+use crate::{ServerZone, SettingsError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsCommand {
@@ -38,7 +38,7 @@ pub enum SettingsCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldChange {
     MyName(Option<String>),
-    TimeZone(Option<String>),
+    TimeZone(Option<ServerZone>),
     NotesFolder(PathBuf),
     /// Applies only while the Drive copy is on: the purge needs a verified Drive copy.
     MediaPurgeEnabled(bool),

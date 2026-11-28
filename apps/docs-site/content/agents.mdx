@@ -85,7 +85,7 @@ counts cached tokens too, as the OpenTelemetry GenAI convention asks.
 
 `check(runner)` runs one tiny typed call and returns a `RunnerHealth`: the runner, the model, the
 check time, the duration, and `Ready` or `Failing(failure)`. `RunnerHealth::line(zone)` words it
-with the check time in the given `ShownZone`; the CLI passes the server's zone and shows it as
+with the check time in the given `ServerZone`; the CLI passes the server's zone and shows it as
 `lifefs agents check`.
 
 ## Known limits

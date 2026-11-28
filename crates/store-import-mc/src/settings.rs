@@ -8,8 +8,8 @@ use lifefs_import_mc::records::{
 };
 use lifefs_settings::{
     DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, NotesSettings, SecretSlot,
-    SecretValue, Settings, SettingsImport, SettingsService, SlackSettings, TranscriptionProvider,
-    TranscriptionSettings,
+    SecretValue, ServerZone, Settings, SettingsImport, SettingsService, SlackSettings,
+    TranscriptionProvider, TranscriptionSettings,
 };
 
 use lifefs_core::GrantToken;
@@ -118,7 +118,15 @@ fn settings_document(record: &SettingsRecord) -> Result<Settings> {
     }
     Ok(Settings {
         my_name: record.my_name.clone(),
-        time_zone: record.time_zone.clone(),
+        time_zone: record
+            .time_zone
+            .as_deref()
+            .map(|name| ServerZone::parse("time_zone", name))
+            .transpose()
+            .map_err(|_| Error::Invalid {
+                field: "time_zone",
+                reason: "is not an IANA time zone this build knows",
+            })?,
         notes: NotesSettings::default(),
         google: GoogleSettings {
             client_id: record.google_client_id.clone(),

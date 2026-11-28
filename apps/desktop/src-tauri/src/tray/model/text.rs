@@ -59,7 +59,7 @@ pub(super) fn live_status(phase: CallPhase, title: &str, others: usize) -> Strin
     format!("{}: {title}{more}", self::phase(phase))
 }
 
-/// The second row for a live call: its start time, as `ShownZone::clock` writes it.
+/// The second row for a live call: its start time, as `ServerZone::clock` writes it.
 pub(super) fn live_since(since: &str) -> String {
     format!("Since {since}")
 }

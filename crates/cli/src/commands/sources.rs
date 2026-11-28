@@ -6,7 +6,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::{ClosedSet as _, SourceConnection, SourceKind, VariantArray as _};
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 use lifefs_source_sdk::{ConnectionKey, SourceRepository as _, StoredConnection};
 
 use crate::commands::{sources_pull, sources_sign_in};
@@ -46,7 +46,7 @@ impl RunCommand for Sources {
 
 fn write_sources(
     connections: &[(ConnectionKey, StoredConnection)],
-    zone: &ShownZone,
+    zone: &ServerZone,
     mut out: impl Write,
 ) -> std::io::Result<()> {
     let mut by_kind: BTreeMap<SourceKind, Vec<&(ConnectionKey, StoredConnection)>> =
@@ -83,7 +83,7 @@ fn write_sources(
     Ok(())
 }
 
-fn state_text(state: SourceConnection, zone: &ShownZone) -> String {
+fn state_text(state: SourceConnection, zone: &ServerZone) -> String {
     match state {
         SourceConnection::NeedsAuth { problem, since } => format!(
             "needs sign-in ({problem}) since {}: run `lifefs sources sign-in`",

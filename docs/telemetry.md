@@ -80,7 +80,8 @@ journey check.
 
 - `lifefs doctor` checks permissions, extension link, server reach, clock skew, disk, upload lag
   and waiting crash dumps.
-- `lifefs debug journey <call.id>` prints each stage with its time in IST.
+- `lifefs debug journey <call.id>` prints each stage with its time in the server's `time_zone`,
+  labelled with its offset, such as `UTC+05:30`.
 
 ## Build order
 

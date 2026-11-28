@@ -5,7 +5,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::{ClosedSet, MeetingId};
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 use lifefs_store::{Journey, JourneySubject};
 
 use crate::registry::{Context, RunCommand};
@@ -38,7 +38,7 @@ impl RunCommand for DebugJourney {
     }
 }
 
-fn write_journey(journey: &Journey, zone: &ShownZone, mut out: impl Write) -> std::io::Result<()> {
+fn write_journey(journey: &Journey, zone: &ServerZone, mut out: impl Write) -> std::io::Result<()> {
     writeln!(out, "call {}", journey.stream_key)?;
     for meeting in &journey.meetings {
         writeln!(

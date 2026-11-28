@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use lifefs_core::SourceKind;
 use lifefs_permissions::PermissionState;
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::device_pauses::DeviceSource;
@@ -91,7 +91,7 @@ pub struct TrayState {
     /// The app's own server, so a failed read says it is starting rather than unreachable.
     pub own_server: OwnServerShown,
     /// The zone the rows show times in: the server's, as the settings file caches it.
-    pub time_zone: ShownZone,
+    pub time_zone: ServerZone,
 }
 
 impl Default for TrayState {
@@ -111,7 +111,7 @@ impl Default for TrayState {
             screen_recording: PermissionState::Unknown,
             update: UpdateOffer::Off,
             own_server: OwnServerShown::NotRun,
-            time_zone: ShownZone::utc(),
+            time_zone: ServerZone::utc(),
         }
     }
 }

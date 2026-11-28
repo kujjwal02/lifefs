@@ -6,7 +6,7 @@
 // its own new ticket.
 import { useEffect, useReducer } from "react";
 import { failureMessage } from "../../server/api";
-import { reportFailure } from "../app-log";
+import { reportFailure } from "../../shell/webview-failure";
 import type { LibraryApi } from "../client/api";
 import { useStreamTicketApi } from "../client/queries";
 import type { StreamFailure, StreamTarget, StreamTicket } from "../client/schema";

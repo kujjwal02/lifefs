@@ -1,5 +1,5 @@
-//! A failure the main window's page met that only the page sees: the log line goes through Rust,
-//! because the page has no log sink of its own. The webview names one closed kind, never text, so
+//! A failure a window's page met that only the page sees: the log line goes through Rust,
+//! because the page has no log sink of its own. Every window holds the grant. The webview names one closed kind, never text, so
 //! no content reaches the log.
 
 use serde::Deserialize;
@@ -24,6 +24,11 @@ pub enum WebviewFailure {
     StreamStopped,
     /// The server refused or did not answer a stream ticket's renewal; the player asks a new one.
     StreamRenewalFailed,
+    /// The webview's Intl lacks the zone the app sent, so the window shows UTC while the menu
+    /// shows the zone.
+    TimeZoneUnknown,
+    /// `desktop_preferences` failed, so the window shows UTC until the next `TimeZoneChanged`.
+    TimeZoneUnread,
 }
 
 /// Logs `failure` with its `error.kind`.
@@ -55,6 +60,14 @@ pub fn report_webview_failure(failure: WebviewFailure) {
         WebviewFailure::StreamRenewalFailed => (
             "webview.stream_renewal_failed",
             "a stream ticket was not renewed; a new one is asked",
+        ),
+        WebviewFailure::TimeZoneUnknown => (
+            "webview.time_zone_unknown",
+            "the webview lacks the app's time zone, so the window shows UTC",
+        ),
+        WebviewFailure::TimeZoneUnread => (
+            "webview.time_zone_unread",
+            "the window could not read the app's time zone, so it shows UTC",
         ),
     };
     crate::log::warn(kind, what);

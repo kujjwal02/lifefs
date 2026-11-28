@@ -1,5 +1,6 @@
 // What the popup shows, read fresh each second: the active tab's call from its content script,
 // and the queue, the link, the appearance and the time zone from the worker's storage.
+import { UTC_ZONE } from "@lifefs/ui";
 import { useEffect, useState } from "react";
 import {
   appearanceSchema,
@@ -8,7 +9,6 @@ import {
   type LinkStatus,
   meetSettingsSchema,
 } from "../shared/native-messages";
-import { UTC_ZONE } from "../shared/shown-zone";
 import { MEET_ORIGIN, POPUP_PORT_NAME } from "../shared/names";
 import { type TabStatus, tabStatusSchema } from "../shared/tab-messages";
 import { tabCaptureSchema } from "../tab-video/capture-rules";

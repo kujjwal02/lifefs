@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use jiff::Timestamp;
 use lifefs_capture_supervisor::CallAudioState;
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallNow {
@@ -173,7 +173,7 @@ impl TrayState {
 pub(super) fn status_entries(
     call: &Feed<CallNow>,
     own_server: OwnServerShown,
-    time_zone: &ShownZone,
+    time_zone: &ServerZone,
 ) -> Vec<MenuEntry> {
     let rows = match call {
         Feed::Loading => vec![text::CHECKING_FOR_CALL.to_owned()],
@@ -198,7 +198,7 @@ pub(super) fn status_entries(
 fn audio_rows<'a>(
     first: &'a LiveCallRow,
     others: &'a [LiveCallRow],
-    time_zone: &'a ShownZone,
+    time_zone: &'a ServerZone,
 ) -> impl Iterator<Item = String> + 'a {
     let is_alone = others.is_empty();
     std::iter::once(first)

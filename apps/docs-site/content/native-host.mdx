@@ -160,7 +160,9 @@ key is missing. `settings` also carries `time_zone`, the server's zone the deskt
 same file, and `UTC` when the file or the key is missing (decision 127). `get_appearance` reads the
 same file. While a welcomed port is open the host reads the keys once a second and sends a
 `settings` frame when they changed. The read is all or nothing: a
-value that does not parse, or a key this build does not know, gives the defaults for every key. The
+value that does not parse, or a key this build does not know, gives the defaults for every key. A
+cached `time_zone` this Mac's zone database refuses is not such a value: the host sends `UTC` for
+it and every other key as read, and the desktop logs the refusal. The
 port then logs `native_host.settings_unreadable` with `error.type` `invalid` or `desktop_file`,
 once until a read works again.
 

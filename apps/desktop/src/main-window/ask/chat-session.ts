@@ -4,7 +4,7 @@
 // turn in flight synchronously, with no second copy to disagree.
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { failureMessage } from "../../server/api";
-import { reportFailure } from "../app-log";
+import { reportFailure } from "../../shell/webview-failure";
 import type { LibraryClient } from "../client/api";
 import { type Conversation, emptyConversation, step, type TurnEvent } from "./turn";
 

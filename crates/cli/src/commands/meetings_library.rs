@@ -1,10 +1,11 @@
-//! `lifefs meetings list|show|transcript|delete`: the meeting library, with times in IST.
+//! `lifefs meetings list|show|transcript|delete`: the meeting library, with times in the
+//! server's `time_zone`.
 
 use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::{ClosedSet, MeetingId};
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 use lifefs_store::{
     MeetingDeletion, MeetingDetail, MeetingListQuery, MeetingMedia, MeetingSummary, Store,
     TranscriptPage,
@@ -112,7 +113,7 @@ fn minutes_text(duration_ms: Option<u64>) -> String {
 fn write_list(
     meetings: &[MeetingSummary],
     total_count: u64,
-    zone: &ShownZone,
+    zone: &ServerZone,
     mut out: impl Write,
 ) -> std::io::Result<()> {
     for summary in meetings {
@@ -131,7 +132,7 @@ fn write_list(
 
 fn write_detail(
     detail: &MeetingDetail,
-    zone: &ShownZone,
+    zone: &ServerZone,
     mut out: impl Write,
 ) -> std::io::Result<()> {
     let summary = &detail.summary;

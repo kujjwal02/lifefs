@@ -150,15 +150,22 @@ call. A Resume after a recorded Stop opens a new server call. The move logs
 The menu, the app's windows and the Meet popup show times in the server's `time_zone` setting
 (decision 127). Stored and sent times stay UTC. `shown_zone.rs` reads `time_zone_in_effect` from
 `GET /settings` at each 10 s server poll and checks it once against the app's zone database through
-`ShownZone`. A new zone is written to `time_zone` in `settings.json`, set on the menu and sent to
+`ServerZone`. A new zone is written to `time_zone` in `settings.json`, set on the menu and sent to
 every window as `TimeZoneChanged`. The native host reads the same key and sends it to the extension.
-A server that does not answer, or a zone the app does not know, leaves the cached zone. Until the
-first read the zone is UTC. A window reads the zone from `desktop_preferences` at start, checks it
-against the webview's zone database (UTC when the webview lacks it) and formats every time through
-`ShownTimes`. Every surface writes one zone label, the offset at that moment: `UTC` at offset zero,
-else `UTC+05:30` or `UTC-04:00`. The menu and the CLI write it with `ShownZone` in Rust; the windows
-and the popup write it with `zoneLabel` in `@lifefs/ui`, which computes the offset from the wall
-clock. Zone abbreviations such as IST are not used, because jiff and ICU name zones differently.
+A server that does not answer, or a zone the app does not know, leaves the cached zone. A zone the
+app does not know logs `settings.time_zone_unknown` once per name, with the name and the field.
+Until the first read the zone is UTC. A cached `time_zone` that this Mac's zone database refuses,
+for example after a macOS update renames a zone, reads as UTC with one `settings.time_zone_unknown`
+line at start. Every other key of `settings.json` still loads, and the job host still reads the call
+language. A window listens for `TimeZoneChanged`, then reads the zone from `desktop_preferences`. It
+checks the zone against the webview's zone database; when the webview lacks it, the window shows UTC
+and logs `webview.time_zone_unknown`. It formats every time through `ShownTimes`. Every surface
+writes one zone label, the offset at that moment: `UTC` at offset zero, else `UTC+05:30` or
+`UTC-04:00`. The menu and the CLI write it with `ServerZone` in Rust; the windows and the popup
+write it with `zoneLabel` in `@lifefs/ui`, which computes the offset from the wall clock. Zone
+abbreviations such as IST are not used, because jiff and ICU name zones differently. A meeting range
+across a clock change labels both ends. The inspector states its zone once, in the sidebar and in
+the jobs table header, and labels only a row whose offset differs from it.
 
 ## Settings
 
@@ -590,8 +597,9 @@ The Ask turns stop only when the window does close. A new main window starts wit
 
 The page has no log sink, so it reports its own failures through `report_webview_failure` with one
 closed kind: `cancel_refused`, `play_refused`, `screen_crashed`, `pending_view_unread`,
-`stream_unavailable`, `stream_stopped` or `stream_renewal_failed`. Rust logs each as
-`error.kind=webview.<kind>`. No page text reaches the log.
+`stream_unavailable`, `stream_stopped`, `stream_renewal_failed`, `time_zone_unknown` or
+`time_zone_unread`. Rust logs each as `error.kind=webview.<kind>`. No page text reaches the log.
+Every window holds the grant, so a Settings or inspector crash reaches the log too.
 
 ## Server replies
 
@@ -649,8 +657,9 @@ both token files first:
    Reconnect to server.
 
 A settings file that does not parse is kept as `settings.json.unreadable` next to it, and the app
-starts on defaults. A Mac that had chosen a remote server then runs its own server until the choice
-is saved again; only the desktop log says so.
+starts on defaults. A cached `time_zone` the Mac refuses does not count: only that key reads as UTC.
+A Mac that had chosen a remote server then runs its own server until the choice is saved again; only
+the desktop log says so.
 
 ## Uninstall
 
@@ -696,6 +705,15 @@ by hand to remove every note.
   for it. The Meet popup or leaving the call still stops it.
 - A Stop the server refuses for good stays stopped on this Mac. The server's call ends by its own
   rules.
+- A window or the Meet popup whose zone database lacks the server's zone shows UTC, while the
+  menu shows the zone. The window logs `webview.time_zone_unknown`; the popup records a
+  `time_zone_unknown` fault once per zone name.
+- The menu reads macOS's zone files through jiff, the windows read macOS's ICU, and the popup reads
+  Chrome's bundled ICU. After a zone rule change these can update on different dates, so for a
+  while two surfaces can show different offsets for one instant. macOS updates its zone files and
+  its ICU together, so in practice only the popup differs, until Chrome ships the rule.
+- A Settings change of the time zone reaches the menu, the windows and the popup at the next 10 s
+  server poll, not at once. The popup takes up to a second more.
 - Retry failed retries each failed job once. A job another client retried meanwhile answers 409
   and stays out of the count.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.

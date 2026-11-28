@@ -43,7 +43,7 @@ are the tools for both. Each lands in the phase named, before the features that 
   It does not write the native messaging manifest, so it captures no Meet call. Pause Slack
   huddles in the dev app's menu (Sources › Slack huddles) after the first install, so it captures
   no real huddle until the switch-over. The Mac owns that pause, not the server.
-- `just logs [service]` follows the dev JSON-lines logs in readable form, times in IST.
+- `just logs [service]` follows the dev JSON-lines logs in readable form, times in UTC.
 
 ### Real data to test on (phase 1)
 

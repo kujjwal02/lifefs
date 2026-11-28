@@ -134,7 +134,7 @@ function IdentityRows() {
           <SavedTextRow
             field="time_zone"
             title="Time zone"
-            subtitle="The zone for dates and times in note files and their names, in this app, the menu bar and the Meet popup. Clear it to use the server default."
+            subtitle="Notes, this app, the menu bar and the Meet popup show times in this zone. Clear it to use the server default."
             savedValue={owner.time_zone ?? null}
             placeholder={`${owner.default_time_zone} (server default)`}
             suggestions={timeZones}

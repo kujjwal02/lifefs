@@ -12,6 +12,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 
 use crate::server::TokenFile;
+use crate::shown_zone::ZoneName;
 use crate::state::{DesktopState, apply_appearance};
 use crate::windows::{self, MainTarget, SettingsPane, SettingsRow};
 
@@ -127,7 +128,7 @@ pub struct DesktopPreferences {
     pub open_at_login: bool,
     /// The IANA zone the windows show times in: the server's, as the settings file caches it
     /// (decision 127). `TimeZoneChanged` tells the windows of a new one.
-    pub time_zone: String,
+    pub time_zone: ZoneName,
 }
 
 #[tauri::command]
@@ -144,7 +145,7 @@ pub fn desktop_preferences(app: AppHandle, state: State<'_, DesktopState>) -> De
         meet_hide_captions: settings.meet_hide_captions,
         // An unreadable login item reads as off; turning it on rewrites it.
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
-        time_zone: settings.time_zone.name().to_owned(),
+        time_zone: ZoneName::of(&settings.time_zone.shown()),
     }
 }
 
