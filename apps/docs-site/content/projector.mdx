@@ -108,4 +108,7 @@ as for the note path. `write_export` writes it through the same staged write as 
   moment. meeting-capture staged outside the vault.
 - A note the user deleted is written again when the caller still holds its hashes. Nothing records
   a deleted note.
+- A `time_zone` change can move an export's date. A new export of a revision exported before the
+  change then writes a second file under the new date and keeps the old file and its
+  `projection_files` row.
 - Folder sync and the hidden staging name assume macOS or Linux.
