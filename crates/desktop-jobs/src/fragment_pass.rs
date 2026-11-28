@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use call_finalize::{FragmentPurgeError, HeldFolder};
+use call_finalize::{FragmentPurgeError, HeldFolder, UnplacedVideo};
 use jiff::Timestamp;
 use lifefs_core::MediaManifest;
 use lifefs_media_archive::ArchiveLock;
@@ -131,15 +131,19 @@ fn log_folder_not_held(kind: &'static str) {
     );
 }
 
-/// Deletes every video fragment of `folder`, held by `call.mp4` or not, for a purge of either
-/// scope: the purge deletes the call's video, and the fragments are video. The caller holds the
-/// folder's `archive.lock` and has closed its job, so no fragment pass or job run works in it.
+/// Deletes the video fragments of `folder` for a purge of either scope: the purge deletes the
+/// call's video, and the fragments are video. `unplaced` says whether the segment folders
+/// `call.mp4` does not fully hold go too (decision 126). The caller holds the folder's
+/// `archive.lock` and has closed its job, so no fragment pass or job run works in it.
 ///
 /// # Errors
 ///
 /// Returns the `FragmentPurgeError` of `call_finalize::purge_fragments`.
-pub fn purge_video_fragments(folder: &Path) -> Result<(), FragmentPurgeError> {
-    call_finalize::purge_fragments(folder, Timestamp::now())
+pub fn purge_video_fragments(
+    folder: &Path,
+    unplaced: UnplacedVideo,
+) -> Result<(), FragmentPurgeError> {
+    call_finalize::purge_fragments(folder, unplaced, Timestamp::now())
 }
 
 fn log_record_failed(error: &call_finalize::FinalizeError) {

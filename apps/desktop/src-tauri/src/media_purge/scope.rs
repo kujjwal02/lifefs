@@ -4,7 +4,7 @@
 //! heard and mixed again.
 
 use lifefs_core::{CallMedia, DriveFileId, MediaRole};
-use lifefs_desktop_jobs::PurgeLeaves;
+use lifefs_desktop_jobs::{PurgeLeaves, UnplacedVideo};
 
 /// The desktop switch of decision 112: whether the purge may delete a call's video with no
 /// Drive copy once the retention has passed. Off by default.
@@ -25,6 +25,16 @@ impl VideoPurgeWithoutCopy {
         match self {
             Self::On => true,
             Self::Off => false,
+        }
+    }
+
+    /// What a purge of either scope does with the video segment folders `call.mp4` does not
+    /// fully hold. No verified Drive copy holds their frames, so only this switch, the owner's
+    /// consent to lose video, deletes them (decision 126).
+    pub(super) const fn unplaced_video(self) -> UnplacedVideo {
+        match self {
+            Self::On => UnplacedVideo::Delete,
+            Self::Off => UnplacedVideo::Keep,
         }
     }
 }

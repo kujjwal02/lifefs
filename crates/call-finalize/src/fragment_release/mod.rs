@@ -14,15 +14,17 @@
 //! kept pass steps to [`FragmentRelease::GaveUp`], and no pass runs after it. The fragments
 //! then stay until the media purge; only the log says so.
 //!
-//! [`purge_fragments`] is the media purge's delete of every fragment, held by `call.mp4` or
-//! not: the purge deletes the call's video, and a fragment is video.
+//! [`purge_fragments`] is the media purge's delete of the fragments: the purge deletes the
+//! call's video, and a fragment is video. With the video purge switch off it keeps each segment
+//! folder `call.mp4` does not fully hold, since no verified Drive copy holds those frames
+//! (decision 126).
 
 mod check;
 mod delete;
 mod purge;
 mod release_log;
 
-pub use purge::{FragmentPurgeError, purge_fragments};
+pub use purge::{FragmentPurgeError, UnplacedVideo, purge_fragments};
 use release_log::log_step;
 
 use std::path::Path;
@@ -85,11 +87,15 @@ pub(crate) enum FragmentRelease {
         unplaced_segments: Vec<u32>,
         released_at: Timestamp,
     },
-    /// The media purge deleted every `NNN-video` folder of the call, `unplaced_segments`
-    /// included. Nothing is left to decide on.
+    /// The media purge deleted the call's `NNN-video` folders. With the video purge switch off
+    /// it kept each folder `call.mp4` does not fully hold, listed in `kept_unplaced_segments`
+    /// (decision 126); a later purge of the call, after a restore, deletes them when the switch
+    /// is on. A record written before the field existed kept none.
     Purged {
         file_count: u64,
         bytes: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kept_unplaced_segments: Vec<u32>,
         purged_at: Timestamp,
     },
 }
@@ -114,6 +120,7 @@ enum FragmentReleaseEvent {
     Purged {
         file_count: u64,
         bytes: u64,
+        kept_unplaced_segments: Vec<u32>,
         at: Timestamp,
     },
 }
@@ -185,9 +192,10 @@ impl FragmentRelease {
 /// | `Kept { tries }`, `tries + 1 >= MAX_KEPT_TRIES` | `Kept` | `GaveUp` |
 /// | `Held`, `Kept` | `Released` | `Released` |
 /// | `Held`, `Kept`, `GaveUp`, `Released` | `Purged` | `Purged` |
+/// | `Purged` that kept unplaced segments | `Purged` | `Purged` |
 ///
-/// `GaveUp` and `Released` take nothing else, and `Purged` nothing at all: no file is left to
-/// decide on.
+/// `GaveUp` and `Released` take nothing else. `Purged` takes nothing else, and a `Purged` that
+/// kept no folder takes nothing at all: no file is left to decide on.
 fn step(current: &FragmentRelease, event: FragmentReleaseEvent) -> Option<FragmentRelease> {
     match (current, event) {
         (FragmentRelease::Held, FragmentReleaseEvent::Kept { reason, at }) => {
@@ -218,27 +226,43 @@ fn step(current: &FragmentRelease, event: FragmentReleaseEvent) -> Option<Fragme
             FragmentRelease::Held
             | FragmentRelease::Kept { .. }
             | FragmentRelease::GaveUp { .. }
-            | FragmentRelease::Released { .. },
+            | FragmentRelease::Released { .. }
+            | FragmentRelease::Purged { .. },
             FragmentReleaseEvent::Purged {
                 file_count,
                 bytes,
+                kept_unplaced_segments,
                 at,
             },
-        ) => Some(FragmentRelease::Purged {
-            file_count,
-            bytes,
-            purged_at: at,
-        }),
+        ) => after_purge(
+            current,
+            FragmentRelease::Purged {
+                file_count,
+                bytes,
+                kept_unplaced_segments,
+                purged_at: at,
+            },
+        ),
         (
-            FragmentRelease::GaveUp { .. } | FragmentRelease::Released { .. },
+            FragmentRelease::GaveUp { .. }
+            | FragmentRelease::Released { .. }
+            | FragmentRelease::Purged { .. },
             FragmentReleaseEvent::Kept { .. } | FragmentReleaseEvent::Released { .. },
-        )
-        | (
-            FragmentRelease::Purged { .. },
-            FragmentReleaseEvent::Kept { .. }
-            | FragmentReleaseEvent::Released { .. }
-            | FragmentReleaseEvent::Purged { .. },
         ) => None,
+    }
+}
+
+/// A media purge moves every state to `Purged`; a `Purged` moves again only when it kept folders.
+fn after_purge(current: &FragmentRelease, purged: FragmentRelease) -> Option<FragmentRelease> {
+    match current {
+        FragmentRelease::Held
+        | FragmentRelease::Kept { .. }
+        | FragmentRelease::GaveUp { .. }
+        | FragmentRelease::Released { .. } => Some(purged),
+        FragmentRelease::Purged {
+            kept_unplaced_segments,
+            ..
+        } => (!kept_unplaced_segments.is_empty()).then_some(purged),
     }
 }
 

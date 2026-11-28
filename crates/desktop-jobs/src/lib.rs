@@ -40,7 +40,7 @@ mod step_record;
 mod stop_marks;
 mod transcribe;
 
-pub use call_finalize::FragmentPurgeError;
+pub use call_finalize::{FragmentPurgeError, UnplacedVideo};
 pub use diarize_step::{VoiceErase, erase_diarized_voices};
 pub use drive_grant::DriveConsentProblem;
 pub use erase_gate::{EraseRefusal, JobRow};

@@ -133,14 +133,22 @@ fragment, so the server has nothing to track.
 | `Kept { tries }`, fewer than 4 tries after it | `Kept` | `Kept { tries + 1 }` |
 | `Kept { tries }`, the 4th try | `Kept` | `GaveUp { reason }` |
 | `Held`, `Kept` | `Released { file_count, bytes, unplaced_segments }` | `Released` |
-| `Held`, `Kept`, `GaveUp`, `Released` | `Purged { file_count, bytes }` | `Purged` |
+| `Held`, `Kept`, `GaveUp`, `Released` | `Purged { file_count, bytes, kept_unplaced_segments }` | `Purged` |
+| `Purged` with kept unplaced segments | `Purged` | `Purged` |
 
 Every other move is refused. After 4 kept tries the pass stops and logs a warning once:
 `GaveUp` stays until a media purge deletes the fragments. It is log-only and shows nowhere in
-Settings (decision 123). Both purge scopes delete every
-`NNN-video` folder directly in the call folder through `purge_fragments`, under the folder's
-`archive.lock`, before the media files. It checks every segment folder first and deletes nothing
-when one holds a symlink or a folder: the record is kept as `unsafe_fragment_path`.
+Settings (decision 123). Both purge scopes delete the `NNN-video` folders directly in the call
+folder through `purge_fragments`, under the folder's `archive.lock`, before the media files. A
+folder `call.mp4` does not fully hold, as a release pass reads it (checks 1 and 5 below), has
+frames no verified Drive copy holds. While the switch `media_video_purge_without_drive_copy` is
+off, the purge keeps each such folder and lists it in `kept_unplaced_segments` (decision 126). It
+keeps every folder when the finalize record or plan cannot say which those are. With the switch
+on, every folder goes. The desktop reads the switch under the `archive.lock`. A later purge of the
+call, after a restore, deletes the kept folders if the switch is on by then. The purge checks every
+folder it deletes first and deletes nothing when one holds a symlink or a folder: the record is
+kept as `unsafe_fragment_path`. The log carries `media.unplaced_segment_count` with the kept
+folders.
 
 A pass runs on `Held` once 1 h has passed since the finalize run's `recorded_at`, and on `Kept`
 6 h after `kept_at`, because each try may hash the whole `call.mp4`. It deletes a file only when
@@ -536,6 +544,9 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 
 ## Known limits
 
+- With the video purge switch off, a purged call keeps each video segment folder `call.mp4` does
+  not fully hold (decision 126). Turning the switch on later deletes nothing: only a later purge of
+  the call, after a restore, or the call's erase removes them.
 - A fragment release that gave up after its 4th kept try shows nowhere in Settings (decision
   123). The owner learns that the fragments are still on disk only from the one warning with
   `media.fragments_kept`. They stay until a media purge deletes them.

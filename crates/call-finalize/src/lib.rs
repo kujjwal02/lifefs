@@ -2,7 +2,7 @@
 //! track and the mic and remote stems mixed into one AAC track, each at its place in time. A
 //! call with no video gets a `call.mp4` with the mix alone. The one input this crate deletes is
 //! a video fragment `call.mp4` holds, in `fragment_release`, about an hour after the finalize;
-//! the media purge deletes every fragment through `purge_fragments`.
+//! the media purge deletes the fragments through `purge_fragments`.
 //!
 //! The repair is the one write to the originals. Before a run reads the folder, it closes what a
 //! dead writer left open: it rewrites WAV headers to the length on disk, cuts a partial trailing
@@ -30,7 +30,7 @@ pub mod plan;
 mod record;
 
 pub use fragment_release::{
-    FragmentPurgeError, is_release_pass_due, purge_fragments, release_fragments,
+    FragmentPurgeError, UnplacedVideo, is_release_pass_due, purge_fragments, release_fragments,
 };
 pub use held::{has_media_newer_than_call_file, hold_folder};
 pub use outcome::{InputTrack, SkipReason, SkippedInput};
