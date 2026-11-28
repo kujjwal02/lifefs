@@ -68,7 +68,11 @@ impl ShownZone {
     #[must_use]
     pub fn shown(&self, at: Timestamp, format: &str) -> String {
         let zoned = at.to_zoned(self.zone.clone());
-        format!("{} {}", zoned.strftime(format), offset_label(zoned.offset()))
+        format!(
+            "{} {}",
+            zoned.strftime(format),
+            offset_label(zoned.offset())
+        )
     }
 
     /// The wall time `wall` names in this zone. A time a clock change skips moves forward and a
@@ -78,7 +82,8 @@ impl ShownZone {
     ///
     /// The jiff error when `wall` is out of jiff's range.
     pub fn instant_of(&self, wall: DateTime) -> Result<Timestamp, jiff::Error> {
-        wall.to_zoned(self.zone.clone()).map(|zoned| zoned.timestamp())
+        wall.to_zoned(self.zone.clone())
+            .map(|zoned| zoned.timestamp())
     }
 
     /// The zone itself, for code that does date arithmetic in it.

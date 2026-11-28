@@ -34,8 +34,8 @@ model {
       }
       timeline = module 'Timeline reader' {
         technology 'Rust'
-        description 'Reads the daily files of chosen services in a time window, merges them on one clock and prints them in IST. The CLI calls it for lifefs debug timeline.'
-        summary 'Log lines in IST'
+        description 'Reads the daily files of chosen services in a time window, merges them on one clock and prints each with the time its caller words. The CLI calls it for lifefs debug timeline, in the server zone.'
+        summary 'Log lines on one clock'
       }
     }
   }

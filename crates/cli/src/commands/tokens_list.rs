@@ -5,23 +5,30 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::ClosedSet;
+use lifefs_settings::ShownZone;
 use lifefs_store::{TokenListing, TokenStatus};
 
-use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
+use crate::shown_zone::server_zone;
 
 #[derive(clap::Args)]
 pub(crate) struct TokensList {}
 
 impl RunCommand for TokensList {
     async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
-        let tokens = context.store().await?.list_tokens().await?;
-        write_tokens(&tokens, std::io::stdout().lock())?;
+        let store = context.store().await?;
+        let zone = server_zone(&store).await?;
+        let tokens = store.list_tokens().await?;
+        write_tokens(&tokens, &zone, std::io::stdout().lock())?;
         Ok(ExitCode::SUCCESS)
     }
 }
 
-fn write_tokens(tokens: &[TokenListing], mut out: impl Write) -> std::io::Result<()> {
+fn write_tokens(
+    tokens: &[TokenListing],
+    zone: &ShownZone,
+    mut out: impl Write,
+) -> std::io::Result<()> {
     if tokens.is_empty() {
         return writeln!(out, "no tokens");
     }
@@ -39,7 +46,7 @@ fn write_tokens(tokens: &[TokenListing], mut out: impl Write) -> std::io::Result
         };
         let status = match token.status {
             TokenStatus::Active => "active".to_owned(),
-            TokenStatus::Revoked { at } => format!("revoked {}", ist_time(at)),
+            TokenStatus::Revoked { at } => format!("revoked {}", zone.stamp(at)),
         };
         writeln!(
             out,
@@ -47,7 +54,7 @@ fn write_tokens(tokens: &[TokenListing], mut out: impl Write) -> std::io::Result
             token.id,
             token.label,
             scopes.join(", "),
-            ist_time(token.created_at),
+            zone.stamp(token.created_at),
         )?;
     }
     Ok(())

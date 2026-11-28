@@ -4,10 +4,11 @@ use lifefs_core::ClosedSet;
 use std::io::Write;
 use std::process::ExitCode;
 
+use lifefs_settings::ShownZone;
 use lifefs_store::{SearchHit, SearchQuery, SearchTarget};
 
-use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
+use crate::shown_zone::server_zone;
 
 /// The store caps a page at this many hits.
 const MAX_HITS: u32 = 200;
@@ -28,18 +29,20 @@ impl RunCommand for Search {
             text: self.words.join(" "),
             limit: Some(self.limit),
         };
-        let hits = context.store().await?.search(&query).await?;
-        write_hits(&hits, std::io::stdout().lock())?;
+        let store = context.store().await?;
+        let zone = server_zone(&store).await?;
+        let hits = store.search(&query).await?;
+        write_hits(&hits, &zone, std::io::stdout().lock())?;
         Ok(ExitCode::SUCCESS)
     }
 }
 
-/// One line naming what matched with its IST time, then the snippet with matches in `[ ]`.
-fn write_hits(hits: &[SearchHit], mut out: impl Write) -> std::io::Result<()> {
+/// One line naming what matched with its time in the server zone, then the snippet with matches in `[ ]`.
+fn write_hits(hits: &[SearchHit], zone: &ShownZone, mut out: impl Write) -> std::io::Result<()> {
     for hit in hits {
         match &hit.target {
             SearchTarget::MeetingTitle { id, started_at } => {
-                writeln!(out, "{}  title  meeting {id}", ist_time(*started_at))?;
+                writeln!(out, "{}  title  meeting {id}", zone.stamp(*started_at))?;
             }
             SearchTarget::Observation {
                 source_kind,
@@ -52,7 +55,7 @@ fn write_hits(hits: &[SearchHit], mut out: impl Write) -> std::io::Result<()> {
                 writeln!(
                     out,
                     "{}  {}  {external_id}{meeting}",
-                    ist_time(*observed_at),
+                    zone.stamp(*observed_at),
                     source_kind.as_str()
                 )?;
             }

@@ -3,7 +3,7 @@ model {
     cli = module 'cli' {
       #crate
       technology 'Rust, clap'
-      description 'The lifefs binary. One file per command in a registry. Lists and retries jobs, searches, traces a call, issues, lists and revokes API tokens, creates the secrets key, signs a Google account in and pulls its calendar, and relays MCP from stdio to the server. media replay applies the stored media lines their call media record has not taken. Reads DATABASE_URL, LIFEFS_LOG_DIR, LIFEFS_SERVER_URL and LIFEFS_TOKEN_FILE once at start, logs as service cli, and prints every time in IST.'
+      description 'The lifefs binary. One file per command in a registry. Lists and retries jobs, searches, traces a call, issues, lists and revokes API tokens, creates the secrets key, signs a Google account in and pulls its calendar, and relays MCP from stdio to the server. media replay applies the stored media lines their call media record has not taken. Reads DATABASE_URL, LIFEFS_LOG_DIR, LIFEFS_SERVER_URL and LIFEFS_TOKEN_FILE once at start, logs as service cli, and prints every time in the server time_zone from the settings row, labelled like UTC+05:30 (decision 127).'
       summary 'The lifefs command line'
       metadata { cargo 'lifefs-cli' }
     }

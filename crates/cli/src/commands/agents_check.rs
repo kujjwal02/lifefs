@@ -4,13 +4,11 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use lifefs_agents::{
-    ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile, HealthOutcome, RunnerHealth, check,
-};
+use lifefs_agents::{ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile, HealthOutcome, check};
 use lifefs_settings::Effort;
 
-use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
+use crate::shown_zone::server_zone_or_utc;
 
 #[derive(clap::Args)]
 pub(crate) struct AgentsCheck {
@@ -47,36 +45,18 @@ fn parse_config_dir(text: &str) -> Result<PathBuf, String> {
 }
 
 impl RunCommand for AgentsCheck {
-    async fn run(self, _context: &Context) -> anyhow::Result<ExitCode> {
+    async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
+        let zone = server_zone_or_utc(context).await?;
         let runner = ClaudeCode::new(
             self.model,
             ClaudeProfile::from_config_dir(self.claude_config_dir.as_deref()),
         )
         .with_effort(ClaudeEffort::from(self.effort));
         let health = check(&runner).await;
-        writeln!(std::io::stdout().lock(), "{}", health_line(&health))?;
+        writeln!(std::io::stdout().lock(), "{}", health.line(&zone))?;
         Ok(match health.outcome {
             HealthOutcome::Ready => ExitCode::SUCCESS,
             HealthOutcome::Failing(_) => ExitCode::FAILURE,
         })
-    }
-}
-
-/// `claude-code (sonnet) at 2026-11-18 21:26:17 IST: ok in 2601 ms`. The runner's own
-/// `Display` uses the system zone, which is UTC on a server.
-fn health_line(health: &RunnerHealth) -> String {
-    let head = format!(
-        "{} ({}) at {}",
-        health.runner.as_str(),
-        health.model,
-        ist_time(health.checked_at)
-    );
-    match health.outcome {
-        HealthOutcome::Ready => format!("{head}: ok in {} ms", health.duration_ms),
-        HealthOutcome::Failing(failure) => format!(
-            "{head}: failed after {} ms: {failure} [{}]",
-            health.duration_ms,
-            failure.code()
-        ),
     }
 }

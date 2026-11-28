@@ -68,7 +68,7 @@ model {
 
         note-pane = module 'Note pane' {
           technology 'React, TanStack Query'
-          description 'The Note tab of the meeting page. It reads GET /meetings/{meeting_id}/notes and shows typed sections: summary, my commitments, action items, decisions, open questions and caption fixes. A ready item carries citation chips; a chip click opens the Transcript tab on the cited line. Pending, outdated, empty and partial notes each show their own state. The meta line names the items the quote check left out. Pending notes are read again every 10 s. Below them, Your notes is an editor over GET and POST /meetings/{meeting_id}/owner-notes with its IST save time. When the owner edited the vault note before typed notes, a closed disclosure shows that note read-only through GET /meetings/{meeting_id}/note.'
+          description 'The Note tab of the meeting page. It reads GET /meetings/{meeting_id}/notes and shows typed sections: summary, my commitments, action items, decisions, open questions and caption fixes. A ready item carries citation chips; a chip click opens the Transcript tab on the cited line. Pending, outdated, empty and partial notes each show their own state. The meta line names the items the quote check left out. Pending notes are read again every 10 s. Below them, Your notes is an editor over GET and POST /meetings/{meeting_id}/owner-notes with its save time in the shown zone. When the owner edited the vault note before typed notes, a closed disclosure shows that note read-only through GET /meetings/{meeting_id}/note.'
           summary 'Typed sections, citation chips, Your notes'
         }
         transcript-tab = module 'Transcript tab' {
