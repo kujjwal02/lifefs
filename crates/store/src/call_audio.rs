@@ -104,9 +104,11 @@ pub struct AudioLineWrite {
 /// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete` line
 /// queues the owning meeting's transcribe step again, in the same transaction and under the call
 /// book lock, so a call that ends at the same moment either has its meeting here or queues its
-/// first job after this line is stored. A new capture edge queues the step of every call it
-/// moved a merged line to or from. Every line takes the lock, since each reads the rule to change
-/// what it stores: a call that opens or ends at the same moment must not change the answer. A new
+/// first job after this line is stored. A new `language_check_complete` line queues it once when
+/// its capture holds `not_english` window lines. A new capture edge queues the step of every
+/// call it moved a merged line to or from. Every line takes the lock, since each reads the rule
+/// to change what it stores: a call that opens or ends at the same moment must not change the
+/// answer. A new
 /// diarization line loses the vectors of the speakers whose voice was forgotten in its call. A
 /// transcript window is stored without the words said after the user stopped the call that
 /// recorded them (decision 104).
@@ -145,6 +147,7 @@ pub async fn put_line(
             | CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
             | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::LanguageCheckComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::MediaArchived { .. }
             | CallAudioLine::MediaPurged { .. }

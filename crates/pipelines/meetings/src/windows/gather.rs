@@ -73,6 +73,7 @@ pub(super) fn speech_windows(
             CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
             | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::LanguageCheckComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::Diarization { .. }
             | CallAudioLine::MediaArchived { .. }
@@ -137,6 +138,7 @@ fn not_english_stems(lines: &[CallAudioInput]) -> BTreeSet<StemKey> {
             | CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
             | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::LanguageCheckComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::Diarization { .. }
             | CallAudioLine::MediaArchived { .. }

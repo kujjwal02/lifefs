@@ -322,6 +322,7 @@ pub(crate) fn naming_position<'line>(
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. }

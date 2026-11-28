@@ -18,12 +18,15 @@ use crate::store_port::{NewObservation, ObservationWrite};
 #[derive(Debug, Clone, Copy)]
 enum RerunCause {
     TranscriptsComplete,
+    /// A `language_check_complete` line, or a `not_english` window line that came after it.
+    LanguageChecked,
     SpeakersWritten,
     CaptureClosed,
 }
 
 /// Checks the body and stores the line. A new `transcripts_complete` line queues its meeting's
-/// transcribe step again, and so does a capture edge for each call it moved lines to or from.
+/// transcribe step again, so does a `language_check_complete` line after `not_english` windows,
+/// and so does a capture edge for each call it moved lines to or from.
 ///
 /// # Errors
 /// `InvalidParams` when the body is no call audio line or disagrees with the upload's keys, and
@@ -84,8 +87,10 @@ const fn line_cause(line: &CallAudioLine) -> Option<RerunCause> {
             Some(RerunCause::CaptureClosed)
         }
         CallAudioLine::TranscriptsComplete { .. } => Some(RerunCause::TranscriptsComplete),
-        CallAudioLine::TranscriptWindow { .. }
-        | CallAudioLine::MediaFinalized { .. }
+        CallAudioLine::LanguageCheckComplete { .. } | CallAudioLine::TranscriptWindow { .. } => {
+            Some(RerunCause::LanguageChecked)
+        }
+        CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::Diarization { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. }
@@ -138,6 +143,7 @@ async fn write_speakers(
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaFinalizeFailed { .. }
@@ -155,6 +161,7 @@ const fn has_no_turns(line: &CallAudioLine) -> bool {
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaFinalizeFailed { .. }
@@ -181,8 +188,8 @@ fn checked_line(observation: &NewObservation) -> Result<CallAudioLine, ApiError>
             format!(
                 "body field `payload.{}` is not a call audio line. `payload.type` is one of \
                  capture_started, capture_ended, transcript_window, transcripts_complete, \
-                 media_finalized, media_finalize_failed, diarization, media_archived, \
-                 media_purged, media_purge_kept, media_restored.",
+                 language_check_complete, media_finalized, media_finalize_failed, diarization, \
+                 media_archived, media_purged, media_purge_kept, media_restored, media_erased.",
                 error.path()
             ),
         )
@@ -217,6 +224,7 @@ fn checked_drive_folder_id(line: &CallAudioLine) -> Result<(), ApiError> {
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaFinalizeFailed { .. }
         | CallAudioLine::Diarization { .. }
@@ -250,6 +258,7 @@ fn checked_diarization(line: &CallAudioLine) -> Result<(), ApiError> {
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaFinalizeFailed { .. }
@@ -272,29 +281,36 @@ fn log_rerun(observation: &NewObservation, rerun: TranscriptRerun, cause: RerunC
         (
             TranscriptRerun::NotDue,
             RerunCause::TranscriptsComplete
+            | RerunCause::LanguageChecked
             | RerunCause::SpeakersWritten
             | RerunCause::CaptureClosed,
         ) => {}
         (TranscriptRerun::Queued, RerunCause::TranscriptsComplete) => {
             log_complete_and_queued(source);
         }
+        (TranscriptRerun::Queued, RerunCause::LanguageChecked) => {
+            log_language_checked_and_queued(source);
+        }
         (TranscriptRerun::Queued, RerunCause::SpeakersWritten) => log_speakers_and_queued(source),
         (TranscriptRerun::Queued, RerunCause::CaptureClosed) => log_capture_and_queued(source),
         (
             TranscriptRerun::Held,
             RerunCause::TranscriptsComplete
+            | RerunCause::LanguageChecked
             | RerunCause::SpeakersWritten
             | RerunCause::CaptureClosed,
         ) => log_rerun_for_held_meeting(source),
         (
             TranscriptRerun::CallOpen,
             RerunCause::TranscriptsComplete
+            | RerunCause::LanguageChecked
             | RerunCause::SpeakersWritten
             | RerunCause::CaptureClosed,
         ) => log_line_in_open_call(source),
         (
             TranscriptRerun::NoCall,
             RerunCause::TranscriptsComplete
+            | RerunCause::LanguageChecked
             | RerunCause::SpeakersWritten
             | RerunCause::CaptureClosed,
         ) => log_line_without_call(source),
@@ -305,6 +321,14 @@ fn log_complete_and_queued(source: &str) {
     tracing::info!(
         source.kind = source,
         "speech transcripts are complete; queued the meeting's transcribe step again"
+    );
+}
+
+fn log_language_checked_and_queued(source: &str) {
+    tracing::info!(
+        source.kind = source,
+        "the spoken-language check heard windows not in English; queued the meeting's transcribe \
+         step again"
     );
 }
 

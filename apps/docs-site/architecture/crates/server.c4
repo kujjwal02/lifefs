@@ -34,7 +34,7 @@ model {
       }
       audio-intake = module 'Audio intake' {
         technology 'Rust'
-        description 'Checks a call-audio observation: the body must be a CallAudioLine whose call key and id match the stream key and external id of the upload. The store keeps the line and picks its call by key and time. Audio opens no call and moves none. A transcripts_complete line for an ended call opens a new input revision, which queues transcribe again. A capture edge that moves stored lines into another call or capture runs the call book\'s move rule: strip, cover a deleted meeting, transcribe again.'
+        description 'Checks a call-audio observation: the body must be a CallAudioLine whose call key and id match the stream key and external id of the upload. The store keeps the line and picks its call by key and time. Audio opens no call and moves none. A transcripts_complete line for an ended call opens a new input revision, which queues transcribe again, and so does a language_check_complete line whose capture holds not_english windows. A capture edge that moves stored lines into another call or capture runs the call book\'s move rule: strip, cover a deleted meeting, transcribe again.'
         summary 'call-audio lines to their call'
       }
       stt-proxy = module 'Deepgram proxy' {

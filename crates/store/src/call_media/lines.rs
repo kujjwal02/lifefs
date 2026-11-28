@@ -88,6 +88,7 @@ pub(crate) async fn apply_media_line(
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::Diarization { .. } => Ok(MediaLineChange::NotDue),
     }
 }
@@ -132,6 +133,7 @@ async fn finalize_line_in(
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::Diarization { .. } => Ok(MediaLineChange::NotDue),
     }
 }

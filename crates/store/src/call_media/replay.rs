@@ -170,6 +170,7 @@ fn capture_order(line: &CallAudioLine) -> (Option<Timestamp>, u8) {
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::Diarization { .. } => (None, 3),
     }
 }

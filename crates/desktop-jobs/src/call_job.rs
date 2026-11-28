@@ -160,7 +160,7 @@ pub(crate) fn run_call_job(
         archived
     });
     // Last, so no earlier step waits on Deepgram.
-    let rechecked = spoken_language_if_pending(job, context, &held, &progress, &engines);
+    let rechecked = spoken_language_if_pending(job, context, &held, &progress, &engines, &capture);
     let window_count = transcribed?;
     let archived = archived?;
     let speaker_step = diarized?;
@@ -208,6 +208,7 @@ fn spoken_language_if_pending(
     held: &HeldFolder,
     progress: &JobProgress<'_>,
     engines: &CallEngines<'_>,
+    capture: &CaptureSpan,
 ) -> Result<(), DesktopJobError> {
     match language_check(&job.folder)? {
         LanguageCheck::Settled => return Ok(()),
@@ -216,7 +217,7 @@ fn spoken_language_if_pending(
     let checked = progress
         .started(JobStep::SpokenLanguage)
         .and_then(|()| ready_to_read(job, context.queue, held))
-        .and_then(|()| check_spoken_language_again(job, engines, context.outbox));
+        .and_then(|()| check_spoken_language_again(job, engines, context.outbox, capture));
     log_failed_step(job.job_id, JobStep::SpokenLanguage.as_str(), &checked);
     checked
 }
