@@ -133,17 +133,19 @@ fn log_folder_not_held(kind: &'static str) {
 
 /// Deletes the video fragments of `folder` for a purge of either scope: the purge deletes the
 /// call's video, and the fragments are video. `unplaced` says whether the segment folders
-/// `call.mp4` does not fully hold go too (decision 126). The caller holds the folder's
-/// `archive.lock` and has closed its job, so no fragment pass or job run works in it.
+/// `call.mp4` does not fully hold go too (decision 126); `manifest` is the manifest the purge
+/// verified, which says what `call.mp4` holds. The caller holds the folder's `archive.lock` and
+/// has closed its job, so no fragment pass or job run works in it.
 ///
 /// # Errors
 ///
 /// Returns the `FragmentPurgeError` of `call_finalize::purge_fragments`.
 pub fn purge_video_fragments(
     folder: &Path,
+    manifest: &MediaManifest,
     unplaced: UnplacedVideo,
 ) -> Result<(), FragmentPurgeError> {
-    call_finalize::purge_fragments(folder, unplaced, Timestamp::now())
+    call_finalize::purge_fragments(folder, manifest, unplaced, Timestamp::now())
 }
 
 fn log_record_failed(error: &call_finalize::FinalizeError) {

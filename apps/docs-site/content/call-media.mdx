@@ -140,10 +140,13 @@ Every other move is refused. After 4 kept tries the pass stops and logs a warnin
 `GaveUp` stays until a media purge deletes the fragments. It is log-only and shows nowhere in
 Settings (decision 123). Both purge scopes delete the `NNN-video` folders directly in the call
 folder through `purge_fragments`, under the folder's `archive.lock`, before the media files. A
-folder `call.mp4` does not fully hold, as a release pass reads it (checks 1 and 5 below), has
-frames no verified Drive copy holds. While the switch `media_video_purge_without_drive_copy` is
-off, the purge keeps each such folder and lists it in `kept_unplaced_segments` (decision 126). It
-keeps every folder when the finalize record or plan cannot say which those are. With the switch
+folder `call.mp4` does not fully hold has frames no verified Drive copy holds. The purge asks
+which those are of the function the release pass asks, with the record's manifest the gate
+verified: checks 1, 4 and 5 below, and the record half of check 3. The gate's Drive check already
+hashed `call.mp4` against that manifest. While the switch `media_video_purge_without_drive_copy`
+is off, the purge keeps each such folder and lists it in `kept_unplaced_segments` (decision 126).
+It keeps every folder when a check fails: the finalize record or plan does not read or match, the
+manifest says `call.mp4` has no video, or `call.mp4` is shorter than its placed parts. With the switch
 on, every folder goes. The desktop reads the switch under the `archive.lock`. A later purge of the
 call, after a restore, deletes the kept folders if the switch is on by then. The purge checks every
 folder it deletes first and deletes nothing when one holds a symlink or a folder: the record is

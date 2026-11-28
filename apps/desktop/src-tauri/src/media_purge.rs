@@ -42,7 +42,8 @@
 //! the call through `purge_video_fragments`: a lifefs manifest lists no fragment, and a
 //! fragment is video. A folder `call.mp4` does not fully hold has frames no verified Drive copy
 //! holds, so it stays while the video purge switch is off (decision 126); the switch is read
-//! under the `archive.lock`. The fragments go first, so a fragment
+//! under the `archive.lock`, and the record's manifest the gate verified says what `call.mp4`
+//! holds. The fragments go first, so a fragment
 //! that stays leaves every manifest file too, and the record the server keeps is still true. A
 //! segment folder that holds a link or a folder stops the purge before its first delete
 //! (`unsafe_fragment_path`).
@@ -173,7 +174,7 @@ fn purge_record(
     if !has_purge_record(&folder, record) {
         return;
     }
-    if let Err(reason) = delete_folder_media(&folder, media, scope, switch.unplaced_video()) {
+    if let Err(reason) = delete_folder_media(&folder, &record.manifest, media, scope, switch) {
         report_kept(outbox, record, reason);
         return;
     }

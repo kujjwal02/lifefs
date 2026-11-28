@@ -2,12 +2,14 @@
 //! video (decision 112) or every media file with a verified Drive copy, and a fragment is video,
 //! so the `NNN-video` folders directly in the call folder go. A folder `call.mp4` does not fully
 //! hold has frames no verified Drive copy holds: with the video purge switch off it stays
-//! (decision 126). A purge before this existed left every fragment; decision 119 covers those.
+//! (decision 126). Which folders those are comes from `check::segments_in_call_file`, the
+//! checks the release pass makes, so the two never disagree on what `call.mp4` holds. A purge before this existed left every fragment; decision 119 covers those.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
+use lifefs_core::MediaManifest;
 
 use super::check::segments_in_call_file;
 use super::delete::Freed;
@@ -55,8 +57,10 @@ impl FragmentPurgeError {
 }
 
 /// Deletes the `NNN-video` folders directly in `folder` and records `Purged`. With
-/// [`UnplacedVideo::Keep`] each folder `call.mp4` does not fully hold stays, and every folder
-/// stays when the finalize record or plan cannot say which those are. A folder whose fragments
+/// [`UnplacedVideo::Keep`] each folder `call.mp4` does not fully hold stays, by the checks the
+/// release pass makes against `manifest`, the manifest the purge's gate verified. Every folder
+/// stays when those checks cannot say which segments `call.mp4` holds: the record or plan does
+/// not read or match, the manifest has no video, or `call.mp4` is shorter than its placed parts. A folder whose fragments
 /// are purged already is left as it is, unless the purge kept folders and may now delete them.
 /// The caller holds the folder's `archive.lock`, so no release pass, archive or restore works in
 /// it meanwhile. Every folder to delete is checked before the first delete, so an unsafe entry
@@ -70,6 +74,7 @@ impl FragmentPurgeError {
 /// written only when every folder to delete went.
 pub fn purge_fragments(
     folder: &Path,
+    manifest: &MediaManifest,
     unplaced: UnplacedVideo,
     now: Timestamp,
 ) -> Result<(), FragmentPurgeError> {
@@ -78,7 +83,7 @@ pub fn purge_fragments(
         return Ok(());
     }
     let segment_folders = segment_folders(folder)?;
-    let kept = kept_segments(folder, unplaced, &segment_folders);
+    let kept = kept_segments(folder, manifest, unplaced, &segment_folders);
     let doomed: Vec<&PathBuf> = segment_folders
         .iter()
         .filter(|(segment, _)| !kept.contains(segment))
@@ -129,10 +134,10 @@ fn is_purged_already(current: &FragmentRelease, unplaced: UnplacedVideo) -> bool
 }
 
 /// The segment folders on disk that the purge keeps. With `Keep`, each one `call.mp4` does not
-/// fully hold, or every one when the finalize record or plan cannot say: no frame is lost on a
-/// doubt.
+/// fully hold, or every one when the checks cannot say: no frame is lost on a doubt.
 fn kept_segments(
     folder: &Path,
+    manifest: &MediaManifest,
     unplaced: UnplacedVideo,
     segment_folders: &[(u32, PathBuf)],
 ) -> BTreeSet<u32> {
@@ -140,7 +145,7 @@ fn kept_segments(
         UnplacedVideo::Delete => BTreeSet::new(),
         UnplacedVideo::Keep => {
             let on_disk = segment_folders.iter().map(|(segment, _)| *segment);
-            match segments_in_call_file(folder) {
+            match segments_in_call_file(folder, manifest) {
                 Ok(held) => on_disk.filter(|segment| !held.contains(segment)).collect(),
                 Err(reason) => {
                     log_unplaced_unknown(reason);

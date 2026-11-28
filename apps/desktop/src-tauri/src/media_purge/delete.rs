@@ -3,12 +3,12 @@
 
 use std::path::Path;
 
-use lifefs_core::PurgeKept;
+use lifefs_core::{MediaManifest, PurgeKept};
 use lifefs_desktop_jobs::{
     FragmentPurgeError, UnplacedVideo, delete_job_records, purge_video_fragments,
 };
 
-use super::scope::PurgeScope;
+use super::scope::{PurgeScope, VideoPurgeWithoutCopy};
 use crate::call_folder_file::{CallFolderFile, RemoveOutcome};
 
 /// The one place the app deletes a media file. `file` comes from a [`PurgePlan::Delete`], so it
@@ -46,17 +46,25 @@ fn delete_error_kind(error: &std::io::Error) -> &'static str {
 }
 
 /// Deletes the video fragments, then the media files, then, in a purge of every file, the job
-/// records. `unplaced` says whether the segment folders `call.mp4` does not fully hold go too.
+/// records. `switch` decides whether a purge of every file deletes the segment folders `call.mp4`
+/// does not fully hold too; a video purge runs only with it on, so it deletes them.
+/// `manifest` is the record's manifest the gate verified, which says what `call.mp4` holds.
 /// A fragment delete that fails gives its reason and leaves every media file. A failed media
 /// delete gives `delete_failed`. A failed job record delete gives no reason: the media is gone,
 /// and the next pass finds the folder as report-only.
 pub(super) fn delete_folder_media(
     folder: &Path,
+    manifest: &MediaManifest,
     media: Vec<CallFolderFile>,
     scope: PurgeScope,
-    unplaced: UnplacedVideo,
+    switch: VideoPurgeWithoutCopy,
 ) -> Result<(), Option<PurgeKept>> {
-    if let Err(error) = purge_video_fragments(folder, unplaced) {
+    let unplaced = match scope {
+        PurgeScope::AllMedia => switch.unplaced_video(),
+        // The purge checked the switch is on under the `archive.lock`: the owner's consent.
+        PurgeScope::VideoOnly => UnplacedVideo::Delete,
+    };
+    if let Err(error) = purge_video_fragments(folder, manifest, unplaced) {
         crate::log::warn(
             error.kind(),
             "a video fragment could not be deleted; the call's media stays",

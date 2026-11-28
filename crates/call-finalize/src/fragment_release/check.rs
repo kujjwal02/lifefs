@@ -20,7 +20,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use lifefs_core::call_media::{MediaManifest, MediaRole, Sha256Hex, VideoPresence};
+use lifefs_core::call_media::{MediaFile, MediaManifest, MediaRole, Sha256Hex, VideoPresence};
 use sha2::{Digest as _, Sha256};
 
 use super::FragmentsKept;
@@ -52,7 +52,6 @@ pub(super) fn releasable(
     folder: &Path,
     manifest: &MediaManifest,
 ) -> Result<Releasable, FragmentsKept> {
-    let run = crate::record::written_run(folder).ok_or(FragmentsKept::NotFinalized)?;
     if manifest
         .files
         .iter()
@@ -60,8 +59,10 @@ pub(super) fn releasable(
     {
         return Err(FragmentsKept::FragmentsInManifest);
     }
-    let timeline = plan_folder(folder).map_err(|_| FragmentsKept::LocalFault)?;
-    let Placement { released, unplaced } = placement(&timeline);
+    let CallFileHolds {
+        timeline,
+        placement: Placement { released, unplaced },
+    } = call_file_holds(folder, manifest)?;
     let unplaced_segments: Vec<u32> = unplaced.into_iter().collect();
     if released.is_empty() {
         return Ok(Releasable {
@@ -69,11 +70,7 @@ pub(super) fn releasable(
             unplaced_segments,
         });
     }
-    if manifest.video == VideoPresence::None {
-        return Err(FragmentsKept::NoVideoInCallFile);
-    }
-    check_call_file(folder, manifest, run.call_file_bytes)?;
-    check_duration(&timeline, manifest)?;
+    check_call_file_on_disk(folder, manifest)?;
     let segments = segment_files(folder, &timeline, &released)?;
     Ok(Releasable {
         segments,
@@ -105,36 +102,80 @@ fn placement(timeline: &CallTimeline) -> Placement {
     Placement { released, unplaced }
 }
 
-/// The segments whose every fragment `call.mp4` holds, by checks 1 and 5: the finalize record's
-/// last run wrote `call.mp4` from the manifests as they are now, and the plan places the segment
-/// with no skip but `Empty`. The media purge keeps every other segment folder while the video
-/// purge switch is off.
-///
-/// # Errors
-/// `NotFinalized` when the record does not match, `LocalFault` when the plan does not read.
-pub(super) fn segments_in_call_file(folder: &Path) -> Result<BTreeSet<u32>, FragmentsKept> {
-    crate::record::written_run(folder).ok_or(FragmentsKept::NotFinalized)?;
-    let timeline = plan_folder(folder).map_err(|_| FragmentsKept::LocalFault)?;
-    Ok(placement(&timeline).released)
+/// The plan of a folder whose `call.mp4`, as the finalize record and `manifest` describe it,
+/// holds every frame of the `released` segments.
+struct CallFileHolds {
+    timeline: CallTimeline,
+    placement: Placement,
 }
 
-fn check_call_file(
+/// The one answer to which segments `call.mp4` holds, for the release pass and the media purge.
+/// Checks 1, 4 and 5, and the half of check 3 that ties the finalize record to `manifest`: the
+/// record's `call_file_bytes` equals the manifest's. The other half, that the file on disk is the
+/// manifest's, is the caller's: the release pass hashes it, and the media purge's gate hashed it
+/// against the manifest and Drive.
+fn call_file_holds(
     folder: &Path,
+    manifest: &MediaManifest,
+) -> Result<CallFileHolds, FragmentsKept> {
+    let run = crate::record::written_run(folder).ok_or(FragmentsKept::NotFinalized)?;
+    let timeline = plan_folder(folder).map_err(|_| FragmentsKept::LocalFault)?;
+    let placement = placement(&timeline);
+    if !placement.released.is_empty() {
+        if manifest.video == VideoPresence::None {
+            return Err(FragmentsKept::NoVideoInCallFile);
+        }
+        check_recorded_size(manifest, run.call_file_bytes)?;
+        check_duration(&timeline, manifest)?;
+    }
+    Ok(CallFileHolds {
+        timeline,
+        placement,
+    })
+}
+
+/// The segments whose every fragment `call.mp4` holds, by the checks of [`call_file_holds`].
+/// The media purge keeps every other segment folder while the video purge switch is off.
+///
+/// # Errors
+/// The reason no segment can be counted as held: then the purge keeps every folder.
+pub(super) fn segments_in_call_file(
+    folder: &Path,
+    manifest: &MediaManifest,
+) -> Result<BTreeSet<u32>, FragmentsKept> {
+    call_file_holds(folder, manifest).map(|holds| holds.placement.released)
+}
+
+/// The manifest lists `call.mp4` with the size the finalize record measured.
+fn check_recorded_size(
     manifest: &MediaManifest,
     recorded_bytes: Option<u64>,
 ) -> Result<(), FragmentsKept> {
+    let listed = listed_call_file(manifest)?;
+    if recorded_bytes.is_none_or(|bytes| bytes == listed.bytes) {
+        Ok(())
+    } else {
+        Err(FragmentsKept::CallFileChanged)
+    }
+}
+
+fn listed_call_file(manifest: &MediaManifest) -> Result<&MediaFile, FragmentsKept> {
+    manifest
+        .files
+        .iter()
+        .find(|file| file.relative_path.as_str() == OUTPUT_FILE_NAME)
+        .ok_or(FragmentsKept::CallFileChanged)
+}
+
+/// `call.mp4` on disk is the manifest's: a regular file of its size and SHA-256.
+fn check_call_file_on_disk(folder: &Path, manifest: &MediaManifest) -> Result<(), FragmentsKept> {
     let path = folder.join(OUTPUT_FILE_NAME);
     let metadata = std::fs::symlink_metadata(&path).map_err(|_| FragmentsKept::LocalFault)?;
     if !metadata.file_type().is_file() || metadata.len() == 0 {
         return Err(FragmentsKept::CallFileNotRegular);
     }
-    let listed = manifest
-        .files
-        .iter()
-        .find(|file| file.relative_path.as_str() == OUTPUT_FILE_NAME)
-        .ok_or(FragmentsKept::CallFileChanged)?;
-    let is_recorded_size = recorded_bytes.is_none_or(|bytes| bytes == metadata.len());
-    if !is_recorded_size || listed.bytes != metadata.len() {
+    let listed = listed_call_file(manifest)?;
+    if listed.bytes != metadata.len() {
         return Err(FragmentsKept::CallFileChanged);
     }
     if sha256_of(&path).map_err(|_| FragmentsKept::LocalFault)? != listed.sha256 {
