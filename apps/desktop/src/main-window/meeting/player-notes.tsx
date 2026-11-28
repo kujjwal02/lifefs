@@ -6,7 +6,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { commands as appCommands } from "../../gen/bindings";
 import { keptReasonText } from "../../media-kept";
 import { useOpenSettings } from "../../open-settings";
-import { istDate } from "../../format";
+import { useShownTimes } from "../../shell/shown-zone";
 import { failureMessage } from "../../server/api";
 import { type PlayedClock, sideWords } from "./played-file";
 import type {
@@ -120,6 +120,7 @@ export function RemovalNote({
   readonly localFiles: PlayableLocalFiles;
   readonly removal: Removal;
 }) {
+  const times = useShownTimes();
   switch (localFiles.local_files) {
     case "on_disk":
       return null;
@@ -128,8 +129,8 @@ export function RemovalNote({
     case "video_deleted":
       return (
         <p className="text-caption text-muted">
-          The video was deleted from this Mac on {istDate(localFiles.deleted_at)}. The audio stays
-          here.
+          The video was deleted from this Mac on {times.date(localFiles.deleted_at)}. The audio
+          stays here.
         </p>
       );
     case "kept":

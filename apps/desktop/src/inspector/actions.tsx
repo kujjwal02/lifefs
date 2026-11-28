@@ -7,6 +7,7 @@ import type { JobView } from "../server/inspector-schema";
 import { type useRetryJob, useServerApi } from "../server/queries";
 import { snapshotText } from "./bundle";
 import { journeyText } from "./journey-text";
+import { useShownTimes } from "../shell/shown-zone";
 
 interface Run {
   readonly status: "idle" | "pending" | "success" | "error";
@@ -34,6 +35,7 @@ function lastRunLine(runs: readonly (readonly [Run, string])[]): string {
 
 /** Dump bundle writes the debug bundle; Copy journey puts a subject's journey on the clipboard. */
 function useBarRequests() {
+  const times = useShownTimes();
   const api = useServerApi();
   const dump = useMutation({
     mutationFn: async () => commands.writeDebugBundle(await snapshotText(api)),
@@ -41,7 +43,7 @@ function useBarRequests() {
   const copy = useMutation({
     mutationFn: async (subject: string) => {
       const journey = await api.journey({ subject });
-      await navigator.clipboard.writeText(journeyText(journey));
+      await navigator.clipboard.writeText(journeyText(journey, times));
     },
   });
   return { dump, copy };

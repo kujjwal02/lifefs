@@ -1,8 +1,8 @@
 // The Chrome extension step, shared by Setup and the extension's row in Recording.
-import { istStamp } from "../format";
 import type { ChromeBrowser, ExtensionStatus } from "../gen/bindings";
 import { extensionStatus } from "../settings/row-status";
 import { type StepReadiness, stepReadiness } from "./readiness";
+import type { ShownTimes } from "../shown-times";
 
 function browserName(browser: ChromeBrowser): string {
   switch (browser) {
@@ -18,7 +18,7 @@ function browserName(browser: ChromeBrowser): string {
   }
 }
 
-export function extensionReadiness(extension: ExtensionStatus): StepReadiness {
+export function extensionReadiness(extension: ExtensionStatus, times: ShownTimes): StepReadiness {
   const fix = { row: "chrome-extension", label: "Install" } as const;
   const status = extensionStatus(extension);
   switch (extension.state) {
@@ -37,7 +37,7 @@ export function extensionReadiness(extension: ExtensionStatus): StepReadiness {
       // Chrome closed for a while: the extension reconnects when it opens, so no button helps.
       return {
         state: "idle",
-        reason: `Not heard from since ${istStamp(extension.last_seen_at)}. It reconnects when Chrome opens.`,
+        reason: `Not heard from since ${times.stamp(extension.last_seen_at)}. It reconnects when Chrome opens.`,
       };
     case "version_mismatch":
       return stepReadiness(

@@ -10,7 +10,7 @@ use tauri_specta::{collect_commands, collect_events};
 use crate::{
     bundle, call_jobs, call_route, commands, drive_copy, google_links, local_models, logs_folder,
     media_purge, note_template, pause_menu, permission_rows, purge_retry, server_choice,
-    setup_facts, state, updater, webview_failures, windows,
+    setup_facts, shown_zone, state, updater, webview_failures, windows,
 };
 
 pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
@@ -62,6 +62,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
         ])
         .events(collect_events![
             state::AppearanceChanged,
+            shown_zone::TimeZoneChanged,
             windows::ShowSettingsPane,
             windows::ShowInspectorJob,
             windows::ShowMainView,

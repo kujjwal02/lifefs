@@ -1,9 +1,9 @@
 //! Settings that belong to one Mac, not to the server: the theme, the notifications, the
 //! language of the calls this Mac records, how long their media stays on this Mac and which
-//! server the app talks to. The
-//! desktop app writes them to a file in its data folder. The native messaging host reads the
-//! same file to tell the extension popup the theme, so it works while the server is down. The
-//! job host reads it for the call language.
+//! server the app talks to, plus the server's time zone, cached. The desktop app writes them to a
+//! file in its data folder. The native messaging host reads the same file to tell the extension
+//! popup the theme and the time zone, so it works while the server is down. The job host reads
+//! it for the call language.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use serde::de::IgnoredAny;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CallLanguage, MediaRetention, ServerChoice, SettingsError};
+use crate::{CallLanguage, MediaRetention, ServerChoice, SettingsError, ShownZone};
 
 const FILE_NAME: &str = "settings.json";
 
@@ -66,6 +66,10 @@ pub struct DesktopSettings {
     pub meet_hide_captions: bool,
     /// Read at launch; a change takes effect at the next one.
     pub server: ServerChoice,
+    /// The server's `time_zone_in_effect`, cached by the desktop at each server poll. The menu,
+    /// the app's windows and, through the native host, the Meet popup show times in it, also
+    /// while the server is down (decision 127). UTC until the first read.
+    pub time_zone: ShownZone,
     // A file a Mac saved while the purge erased old call logs names the old app's data folder.
     // lifefs no longer touches that folder (decision 103); the key is read and dropped, so the
     // next save leaves it out.
@@ -94,6 +98,7 @@ impl Default for DesktopSettings {
             media_video_purge_without_drive_copy: false,
             meet_hide_captions: true,
             server: ServerChoice::Local,
+            time_zone: ShownZone::utc(),
             _meeting_capture_folder: None,
         }
     }

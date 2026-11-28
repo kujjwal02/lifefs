@@ -1,8 +1,8 @@
 import { Badge } from "@lifefs/ui";
 import type { ReactNode } from "react";
-import { istHourMinute } from "../../format";
 import type { MediaState, MeetingSummary } from "../client/schema";
-import { istTimeRange } from "./ist-day";
+import { useShownTimes } from "../../shell/shown-zone";
+import { meetingTimeRange } from "./meeting-days";
 import { meetingTitle } from "./meeting-title";
 
 const SHOWN_ATTENDEE_COUNT = 3;
@@ -61,6 +61,7 @@ export function MeetingRow({
   readonly onOpen: (meetingId: string) => void;
   readonly trailing?: ReactNode;
 }) {
+  const times = useShownTimes();
   const attendees = attendeeLine(meeting.attendees);
   return (
     <li className="flex items-center gap-2 pr-2 transition-colors duration-(--duration-press) hover:bg-tint">
@@ -72,12 +73,12 @@ export function MeetingRow({
         className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-sm px-3 py-2 text-left"
       >
         <span className="w-11 shrink-0 text-caption text-muted tabular-nums">
-          {istHourMinute(meeting.started_at)}
+          {times.hourMinute(meeting.started_at)}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-body font-medium text-ink">{meetingTitle(meeting)}</span>
           <span className="truncate text-caption text-muted">
-            {istTimeRange(meeting)}
+            {meetingTimeRange(meeting, times)}
             {attendees === null ? null : ` · ${attendees}`}
           </span>
         </span>

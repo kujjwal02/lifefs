@@ -36,7 +36,7 @@ views {
     lifefs.capture-supervisor -> lifefs.desktop.capture-driver 'quick restarts spent: the outage is Long, CaptureReport::AudioDown'
     lifefs.desktop.capture-driver -> lifefs.desktop-macos 'Call audio stopped'
     lifefs.desktop.live-calls -> lifefs.desktop.capture-driver 'every 10 s: call_audio_state is Down'
-    lifefs.desktop.live-calls -> lifefs.desktop.tray 'Audio: down since HH:MM IST, retrying every 30 s'
+    lifefs.desktop.live-calls -> lifefs.desktop.tray 'Audio: down since HH:MM and the zone, retrying every 30 s'
     lifefs.capture-supervisor -> lifefs.capture 'await-device-change during the 30 s wait'
     lifefs.capture-supervisor -> lifefs.capture 'a device changed: restart 1.5 s later'
     lifefs.capture-supervisor -> lifefs.desktop.capture-driver '60 s of steady recording: RunSteady, CaptureReport::AudioBack'

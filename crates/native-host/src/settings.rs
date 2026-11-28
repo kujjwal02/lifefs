@@ -1,7 +1,8 @@
 //! The desktop settings the host passes on, read through `lifefs-settings`, which owns the file,
 //! its keys and their defaults. The read is all or nothing: a missing file, a value that does not
 //! parse, or a key this build does not know (a file a newer app wrote) gives the defaults for
-//! every key. A first run and a broken file then follow the OS theme and hide Meet's caption box.
+//! every key. A first run and a broken file then follow the OS theme, hide Meet's caption box and
+//! show times in UTC.
 //! The port's reader warns once when the file stops reading, and again after it read once more.
 
 use std::path::{Path, PathBuf};
@@ -13,11 +14,14 @@ use ts_rs::TS;
 use crate::message::Appearance;
 
 /// The desktop settings the extension acts on, as the tab reads them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct MeetSettings {
     /// The tab hides Meet's caption box during a call, so the box covers no shared screen.
     pub hide_captions: bool,
+    /// The IANA zone the popup shows times in: the server's, as the desktop cached it
+    /// (decision 127). "UTC" until the desktop first read the server's settings.
+    pub time_zone: String,
 }
 
 /// How the last read of the settings file went, so a file that stays broken is logged once and
@@ -54,18 +58,21 @@ impl SettingsReader {
 
     /// The settings the extension acts on.
     pub fn meet_settings(&mut self) -> MeetSettings {
+        let settings = self.read();
         MeetSettings {
-            hide_captions: self.read().meet_hide_captions,
+            hide_captions: settings.meet_hide_captions,
+            time_zone: settings.time_zone.name().to_owned(),
         }
     }
 
     /// The settings to send on an open port: those on disk, when they differ from `sent`. A
-    /// switch in the desktop's Settings then reaches an open call within a second. The worker
+    /// switch in the desktop's Settings, or a new server zone, then reaches an open call within a
+    /// second. The worker
     /// stores them, so they hold while the host is away.
     /// Behaviour from meeting-capture `crates/app/src/browser_calls.rs:826-835,1600` at 9ea7e3a.
-    pub fn changed_meet_settings(&mut self, sent: MeetSettings) -> Option<MeetSettings> {
+    pub fn changed_meet_settings(&mut self, sent: &MeetSettings) -> Option<MeetSettings> {
         let on_disk = self.meet_settings();
-        (sent != on_disk).then_some(on_disk)
+        (*sent != on_disk).then_some(on_disk)
     }
 
     fn read(&mut self) -> DesktopSettings {

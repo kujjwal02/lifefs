@@ -1,5 +1,5 @@
 import { Badge, Page, Section } from "@lifefs/ui";
-import { istStamp } from "../format";
+import { useShownTimes } from "../shell/shown-zone";
 import { useCallTransitionLists, useJobs } from "../server/inspector-queries";
 import type { InspectorCall, JobView } from "../server/inspector-schema";
 import { JobTransitions } from "./job-detail";
@@ -62,6 +62,7 @@ export function CallView({
   readonly onRetry: (job: JobView) => void;
   readonly isRetrying: boolean;
 }) {
+  const times = useShownTimes();
   const { call } = entry;
   const [list] = useCallTransitionLists([entry]);
   const rows = list?.data ?? [];
@@ -78,7 +79,7 @@ export function CallView({
           <span className="font-mono text-caption">{call.id}</span>
         </span>
       }
-      description={`${call.source} · ${String(call.observation_count)} lines · started ${istStamp(call.started_at)}`}
+      description={`${call.source} · ${String(call.observation_count)} lines · started ${times.stamp(call.started_at)}`}
     >
       <Section title="Call lifecycle">
         <LifecycleStrip rows={rows} wordOf={callStateWord} />

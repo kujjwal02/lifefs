@@ -25,7 +25,7 @@ pub struct CallJob {
     pub folder: String,
     pub started: CallStart,
     pub progress: CallJobProgress,
-    /// UTC, RFC 3339. The webview shows it in IST.
+    /// UTC, RFC 3339. The webview shows it in the cached server zone.
     pub updated_at: String,
 }
 
@@ -33,7 +33,7 @@ pub struct CallJob {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum CallStart {
-    /// UTC, RFC 3339. The webview shows it in IST.
+    /// UTC, RFC 3339. The webview shows it in the cached server zone.
     Known { at: String },
     /// The folder is named another way.
     Unknown,

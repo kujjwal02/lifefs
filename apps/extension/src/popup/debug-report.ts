@@ -2,16 +2,11 @@
 // and fault kinds only. Caption text, chat text, titles, names and the Meet code (a join handle)
 // never go in it.
 import type { PopupView } from "./popup-state";
+import { stampLabel } from "./time-labels";
 
-const istFormat = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Kolkata",
-  dateStyle: "medium",
-  timeStyle: "medium",
-});
-
-// The reader sees IST; the UTC copy matches the app's stored times.
-function timeLabel(atMs: number): string {
-  return `${istFormat.format(atMs)} IST (${new Date(atMs).toISOString()})`;
+// The reader sees the app's zone; the UTC copy matches the app's stored times.
+function timeLabel(atMs: number, timeZone: string): string {
+  return `${stampLabel(atMs, timeZone)} (${new Date(atMs).toISOString()})`;
 }
 
 function tabLines(view: PopupView): string[] {
@@ -29,7 +24,7 @@ function tabLines(view: PopupView): string[] {
       return [
         `tab: ${String(tab.tabId)}`,
         `session_id: ${status.session_id}`,
-        `started: ${timeLabel(status.started_ms)}`,
+        `started: ${timeLabel(status.started_ms, view.timeZone)}`,
         `capture: ${status.capture}`,
         `captions: ${JSON.stringify(status.captions)}`,
         `lines: captions ${String(status.caption_lines)}, chat ${String(status.chat_lines)}, people ${String(status.people)}`,
@@ -46,15 +41,16 @@ export function debugReport(view: PopupView): string {
     const ids = [fault.session_id, fault.seq === undefined ? undefined : String(fault.seq)]
       .filter((id) => id !== undefined)
       .join(":");
-    return `  ${timeLabel(fault.at_ms)} ${fault.kind}${ids ? ` ${ids}` : ""}`;
+    return `  ${timeLabel(fault.at_ms, view.timeZone)} ${fault.kind}${ids ? ` ${ids}` : ""}`;
   });
   return [
     "lifefs Meet extension debug report",
-    `at: ${timeLabel(view.readAtMs)}`,
+    `at: ${timeLabel(view.readAtMs, view.timeZone)}`,
     `extension: ${manifest.version} (${chrome.runtime.id})`,
     `chrome: ${chromeVersion}`,
     `desktop app: ${JSON.stringify(view.link ?? { kind: "unknown" })}`,
     `appearance: ${view.appearance}`,
+    `time zone: ${view.timeZone}`,
     `unacked lines for this call: ${String(view.unackedLines)}`,
     ...tabLines(view),
     `errors (${String(view.errors.length)}):`,

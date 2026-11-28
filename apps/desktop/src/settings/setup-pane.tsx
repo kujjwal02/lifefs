@@ -4,7 +4,6 @@
 import { Button, Skeleton } from "@lifefs/ui";
 import { JobFixButtons } from "../call-job-fixes";
 import { callFolderName, jobRowOf, jobsNeedingYou, useCallJobs } from "../call-jobs";
-import { istStamp } from "../format";
 import type { CallJob } from "../gen/bindings";
 import { useOpenMain } from "../open-main";
 import { useOpenSettings } from "../open-settings";
@@ -19,6 +18,8 @@ import {
 } from "../setup/steps";
 import type { RowStatus } from "./row-status";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
+import type { ShownTimes } from "../shown-times";
+import { useShownTimes } from "../shell/shown-zone";
 
 function stepTitle(step: SetupStep): string {
   switch (step) {
@@ -91,10 +92,10 @@ function progressLine(progress: SetupProgress): string {
   return `${count} lifefs records calls once the first two are done.`;
 }
 
-function callTitle(job: CallJob): string {
+function callTitle(job: CallJob, times: ShownTimes): string {
   switch (job.started.state) {
     case "known":
-      return `Call of ${istStamp(job.started.at)}`;
+      return `Call of ${times.stamp(job.started.at)}`;
     case "unknown":
       return callFolderName(job);
   }
@@ -102,12 +103,13 @@ function callTitle(job: CallJob): string {
 
 /** A call job that needs the owner, with the same buttons its meeting page offers. */
 function JobRow({ job }: { readonly job: CallJob }) {
+  const times = useShownTimes();
   const row = jobRowOf(job.progress);
   const main = useOpenMain();
   if (row?.group !== "needs_you") return null;
   return (
     <SettingRow
-      title={callTitle(job)}
+      title={callTitle(job, times)}
       status="needs_you"
       subtitle={row.text}
       control={
@@ -115,7 +117,7 @@ function JobRow({ job }: { readonly job: CallJob }) {
           <Button
             size="sm"
             variant="secondary"
-            aria-label={`Open meeting: ${callTitle(job)}`}
+            aria-label={`Open meeting: ${callTitle(job, times)}`}
             onClick={() => {
               main.openCall(callFolderName(job));
             }}

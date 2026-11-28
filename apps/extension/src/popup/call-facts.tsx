@@ -68,6 +68,8 @@ function faultLabel(kind: ErrorKind): string {
       return "The extension could not store a line.";
     case "seq_gap":
       return "Lines were lost before the extension stored them.";
+    case "time_zone_unknown":
+      return "Chrome does not know the app's time zone, so times show in UTC.";
   }
 }
 
@@ -84,14 +86,15 @@ interface FactsProps {
   readonly call: InCall;
   readonly video: TabVideo;
   readonly nowMs: number;
+  readonly timeZone: string;
 }
 
-export function CallFacts({ call, video, nowMs }: FactsProps) {
+export function CallFacts({ call, video, nowMs, timeZone }: FactsProps) {
   const lastCaption =
     call.last_caption_ms === null ? "None yet" : `${sinceLabel(call.last_caption_ms, nowMs)} ago`;
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body" aria-label="Call facts">
-      <Fact label="Started" value={clockLabel(call.started_ms)} />
+      <Fact label="Started" value={clockLabel(call.started_ms, timeZone)} />
       <Fact label="Last caption" value={lastCaption} />
       <Fact label="Caption source" value={sourceLabel(call.captions)} />
       <Fact label="Video" value={videoLabel(video)} />
@@ -119,9 +122,10 @@ function problemsOf(call: InCall, errors: readonly ErrorRecord[]): Problem[] {
 interface ProblemsProps {
   readonly call: InCall;
   readonly errors: readonly ErrorRecord[];
+  readonly timeZone: string;
 }
 
-export function LastProblems({ call, errors }: ProblemsProps) {
+export function LastProblems({ call, errors, timeZone }: ProblemsProps) {
   const problems = problemsOf(call, errors);
   if (problems.length === 0) return null;
   return (
@@ -133,7 +137,7 @@ export function LastProblems({ call, errors }: ProblemsProps) {
         {problems.map((problem) => (
           <li key={`${String(problem.atMs)}-${problem.text}`} className="flex gap-2">
             <span className="shrink-0 font-mono tabular-nums text-muted">
-              {clockLabel(problem.atMs)}
+              {clockLabel(problem.atMs, timeZone)}
             </span>
             <span>{problem.text}</span>
           </li>

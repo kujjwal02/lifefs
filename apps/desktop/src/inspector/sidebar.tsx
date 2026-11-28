@@ -2,7 +2,7 @@ import { Badge, cn } from "@lifefs/ui";
 import { IconActivity, IconListDetails } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import type { InspectorCall, JobState, JobView } from "../server/inspector-schema";
-import { istHourMinute } from "../format";
+import { useShownTimes } from "../shell/shown-zone";
 import { callLook, jobStateWord } from "./labels";
 
 export type Selection =
@@ -67,6 +67,7 @@ function CallItems({
   selection,
   onSelect,
 }: SectionProps & { readonly calls: readonly InspectorCall[] }) {
+  const times = useShownTimes();
   if (calls.length === 0) return <p className="px-2 py-1 text-caption text-muted">No calls yet</p>;
   return calls.map(({ call }) => {
     const next: Selection = { view: "call", callId: call.id };
@@ -87,7 +88,7 @@ function CallItems({
           <span className="font-normal text-muted"> · {call.source}</span>
         </span>
         <span className="font-mono text-caption font-normal tabular-nums">
-          {istHourMinute(call.started_at)}
+          {times.hourMinute(call.started_at)}
         </span>
         <Badge tone={look.tone}>{look.word}</Badge>
       </Item>

@@ -99,14 +99,19 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
-        let PortPhase::Welcomed { settings_sent } = port.phase else {
+        let PortPhase::Welcomed { settings_sent } = &port.phase else {
             continue;
         };
         if port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
             port.in_flight
                 .relay(to_extension, outbox, &port.held_sessions)?;
             if let Some(settings) = port.settings.changed_meet_settings(settings_sent) {
-                send(to_extension, &HostMessage::Settings { settings })?;
+                send(
+                    to_extension,
+                    &HostMessage::Settings {
+                        settings: settings.clone(),
+                    },
+                )?;
                 port.phase = PortPhase::Welcomed {
                     settings_sent: settings,
                 };

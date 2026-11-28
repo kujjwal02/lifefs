@@ -1,5 +1,5 @@
 import { Badge } from "@lifefs/ui";
-import { istDayClock } from "../../format";
+import { useShownTimes } from "../../shell/shown-zone";
 import type { QuoteTally } from "../client/schema";
 
 function plural(count: number, one: string, many: string): string {
@@ -36,7 +36,7 @@ function DroppedItems({ count }: { readonly count: number }) {
   );
 }
 
-/** When the notes were made, in IST, and the quote check's result when there is one. */
+/** When the notes were made, in the shown zone, and the quote check's result when there is one. */
 export function NoteMeta({
   madeAt,
   quotes = null,
@@ -44,9 +44,10 @@ export function NoteMeta({
   readonly madeAt: string;
   readonly quotes?: QuoteTally | null;
 }) {
+  const times = useShownTimes();
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2 text-caption text-muted">
-      <span>Made {istDayClock(madeAt)}</span>
+      <span>Made {times.dayClock(madeAt)}</span>
       {quotes === null ? null : <QuoteBadge quotes={quotes} />}
       {quotes === null ? null : <DroppedItems count={quotes.dropped_item_count} />}
     </div>

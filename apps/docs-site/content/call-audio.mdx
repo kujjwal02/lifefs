@@ -146,7 +146,7 @@ The menu shows one audio row for each live call this Mac captures. It reads the 
 | `Recording` | Audio: recording |
 | `Starting` | Audio: starting |
 | `Restarting` | Audio: the recorder stopped, restarting |
-| `Down` | Audio: down since HH:MM IST, retrying every 30 s |
+| `Down` | Audio: down since HH:MM and the zone (`15:40 IST`), retrying every 30 s |
 | `Asleep` | Audio: paused while the Mac sleeps |
 
 A paused or ending call, and a call this Mac does not capture, has no audio row. With more than
@@ -239,7 +239,8 @@ the owner shows what to do: pair the Mac, set the Deepgram key
 the settings file, or install the multilingual model. A failed job shows its reason. Both have Try
 again, which calls `requeue_call_job`; the job skips the steps it already finished. For a job that
 waits on the settings file, Try again first writes the file from the app's settings. Queued and
-running jobs show their step and the time of the last change in IST. A done job whose speakers were
+running jobs show their step and the time of the last change in the shown zone (see
+[Desktop app](/desktop#time-zone)). A done job whose speakers were
 skipped because the speaker models did not read shows what to do and no Try again: the host runs it
 again once the models read. When a job starts to wait for the owner, or ends with that skip, the app
 sends one notification per job and alert, and a click opens Settings on Setup, which lists the job

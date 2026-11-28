@@ -3,7 +3,7 @@ import { LiveBadge } from "./live-badge";
 import { isRefused, type TabStatus } from "../shared/tab-messages";
 import type { ErrorRecord } from "../shared/worker-state";
 import { CallFacts, LastProblems } from "./call-facts";
-import type { TabVideo, TabView } from "./popup-state";
+import type { PopupView, TabVideo } from "./popup-state";
 import { sinceLabel } from "./time-labels";
 
 type InCall = Extract<TabStatus, { kind: "in_call" }>;
@@ -76,9 +76,10 @@ interface DetailsProps {
   readonly video: TabVideo;
   readonly errors: readonly ErrorRecord[];
   readonly nowMs: number;
+  readonly timeZone: string;
 }
 
-function CallDetails({ call, video, errors, nowMs }: DetailsProps) {
+function CallDetails({ call, video, errors, nowMs, timeZone }: DetailsProps) {
   return (
     <>
       <section className="flex flex-col gap-2" aria-label="Call">
@@ -93,22 +94,18 @@ function CallDetails({ call, video, errors, nowMs }: DetailsProps) {
             <Count label="Chat" value={call.chat_lines} />
             <Count label="People" value={call.people} />
           </dl>
-          <CallFacts call={call} video={video} nowMs={nowMs} />
-          <LastProblems call={call} errors={errors} />
+          <CallFacts call={call} video={video} nowMs={nowMs} timeZone={timeZone} />
+          <LastProblems call={call} errors={errors} timeZone={timeZone} />
         </>
       )}
     </>
   );
 }
 
-interface SectionProps {
-  readonly tab: TabView;
-  readonly video: TabVideo;
-  readonly errors: readonly ErrorRecord[];
-  readonly nowMs: number;
-}
-
-export function CallSection({ tab, video, errors, nowMs }: SectionProps) {
+/** The call part of the popup, from one read of `view`; relative times count from its read. */
+export function CallSection({ view }: { readonly view: PopupView }) {
+  const { tab, video, errors, timeZone } = view;
+  const nowMs = view.readAtMs;
   switch (tab.kind) {
     case "loading":
       return <p className="text-body text-muted">Reading this tab…</p>;
@@ -122,7 +119,13 @@ export function CallSection({ tab, video, errors, nowMs }: SectionProps) {
       );
     case "meet":
       return tab.status.kind === "in_call" ? (
-        <CallDetails call={tab.status} video={video} errors={errors} nowMs={nowMs} />
+        <CallDetails
+          call={tab.status}
+          video={video}
+          errors={errors}
+          nowMs={nowMs}
+          timeZone={timeZone}
+        />
       ) : (
         <p className="text-body text-muted">
           No call in this tab yet. lifefs starts when you join.

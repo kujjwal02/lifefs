@@ -2,7 +2,7 @@
 import { Switch } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import type { ReactNode } from "react";
-import { istClock } from "../format";
+import { useShownTimes } from "../shell/shown-zone";
 import { failureMessage } from "../server/api";
 import { DEVICE_PAUSE_OUTSIDE_APP, isDeviceSource, useSetSourcePaused } from "../server/queries";
 import type { SourceHealth, SourceKind } from "../server/schema";
@@ -40,11 +40,12 @@ export function SourceSwitch({
   /** What the source needs, such as permissions or sign-in steps, shown under its switch. */
   readonly children?: ReactNode;
 }) {
+  const times = useShownTimes();
   const setPaused = useSetSourcePaused();
   const isOutsideApp = isDeviceSource(health.source) && !isTauri();
   // The field is absent or null when no pull has finished.
   const syncedAt = health.last_synced_at ?? null;
-  const synced = syncedAt === null ? "" : ` · last sync ${istClock(syncedAt)}`;
+  const synced = syncedAt === null ? "" : ` · last sync ${times.clock(syncedAt)}`;
   // Outside the app the switch cannot act, but the source's job and sync time still hold.
   const caption = [
     stateCaption(health),

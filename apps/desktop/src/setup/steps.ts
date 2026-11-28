@@ -20,6 +20,7 @@ import type {
 } from "../gen/bindings";
 import { extensionReadiness } from "./extension-readiness";
 import { type StepReadiness, stepReadiness } from "./readiness";
+import type { ShownTimes } from "../shown-times";
 
 /** Required steps first, in the order they depend on each other. */
 export const requiredSteps = ["hear_calls", "speech_model", "google", "notes_ai"] as const;
@@ -190,7 +191,11 @@ function huddleCaptionsReadiness(accessibility: PermissionAnswer): StepReadiness
 }
 
 /** Every step's readiness. A server read that failed leaves its steps unread, with its reason. */
-export function setupChecklist(local: SetupFacts, server: SetupServerFacts): SetupChecklist {
+export function setupChecklist(
+  local: SetupFacts,
+  server: SetupServerFacts,
+  times: ShownTimes,
+): SetupChecklist {
   const serverSteps =
     server.state === "read"
       ? { google: googleReadiness(server.google), notes_ai: notesAiReadiness(server.notes_ai) }
@@ -202,7 +207,7 @@ export function setupChecklist(local: SetupFacts, server: SetupServerFacts): Set
     hear_calls: hearCallsReadiness(local.microphone, local.system_audio),
     speech_model: speechModelReadiness(local.speech_model),
     ...serverSteps,
-    chrome_extension: extensionReadiness(local.extension),
+    chrome_extension: extensionReadiness(local.extension, times),
     huddle_captions: huddleCaptionsReadiness(local.accessibility),
   };
 }

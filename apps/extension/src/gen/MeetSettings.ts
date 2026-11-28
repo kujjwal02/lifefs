@@ -7,4 +7,9 @@ export type MeetSettings = {
 /**
  * The tab hides Meet's caption box during a call, so the box covers no shared screen.
  */
-hide_captions: boolean, };
+hide_captions: boolean, 
+/**
+ * The IANA zone the popup shows times in: the server's, as the desktop cached it
+ * (decision 127). "UTC" until the desktop first read the server's settings.
+ */
+time_zone: string, };
