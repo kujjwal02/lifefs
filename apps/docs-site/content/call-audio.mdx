@@ -343,7 +343,9 @@ one `language_check_complete` line, whose `at` is the capture's end, then settle
 deletes the saved replies. The server queues `transcribe` again on that line alone, once, when the
 capture holds its `transcripts_complete` line and a `not_english` window, so the step costs one
 revision. A `not_english` line queues nothing, unless it reaches the server after both closing
-lines, as after an outbox retry. The log carries `stt.not_english_windows` and `stt.clip_ms`.
+lines. The outbox keeps a session's rows in order through its retries, so that happens only when
+the server refused the line and the owner sends refused rows again. The log carries
+`stt.not_english_windows` and `stt.clip_ms`.
 
 | Failure | What the job does |
 |---|---|
@@ -479,6 +481,8 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - A spoken-language check that spends the job's runs, as in a Deepgram outage, settles English
   (decision 125). A stretch of that call in another language keeps its English transcript, and
   only the log's warning says so.
+- A `not_english` line the server refused, then sent again by the owner after both closing lines,
+  opens one revision of its own. N such lines cost N revisions.
 - Three host crashes inside the `spoken_language` step, as from a native model fault, fail the job
   as `Local` with `earlier_step` unfinished, and nothing settles English. The label does not name
   the check, and the media purge waits until the owner requeues the job.

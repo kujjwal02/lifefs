@@ -156,10 +156,12 @@ async fn rerun_after_language_check(
 }
 
 /// Queues `transcribe` again for a new `not_english` window line only when it reaches the server
-/// after both its capture's `transcripts_complete` and `language_check_complete` lines, as after
-/// an outbox retry. In the order the Mac sends them, the later of those lines reruns the step and
-/// reads the window, so the window line queues nothing. The merge prefers these lines over the
-/// window's local words.
+/// after both its capture's `transcripts_complete` and `language_check_complete` lines. The
+/// outbox keeps a session's rows in order through its retries, so that happens only when the
+/// server refused the line and the owner sends refused rows again (`requeue_rejected`); each such
+/// line then opens its own revision. In the order the Mac sends them, the later of the closing
+/// lines reruns the step and reads the window, so the window line queues nothing. The merge
+/// prefers these lines over the window's local words.
 async fn rerun_after_late_not_english(
     connection: &mut PgConnection,
     key: &CallKey,
