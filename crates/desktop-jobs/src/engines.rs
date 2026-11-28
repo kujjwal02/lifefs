@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use lifefs_device_token::DeviceTokenFile;
-use lifefs_stt::{DEEPGRAM_DEFAULT_LANGUAGE, DEEPGRAM_DEFAULT_MODEL, DeepgramProxy};
+use lifefs_stt::{DEEPGRAM_DEFAULT_MODEL, DEEPGRAM_MULTI_LANGUAGE, DeepgramProxy};
 use lifefs_stt_local::{
     ModelId, Parakeet, SpeechDetector, SpeechLoadError, installed_files, parakeet_to_load,
 };
@@ -122,6 +122,6 @@ pub(crate) fn deepgram_proxy(
         server_url,
         device_token,
         DEEPGRAM_DEFAULT_MODEL.to_owned(),
-        DEEPGRAM_DEFAULT_LANGUAGE.to_owned(),
+        DEEPGRAM_MULTI_LANGUAGE.to_owned(),
     )?)
 }

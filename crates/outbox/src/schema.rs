@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use crate::OutboxError;
 
-const MIGRATIONS: [&str; 9] = [
+const MIGRATIONS: [&str; 11] = [
     "
 CREATE TABLE outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -154,6 +154,30 @@ CREATE TABLE extension_hellos (
     protocol          INTEGER NOT NULL,
     seen_at_ms        INTEGER NOT NULL
 );
+",
+    // The menu's Resume of a Meet session it stopped. The host relays the newest one to the
+    // extension, and its gate refuses content captured between the Stop and the Resume
+    // (decision 104), so an applied row stays until it is pruned.
+    "
+CREATE TABLE resume_requests (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id    TEXT NOT NULL,
+    stopped_at_ms INTEGER NOT NULL,
+    resumed_at_ms INTEGER NOT NULL,
+    relay         TEXT NOT NULL CHECK (relay IN ('owed', 'applied')),
+    CHECK (stopped_at_ms <= resumed_at_ms)
+);
+CREATE INDEX resume_requests_by_session ON resume_requests (session_id, id);
+",
+    // A stop request holds the press time in Unix milliseconds, the form of the resume stretch
+    // bounds, so the gate refuses content from the press rather than from the write. The table is
+    // altered in place, so the ids and the id sequence the extension echoes stay. A text this
+    // build cannot read keeps the stop from the migration's time rather than dropping it.
+    "
+ALTER TABLE stop_requests ADD COLUMN stopped_at_ms INTEGER NOT NULL DEFAULT 0;
+UPDATE stop_requests SET stopped_at_ms = CAST(ROUND(
+    (COALESCE(julianday(requested_at), julianday('now')) - 2440587.5) * 86400000) AS INTEGER);
+ALTER TABLE stop_requests DROP COLUMN requested_at;
 ",
 ];
 

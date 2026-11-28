@@ -2,8 +2,9 @@
 // the popup. Events go to the worker as they happen. Debug material (failed frames, page
 // snapshots) and telemetry go the same way but are never queued.
 import { recordingResumed, recordingStopped } from "../shared/call-events";
-import { z } from "zod";
 import { HOOK_READY_EVENT, PAGE_EVENT } from "../shared/names";
+import { meetSettingsSchema } from "../shared/native-messages";
+import { MEET_SETTINGS_KEY } from "../shared/worker-state";
 import {
   type Notice,
   type PageMessage,
@@ -27,11 +28,9 @@ import { WorkerPort } from "./worker-port";
 
 const CHECK_MS = 1000;
 const KEEPALIVE_MS = 20_000;
-const SETTINGS_KEY = "settings";
 const CONTENT_GUARD = "__lifefsMeetContentStarted";
 // Failed frames sent to the app per session.
 const FAILED_FRAMES_SENT = 20;
-const settingsSchema = z.object({ hide_captions: z.boolean() });
 
 const telemetry = new HeldTelemetry();
 let setHiding: (isHiding: boolean) => void = () => undefined;
@@ -144,6 +143,7 @@ function onPageMessage(message: PageMessage): void {
         kind: "hook_state",
         channelsOpenedAtMs: message.caption_channels_opened_at,
       });
+      tracker.noteMeetingConnection(message.meeting_connection, Date.now());
       return;
     case "reading":
       tracker.onReading("channel", message.reading);
@@ -180,6 +180,8 @@ function check(): void {
   if (port.isConnected && nowMs - lastPingMs >= KEEPALIVE_MS) {
     lastPingMs = nowMs;
     port.post({ type: "ping" });
+    const sessionId = tracker.session?.sessionId;
+    if (sessionId !== undefined) tracker.captionLook.post(sessionId);
   }
   tracker.check(nowMs);
 }
@@ -193,7 +195,7 @@ function shutDown(): void {
 }
 
 function takeSettings(stored: unknown): void {
-  const settings = settingsSchema.safeParse(stored);
+  const settings = meetSettingsSchema.safeParse(stored);
   if (settings.success) setHiding(settings.data.hide_captions);
 }
 
@@ -201,13 +203,13 @@ function start(): void {
   setHiding = installCaptionBoxHider();
   checkTimer = setInterval(check, CHECK_MS);
   chrome.storage.local
-    .get(SETTINGS_KEY)
+    .get(MEET_SETTINGS_KEY)
     .then((stored) => {
-      takeSettings(stored[SETTINGS_KEY]);
+      takeSettings(stored[MEET_SETTINGS_KEY]);
     })
     .catch(() => undefined);
   chrome.storage.onChanged.addListener((changes, area) => {
-    const change = changes[SETTINGS_KEY];
+    const change = changes[MEET_SETTINGS_KEY];
     if (area === "local" && change) takeSettings(change.newValue);
   });
   chrome.runtime.onMessage.addListener((raw: unknown, _sender, reply) => {
@@ -245,13 +247,15 @@ if (Reflect.get(globalThis, CONTENT_GUARD) !== true) {
 }
 
 // A Stop or Resume of the user's own is an event; a refusal is not, since the host refuses every
-// event of the session.
+// event of the session. The worker sends "capturing" only for a Resume, and a desktop Resume can
+// reach a tab that never heard the Stop the server recorded, so a capturing tab says it resumed
+// too. A refused tab stays refused.
 function captureMarker(before: Capture, after: Capture, nowMs: number) {
   switch (after) {
     case "stopped":
       return recordingStopped(nowMs);
     case "capturing":
-      return before === "stopped" ? recordingResumed(nowMs) : null;
+      return isRefused(before) ? null : recordingResumed(nowMs);
     case "declined":
     case "unjudged":
       return null;

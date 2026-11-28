@@ -7,10 +7,11 @@ import { tabToWorkerSchema } from "../shared/tab-messages";
 import { VIDEO_CAPTURE_KEY } from "../tab-video/capture-driver";
 import { createTabVideo } from "../tab-video/tab-video";
 import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
-import { closeIfIdle, onAppMessage } from "./app-messages";
+import { closeIfIdle, onAppMessage, reloadForMismatch } from "./app-messages";
 import { NativeConnection } from "./native-port";
 import { capturingSessions, isCapturing, type Session } from "./session-book";
 import { apply, PENDING_END_ALARM } from "./session-runner";
+import { forgetCaptionLook, noteCaptionLook } from "./caption-looks";
 import { relayTelemetry, tellDebugMode } from "./telemetry-relay";
 import { hasWork, refreshLooks, serially, TabPorts, type WorkerContext } from "./worker-context";
 import { BOOK_KEY, readBook } from "./worker-storage";
@@ -35,6 +36,7 @@ const native: NativeConnection = new NativeConnection({
     onAppMessage(context, message);
     if (message.type === "welcome") tabVideo.onAppWelcomed();
   },
+  onProtocolMismatch: reloadForMismatch,
   onLinkChanged: () => {
     serially(refreshLooks);
   },
@@ -68,6 +70,11 @@ function connectTab(port: chrome.runtime.Port): void {
       // On the chain, so telemetry never overtakes the call_started it belongs to.
       case "telemetry":
         serially(() => relayTelemetry(context, message));
+        return;
+      case "caption_look":
+        serially(async () => {
+          if (await noteCaptionLook(tabId, message.session_id, message.look)) await refreshLooks();
+        });
         return;
       case "ping":
         void native.ensure();
@@ -137,6 +144,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   const atMs = Date.now();
   serially(async () => {
     await apply(context, { kind: "tab_closed", tabId, atMs });
+    await forgetCaptionLook(tabId);
   });
 });
 

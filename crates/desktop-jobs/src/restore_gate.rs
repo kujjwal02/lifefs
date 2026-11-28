@@ -7,7 +7,7 @@ use std::path::Path;
 use lifefs_media_archive::{ArchiveError, ArchiveReceipt, PurgeRecord, restore_call};
 
 use crate::error::DesktopJobError;
-use crate::purge_gate::{ArchiveCheck, PurgeRefusal, granted};
+use crate::purge_gate::{ArchiveCheck, DriveRefusal, granted};
 use crate::step_record::{RECEIPT_FILE_NAME, saved_record};
 
 /// Why a restore did not put the files back.
@@ -17,7 +17,7 @@ pub enum RestoreRefusal {
     #[error("the call folder holds no archive receipt")]
     NoReceipt,
     #[error("the Drive copy cannot be reached: {0}")]
-    Drive(#[source] PurgeRefusal),
+    Drive(#[source] DriveRefusal),
     #[error(transparent)]
     Archive(#[from] ArchiveError),
     #[error(transparent)]

@@ -1,18 +1,23 @@
-//! Renders a meeting note to a string with the built-in template. The write module puts it on disk.
+//! Renders a meeting note to a string with the built-in template, or the owner's own. The write
+//! module puts it on disk.
 
 use jiff::Timestamp;
 
 use crate::error::ProjectorError;
 use crate::frontmatter;
-use crate::model::{Extraction, NoteModel};
+use crate::model::{Extraction, NoteModel, NoteTemplate};
 use crate::notes_view::{notes_view, recording_view};
+use crate::splice;
 use crate::text::{inline_markdown, owner_markdown};
 use crate::views::{
     attendees, chat_message_views, has_caption_lines, huddle_view, note_title, segment_views,
     transcription_line,
 };
 
-const TEMPLATE: &str = include_str!("note.md.j2");
+/// The template built into lifefs. Settings writes it as the owner's first template file.
+pub const BUILT_IN_TEMPLATE: &str = include_str!("note.md.j2");
+
+const TEMPLATE_NAME: &str = "note.md";
 
 /// The whole note: frontmatter, then one marked block per section. `now` fills `updated`.
 ///
@@ -29,17 +34,13 @@ pub fn render_note(note: &NoteModel, now: Timestamp) -> Result<String, Projector
     };
     let recording = note.recording.as_ref().map(recording_view);
 
-    let mut environment = minijinja::Environment::new();
-    environment.set_syntax(
-        minijinja::syntax::SyntaxConfig::builder()
-            .trim_blocks(true)
-            .lstrip_blocks(true)
-            .keep_trailing_newline(true)
-            .build()?,
-    );
-    environment.add_template("note.md", TEMPLATE)?;
+    let template = match &note.template {
+        NoteTemplate::BuiltIn => BUILT_IN_TEMPLATE,
+        NoteTemplate::Owner(template) => template,
+    };
+    let environment = environment(template)?;
     let rendered = environment
-        .get_template("note.md")?
+        .get_template(TEMPLATE_NAME)?
         .render(minijinja::context! {
             frontmatter => frontmatter::yaml(note, now)?,
             title => inline_markdown(note_title(note)),
@@ -56,4 +57,30 @@ pub fn render_note(note: &NoteModel, now: Timestamp) -> Result<String, Projector
             shows_caption_fixes => has_caption_lines(&note.transcription),
         })?;
     Ok(rendered)
+}
+
+/// Whether `template` parses and its section markers pair up. A render can still fail on a value
+/// the template reads; the pipeline then renders with the built-in template.
+///
+/// # Errors
+///
+/// `ProjectorError::Template` for a syntax error and `ProjectorError::TemplateMarkers` for markers
+/// that do not pair up.
+pub fn check_template(template: &str) -> Result<(), ProjectorError> {
+    environment(template)?;
+    splice::section_sha256s(template).map_err(ProjectorError::TemplateMarkers)?;
+    Ok(())
+}
+
+fn environment(template: &str) -> Result<minijinja::Environment<'_>, ProjectorError> {
+    let mut environment = minijinja::Environment::new();
+    environment.set_syntax(
+        minijinja::syntax::SyntaxConfig::builder()
+            .trim_blocks(true)
+            .lstrip_blocks(true)
+            .keep_trailing_newline(true)
+            .build()?,
+    );
+    environment.add_template(TEMPLATE_NAME, template)?;
+    Ok(environment)
 }

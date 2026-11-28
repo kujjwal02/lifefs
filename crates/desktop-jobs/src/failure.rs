@@ -9,7 +9,8 @@ use lifefs_stt::{FailureClass, OwnerFix};
 
 use crate::drive_grant::GrantFailure;
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJobEvent, JobFailure, OwnerAction};
+use crate::job::{ClaimedRun, DesktopJobEvent, JobFailure, OwnerAction, Unfinished};
+use crate::job_transitions::is_ended_by;
 
 /// The class of a failure, before it becomes an event with a time.
 enum RunOutcome {
@@ -28,23 +29,52 @@ enum RunOutcome {
     ForGood(JobFailure),
 }
 
-/// The queue event for a run that ended with `error` at `at`.
-pub(crate) fn failure_event(error: &DesktopJobError, at: Timestamp) -> DesktopJobEvent {
+/// The queue event for a run that ended with `error` at `at`, with `unfinished` left to do.
+pub(crate) fn failure_event(
+    error: &DesktopJobError,
+    at: Timestamp,
+    unfinished: Unfinished,
+) -> DesktopJobEvent {
     match outcome_of(error) {
-        RunOutcome::Passing => DesktopJobEvent::RunFailedPassing { at },
+        RunOutcome::Passing => DesktopJobEvent::RunFailedPassing { at, unfinished },
         RunOutcome::OverBudget { retry_after_s } => {
             DesktopJobEvent::RunFailedOverBudget { at, retry_after_s }
         }
         RunOutcome::AwaitingOwner(action) => DesktopJobEvent::RunFailedAwaitingOwner { at, action },
         RunOutcome::LiveCall => DesktopJobEvent::ArchiveHeldForLiveCall { at },
         RunOutcome::ServerDown => DesktopJobEvent::RunFailedServerDown { at },
-        RunOutcome::ForGood(failure) => DesktopJobEvent::RunFailedForGood { failure },
+        RunOutcome::ForGood(failure) => DesktopJobEvent::RunFailedForGood {
+            failure,
+            unfinished,
+        },
     }
 }
 
 /// Whether `error` fails the job for good, with no retry of its own.
 pub(crate) fn is_for_good(error: &DesktopJobError) -> bool {
     matches!(outcome_of(error), RunOutcome::ForGood(_))
+}
+
+/// Whether a failure of the optional spoken-language check, met at `at` in `run`, settles the
+/// check as English (decision 125). It does when it ends the job, as `step` decides from the
+/// event this module gives the error: a failure for good, or a passing failure in the job's last
+/// run. It does too when it waits for a server Deepgram key: the owner may run with none, and
+/// the media purge must not wait for a key that never comes. Every other wait settles nothing:
+/// `pair_device` holds every server step, the archive's too.
+pub(crate) fn settles_language_check(
+    error: &DesktopJobError,
+    run: ClaimedRun,
+    at: Timestamp,
+) -> bool {
+    let event = failure_event(error, at, Unfinished::SpokenLanguageOnly);
+    let is_server_key_missing = matches!(
+        event,
+        DesktopJobEvent::RunFailedAwaitingOwner {
+            action: OwnerAction::SetServerKey,
+            ..
+        }
+    );
+    is_server_key_missing || is_ended_by(run, event)
 }
 
 /// Whether `error` may pass by itself, with no owner and no change on this Mac.
@@ -96,7 +126,8 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         DesktopJobError::LanguageNeedsLocalModel { .. } => {
             RunOutcome::AwaitingOwner(OwnerAction::InstallMultilingualModel)
         }
-        // Only the owner's Google sign-in clears it; `requeue_failed` then runs the archive.
+        // Only the owner's Google sign-in clears it; `requeue_failed` or the next archive sweep
+        // then runs the archive.
         DesktopJobError::DriveNeedsConsent { .. } => {
             RunOutcome::ForGood(JobFailure::DriveNeedsConsent)
         }
@@ -114,6 +145,7 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         | DesktopJobError::UnknownJob { .. }
         | DesktopJobError::WriteFile { .. }
         | DesktopJobError::LoadModel { .. }
+        | DesktopJobError::ClipPieceOutsideWindow { .. }
         | DesktopJobError::Diarize(_)
         | DesktopJobError::ArchiveRuntime(_)
         | DesktopJobError::LineJson(_)

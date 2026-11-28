@@ -2,8 +2,9 @@
 
 `crates/pipelines/meetings` (package `lifefs-meetings`) turns a call's observations into a
 Markdown note. It runs four steps, one per job kind: transcribe, match calendar, extract and
-render note. The server's job worker runs them. The CLI runs extract and render again with
-`lifefs reprocess`.
+render note, and two model jobs beside them. The server's job worker runs them. The CLI runs
+extract and render again with `lifefs reprocess`, and forces speech-to-text with
+`lifefs transcribe`.
 
 <ArchitectureView viewId="meetings" />
 
@@ -35,6 +36,42 @@ and each later step checks the revision when it runs.
 Each step first checks that its revision is the meeting's current one. If it is not, the step
 does nothing and succeeds.
 
+Two model jobs run beside the chain on the transcribe step's revision, so no note waits for them
+(decisions 90 and 122): `caption_check`, then `echo_pass`. `JobKind::starts_after` names the kind
+whose end queues each kind, and the states of that kind that do. `JobKind::scope` names the
+meetings each kind runs for: the caption check and the echo pass need a merge with call audio. Each
+step queues from these rules through `JobKind::started_by`, and the sweep's chain repair reads the
+same rules. The echo pass and the render start after a failed predecessor too. Two steps go ahead of
+the rule: a caption verdict that changes the merge queues no echo pass, since the new revision's
+transcribe starts its own checks, and a failed extraction queues the render at once, so a partial
+note is written while it retries (decision 18).
+
+## Caption check
+
+The caption check asks the model whether a sample of the captions makes sense. Meet's English
+captions of Hindi or Hinglish speech are English words that make no sense together, which the script
+check misses. The job runs only when `llm.provider` is `claude-code`, and only when its verdict can
+change the merge: the call is not forced, every free caption check passes, and a window with speech
+keeps captions that a `garbled` verdict would replace.
+
+The sample is up to 60 caption lines of 3 words or more, spread evenly over the call. The model
+answers `coherent`, `garbled` or `other_language`. The verdict is stored in `caption_verdicts` under
+the SHA-256 of the prompt and the sample, so a rerun over the same captions asks nothing. A
+`garbled` or `other_language` verdict queues a new revision, whose merge sends each window that
+lacks dense captions to speech-to-text. The echo pass then starts on that revision. A failed check
+retries on its own schedule and queues nothing. The echo pass starts after a verdict, or after the
+check has failed for good, when the sweep's chain repair queues it. The log carries
+`transcript.caption_verdict` and `transcript.sample_lines`.
+
+## Forced speech-to-text
+
+`lifefs transcribe <meeting>` marks the meeting's call for speech-to-text in every window (decision
+121) and queues transcribe on a new revision. A meeting whose call recorded no audio gets no mark
+and the command exits 1. The mark is a row of `meeting_speech_marks`, an owner fact outside the
+derived meeting columns; it stays, so a later rerun keeps the speech transcript. No audio is sent
+again: the merge takes the words the Mac already sent for each window. The merge logs
+`transcript.speech_windows` and `transcript.speech_reason` (`forced` here).
+
 ## Too short
 
 A Meet body the parser cannot read, such as a line from a newer extension, is skipped and counted in
@@ -43,8 +80,11 @@ meeting's source reads each body, and one function (`unreadable_count`) also cou
 deploy check. A server start with a newer pipeline version runs the transcribe step again for those
 meetings. A call where no body is readable fails the step as `needs_code_fix`.
 
-A call with fewer than 3 caption segments, or a huddle under 120 s, gets a `too_short`
-transcript. The chain stops there, so no note is written.
+A call with fewer than 3 caption segments, or a huddle shorter than the setting
+`slack.min_huddle_seconds` (120 by default), gets a `too_short` transcript. The chain stops there,
+so no note is written. Meet calls have no length floor. The transcribe step and the echo pass read
+the setting at each run, so a stored `too_short` verdict changes only when the meeting is
+transcribed again.
 
 A transcript row records its provenance. `transcribe_step` rows come from this step and need the
 revision's input row. `mc_note` rows come from [`lifefs import mc`](/import-mc), which reads them
@@ -71,6 +111,14 @@ default, in the profile `llm.claude_config_dir` names. Any other provider fails 
 
 A complete extraction is reused when its prompt version matches and its transcript sha256 equals
 the current one. So a rerun of an unchanged call makes no model call and writes 0 bytes.
+
+When the owner sets a model provider in Settings (`PATCH /settings` with an `llm` provider), the
+server marks every transcript-only note as due with `Store::mark_transcript_only_notes_due`
+(`routes/owner_settings.rs`). A note is transcript-only when its meeting is not deleted, its
+current revision has a kept transcript with no complete extraction, and its extract job on that
+revision succeeded, as one that ran with no model does. A failed extract job waits for the owner's
+retry instead. The pipeline sweep then queues the extract job of each due meeting. A failure to
+mark them is logged; the setting stays saved.
 
 ## The note
 
@@ -120,7 +168,17 @@ stored transcript. It does not change job rows.
 It locks the meeting row after the model run, for the note's plan, the file write and the note
 record. A worker render that finished before the lock is then part of the plan, and call intake
 does not wait on the model.
-`--json` prints `{"bytes_written":N}`.
+`--json` prints `{"bytes_written":N}`. Jobs always render with `EditPolicy::Keep`, and no server
+route or screen starts a reprocess.
+
+An edit inside a section lifefs owns stops the write under `Keep`. `--discard-edits` passes
+`EditPolicy::Overwrite`: the new render replaces what the owner typed into the file, inside and
+outside the sections. Under both policies the projector first refuses a file at the path when
+lifefs knows no note hash for the meeting, so it never replaces a file lifefs did not write
+(decision 101). It then runs
+`correct` after the fit (decision 76): the corrections the store keeps are replayed on the new
+render, and one that no longer applies is reported on the meeting. The `rendered` revision is the
+pure render. Your notes come from the store, so they survive.
 
 ## The sweep
 
@@ -130,5 +188,6 @@ and pulls Google Calendar for each account with Calendar on that is due.
 ## Logs
 
 Steps log `job.kind`, `pipeline.outcome`, `source.kind`, `transcript.segments`,
+`transcript.speech_windows`, `transcript.speech_reason`, `transcript.caption_verdict`,
 `calendar.unreadable_events`, `note.status` and `note.bytes_written`. Transcript text, titles,
 names and paths never reach a log.

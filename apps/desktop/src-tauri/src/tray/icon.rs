@@ -92,6 +92,13 @@ impl MenuBarPicture {
     /// # Errors
     ///
     /// When the status item cannot be reached on the main thread.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "only the macOS shade watch can fail; other targets keep the macOS signature"
+        )
+    )]
     pub fn new(app: &AppHandle, icon: TrayIcon<Wry>) -> tauri::Result<Self> {
         let shade = Arc::new(Mutex::new(MenuBarShade::Light));
         // Only the macOS status item reports a shade, so other targets never read the app.

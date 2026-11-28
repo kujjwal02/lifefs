@@ -3,7 +3,9 @@
 
 use lifefs_core::SourceKind;
 
-use super::{CallPhase, NoteProgress, OwnServerShown, PauseLabel, ReadFailure};
+use jiff::Timestamp;
+
+use super::{AudioRow, CallPhase, NoteProgress, OwnServerShown, PauseLabel, ReadFailure};
 use crate::outbox_drain::PauseCause;
 use crate::server_host::StartRefusal;
 
@@ -11,6 +13,9 @@ pub(super) const CHECKING_FOR_CALL: &str = "Checking for a call…";
 pub(super) const NO_CALL: &str = "No call right now";
 pub(super) const UNTITLED_CALL: &str = "Untitled call";
 pub(super) const STOP_RECORDING: &str = "Stop recording";
+pub(super) const RESUME_RECORDING: &str = "Resume recording";
+/// A huddle row's name: the huddle reader keeps no channel name.
+pub(super) const SLACK_HUDDLE: &str = "Slack huddle";
 pub(super) const RECONNECT: &str = "Reconnect to server";
 pub(super) const SCREEN_RECORDING_REFUSED: &str =
     "Screen Recording is off: calls record audio only";
@@ -19,6 +24,10 @@ pub(super) const RECENT_NOTES: &str = "Recent notes";
 pub(super) const SOURCES: &str = "Sources";
 pub(super) const SETTINGS: &str = "Settings…";
 pub(super) const INSPECTOR: &str = "Inspector";
+pub(super) const UPDATES_OFF: &str = "Check for updates (release builds only)";
+pub(super) const CHECK_FOR_UPDATES: &str = "Check for updates";
+pub(super) const CHECKING_FOR_UPDATES: &str = "Checking for updates…";
+pub(super) const INSTALLING_UPDATE: &str = "Installing update…";
 pub(super) const QUIT: &str = "Quit lifefs";
 pub(super) const LOADING: &str = "Loading…";
 pub(super) const NO_NOTES: &str = "No notes yet";
@@ -50,9 +59,30 @@ pub(super) fn live_status(phase: CallPhase, title: &str, others: usize) -> Strin
     format!("{}: {title}{more}", self::phase(phase))
 }
 
-/// The second row for a live call: its start time, `<HH:MM>` in IST.
+/// The second row for a live call: its start time, as `ServerZone::clock` writes it.
 pub(super) fn live_since(since: &str) -> String {
-    format!("Since {since} IST")
+    format!("Since {since}")
+}
+
+/// The audio row under a live call. `None` for a hidden row. `clock` writes a time with its zone.
+pub(super) fn audio(row: AudioRow, clock: impl Fn(Timestamp) -> String) -> Option<String> {
+    match row {
+        AudioRow::Hidden => None,
+        AudioRow::Starting => Some("Audio: starting".to_owned()),
+        AudioRow::Recording => Some("Audio: recording".to_owned()),
+        AudioRow::Restarting => Some("Audio: the recorder stopped, restarting".to_owned()),
+        AudioRow::Down { since } => Some(format!(
+            "Audio: down since {}, retrying every {} s",
+            clock(since),
+            lifefs_capture_supervisor::AUDIO_LATE_DELAY.as_secs()
+        )),
+        AudioRow::Asleep => Some("Audio: paused while the Mac sleeps".to_owned()),
+    }
+}
+
+/// An audio row named for its call, when more than one call is live.
+pub(super) fn audio_of_call(title: &str, audio: &str) -> String {
+    format!("{title} · {audio}")
 }
 
 pub(super) fn stop_recording_of(title: &str) -> String {
@@ -195,4 +225,32 @@ pub(super) fn huddle_key_unreadable(path: &str) -> String {
 
 pub(super) fn retry_uploads(rows: u32) -> String {
     format!("Retry {rows} rejected uploads")
+}
+
+pub(super) fn retry_failed(jobs: u32) -> String {
+    format!("Retry failed ({jobs})")
+}
+
+/// A call stopped on this Mac whose Stop the server has not recorded yet.
+pub(super) fn stop_owed(title: &str) -> String {
+    format!("Stopped: {title} · the server gets the Stop when it answers")
+}
+
+/// A call stopped on this Mac whose Stop the server would not record.
+pub(super) fn stop_refused(title: &str) -> String {
+    format!("Stopped: {title} · the server did not record the Stop")
+}
+
+pub(super) fn resume_recording_of(title: &str) -> String {
+    format!("{RESUME_RECORDING}: {title}")
+}
+
+/// A call stopped here whose Stop the server recorded, while its source still holds it.
+pub(super) fn stop_recorded(title: &str) -> String {
+    format!("Stopped: {title}")
+}
+
+/// A call whose Resume the source did not take: the inspector names why.
+pub(super) fn resume_failed(title: &str) -> String {
+    format!("Stopped: {title} · Resume did not start; see the inspector")
 }

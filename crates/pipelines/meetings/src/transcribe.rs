@@ -1,22 +1,34 @@
 //! Transcribe: parse the input's observations into a `Transcript` and store it with its
 //! short-call verdict. The captions are merged with the call's speech-to-text lines, window by
-//! window; a call with no speech lines stores its captions as they are. Mic lines a stored echo
+//! window; a call with no speech lines stores its captions as they are. The merge reads the
+//! owner's forced mark and the caption check's stored verdict. Mic lines a stored echo
 //! judgement of the same merge muted are dropped; the echo pass job makes that judgement.
 
 use lifefs_core::{
-    ClosedSet as _, InputRevision, MeetingId, ObservationId, PipelineVersion, SourceKind,
-    Transcript, TranscriptSha256,
+    ChainScope, ClosedSet as _, InputRevision, MeetingId, ObservationId, PipelineVersion,
+    SourceKind, Transcript, TranscriptSha256,
 };
 use lifefs_settings::Settings;
-use lifefs_store::call_audio::rerun_transcript_of_meeting;
-use lifefs_store::{InputObservation, NewTranscript, Store, TranscriptVerdict};
+use lifefs_store::call_audio::{CallAudioInput, rerun_transcript_of_meeting};
+use lifefs_store::{InputObservation, NewTranscript, SpeechMark, Store, TranscriptVerdict};
 
+use crate::caption_check;
+use crate::coherence::CaptionReading;
 use crate::echo;
 use crate::fault::StepFault;
 use crate::imported;
-use crate::short_call;
+use crate::short_call::{self, MinHuddleLength};
 use crate::speaker_labels;
-use crate::windows::{self, Merged};
+use crate::windows::{self, CallJudgement, Merged, TranscriptMode};
+
+/// What the transcribe step settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Transcribed {
+    /// The call is too short for a note.
+    TooShort,
+    /// The transcript is kept, and the revision `held` call audio or not.
+    Kept { held: ChainScope },
+}
 
 pub(crate) async fn run(
     store: &Store,
@@ -24,7 +36,7 @@ pub(crate) async fn run(
     meeting: MeetingId,
     revision: InputRevision,
     settings: &Settings,
-) -> Result<TranscriptVerdict, StepFault> {
+) -> Result<Transcribed, StepFault> {
     // Before the merge: it splits the remote speech by the speakers the rows number.
     speaker_labels::sync_speakers(store, meeting).await?;
     let RevisionMerge {
@@ -34,10 +46,16 @@ pub(crate) async fn run(
         audio_observations,
         unreadable_bodies,
     } = merge_of(store, meeting, revision).await?;
+    let min_huddle_length = MinHuddleLength::of(settings);
     // A call already too short for a note gets no echo judgement; muting only shortens it.
-    let merged = match short_call::judge(&merged.transcript) {
+    let merged = match short_call::judge(&merged.transcript, min_huddle_length) {
         TranscriptVerdict::Kept => echo::applied(store, meeting, merged, settings).await?,
         TranscriptVerdict::TooShort => merged,
+    };
+    let held = if audio_observations.is_empty() {
+        ChainScope::EveryMeeting
+    } else {
+        ChainScope::MergedCallAudio
     };
     let transcript = speaker_labels::labelled(merged, speakers.as_ref());
     let new = new_transcript(
@@ -46,6 +64,7 @@ pub(crate) async fn run(
         pipeline_version,
         &transcript,
         unreadable_bodies,
+        min_huddle_length,
     )?;
     // Before the transcript: a failure between the two leaves no transcript without its audio
     // record, and the retry writes both.
@@ -58,7 +77,10 @@ pub(crate) async fn run(
         .await
         .map_err(|error| StepFault::store(&error))?;
     log_transcribed(source_kind, &new);
-    Ok(new.verdict)
+    Ok(match new.verdict {
+        TranscriptVerdict::TooShort => Transcribed::TooShort,
+        TranscriptVerdict::Kept => Transcribed::Kept { held },
+    })
 }
 
 /// The echo pass job's body: judges the merge of `revision`, and queues a new revision when the
@@ -73,7 +95,7 @@ pub(crate) async fn echo_pass(
     settings: &Settings,
 ) -> Result<(), StepFault> {
     let RevisionMerge { merged, .. } = merge_of(store, meeting, revision).await?;
-    match short_call::judge(&merged.transcript) {
+    match short_call::judge(&merged.transcript, MinHuddleLength::of(settings)) {
         TranscriptVerdict::TooShort => return Ok(()),
         TranscriptVerdict::Kept => {}
     }
@@ -95,6 +117,15 @@ struct RevisionMerge {
     unreadable_bodies: usize,
 }
 
+/// What the merge of one revision reads.
+pub(crate) struct RevisionInput {
+    source_kind: SourceKind,
+    pub captions: Transcript,
+    unreadable_bodies: usize,
+    pub audio_lines: Vec<CallAudioInput>,
+    pub mode: TranscriptMode,
+}
+
 /// Parses the revision's captions and merges them with the call's audio lines. A pure merge of
 /// stored observations, so the transcribe step and the echo pass get the same merge.
 async fn merge_of(
@@ -102,6 +133,37 @@ async fn merge_of(
     meeting: MeetingId,
     revision: InputRevision,
 ) -> Result<RevisionMerge, StepFault> {
+    let RevisionInput {
+        source_kind,
+        captions,
+        unreadable_bodies,
+        audio_lines,
+        mode,
+    } = revision_input(store, meeting, revision).await?;
+    let speakers = speaker_labels::call_speakers(store, meeting).await?;
+    let reading = match mode {
+        TranscriptMode::Merge => caption_check::stored_reading(store, meeting, &captions).await?,
+        // The forced mark wins over any verdict.
+        TranscriptMode::ForcedSpeech => CaptionReading::NotJudged,
+    };
+    let judgement = CallJudgement { mode, reading };
+    let merged = windows::merged_transcript(&captions, &audio_lines, speakers.as_ref(), judgement);
+    log_merged(merged.counts);
+    Ok(RevisionMerge {
+        source_kind,
+        merged,
+        speakers,
+        audio_observations: audio_lines.iter().map(|input| input.observation).collect(),
+        unreadable_bodies,
+    })
+}
+
+/// The revision's parsed captions, the call's audio lines and the owner's forced mark.
+pub(crate) async fn revision_input(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+) -> Result<RevisionInput, StepFault> {
     let observations = store
         .input_observations(meeting, revision)
         .await
@@ -130,15 +192,20 @@ async fn merge_of(
         .call_audio_input(meeting)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let speakers = speaker_labels::call_speakers(store, meeting).await?;
-    let merged = windows::merged_transcript(&captions, &audio_lines, speakers.as_ref());
-    log_merged(merged.counts);
-    Ok(RevisionMerge {
+    let speech_mark = store
+        .speech_mark(meeting)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let mode = match speech_mark {
+        SpeechMark::Marked { .. } => TranscriptMode::ForcedSpeech,
+        SpeechMark::Unmarked => TranscriptMode::Merge,
+    };
+    Ok(RevisionInput {
         source_kind,
-        merged,
-        speakers,
-        audio_observations: audio_lines.iter().map(|input| input.observation).collect(),
+        captions,
         unreadable_bodies,
+        audio_lines,
+        mode,
     })
 }
 
@@ -149,6 +216,7 @@ fn new_transcript(
     pipeline_version: &PipelineVersion,
     transcript: &Transcript,
     unreadable_bodies: usize,
+    min_huddle_length: MinHuddleLength,
 ) -> Result<NewTranscript, StepFault> {
     let transcript_json = serde_json::to_value(transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;
@@ -157,7 +225,7 @@ fn new_transcript(
         meeting,
         input_revision: revision,
         pipeline_version: pipeline_version.clone(),
-        verdict: short_call::judge(transcript),
+        verdict: short_call::judge(transcript, min_huddle_length),
         segment_count: u32::try_from(transcript.segments.len()).unwrap_or(u32::MAX),
         unreadable_bodies: u32::try_from(unreadable_bodies).unwrap_or(u32::MAX),
         duration_ms: transcript
@@ -249,6 +317,11 @@ fn log_merged(counts: windows::MergeCounts) {
         transcript.speech_lines = counts.speech_lines,
         transcript.echo_words = counts.echo_words,
         transcript.unnamed_lines = counts.unnamed_lines,
+        transcript.speech_windows = counts.speech.windows,
+        transcript.speech_reason = counts
+            .speech
+            .first_reason
+            .map(windows::SpeechReason::as_str),
         "caption and speech windows merged"
     );
 }

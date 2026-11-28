@@ -9,6 +9,7 @@ import 'just/mc.just'
 import 'just/db.just'
 import 'just/vm.just'
 import 'just/worktree.just'
+import 'just/release.just'
 
 default:
     @just --list

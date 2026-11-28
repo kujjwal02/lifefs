@@ -16,16 +16,24 @@
 //! | `WaitingRetry`, `AwaitingOwner` | `RetryDue` | Running, next attempt |
 //! | `WaitingRetry`, `AwaitingOwner`, Failed | `RequeueRequested` | Queued |
 //! | Failed `ModelNotInstalled` | `ModelInstalled` | Queued |
+//! | Failed with the archive alone unfinished, or `DriveNeedsConsent` | `ArchiveSweepDue` | Queued for one run |
 //! | Done, diarise skipped for models | `SpeakerModelsInstalled` | Queued |
 //! | Done, diarise skipped for models | `SpeakerMediaGone` | Done, diarise skipped for media |
+//! | Done, archive skipped with the copy off | `DriveCopyReady` | Queued |
+//! | Failed `DriveNeedsConsent` | `DriveCopyReady` | Queued |
 //! | Queued, `WaitingRetry`, `AwaitingOwner` | `RowUnreadable` | Failed `Local` |
 //!
 //! Every other pair is an `InvalidJobStep`.
 
 use jiff::{SignedDuration, Timestamp};
 
-use crate::job::{DesktopJob, DesktopJobEvent, InvalidJobStep, JobFailure, JobStep, OwnerAction};
-use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
+mod settled;
+
+use crate::job::{
+    ClaimedRun, DesktopJob, DesktopJobEvent, InvalidJobStep, JobFailure, JobStep, OwnerAction,
+    Unfinished,
+};
+use settled::{after_done, after_failed};
 
 /// The wait before the first retry. Each later retry doubles it, up to `MAX_RETRY_WAIT_S`.
 const FIRST_RETRY_WAIT_S: i64 = 30;
@@ -75,8 +83,11 @@ pub(crate) fn step(
             interrupted_runs,
             ..
         } => after_waiting(*attempts_done, *interrupted_runs, event),
-        DesktopJob::Done { speakers } => after_done(*speakers, event),
-        DesktopJob::Failed { failure } => after_failed(*failure, event),
+        DesktopJob::Done { speakers, archive } => after_done(*speakers, *archive, event),
+        DesktopJob::Failed {
+            failure,
+            unfinished,
+        } => after_failed(*failure, *unfinished, event),
     };
     next.ok_or_else(|| InvalidJobStep {
         from: current.clone(),
@@ -106,7 +117,9 @@ fn after_queued(
         | DesktopJobEvent::RetryDue
         | DesktopJobEvent::ModelInstalled
         | DesktopJobEvent::SpeakerModelsInstalled
-        | DesktopJobEvent::SpeakerMediaGone => None,
+        | DesktopJobEvent::SpeakerMediaGone
+        | DesktopJobEvent::ArchiveSweepDue
+        | DesktopJobEvent::DriveCopyReady => None,
     }
 }
 
@@ -118,17 +131,7 @@ fn after_running(
     // A run that spent no attempt: the next run takes its number again.
     let attempts_done = attempt.saturating_sub(1);
     match event {
-        DesktopJobEvent::HostRestarted => {
-            let interrupted_runs = interrupted_runs.saturating_add(1);
-            if interrupted_runs >= MAX_INTERRUPTED_RUNS {
-                Some(FAILED_LOCAL)
-            } else {
-                Some(DesktopJob::Queued {
-                    attempts_done,
-                    interrupted_runs,
-                })
-            }
-        }
+        DesktopJobEvent::HostRestarted => Some(after_lost_run(attempts_done, interrupted_runs)),
         DesktopJobEvent::HostStopped => Some(DesktopJob::Queued {
             attempts_done,
             interrupted_runs,
@@ -138,10 +141,15 @@ fn after_running(
             interrupted_runs,
             step,
         }),
-        DesktopJobEvent::RunSucceeded { speakers } => Some(DesktopJob::Done { speakers }),
-        DesktopJobEvent::RunFailedPassing { at } => {
-            Some(after_passing_failure(attempt, interrupted_runs, at))
+        DesktopJobEvent::RunSucceeded { speakers, archive } => {
+            Some(DesktopJob::Done { speakers, archive })
         }
+        DesktopJobEvent::RunFailedPassing { at, unfinished } => Some(after_passing_failure(
+            attempt,
+            interrupted_runs,
+            at,
+            unfinished,
+        )),
         DesktopJobEvent::RunFailedOverBudget { at, retry_after_s } => {
             Some(DesktopJob::WaitingRetry {
                 attempt: attempts_done,
@@ -162,23 +170,89 @@ fn after_running(
             interrupted_runs,
             due_at: later(at, SERVER_DOWN_RECHECK_S),
         }),
-        DesktopJobEvent::RunFailedForGood { failure } => Some(DesktopJob::Failed { failure }),
+        DesktopJobEvent::RunFailedForGood {
+            failure,
+            unfinished,
+        } => Some(DesktopJob::Failed {
+            failure,
+            unfinished,
+        }),
         DesktopJobEvent::Claimed
         | DesktopJobEvent::RequeueRequested
         | DesktopJobEvent::RetryDue
         | DesktopJobEvent::ModelInstalled
         | DesktopJobEvent::SpeakerModelsInstalled
         | DesktopJobEvent::SpeakerMediaGone
-        | DesktopJobEvent::RowUnreadable => None,
+        | DesktopJobEvent::RowUnreadable
+        | DesktopJobEvent::ArchiveSweepDue
+        | DesktopJobEvent::DriveCopyReady => None,
     }
+}
+
+/// A run that died with its host: queued again, or failed on the `MAX_INTERRUPTED_RUNS`th.
+const fn after_lost_run(attempts_done: u32, interrupted_runs: u32) -> DesktopJob {
+    let interrupted_runs = interrupted_runs.saturating_add(1);
+    if interrupted_runs >= MAX_INTERRUPTED_RUNS {
+        FAILED_LOCAL
+    } else {
+        DesktopJob::Queued {
+            attempts_done,
+            interrupted_runs,
+        }
+    }
+}
+
+/// The run a claim started: `running` is what `step` gave for `event` on `from`.
+///
+/// # Errors
+///
+/// `InvalidJobStep` when `running` is no `Running`; `Claimed` and `RetryDue` always give one.
+pub(crate) fn claimed_run(
+    from: &DesktopJob,
+    event: DesktopJobEvent,
+    running: &DesktopJob,
+) -> Result<ClaimedRun, InvalidJobStep> {
+    match running {
+        DesktopJob::Running {
+            attempt,
+            interrupted_runs,
+            ..
+        } => Ok(ClaimedRun {
+            attempt: *attempt,
+            interrupted_runs: *interrupted_runs,
+        }),
+        DesktopJob::Queued { .. }
+        | DesktopJob::WaitingRetry { .. }
+        | DesktopJob::AwaitingOwner { .. }
+        | DesktopJob::Done { .. }
+        | DesktopJob::Failed { .. } => Err(InvalidJobStep {
+            from: from.clone(),
+            event,
+        }),
+    }
+}
+
+/// Whether `event`, the failure of `run`, ends the job: `step` from that run's `Running` state
+/// gives `Failed`. A caller asks before it stores the event, so it may act first.
+pub(crate) fn is_ended_by(run: ClaimedRun, event: DesktopJobEvent) -> bool {
+    matches!(
+        after_running(run.attempt, run.interrupted_runs, event),
+        Some(DesktopJob::Failed { .. })
+    )
 }
 
 /// The wait after a passing failure in run `attempt`: 30 s, doubling to 600 s, and `Failed` after
 /// `MAX_ATTEMPTS` runs.
-fn after_passing_failure(attempt: u32, interrupted_runs: u32, at: Timestamp) -> DesktopJob {
+fn after_passing_failure(
+    attempt: u32,
+    interrupted_runs: u32,
+    at: Timestamp,
+    unfinished: Unfinished,
+) -> DesktopJob {
     if attempt >= MAX_ATTEMPTS {
         return DesktopJob::Failed {
             failure: JobFailure::RetriesSpent,
+            unfinished,
         };
     }
     let doublings = attempt.saturating_sub(1).min(16);
@@ -232,17 +306,15 @@ fn after_waiting(
         | DesktopJobEvent::RunFailedForGood { .. }
         | DesktopJobEvent::ModelInstalled
         | DesktopJobEvent::SpeakerModelsInstalled
-        | DesktopJobEvent::SpeakerMediaGone => None,
+        | DesktopJobEvent::SpeakerMediaGone
+        | DesktopJobEvent::ArchiveSweepDue
+        | DesktopJobEvent::DriveCopyReady => None,
     }
 }
 
-const QUEUED_AGAIN: DesktopJob = DesktopJob::Queued {
-    attempts_done: 0,
-    interrupted_runs: 0,
-};
-
 const FAILED_LOCAL: DesktopJob = DesktopJob::Failed {
     failure: JobFailure::Local,
+    unfinished: Unfinished::EarlierStep,
 };
 
 const fn running(attempts_done: u32, interrupted_runs: u32) -> DesktopJob {
@@ -257,67 +329,5 @@ fn later(at: Timestamp, wait_s: i64) -> Timestamp {
     match at.checked_add(SignedDuration::from_secs(wait_s)) {
         Ok(due_at) => due_at,
         Err(_) => at,
-    }
-}
-
-fn after_done(speakers: SpeakerStep, event: DesktopJobEvent) -> Option<DesktopJob> {
-    let skipped_for_models = match speakers {
-        SpeakerStep::Skipped { reason } => reason.waits_for_models(),
-        SpeakerStep::Diarized => false,
-    };
-    match event {
-        // Every other step left its record, so the run that follows only diarises.
-        DesktopJobEvent::SpeakerModelsInstalled if skipped_for_models => Some(QUEUED_AGAIN),
-        DesktopJobEvent::SpeakerMediaGone if skipped_for_models => Some(DesktopJob::Done {
-            speakers: SpeakerStep::Skipped {
-                reason: SpeakerStepSkip::MediaGone,
-            },
-        }),
-        DesktopJobEvent::SpeakerModelsInstalled
-        | DesktopJobEvent::SpeakerMediaGone
-        | DesktopJobEvent::Claimed
-        | DesktopJobEvent::HostRestarted
-        | DesktopJobEvent::HostStopped
-        | DesktopJobEvent::StepStarted { .. }
-        | DesktopJobEvent::RunSucceeded { .. }
-        | DesktopJobEvent::RunFailedPassing { .. }
-        | DesktopJobEvent::RunFailedOverBudget { .. }
-        | DesktopJobEvent::RunFailedAwaitingOwner { .. }
-        | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
-        | DesktopJobEvent::RunFailedServerDown { .. }
-        | DesktopJobEvent::RunFailedForGood { .. }
-        | DesktopJobEvent::RequeueRequested
-        | DesktopJobEvent::RetryDue
-        | DesktopJobEvent::ModelInstalled
-        | DesktopJobEvent::RowUnreadable => None,
-    }
-}
-
-fn after_failed(failure: JobFailure, event: DesktopJobEvent) -> Option<DesktopJob> {
-    match event {
-        DesktopJobEvent::RequeueRequested => Some(QUEUED_AGAIN),
-        DesktopJobEvent::ModelInstalled => match failure {
-            JobFailure::ModelNotInstalled => Some(QUEUED_AGAIN),
-            JobFailure::Refused
-            | JobFailure::Local
-            | JobFailure::RetriesSpent
-            | JobFailure::DriveNeedsConsent
-            | JobFailure::ModelsUnreadable => None,
-        },
-        DesktopJobEvent::Claimed
-        | DesktopJobEvent::HostRestarted
-        | DesktopJobEvent::HostStopped
-        | DesktopJobEvent::StepStarted { .. }
-        | DesktopJobEvent::RunSucceeded { .. }
-        | DesktopJobEvent::RunFailedPassing { .. }
-        | DesktopJobEvent::RunFailedOverBudget { .. }
-        | DesktopJobEvent::RunFailedAwaitingOwner { .. }
-        | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
-        | DesktopJobEvent::RunFailedServerDown { .. }
-        | DesktopJobEvent::RunFailedForGood { .. }
-        | DesktopJobEvent::RetryDue
-        | DesktopJobEvent::SpeakerModelsInstalled
-        | DesktopJobEvent::SpeakerMediaGone
-        | DesktopJobEvent::RowUnreadable => None,
     }
 }

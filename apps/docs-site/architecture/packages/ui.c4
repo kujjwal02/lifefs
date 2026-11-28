@@ -3,7 +3,7 @@ model {
     ui = module 'ui' {
       #package
       technology 'React, Motion'
-      description 'Design tokens, Motion presets, shared components.'
+      description 'Design tokens, Motion presets, shared components, and zoneLabel, the zone label every window and the Meet popup write (decision 127).'
       summary 'Tokens and components'
       metadata { npm '@lifefs/ui' }
     }

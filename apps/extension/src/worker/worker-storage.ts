@@ -23,6 +23,7 @@ const recordingSchema = z.union(
   [
     z.object({ kind: z.literal("capturing") }),
     z.object({ kind: z.literal("stopped"), stoppedAtMs: z.number() }),
+    z.object({ kind: z.literal("resuming") }),
     z.object({ kind: z.literal("declined") }),
     z.object({ kind: z.literal("unjudged") }),
     // A book from an older build, whose desktop Pause held a live call. The host's outbox
@@ -30,7 +31,7 @@ const recordingSchema = z.union(
     // worker marks it declined then. A call that started before the pause records.
     z.object({ kind: z.literal("paused") }).transform(() => ({ kind: "capturing" as const })),
   ],
-  { error: "recording.kind must be one of: capturing, stopped, declined, unjudged" },
+  { error: "recording.kind must be one of: capturing, stopped, resuming, declined, unjudged" },
 );
 
 const sessionSchema = z.discriminatedUnion("phase", [
@@ -55,6 +56,8 @@ const sessionSchema = z.discriminatedUnion("phase", [
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.
     stopRequestId: z.number().default(0),
+    // A book stored before resume request ids has none applied.
+    resumeRequestId: z.number().default(0),
   }),
   z.object({
     phase: z.literal("away"),
@@ -69,6 +72,8 @@ const sessionSchema = z.discriminatedUnion("phase", [
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.
     stopRequestId: z.number().default(0),
+    // A book stored before resume request ids has none applied.
+    resumeRequestId: z.number().default(0),
   }),
   z
     .object({

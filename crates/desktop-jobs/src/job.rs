@@ -82,13 +82,62 @@ pub enum DesktopJob {
         interrupted_runs: u32,
         due_at: Timestamp,
     },
-    /// Every line is in the outbox. `speakers` says whether the diarise step ran.
+    /// Every line is in the outbox. `speakers` says whether the diarise step ran, `archive`
+    /// whether the archive step sent a copy to Drive.
     Done {
         #[serde(default = "legacy_speakers")]
         speakers: SpeakerStep,
+        #[serde(default)]
+        archive: ArchiveRun,
     },
-    /// A failure that a retry repeats.
-    Failed { failure: JobFailure },
+    /// A failure that a retry repeats, or the last of the passing failures a job may spend.
+    /// `unfinished` says whether the archive sweep queues the job again.
+    Failed {
+        failure: JobFailure,
+        #[serde(default)]
+        unfinished: Unfinished,
+    },
+}
+
+/// What a failed job has left to do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unfinished {
+    /// A step before the archive failed, or no step ran. A row written before the field
+    /// existed reads as this.
+    #[default]
+    EarlierStep,
+    /// Every step before the archive left its record and the archive failed, so a run that
+    /// follows only archives.
+    ArchiveOnly,
+    /// Every step through the archive left its record and the spoken-language check, which
+    /// runs last, is not settled. A check whose own failure ends the job settles English
+    /// instead (decision 125), so a job fails here only when that settling could not be
+    /// written, or when the step's start or folder repair failed. A run that follows only checks
+    /// again.
+    SpokenLanguageOnly,
+}
+
+/// The counts of the `Running` state a claim gave, which `job_transitions` reads to tell what a
+/// failure of this run does to the job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ClaimedRun {
+    pub(crate) attempt: u32,
+    pub(crate) interrupted_runs: u32,
+}
+
+/// What the archive step of a done job did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchiveRun {
+    /// The step ran with the Drive copy on, so Drive holds the call. A row written before the
+    /// field existed reads as this: hosts of that time kept no skip, so such a call waits for
+    /// the owner's requeue.
+    #[default]
+    Ran,
+    /// The Drive copy was off, so nothing was sent. The job runs again once the server gives a
+    /// Drive token (`DriveCopyReady`).
+    SkippedCopyOff,
 }
 
 /// A `Done` row written before the field existed reads as diarised. Hosts of that time wrote no
@@ -115,6 +164,9 @@ pub enum JobStep {
     Finalize,
     Diarize,
     Archive,
+    /// The spoken-language check again, after its request failed in the transcribe step, and
+    /// Deepgram in `multi` for each window it finds not English (decision 120).
+    SpokenLanguage,
 }
 
 impl JobStep {
@@ -127,6 +179,7 @@ impl JobStep {
             Self::Finalize => "finalize",
             Self::Diarize => "diarize",
             Self::Archive => "archive",
+            Self::SpokenLanguage => "spoken_language",
         }
     }
 }
@@ -168,7 +221,9 @@ impl OwnerAction {
 }
 
 /// Why a job failed for good.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
+)]
 #[serde(rename_all = "snake_case")]
 // The webview names it so; JSON carries no enum name, so the stored rows read the same.
 #[serde(rename = "CallJobFailure")]
@@ -191,6 +246,21 @@ pub enum JobFailure {
     ModelsUnreadable,
 }
 
+impl JobFailure {
+    /// The failure's name, as the job state stores it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Refused => "refused",
+            Self::Local => "local",
+            Self::ModelNotInstalled => "model_not_installed",
+            Self::RetriesSpent => "retries_spent",
+            Self::DriveNeedsConsent => "drive_needs_consent",
+            Self::ModelsUnreadable => "models_unreadable",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesktopJobEvent {
     /// The host took the job.
@@ -201,40 +271,32 @@ pub enum DesktopJobEvent {
     /// an attempt nor an interrupted run.
     HostStopped,
     /// The running job moved on to `step`.
-    StepStarted {
-        step: JobStep,
-    },
-    /// Every step ran; `speakers` says what the diarise step did.
+    StepStarted { step: JobStep },
+    /// Every step ran; `speakers` says what the diarise step did, `archive` what the archive
+    /// step did.
     RunSucceeded {
         speakers: SpeakerStep,
+        archive: ArchiveRun,
     },
     /// The run failed in a way that may pass.
     RunFailedPassing {
         at: Timestamp,
+        unfinished: Unfinished,
     },
     /// The server's budget for this device is spent until `retry_after_s` from `at`. The run
     /// spends no attempt: the request was not at fault.
-    RunFailedOverBudget {
-        at: Timestamp,
-        retry_after_s: u64,
-    },
+    RunFailedOverBudget { at: Timestamp, retry_after_s: u64 },
     /// Only the owner clears the failure, by `action`. The job waits and spends no attempt.
-    RunFailedAwaitingOwner {
-        at: Timestamp,
-        action: OwnerAction,
-    },
+    RunFailedAwaitingOwner { at: Timestamp, action: OwnerAction },
     /// Every step but the archive ran, and a call records on this Mac now. The job waits and
     /// spends no attempt.
-    ArchiveHeldForLiveCall {
-        at: Timestamp,
-    },
+    ArchiveHeldForLiveCall { at: Timestamp },
     /// The lifefs server was out of reach or failed inside. The job waits and spends no attempt:
     /// the same request works once the server is back.
-    RunFailedServerDown {
-        at: Timestamp,
-    },
+    RunFailedServerDown { at: Timestamp },
     RunFailedForGood {
         failure: JobFailure,
+        unfinished: Unfinished,
     },
     /// The user asked for a failed or waiting job to run now.
     RequeueRequested,
@@ -248,6 +310,11 @@ pub enum DesktopJobEvent {
     SpeakerMediaGone,
     /// The job's row holds a call key that is not a call key, so no run can start.
     RowUnreadable,
+    /// The host's hourly archive sweep reached the job.
+    ArchiveSweepDue,
+    /// The server gave a Drive token for a new upload: the Drive copy is on and its keeper is
+    /// signed in with Drive access.
+    DriveCopyReady,
 }
 
 impl DesktopJobEvent {
@@ -272,6 +339,8 @@ impl DesktopJobEvent {
             Self::SpeakerModelsInstalled => "speaker_models_installed",
             Self::SpeakerMediaGone => "speaker_media_gone",
             Self::RowUnreadable => "row_unreadable",
+            Self::ArchiveSweepDue => "archive_sweep_due",
+            Self::DriveCopyReady => "drive_copy_ready",
         }
     }
 }

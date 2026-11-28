@@ -174,7 +174,7 @@ pub async fn call_tool(
             let StopRecordingArguments { call_id } = parsed(arguments)?;
             let record = app
                 .calls
-                .stop_call(CallId::from_uuid(call_id), &app.pipeline_version)
+                .stop_call(CallId::from_uuid(call_id), None, &app.pipeline_version)
                 .await?;
             as_json(&CallView::from(&record))
         }

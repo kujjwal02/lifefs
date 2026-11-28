@@ -16,7 +16,7 @@ use lifefs_core::{MeetingId, Transcript, TranscriptionSource};
 use lifefs_projector::{
     ActionItem, CalendarEvent, CalendarMatch, CaptionFix, Citation, Commitment, CommitmentStrength,
     Decision, EditPolicy, ExtractedNotes, Extraction, LibraryTitle, NoteModel, NoteOwnership,
-    OpenQuestion, OwnershipUpdate, WriteScope, project_note, render_note,
+    NoteTemplate, OpenQuestion, OwnershipUpdate, WriteScope, project_note, render_note,
 };
 use serde::{Deserialize, Serialize};
 
@@ -194,6 +194,7 @@ fn model(path: &Path, as_imported: bool) -> Result<NoteModel> {
         transcription: TranscriptionSource::Captions,
         library_title: LibraryTitle::FromCapture,
         owner_notes_markdown: String::new(),
+        template: NoteTemplate::BuiltIn,
     })
 }
 

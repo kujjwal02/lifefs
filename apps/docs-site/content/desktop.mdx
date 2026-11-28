@@ -17,8 +17,12 @@ once, before the menu starts tracking.
 
 | Row | Shows or does |
 |---|---|
-| Status (disabled) | `● Recording: <title>`, `Call detected: …` or `Paused: …` for the first live call, with `(+N)` when more are live. A second row below it reads `Since <HH:MM> IST`. `No call right now` when idle. When a read fails it names the cause: `Server unreachable`, the state of the app's own server (`Starting the lifefs server…` and the rest, see [Own server and database](/embedded-postgres)), `No device token: …`, `Device token file is readable by others: …`, `The server refused this Mac's device token`, a server error, or a reply the app does not understand |
-| Stop recording | Shows while a call is live; with several live calls, one `Stop recording: <title>` row each. Sends `POST /calls/{id}/stop` first. It then hands each session the server returns, and each the last poll listed, the press time as the Stop's instant: the capture cuts the audio there (see call audio), then gets a stop request in the outbox for each Meet tab, or a stop to the huddle reader from that instant. The server also stops the call a split moved a session into, and records the Stop on a call that already ended. When the server ends the call, its row goes at once and stays gone, even when a poll that started before the stop lands after it. When the server does not end the call, nothing stops and the row stays. A Stop from another client (`POST /calls/{id}/stop` or the MCP stop tool) reaches the session at the capture's next live read: the same stop request for a Meet tab, or the same stop to the huddle reader |
+| Status (disabled) | `● Recording: <title>`, `Call detected: …` or `Paused: …` for the first live call, with `(+N)` when more are live. A second row below it reads `Since <HH:MM> <zone>`, such as `Since 15:40 UTC+05:30` (see Time zone below). `No call right now` when idle. When a read fails it names the cause: `Server unreachable`, the state of the app's own server (`Starting the lifefs server…` and the rest, see [Own server and database](/embedded-postgres)), `No device token: …`, `Device token file is readable by others: …`, `The server refused this Mac's device token`, a server error, or a reply the app does not understand |
+| Audio rows (disabled) | One row for each live call this Mac captures: `Audio: recording`, `Audio: starting`, `Audio: the recorder stopped, restarting`, `Audio: down since HH:MM <zone>, retrying every 30 s` or `Audio: paused while the Mac sleeps`. A paused or ending call, and a call this Mac does not capture, has none. With more than one live call, each row reads `<title> · Audio: ...` (see [Call audio](/call-audio)) |
+| Stop recording | Shows while a call is live; with several live calls, one `Stop recording: <title>` row each. While a server read fails, it shows one named Stop row for each call of the last answered read. The Mac stops first, at the press, and the server gets the Stop when it answers (see Stop from the menu below). A capture session on this Mac that no listed or stopped call holds gets its own `Stop recording: <title>` row, also with the server down (decision 118) |
+| Stopped rows (disabled) | `Stopped: <title> · the server gets the Stop when it answers` while the server's record of a Stop is owed, and `Stopped: <title> · the server did not record the Stop` when the server refused it. `Stopped: <title>` after the server recorded it, and `Stopped: <title> · Resume did not start; see the inspector` after a Resume that did not restart, while the source still holds the session |
+| Resume recording | Shows under a stopped row while the source still holds the stopped session: the huddle has not ended, or the Meet tab's session has not ended or been dropped. Only for a Stop pressed since the app started (decision 124). With several, one `Resume recording: <title>` row each (see Resume from the menu below) |
+| Retry failed (N) | Shows when N server jobs are failed. Sends `POST /jobs/{id}/retry` for each job `GET /jobs?state=failed` lists, then reads the count again |
 | Reconnect to server | Shows when a server read fails or the drainer is paused. Reads both token files again, wakes the drainer and reads the server at once. The server address stays the one chosen at launch |
 | Screen Recording is off: calls record audio only | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Recording. The app reads the answer once a minute |
 | Upload rows (disabled) | Show only when they apply: `Uploads paused: <cause> · N lines waiting`, `Uploads retrying · N lines waiting`, `Huddle capture is off: fix or remove <path>` (the next poll loads a fixed file), `Huddle not recorded: Slack huddles was paused when it started`, or `Uploads off: the outbox could not be read` |
@@ -29,7 +33,8 @@ once, before the menu starts tracking.
 | Pause all sources | Pauses or resumes new calls from Meet and Slack huddles. A call already recording goes on. The label says when the last switch failed on this Mac |
 | Settings… ⌘, | Opens Settings |
 | Inspector ⌥⌘I | Opens the dev inspector |
-| Install update and restart | Shows only when an update is downloaded |
+| Check for updates | Checks now; a notice says the outcome. `Check for updates (release builds only)`, disabled, in a dev build or a build with no update address. `Checking for updates…` while a check runs |
+| Install update and restart | Replaces Check for updates when an update is downloaded. `Installing update…` while it installs |
 | Quit lifefs ⌘Q | Quits |
 
 The menu is a pure function of one `TrayState` (`tray/model.rs`): the server's live call, recent
@@ -53,7 +58,114 @@ The live calls are one read, `live_calls.rs`: one task sends `GET /calls/live` e
 the menu's call rows and hands the read to the capture driver through a `tokio::sync::watch`
 channel. It runs apart from the menu's other reads, so a slow notes read never delays the
 capture's view of a call the server ended. Stop, Reconnect and Retry wake it for a read at once.
-Reads never overlap, so an older read never replaces a newer one.
+Reads never overlap, so an older read never replaces a newer one. Each read also takes the audio
+state of every live call this Mac captures from `CaptureDriver::call_audio_state`, for the audio
+rows.
+
+### Stop from the menu
+
+The menu's Stop never waits for the server. `call_stop::stop` first relays the Stop to every
+capture of the call on this Mac, with the press time as the Stop's instant: the capture cuts the
+audio there (see [Call audio](/call-audio)), each Meet tab gets a stop request in the outbox, and
+the huddle reader stops the huddle from that instant. The capture holds within the driver's 0.5 s
+tick. The host gate refuses Meet lines captured after the stop request.
+
+The app then records the Stop as owed in `<data dir>/owed_stops.json`, an owner-only file written
+through a temp file and a rename. A file that does not parse moves to `owed_stops.unreadable.json`.
+A spawned task sends `POST /calls/{id}/stop` with the body `{"stopped_at": <press time>}`. The
+server ends the call at the press time, and also stops the call a split moved a session into. Each
+session in the reply that the press did not stop is relayed the Stop from the press time. The
+call's live row goes at once and stays gone, even when a read that started before the Stop lands
+after it.
+
+Each Stop's server record is one `ServerStop`, stepped by a pure `step`:
+
+| From | Server answer | To |
+|---|---|---|
+| `Owed { faults, retry_from }` | `Recorded`: a 2xx | `Recorded` |
+| `Owed` | `Refused`: 404 on the call route, or 422 | `Refused` |
+| `Owed` | `Unanswered`: no answer, 401, 403, 503, or a missing or exposed token | `Owed`, unchanged |
+| `Owed` | `NotDrained`: 404 on the session route | `Owed`, unchanged, or `Refused` 24 h after the press (decision 39's span) |
+| `Owed { faults }` | `Faulted`: any other status | `Owed { faults + 1, retry_from }`, or `Refused` after 291 faults (decision 39) |
+| any | `ResumePressed` | `Resumed` |
+| `Recorded`, `Refused`, `Resumed` | any | unchanged |
+
+A new Stop is `Owed` with `retry_from` at the press. A fault sets `retry_from` to the answer time
+plus the network schedule's wait for that fault: 5 min, 30 min, 2 h, then every 5 min. Only `Owed`
+Stops stay in the file. The app loads the file at launch, shows its rows, and tries each owed Stop
+whose `retry_from` has passed after every live read the server answers. A second press of a Stop
+still owed joins it: the earliest press, every session id of both, and the earlier server record.
+One delivery runs at a time. Each move logs `lifecycle.name=server_stop`.
+
+The press gives one notice. It waits at most 2 s for the server's answer. Its title is "Recording
+stopped", or "Stop did not reach every recorder" when a session or the audio cut could not be
+reached. The body says whether the server recorded the Stop. When the server has not answered within
+the 2 s, the body says the server has not recorded the Stop yet and that lifefs sends it until it
+does. An owed Stop with no fault says the server has not recorded it yet and lifefs sends it again
+when the server answers; one after a fault says the server answered with an error and lifefs tries
+again later. A click opens the menu.
+
+A Stop from another client (`POST /calls/{id}/stop` or the MCP stop tool) reaches the session at
+the capture's next live read: the same stop request for a Meet tab, or the same stop to the
+huddle reader, at the server's stop time.
+
+A menu Stop names a `StopKey`: a server call, or a capture session on this Mac.
+`call_stop/mac_sessions.rs` lists those sessions every 2 s without the server: the huddle the reader
+records, or the one a Stop holds until that huddle ends, and each Meet session followed from the
+lines the native host wrote to the outbox. The capture driver follows the Meet sessions; with call
+audio off (no call log key, job queue or helper binary) a reader of its own follows them for the
+menu alone (`capture/meet_follower.rs`). A Meet session is listed until its end line, or until the
+reader drops it: 180 s with no line while it records, 4 h while it is held. Each session is listed
+as recording or stopped by one exhaustive match over the tab's state and the server's audio state:
+a Meet tab the user stopped, a session the server's audio state stopped, or a tab silent 180 s is
+stopped. A recording session the server has not listed gets a Stop row. A stopped one gets none,
+and a menu Stop of it stays resumable while it is listed, so a source that passes through a state
+with no session never ends the Resume. A call that started while the server was down can thus still
+be stopped (decision 118). Its owed Stop goes to `POST /sessions/{source}/{session_id}/stop` with
+the press time. A 404 there means the session's lines have not drained yet, so the Stop is tried
+again at each live read the server answers, and refused 24 h after the press.
+
+### Resume from the menu
+
+`call_stop/resume.rs` resumes a call the menu stopped, while its source still holds the session.
+A huddle resumes in the reader at once. A Meet session gets a resume request in the outbox, which
+the native host relays as `resume_session`; the extension applies the popup's Resume rules, so
+within 5 min of the Stop the session goes on, and later the tab starts a new one. What was said
+between the Stop and the Resume press stays on the Mac (decision 104): the huddle cursor and the
+host gate refuse it. The capture restarts as a new segment of the same capture folder.
+
+The menu offers no Resume for a Stop pressed before an app restart (decision 124). A restart forgets
+the Stops the server recorded. An owed Stop survives in `owed_stops.json` and is still sent; its
+`PressedIn` is not stored, so a loaded Stop reads as `EarlierRun` and shows its owed row without
+Resume. A new press of the same call in this run makes it `ThisRun` again. The popup still
+resumes a Meet session.
+
+A Resume moves the Stop's `ServerStop` to `Resumed` from any state. A Resume pressed while the
+Stop is still owed drops the Stop unsent, under the delivery lock, so the server call stays one
+call. A Resume after a recorded Stop opens a new server call. The move logs
+`lifecycle.name=server_stop` with the event `resume_pressed`.
+
+### Time zone
+
+The menu, the app's windows and the Meet popup show times in the server's `time_zone` setting
+(decision 127). Stored and sent times stay UTC. `shown_zone.rs` reads `time_zone_in_effect` from
+`GET /settings` at each 10 s server poll and checks it once against the app's zone database through
+`ServerZone`. A new zone is written to `time_zone` in `settings.json`, set on the menu and sent to
+every window as `TimeZoneChanged`. The native host reads the same key and sends it to the extension.
+A server that does not answer, or a zone the app does not know, leaves the cached zone. A zone the
+app does not know logs `settings.time_zone_unknown` once per name, with the name and the field.
+Until the first read the zone is UTC. A cached `time_zone` that this Mac's zone database refuses,
+for example after a macOS update renames a zone, reads as UTC with one `settings.time_zone_unknown`
+line at start. Every other key of `settings.json` still loads, and the job host still reads the call
+language. A window listens for `TimeZoneChanged`, then reads the zone from `desktop_preferences`. It
+checks the zone against the webview's zone database; when the webview lacks it, the window shows UTC
+and logs `webview.time_zone_unknown`. It formats every time through `ShownTimes`. Every surface
+writes one zone label, the offset at that moment: `UTC` at offset zero, else `UTC+05:30` or
+`UTC-04:00`. The menu and the CLI write it with `ServerZone` in Rust; the windows and the popup
+write it with `zoneLabel` in `@lifefs/ui`, which computes the offset from the wall clock. Zone
+abbreviations such as IST are not used, because jiff and ICU name zones differently. A meeting range
+across a clock change labels both ends. The inspector states its zone once, in the sidebar and in
+the jobs table header, and labels only a row whose offset differs from it.
 
 ## Settings
 
@@ -66,23 +178,27 @@ nav. The order is derived on each read, so a revoked grant brings Setup back to 
 
 | Pane | Rows | Read from or stored in |
 |---|---|---|
-| Accounts | One row per Google account: email, status, uses, last calendar read in IST, and Sign in again when it needs you. Its detail holds the Calendar and Drive playback switches, the calendar match order and Remove | The server, `GET /google/accounts`, `PUT .../uses/{use}`, `PUT /google/accounts/match-order`, `DELETE /google/accounts/{email}` |
+| Accounts | One row per Google account: email, status, uses, last calendar read in the shown zone, and Sign in again when it needs you. Its detail holds the Calendar and Drive playback switches, the calendar match order and Remove | The server, `GET /google/accounts`, `PUT .../uses/{use}`, `PUT /google/accounts/match-order`, `DELETE /google/accounts/{email}` |
 | Accounts | Add Google account: starts a sign-in, opens Google in the browser and waits for it | The server, `POST /google/sign-ins` and `GET /google/sign-ins/{id}`; `open_google_consent` |
 | Accounts | Google OAuth client: the client ID, and a form for the ID and secret when none is set or Change is pressed. After a client change, a line under the client row says how the revoke at Google went, names each account to finish at `myaccount.google.com/connections`, and counts the sign-ins left at Google for meeting-capture | The server, `GET` and `PUT /google/oauth-client`; `open_google_cloud_credentials` |
 | Recording | Meet extension, Slack huddle captions and Call audio: status and pause switch, each with the macOS permissions it needs under it | The outbox on this Mac for Meet and Slack huddles; the server for call audio; macOS for permissions |
-| Recording | Chrome extension: Connected with its browser and version, Off when stale, Not set up when never seen, Needs you on a version mismatch. When never seen or mismatched, the steps to load it unpacked and Show in Finder, or the `bun run build` command when it is not built | `extension_status`, `extension_install_route` |
+| Recording | Chrome extension: Connected with its browser and version, Off when stale, Not set up when never seen, Needs you on a version mismatch. When never seen or mismatched, the steps to load it unpacked and Show in Finder, or the `bun run build` command when it is not built. An installed app whose bundle holds no extension says "This copy of lifefs holds no extension. Reinstall lifefs." | `extension_status`, `extension_install_route` |
 | Recording | Speech recognition and speaker detection: install and its progress | The models folder in the data folder |
 | Recording | Call language | `settings.json`, `call_language` |
+| Recording | Hide Meet captions, under the Meet extension: on by default. lifefs still reads the captions; Meet's caption box stays hidden | `settings.json`, `meet_hide_captions`, which the native host reads (see [Native host](/native-host)) |
 | Notes | Notes folder, with the fixed file name `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` | The server settings, `notes.folder` |
 | Notes | AI for notes: Off or Claude Code | The server, `GET /settings` and `PATCH /settings` (`llm`) |
 | Notes | Claude Code: the runner's health and Check, shown while Claude Code is chosen | The server, `GET /agents/health` |
+| Notes | Note template: built-in, yours, or yours with an error, which shows under the row. Open creates the file from the built-in template when it is absent and opens it in the default text editor (see [Projector](/projector)). The row reads this Mac's file only when the server runs here: the app's own server, or one at a loopback address. For a server at another host it says that server reads its own machine's file, and offers no Open. A browser page shows the row with no Open | `note_template_row`, `open_note_template` |
 | Notes | Deepgram key: set, not set or unreadable, with Save and Remove | The server, `GET /settings/api-keys`, `PUT` and `DELETE /settings/api-keys/transcription_api_key` |
 | Storage | Copy recordings to Google Drive: Off, or one of the accounts that granted Drive | The server, `GET /google/accounts` and `PUT /google/drive-copy` |
 | Storage | Remove recordings from this Mac after the copy | The server, `PATCH /settings` (`media_purge_enabled`) |
 | Storage | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
-| Storage | Kept on this Mac: the calls the last purge kept, each with its title or call key, IST time and reason, and Try again | The server, `GET /media/purge-kept` |
+| Storage | Remove video with no Drive copy: off by default. After the retention days, a call's video leaves this Mac even when Drive holds no copy, and its audio stays (decision 112) | `settings.json`, `media_video_purge_without_drive_copy` |
+| Storage | Kept on this Mac: the calls the last purge kept, each with its title or call key, time and reason, and Try again | The server, `GET /media/purge-kept` |
 | General | Your name and Time zone | The server, `PATCH /settings` (`my_name`, `time_zone`) |
 | General | Appearance, Open at login, Notify when a note is ready, Remind me when a calendar event starts, with the Notifications permission under it | `settings.json`; a macOS login item; macOS |
+| General | Updates: Check for updates, and the outcome of the check: off in this build, already running, up to date, a downloaded version to install from the menu bar or at quit, or failed | `check_for_updates` |
 | Advanced | The server in use: its own server with its address, folder and secrets key, the remote server chosen in Settings, or the URL in `LIFEFS_SERVER_URL`. Read only | `server_in_use`, chosen at launch |
 | Advanced | Server choice: This Mac or Remote, with the address and both tokens in password fields that clear after each save. The saved choice and when it takes effect | `server_choice`, `set_server_choice` |
 | Advanced | Logs: Open logs folder | `reveal_logs_folder` |
@@ -136,7 +252,8 @@ account: its button opens Accounts. The Remove switch says the Mac deletes a cal
 retention days have passed and Drive holds a checked copy, and only while the copy is on. Your name
 and Time zone save when the field loses focus or Enter is pressed. The time zone field offers the
 zones `Intl.supportedValuesOf("timeZone")` lists; an empty field clears the setting. The placeholder
-then shows `time_zone_in_effect`, the server's default, Asia/Kolkata.
+then shows `time_zone_in_effect`, the server's default, Asia/Kolkata. The app, the menu bar and the
+Meet popup show times in `time_zone_in_effect` (see Time zone).
 
 Permissions are read through the capture helper with `permission_rows`, which never prompts, and
 again when the window regains focus. Input Monitoring and Calendar are read but no feature uses
@@ -144,7 +261,12 @@ them, so no row shows them. The models are read from the pinned catalogue and th
 with `local_models`, with no network. Install calls `install_local_models`, which returns at once;
 the row then polls every second until the set is installed or failed.
 
-The retention days go in each media purge request. The kept list reads the server every 15 s while
+The retention days and the video switch go in each media purge request, the switch as
+`video_purge_without_drive_copy` (see [Call media](/call-media)). A video purge deletes `call.mp4`
+and its video fragments and keeps the stems. It closes the folder's job first. While that job's
+speaker step waits for its models, the gate refuses with `PurgeRefusal::SpeakersWaiting`
+(`PurgeLeaves::Stems`), reported as `job_open`, so the call keeps its speakers. The purge tries
+again at a later pass. The kept list reads the server every 15 s while
 it holds a call. Try again calls `retry_media_purge`, which wakes the purge loop for a pass now; a
 wake during a pass queues one more pass. A browser page shows the retention text with no control,
 as the number is a setting of each Mac.
@@ -277,10 +399,11 @@ is fetched again only when its row changes.
 | Copy journey | Puts `lifefs debug journey` text for the call on the clipboard |
 | Dump bundle | Writes the server's `GET /debug/bundle` reply as `state.json` and the desktop log tail as `desktop.log` to `bundles/<UTC time>/` in the data folder, then opens it |
 
-A notification for a failed job opens the inspector on that job. Extraction failures keep the
+A notification for a failed job opens the inspector on that job. Its text points to Retry failed
+in the menu, which retries every failed job at once. Extraction failures keep the
 summary alert, which opens the main window on the meeting. The bundle holds no titles, caption text,
 session ids or accounts. Dump bundle makes one server request and writes nothing if it fails. The
-sidebar lists calls with their IST start time and state, and scrolls that list inside its own pane.
+sidebar lists calls with their start time and state, and scrolls that list inside its own pane.
 
 ## Bundle
 
@@ -292,10 +415,47 @@ then runs `stage-pgvector.sh`. The bundle carries `vector.dylib` as a framework 
 `Contents/Frameworks/` and the pgvector SQL files in `Contents/Resources/pgvector/`. A plain cargo
 build bundles nothing and finds the binaries through `LIFEFS_BIN_DIR` or the target folder.
 
+A release build also merges `tauri.release.conf.json`. Its `beforeBuildCommand` builds the
+extension, and the bundle carries it in `Contents/Resources/extension/` with its licence in
+`Contents/Resources/notices/`. It turns on the updater artifacts. `Info.plist` sets `LSUIElement`,
+so the app starts with no Dock icon, and `Entitlements.plist` grants
+`com.apple.security.device.audio-input` under the hardened runtime. `docs/install.md` lists the
+bundle's contents, and the install, update and release steps.
+
+### Release files
+
+`scripts/release/` holds the release scripts, and `just/release.just` runs them
+(`signing-cert`, `release-bundle`, `release`, `publish`, `clean`). `config.sh` is the one place for
+the release repository, the tap, the signing identity and the updater key file names; every script
+sources it. `bundle.sh` builds the DMG, the updater package and its `.sig`, `latest.json`, the
+`.sha256` and `install.sh` into `<target>/dist`, checks the bundle's contents and uploads nothing.
+It writes the updater endpoint into a generated config from the release repository, so
+`tauri.conf.json` keeps `endpoints: []` and a build without `bundle.sh` never checks.
+`publish.sh` is the only script that writes to the network: `check`, `upload` and `cask`.
+`install.sh` and the cask `lifefs.rb` are templates that `bundle.sh` and `publish.sh` fill.
+`.github/workflows/release.yml` runs the same steps on a `v*` tag push. Decision 114 keeps
+publishing with the owner.
+
+### The extension copy
+
+Chrome loads an extension from outside the Web Store only unpacked, so the user loads
+`<data dir>/extension/` once. At each launch a release build copies the bundled extension there when
+the folder's manifest version differs from the app's, in either direction, since the host and the
+extension speak one protocol version (decision 69). The copy goes to `extension.new` beside the
+folder, its manifest takes the app's version, and one `renameat` exchange swaps it in, so Chrome
+never reads half a folder. A first copy is a plain rename. Settings' Show in Finder copies it again
+first, which repairs a folder with missing files. After an update the native host names the new
+folder version in `welcome`, and the extension reloads itself from it. A dev build copies nothing:
+`just dev` loads the extension from the source checkout.
+
 ## Updates
 
 A release build checks for an update every hour and downloads it. It installs at quit, or from
-the menu. While a call is live it refuses to install and says why in a notification.
+the menu. While a call is live it refuses to install and says why in a notification. Settings,
+General and the menu's Check for updates start a check at once; one check runs at a time. The
+menu's update row follows the updater's `UpdatePhase`: Check for updates while idle, Checking for
+updates… during a check, Install update and restart once a version is downloaded, and Installing
+update… during the install. A dev build, or a build with no update address, never checks.
 
 ## Uploads
 
@@ -377,9 +537,9 @@ and it closes the palette.
 
 | Screen | Shows |
 |---|---|
-| Today | The live call, today's meetings and the six days before, in IST. It reads pages until one holds an older meeting, and its day labels change at IST midnight. |
-| Meetings | Every meeting by IST day, title search, and delete. Delete hides the meeting; the purge 30 days later erases its transcript, note and recording (decision 65). |
-| A meeting | A two-line header (title, then IST time, length and people; export and delete sit in its menu), then tabs for the transcript, the note and the speakers. The player is pinned at the top of the Transcript tab and keeps playing on the other tabs; there a pill next to the title pauses or resumes it and opens the Transcript. The transcript groups back-to-back lines of one speaker into a turn. Each line is a segment: a click, Enter or Space plays from it, unless the click ends a text selection or starts a double click. The transcript is one tab stop: arrow keys move between segments, Home and End jump to the ends, and Tab lands on the last segment that started at or before the playhead. The segment under the playhead is marked. The Note tab shows the notes as typed sections, then Your notes (see [Meeting notes](/meeting-notes)). A citation chip in a note opens the Transcript at the cited line, centres and flashes it, and plays from there. Each tab scrolls on its own and keeps its scroll position across a switch. The transcript reads every page and follows the player until the owner scrolls. When the window leaves the tabs under 240 px, the whole page scrolls. See [Meeting page](/meeting-page). |
+| Today | The live call, today's meetings and the six days before, in the shown zone. It reads pages until one holds an older meeting, and its day labels change at midnight there. |
+| Meetings | Every meeting by day in the shown zone, title search, and delete. Delete hides the meeting; the purge 30 days later erases its transcript, note and recording (decision 65). |
+| A meeting | A two-line header (title, then the start time, length and people; export and delete sit in its menu), then tabs for the transcript, the note and the speakers. The player is pinned at the top of the Transcript tab and keeps playing on the other tabs; there a pill next to the title pauses or resumes it and opens the Transcript. The transcript groups back-to-back lines of one speaker into a turn. Each line is a segment: a click, Enter or Space plays from it, unless the click ends a text selection or starts a double click. The transcript is one tab stop: arrow keys move between segments, Home and End jump to the ends, and Tab lands on the last segment that started at or before the playhead. The segment under the playhead is marked. The Note tab shows the notes as typed sections, then Your notes (see [Meeting notes](/meeting-notes)). A citation chip in a note opens the Transcript at the cited line, centres and flashes it, and plays from there. Each tab scrolls on its own and keeps its scroll position across a switch. The transcript reads every page and follows the player until the owner scrolls. When the window leaves the tabs under 240 px, the whole page scrolls. See [Meeting page](/meeting-page). |
 | People | Add a person, search by name. The speakers panel can also add a person and assign the speaker in one step. |
 
 The player reads `local_files` from the call media as the fact (decision 70): files on disk or
@@ -398,7 +558,11 @@ video. The `open_drive_copy` command opens the link in the default browser, and 
 `https://drive.google.com` links. [Call media](/call-media) describes imported recordings.
 
 Each media state shows as itself. A meeting row's badge reads Archived, Leaving this Mac
-(`purge_due`), Kept on this Mac (`purge_kept`) or Media purged. An imported meeting's badge reads
+(`purge_due`), Kept on this Mac (`purge_kept`) or Media purged. A video purge reads Video leaving
+this Mac (`video_purge_due`), Video kept on this Mac (`video_purge_kept`) or Video deleted
+(`video_purged`). The player of a `video_purged` call plays the audio left on this Mac: the mixed
+audio, or else the first segment's stem, and says the video was deleted from this Mac on the
+date. An imported meeting's badge reads
 Recording (`imported_on_mac`) or On Drive (`imported_on_drive`). Only a purged meeting's media is
 erased (decision 93), and the library hides a deleted meeting, so the app reads `erase_due` or
 `erased` in a meeting or call media reply as a broken reply.
@@ -433,8 +597,9 @@ The Ask turns stop only when the window does close. A new main window starts wit
 
 The page has no log sink, so it reports its own failures through `report_webview_failure` with one
 closed kind: `cancel_refused`, `play_refused`, `screen_crashed`, `pending_view_unread`,
-`stream_unavailable`, `stream_stopped` or `stream_renewal_failed`. Rust logs each as
-`error.kind=webview.<kind>`. No page text reaches the log.
+`stream_unavailable`, `stream_stopped`, `stream_renewal_failed`, `time_zone_unknown` or
+`time_zone_unread`. Rust logs each as `error.kind=webview.<kind>`. No page text reaches the log.
+Every window holds the grant, so a Settings or inspector crash reaches the log too.
 
 ## Server replies
 
@@ -492,8 +657,9 @@ both token files first:
    Reconnect to server.
 
 A settings file that does not parse is kept as `settings.json.unreadable` next to it, and the app
-starts on defaults. A Mac that had chosen a remote server then runs its own server until the choice
-is saved again; only the desktop log says so.
+starts on defaults. A cached `time_zone` the Mac refuses does not count: only that key reads as UTC.
+A Mac that had chosen a remote server then runs its own server until the choice is saved again; only
+the desktop log says so.
 
 ## Uninstall
 
@@ -535,9 +701,21 @@ by hand to remove every note.
 - An update restart cannot be held, so it does not ask about an unsaved draft.
 - A reminder whose band ended by the Mac's clock is withdrawn as expired. A Mac clock far from the
   server's can drop a reminder early.
-- When the server refuses Stop with an error while it still answers reads, the call keeps
-  recording and only the log names the error. The Stop row stays for another try. When the server
-  does not answer at all, the first row says Server unreachable.
+- A call that started while the server was down has no server call id, so the menu shows no Stop
+  for it. The Meet popup or leaving the call still stops it.
+- A Stop the server refuses for good stays stopped on this Mac. The server's call ends by its own
+  rules.
+- A window or the Meet popup whose zone database lacks the server's zone shows UTC, while the
+  menu shows the zone. The window logs `webview.time_zone_unknown`; the popup records a
+  `time_zone_unknown` fault once per zone name.
+- The menu reads macOS's zone files through jiff, the windows read macOS's ICU, and the popup reads
+  Chrome's bundled ICU. After a zone rule change these can update on different dates, so for a
+  while two surfaces can show different offsets for one instant. macOS updates its zone files and
+  its ICU together, so in practice only the popup differs, until Chrome ships the rule.
+- A Settings change of the time zone reaches the menu, the windows and the popup at the next 10 s
+  server poll, not at once. The popup takes up to a second more.
+- Retry failed retries each failed job once. A job another client retried meanwhile answers 409
+  and stays out of the count.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
 - When the outbox cannot be read at start, the huddle reader waits for its cursor and the menu
   shows "Huddle capture is off: the outbox file cannot be read". When the pauses cannot be read

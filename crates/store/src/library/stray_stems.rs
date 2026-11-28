@@ -70,6 +70,7 @@ pub(super) async fn record_stray_stems(
     connection: &mut PgConnection,
     meeting: MeetingId,
 ) -> Result<StrayWindow> {
+    // Joins a call to its meeting by the key `calls::read::meeting_of` states.
     let Some(call) = sqlx::query_as!(
         CallRow,
         "SELECT c.id, c.meeting_key, c.started_at FROM meetings m

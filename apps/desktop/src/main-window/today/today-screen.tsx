@@ -1,13 +1,15 @@
 import { AsyncView, Button, Empty, Page, RowList, Section } from "@lifefs/ui";
 import { type ReactNode, useCallback, useEffect, useMemo } from "react";
-import { useIstDayClockMs } from "../../clock";
+import { useDayClockMs } from "../../clock";
 import { useOpenSettings } from "../../open-settings";
+import { useShownTimes } from "../../shell/shown-zone";
 import { useSetupChecklist } from "../../setup/query";
+import type { ShownTimes } from "../../shown-times";
 import { requiredSteps } from "../../setup/steps";
 import { useMeetings } from "../client/queries";
 import type { MeetingPage, MeetingSummary } from "../client/schema";
 import { type AppCommand, useCommands } from "../commands";
-import { earlierDayKeys, istDayKey, istDayLabel, meetingsByDay } from "../meetings/ist-day";
+import { meetingsByDay } from "../meetings/meeting-days";
 import { meetingListState } from "../meetings/meeting-list-state";
 import { MeetingRow } from "../meetings/meeting-row";
 import { meetingView, useNavigation } from "../view";
@@ -15,32 +17,30 @@ import { LiveCallRows } from "./live-call-rows";
 
 const EARLIER_DAY_COUNT = 6;
 
-const todayDate = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Kolkata",
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-});
-
 interface RecentMeetings {
   readonly today: readonly MeetingSummary[];
   readonly earlierThisWeek: readonly MeetingSummary[];
 }
 
-const dayKeyOf = (meeting: MeetingSummary) => istDayKey(Date.parse(meeting.started_at));
+const dayKeyOf = (meeting: MeetingSummary, times: ShownTimes) =>
+  times.dayKey(Date.parse(meeting.started_at));
 
-/** The IST days Today shows: today and the six before it. */
-function weekDayKeys(nowMs: number): ReadonlySet<string> {
-  return new Set([istDayKey(nowMs), ...earlierDayKeys(nowMs, EARLIER_DAY_COUNT)]);
+/** The days Today shows: today and the six before it. */
+function weekDayKeys(nowMs: number, times: ShownTimes): ReadonlySet<string> {
+  return new Set([times.dayKey(nowMs), ...times.earlierDayKeys(nowMs, EARLIER_DAY_COUNT)]);
 }
 
-function recentMeetings(pages: readonly MeetingPage[], nowMs: number): RecentMeetings {
+function recentMeetings(
+  pages: readonly MeetingPage[],
+  nowMs: number,
+  times: ShownTimes,
+): RecentMeetings {
   const loaded = pages.flatMap((page) => page.meetings);
-  const todayKey = istDayKey(nowMs);
-  const earlierKeys = new Set(earlierDayKeys(nowMs, EARLIER_DAY_COUNT));
+  const todayKey = times.dayKey(nowMs);
+  const earlierKeys = new Set(times.earlierDayKeys(nowMs, EARLIER_DAY_COUNT));
   return {
-    today: loaded.filter((meeting) => dayKeyOf(meeting) === todayKey),
-    earlierThisWeek: loaded.filter((meeting) => earlierKeys.has(dayKeyOf(meeting))),
+    today: loaded.filter((meeting) => dayKeyOf(meeting, times) === todayKey),
+    earlierThisWeek: loaded.filter((meeting) => earlierKeys.has(dayKeyOf(meeting, times))),
   };
 }
 
@@ -48,15 +48,15 @@ function recentMeetings(pages: readonly MeetingPage[], nowMs: number): RecentMee
  * Reads pages until one holds a meeting from before the week. The server sends newest first, so
  * after that meeting no page can add to Today.
  */
-function useWeekOfMeetings(nowMs: number) {
+function useWeekOfMeetings(nowMs: number, times: ShownTimes) {
   const meetings = useMeetings("");
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = meetings;
   useEffect(() => {
     if (data === undefined || !hasNextPage || isFetchingNextPage) return;
     const oldest = data.pages.at(-1)?.meetings.at(-1);
-    if (oldest !== undefined && !weekDayKeys(nowMs).has(dayKeyOf(oldest))) return;
+    if (oldest !== undefined && !weekDayKeys(nowMs, times).has(dayKeyOf(oldest, times))) return;
     void fetchNextPage();
-  }, [data, hasNextPage, isFetchingNextPage, fetchNextPage, nowMs]);
+  }, [data, hasNextPage, isFetchingNextPage, fetchNextPage, nowMs, times]);
   return meetings;
 }
 
@@ -107,13 +107,14 @@ function EarlierThisWeek({
   readonly nowMs: number;
   readonly onOpen: (meetingId: string) => void;
 }) {
+  const times = useShownTimes();
   if (meetings.length === 0) return null;
   return (
     <Section title="Earlier this week">
-      {meetingsByDay(meetings).map((day) => {
+      {meetingsByDay(meetings, times).map((day) => {
         const firstMeeting = day.meetings[0];
         if (firstMeeting === undefined) return null;
-        const dayLabel = istDayLabel(firstMeeting.started_at, nowMs);
+        const dayLabel = times.dayLabel(firstMeeting.started_at, nowMs);
         return (
           <div key={day.dayKey} className="flex flex-col gap-2">
             <h3 className="text-caption font-medium text-muted">{dayLabel}</h3>
@@ -194,8 +195,9 @@ function useTodayCommands(openMeetings: () => void) {
 /** The live call, today's meetings and the week before, in that order. */
 export function TodayScreen(): ReactNode {
   const navigation = useNavigation();
-  const nowMs = useIstDayClockMs();
-  const meetings = useWeekOfMeetings(nowMs);
+  const nowMs = useDayClockMs();
+  const times = useShownTimes();
+  const meetings = useWeekOfMeetings(nowMs, times);
   const { show } = navigation;
   const openMeetings = useCallback(() => {
     show({ view: "meetings" });
@@ -206,11 +208,11 @@ export function TodayScreen(): ReactNode {
   };
   const recentState = meetingListState(
     meetings,
-    (pages) => recentMeetings(pages, nowMs),
+    (pages) => recentMeetings(pages, nowMs, times),
     (recent) => recent.today.length === 0 && recent.earlierThisWeek.length === 0,
   );
   return (
-    <Page title="Today" aside={todayDate.format(new Date(nowMs))}>
+    <Page title="Today" aside={times.longDay(nowMs)}>
       <LiveCallRows />
       {recentState.status === "empty" ? (
         <TodayEmpty openMeetings={openMeetings} />

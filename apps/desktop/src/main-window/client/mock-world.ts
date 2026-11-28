@@ -45,6 +45,9 @@ function callIdOf(id: string, media: MeetingDetail["media"]): string | null {
     case "purge_due":
     case "purge_kept":
     case "purged":
+    case "video_purge_due":
+    case "video_purge_kept":
+    case "video_purged":
     case "finalize_failed":
       return `call-${id}`;
   }
@@ -175,8 +178,10 @@ function mockLocalFiles(state: CallMedia["state"]): LocalFiles {
     case "archived":
       return { local_files: "on_disk" };
     case "purge_due":
+    case "video_purge_due":
       return { local_files: "delete_due", marked_at: minutesAgo(90) };
     case "purge_kept":
+    case "video_purge_kept":
       return {
         local_files: "kept",
         marked_at: minutesAgo(90),
@@ -185,6 +190,8 @@ function mockLocalFiles(state: CallMedia["state"]): LocalFiles {
       };
     case "purged":
       return { local_files: "deleted", deleted_at: minutesAgo(DAY_MINUTES) };
+    case "video_purged":
+      return { local_files: "video_deleted", deleted_at: minutesAgo(DAY_MINUTES) };
   }
 }
 

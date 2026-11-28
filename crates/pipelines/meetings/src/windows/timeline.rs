@@ -10,7 +10,7 @@ use lifefs_core::{Segment, SpeakerNaming, Stem, Transcript, TranscriptOrigin};
 use lifefs_speakers::align::RemoteSpeaker;
 
 use super::checks;
-use super::{CallSpan, LineOrigin, MergeCounts, Merged, RemoteNaming, SpokenWord};
+use super::{CallSpan, LineOrigin, MergeCounts, Merged, RemoteNaming, SpeechTally, SpokenWord};
 
 mod echo_words;
 
@@ -82,6 +82,7 @@ pub(super) fn merged(
     captions: &Transcript,
     speech_spans: &[CallSpan],
     mut lines: Vec<SpeechLine>,
+    speech: SpeechTally,
 ) -> Merged {
     let my_label = my_label(captions);
     let kept: Vec<Segment> = captions
@@ -128,6 +129,7 @@ pub(super) fn merged(
         speech_lines: speech_line_count,
         echo_words,
         unnamed_lines,
+        speech,
     };
     Merged {
         transcript,

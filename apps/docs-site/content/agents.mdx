@@ -30,6 +30,22 @@ model alias yet; a direct `PATCH /settings` call is the only path. The
 setting `llm.claude_config_dir` picks the profile for extraction, Ask and the agent health check.
 Each reads it again at its next call, so a change needs no restart.
 
+The setting `llm.effort` (`low`, `medium` or `high`) becomes `claude --effort` through
+`ClaudeCode::with_effort` and `ClaudeEffort::from`, the one mapping. With the setting absent, the
+runner sends no `--effort` flag, and Claude Code uses its own default for the model. Extraction,
+the title call, the echo pass, Ask and the agent health check pass it. `lifefs agents check`
+takes the same level as `--effort low|medium|high` and parses it as the setting's own type.
+
+A runner starts the first `claude` in the login `PATH`, then in the standard install folders. No
+setting names another path (decision 117); none found fails with `NotInstalled`.
+
+## Timeouts
+
+Each turn of a call ends at the earlier of 5 min from its start (`TURN_TIMEOUT` in
+`claude_code/session.rs`) and the call's deadline. A hung `claude` turn fails with `Timeout` after
+5 min. The caller's deadline still bounds the whole call, repair turn included: extraction and its
+speaker-name call share 12 min.
+
 ## The login environment
 
 A process started by launchd has almost no environment, so `claude` is not on its `PATH`. The
@@ -52,7 +68,8 @@ one per call. After a fix to the shell file, restart the server.
 | `RateLimit` | 429 or the plan limit | Wait for the reset |
 | `Unavailable` | 408 or 5xx | Try again later |
 | `Exited` | `claude` stopped before it replied | Check that `claude` runs in a terminal |
-| `Timeout` | The deadline passed | Try again |
+| `Timeout` | The caller's deadline passed | Try again |
+| `TurnTimeout` | A turn ran 5 min before the deadline: the agent hung | Try again |
 | `Truncated` | The reply hit the output limit | Shorten the input |
 | `InvalidReply` | The reply did not fit after the repair turn | Try again |
 | `Rejected` | Any other refusal from the provider | Check the model name and plan |
@@ -67,7 +84,8 @@ counts cached tokens too, as the OpenTelemetry GenAI convention asks.
 ## Health check
 
 `check(runner)` runs one tiny typed call and returns a `RunnerHealth`: the runner, the model, the
-check time, the duration, and `Ready` or `Failing(failure)`. The CLI shows it as
+check time, the duration, and `Ready` or `Failing(failure)`. `RunnerHealth::line(zone)` words it
+with the check time in the given `ServerZone`; the CLI passes the server's zone and shows it as
 `lifefs agents check`.
 
 ## Known limits
@@ -79,3 +97,4 @@ check time, the duration, and `Ready` or `Failing(failure)`. The CLI shows it as
 - Shell exports changed after the first call apply only after a refresh or a restart.
 - The model is one of the `opus`, `sonnet` and `haiku` aliases. A pinned model id is not
   supported yet.
+- A turn that needs more than 5 min fails, even when the call's deadline is later.

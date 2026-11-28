@@ -4,10 +4,11 @@ import { Badge, Notice } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import { JobFixButtons } from "../../call-job-fixes";
 import { jobRowOf, jobsOfCall, useCallJobs } from "../../call-jobs";
-import { istStamp } from "../../format";
+import { useShownTimes } from "../../shell/shown-zone";
 import type { CallJob } from "../../gen/bindings";
 
 function JobLine({ job }: { readonly job: CallJob }) {
+  const times = useShownTimes();
   const row = jobRowOf(job.progress);
   if (row === null) return null;
   switch (row.group) {
@@ -15,7 +16,7 @@ function JobLine({ job }: { readonly job: CallJob }) {
       return (
         <div className="flex items-center gap-2 text-caption text-muted">
           <Badge tone={row.isWaiting ? "warning" : "working"}>{row.text}</Badge>
-          <span className="tabular-nums">Since {istStamp(job.updated_at)}</span>
+          <span className="tabular-nums">Since {times.stamp(job.updated_at)}</span>
         </div>
       );
     case "needs_you":

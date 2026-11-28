@@ -5,7 +5,7 @@
 
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallFolderName, CallKey, CaptureEnd};
-use lifefs_desktop_jobs::{ArchiveCheck, PurgeRefusal, RestoreRefusal};
+use lifefs_desktop_jobs::{ArchiveCheck, DriveRefusal, RestoreRefusal};
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::ArchiveError;
 use tauri::{AppHandle, Manager as _};
@@ -103,14 +103,13 @@ fn refusal_text(refusal: &RestoreRefusal) -> &'static str {
     }
 }
 
-fn drive_text(refusal: &PurgeRefusal) -> &'static str {
+fn drive_text(refusal: &DriveRefusal) -> &'static str {
     match refusal {
-        PurgeRefusal::ArchiveOff => "The Google Drive archive is off. Turn it on, then restore.",
-        PurgeRefusal::DriveNeedsConsent => {
+        DriveRefusal::ArchiveOff => "The Google Drive archive is off. Turn it on, then restore.",
+        DriveRefusal::DriveNeedsConsent => {
             "Google Drive needs you to sign in again before the files can come back."
         }
-        PurgeRefusal::Drive(error) => archive_text(error),
-        PurgeRefusal::OtherDriveFolder | PurgeRefusal::JobNotDone | PurgeRefusal::Job(_) => {
+        DriveRefusal::Job(_) => {
             "The app could not get access to Google Drive. Try again in a minute."
         }
     }

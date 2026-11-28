@@ -194,22 +194,36 @@ pub(crate) fn next_retry(failure: StepFailure, counts: RetryCounts) -> RetryDeci
         counts.get(wait).saturating_add(1)
     };
     let counts = counts.with(wait, attempt);
-    let schedule = wait.schedule();
-    let index = usize::try_from(attempt.saturating_sub(1)).unwrap_or(usize::MAX);
-    if let Some(delay) = schedule.delays.get(index) {
-        return RetryDecision::Wait {
-            wait,
-            delay: *delay,
-            counts,
-        };
-    }
-    match past_schedule_delay(schedule, attempt, is_repeated_service_fault) {
+    match wait
+        .schedule()
+        .delay_before(attempt, is_repeated_service_fault)
+    {
         Ok(delay) => RetryDecision::Wait {
             wait,
             delay,
             counts,
         },
         Err(kind) => RetryDecision::Fail(kind),
+    }
+}
+
+impl RetrySchedule {
+    /// The delay before try `attempt`, counted from 1, or the failure kind to give up as.
+    /// `is_repeated_fault` is a service fault the same as the last one, which `BackOffOnRepeat`
+    /// doubles. The one reader of a schedule: every retry loop asks it.
+    ///
+    /// # Errors
+    /// The schedule's give-up kind once `attempt` is past its tries.
+    pub fn delay_before(
+        self,
+        attempt: u32,
+        is_repeated_fault: bool,
+    ) -> Result<Duration, FailureKind> {
+        let index = usize::try_from(attempt.saturating_sub(1)).unwrap_or(usize::MAX);
+        match self.delays.get(index) {
+            Some(delay) => Ok(*delay),
+            None => past_schedule_delay(self, attempt, is_repeated_fault),
+        }
     }
 }
 

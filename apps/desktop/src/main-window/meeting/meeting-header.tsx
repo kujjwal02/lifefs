@@ -2,7 +2,7 @@ import { IconButton, Menu } from "@lifefs/ui";
 import { IconArrowLeft, IconDots, IconFileExport, IconTrash } from "@tabler/icons-react";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { istStamp } from "../../format";
+import { useShownTimes } from "../../shell/shown-zone";
 import { failureMessage } from "../../server/api";
 import { useDeleteMeeting } from "../client/queries";
 import type { ExportedNote, MeetingDetail } from "../client/schema";
@@ -54,11 +54,12 @@ function peopleLabel(count: number): string {
 
 /** When, how long and how many, on one line; the names sit in the people count's title. */
 function MeetingFacts({ meeting }: { readonly meeting: MeetingDetail }) {
+  const times = useShownTimes();
   const duration = durationLabel(meeting);
   const attendeeCount = meeting.attendees.length;
   return (
     <p className="truncate text-caption text-muted">
-      {istStamp(meeting.started_at)}
+      {times.stamp(meeting.started_at)}
       {duration === null ? null : ` · ${duration}`}
       {attendeeCount === 0 ? null : (
         <>

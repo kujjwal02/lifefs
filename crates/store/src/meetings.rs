@@ -98,3 +98,56 @@ pub(crate) async fn index_title(
     .await?;
     Ok(())
 }
+
+/// The owner's mark for speech-to-text in every window of a meeting's call (decision 121).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpeechMark {
+    Marked { at: jiff::Timestamp },
+    Unmarked,
+}
+
+impl Store {
+    /// Marks the meeting's call for speech-to-text in every window (decision 121). A meeting
+    /// marked before keeps its first time.
+    ///
+    /// # Errors
+    /// [`crate::Error::MeetingNotFound`] or [`crate::Error::Database`].
+    pub async fn mark_speech_forced(&self, meeting: MeetingId) -> Result<()> {
+        let marked = sqlx::query!(
+            "INSERT INTO meeting_speech_marks (meeting_id)
+             SELECT id FROM meetings WHERE id = $1
+             ON CONFLICT (meeting_id) DO NOTHING",
+            meeting.as_uuid(),
+        )
+        .execute(&self.pool)
+        .await?;
+        if marked.rows_affected() == 0 {
+            // No row: the meeting was marked before, or there is no such meeting, which the
+            // read reports.
+            self.speech_mark(meeting).await?;
+        }
+        Ok(())
+    }
+
+    /// The owner's speech mark on the meeting.
+    ///
+    /// # Errors
+    /// [`crate::Error::MeetingNotFound`] or [`crate::Error::Database`].
+    pub async fn speech_mark(&self, meeting: MeetingId) -> Result<SpeechMark> {
+        let row = sqlx::query_scalar!(
+            "SELECT s.marked_at AS \"marked_at?\"
+             FROM meetings m LEFT JOIN meeting_speech_marks s ON s.meeting_id = m.id
+             WHERE m.id = $1",
+            meeting.as_uuid(),
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(Some(at)) => Ok(SpeechMark::Marked {
+                at: crate::clock::from_db(at, "marked_at")?,
+            }),
+            Some(None) => Ok(SpeechMark::Unmarked),
+            None => Err(crate::Error::MeetingNotFound(meeting)),
+        }
+    }
+}

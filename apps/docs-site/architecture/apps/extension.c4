@@ -9,19 +9,19 @@ model {
 
       page-hook = module 'page hook' {
         technology 'MAIN world script'
-        description 'Wraps the page data channels and fetch to decode caption, chat and roster frames.'
+        description 'Wraps the page data channels and fetch to decode caption, chat and roster frames. Reads the state of the meeting\'s peer connection once a second.'
       }
       content = module 'content script' {
         technology 'isolated world script'
-        description 'Picks the caption source, reads the DOM as fallback, and numbers the session events. Shows the captions notice in a closed shadow root when the caption source policy asks for it (decision 92).'
+        description 'Picks the caption source, reads the DOM as fallback, and numbers the session events. Shows the captions notice in a closed shadow root when the caption source policy asks for it (decision 92). Hides Meet\'s caption box while hide_captions is on. Posts its caption look (flowing, waiting or a problem) to the worker. Controls that vanish with no Leave press end the call after 5 min, or 3 s after Meet itself closed the meeting\'s peer connection.'
       }
       worker = module 'service worker' {
         technology 'MV3 service worker'
-        description 'Runs the session lifecycle, holds the event queue and the native port. Checks in with a hello every 15 min, at install and at browser start, so the app knows it is there, and closes an idle port after the welcome.'
+        description 'Runs the session lifecycle, holds the event queue and the native port. Checks in with a hello every 15 min, at install and at browser start, so the app knows it is there, and closes an idle port after the welcome. Stores the host\'s hide_captions from welcome and each settings frame, and reloads the extension once no call is open when welcome names another folder version. Sets the toolbar badge from the caption looks: none, …, !, REC!, VID or OFF.'
       }
       popup = module 'popup' {
         technology 'React'
-        description 'Call state, Stop and Resume, and the debug report.'
+        description 'Call state, Stop and Resume, and the debug report. Rows for the call\'s start in the server zone the host sends (decision 127), UTC before the first welcome, the age of the last caption, the caption source, the tab video state and the last 5 problems, with no caption text.'
       }
     }
   }
@@ -30,7 +30,7 @@ model {
   lifefs.extension.content -> lifefs.extension.worker 'numbered events'
   lifefs.extension.popup -> lifefs.extension.worker 'stop and resume'
   lifefs.extension.popup -> lifefs.extension.content 'reads tab status'
-  lifefs.extension -> lifefs.ui 'uses tokens'
+  lifefs.extension -> lifefs.ui 'uses tokens, components, zoneLabel and isKnownZone'
   lifefs.extension.worker -> lifefs.meet 'sends Meet lines over native messaging' { #runtime }
   owner -> lifefs.extension.popup 'stops, resumes, copies a debug report' { #runtime }
   owner -> lifefs.extension.content 'turns captions on or hides the captions notice' { #runtime }

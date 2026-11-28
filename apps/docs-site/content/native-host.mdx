@@ -17,17 +17,24 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 7. The host and the extension must match. The export example writes it into
-the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 7 adds the
+`PROTOCOL_VERSION` is 10. The host and the extension must match. The export example writes it into
+the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 10 adds
+`time_zone` to `settings` (decision 127). Version 9 adds the
+desktop's Resume: `resume_session` and `resume_applied`. Version 8 adds the
+host's `settings` frame, fills `welcome`'s `settings` and `folder_version`, and logs the tab's
+`telemetry` frames. Version 7 adds the
 `unjudged` reason, so the popup no longer says Meet was paused for a call whose start the host never
 saw. Version 6 judges a session once, at its `call_started` (decision 72), and `rejected` names its
 reason from a closed set: `declined`, `unjudged`, `stopped` or `invalid`. Version 5 adds the tab
 video frames. Each drops a frame type it does not know: stop is a `stop_session` and `stop_applied`
 pair with a request id, which version 1 has not. A host that gets another version in `hello` answers
-`protocol_mismatch` with its own, stores nothing and ends. An extension that gets a `welcome` or
-`protocol_mismatch` with another version closes the port and the popup shows "Update needed". A
-version 1 extension cannot read `protocol_mismatch`; its port closes and it shows the app as not
-reachable.
+`protocol_mismatch` with its own and the folder's `folder_version`, stores nothing and ends. An
+extension that gets a `welcome` or `protocol_mismatch` with another version closes the port and the
+popup shows "Update needed". From protocol 9 on, after a `protocol_mismatch` it reloads itself
+when the folder holds another version, so an extension older than the host updates without a
+click. An extension on protocol 8 or older reads no `folder_version` there, and needs one reload
+by hand in `chrome://extensions`. A version 1 extension cannot read `protocol_mismatch`; its port
+closes and it shows the app as not reachable.
 
 Within one version, a heartbeat the host cannot decode cannot happen: the host refuses a peer on
 another version, and every extension of this version sends the heartbeat shape the host's parser
@@ -38,12 +45,18 @@ reads.
 | From the extension | Reply |
 |---|---|
 | `ping` | `pong` |
-| `hello` with the host's protocol version, and the browser when the extension knows it | `welcome` |
+| `hello` with the host's protocol version, and the browser when the extension knows it | `welcome` with `folder_version` and `settings` |
 | `hello` with another protocol version | `protocol_mismatch`, then the host ends |
 | `event` with `seq` and `session_id` | `ack` after the outbox commit, or `rejected` when the event can never be stored |
 | `get_appearance` | `appearance`: `system`, `light` or `dark`. `system` when the setting is missing |
 | `stop_applied` with `session_id` and `request_id` | none. The worker stored that stop, or had applied it before |
+| `resume_applied` with `session_id` and `request_id` | none. The worker applied that Resume, had applied it before, or found the session ended or not stopped |
+| `telemetry` with a tab's caption channel counters and events | none. The host logs each event |
 | any other type | none |
+
+The host also sends `settings` on its own, within 1 s of a change to `meet_hide_captions` or
+`time_zone` (see
+Extension folder and settings below).
 
 The host stores an event only on a port that said `hello` with its version. An event before it
 gets no reply and is not stored, so the extension keeps it unacked and sends it again after its
@@ -53,9 +66,18 @@ After `hello`, the host checks the outbox every second for stop requests of the 
 (those in `hello` and in events) and sends `stop_session` with the request's id for each, once per
 host. The request stays in the outbox until the worker answers `stop_applied` with that id, so a
 host that starts after a closed port sends it again. The worker applies each id once and confirms a
-repeat without acting, so a repeat never stops a session the user resumed in the popup since. It
-also reads the Meet pause the desktop wrote. A pause stops new calls only (decision 72). `gate.rs`
-judges a session once, when its `call_started` arrives, by the call's start time, not the arrival:
+repeat without acting, so a repeat never stops a session the user resumed in the popup since.
+
+The menu's Resume works the same way. The host sends `resume_session` with the request's id for the
+newest Resume of each held session that has no stop request written after it. A stop request
+written later is the newer wish, so the host relays that instead. The request is relayed until the
+worker answers `resume_applied` with that id or a newer one. The gate refuses a content line of a
+session captured between a Stop and the Resume that followed it (decision 104), also from a tab
+that never heard the Stop.
+
+The host also reads the Meet pause the desktop wrote. A pause stops new calls only (decision 72).
+`gate.rs` judges a session once, when its `call_started` arrives, by the call's start time, not
+the arrival:
 the line can wait in a tab or worker queue across a host outage. A call that started while `meet`
 was paused is declined, unless it rejoins a call this Mac records. `continuation.rs` judges the
 other recorded sessions of the same meeting code that started no later, each by its lines and its
@@ -127,6 +149,34 @@ manifest for, every profile that binds the command binds the same key, and that 
 or Control, which types no text in a window where it is not bound. Otherwise it logs the reason
 once per request (`click_press.*`) and leaves the extension's notification to ask the user. A
 profile that does not bind the command still gets the key down in its focused page.
+
+## Extension folder and settings
+
+`welcome` carries `folder_version`: the `version` in `extension/manifest.json` inside the data
+folder, or `null` when that file is missing. The extension reloads itself when it runs another
+version. `welcome` also carries `settings` with `hide_captions`, read from `meet_hide_captions` in
+`settings.json` through `lifefs-settings`, the desktop's own reader, and `true` when the file or the
+key is missing. `settings` also carries `time_zone`, the server's zone the desktop cached in the
+same file, and `UTC` when the file or the key is missing (decision 127). `get_appearance` reads the
+same file. While a welcomed port is open the host reads the keys once a second and sends a
+`settings` frame when they changed. The read is all or nothing: a
+value that does not parse, or a key this build does not know, gives the defaults for every key. A
+cached `time_zone` this Mac's zone database refuses is not such a value: the host sends `UTC` for
+it and every other key as read, and the desktop logs the refusal. The
+port then logs `native_host.settings_unreadable` with `error.type` `invalid` or `desktop_file`,
+once until a read works again.
+
+## Caption events
+
+A `telemetry` frame holds one second of a tab's caption channel counters and the channel, press
+and captions control events since the last frame. The host logs each event under its `event.name`
+with the `meet.caption.*` fields and the tab's session id as `meet.session.id`. A page can forge a
+frame, so an event is logged only under one of
+10 known names, and each attribute only as a flag, a count or a code from a closed list. The host
+drops the counters, and skips `telemetry_frames`, `frame_failed` and `page_snapshot`: this Mac has
+no per-call debug folder to hold them. A frame whose session id cannot name a session is skipped,
+and the port logs `native_host.telemetry_session_invalid` for the first one only. A frame in
+another layout is logged once per session.
 
 ## Logs
 

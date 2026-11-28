@@ -3,7 +3,7 @@ model {
     projector = module 'projector' {
       #crate
       technology 'Rust, minijinja'
-      description 'Renders a meeting into a markdown note in meeting-capture format and writes it without losing the user edits. It reads no store, clock or settings: the caller passes the notes folder, a note model, the stored ownership hashes and the time.'
+      description 'Renders a meeting into a markdown note in meeting-capture format and writes it without losing the user edits. It reads no store, clock or settings: the caller passes the notes folder, a note model, the stored ownership hashes and the time. Export file names carry the start date in the zone the caller passes, the server time_zone.'
       summary 'Meeting notes as markdown files'
       metadata { cargo 'lifefs-projector' }
 
@@ -27,6 +27,11 @@ model {
         description 'Stages the note next to its final path, syncs it, renames it and syncs the folder. A write that finds the same text writes nothing.'
         summary 'Stage, rename, fsync'
       }
+      note-template = module 'Owner template' {
+        technology 'directories, minijinja'
+        description 'The owner\'s template file at one fixed place under the user\'s home, app.lifefs.desktop/note.md.j2 in the data folder. The render reads it each time and Settings opens it, both through owner_template_path, so no setting holds a path. While it is absent or fails, notes use the built-in template. check_template tests the syntax and the marker pairs.'
+        summary 'note.md.j2 in the app folder'
+      }
       note-erase = module 'Note erase' {
         technology 'std::fs'
         description 'Deletes one note or export file at an absolute path the store recorded, for the purge of a deleted meeting. A missing file is no error, so the purge can run again.'
@@ -47,6 +52,8 @@ model {
   lifefs.projector.note-splice -> lifefs.projector.note-path 'takes a new path from' { #runtime }
   lifefs.projector.durable-write -> lifefs.projector.note-splice 'writes the result of' { #runtime }
   lifefs.projector.durable-write -> lifefs.notes-folder 'renames the note into' { #runtime }
+  lifefs.projector.note-renderer -> lifefs.projector.note-template 'renders with the owner\'s template from' { #runtime }
+  lifefs.desktop.settings-window.notes-pane -> lifefs.projector.note-template 'note_template_row, open_note_template' { #runtime }
   lifefs.projector.note-erase -> lifefs.notes-folder 'deletes a purged meeting\'s files from' { #runtime }
 }
 

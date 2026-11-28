@@ -44,24 +44,9 @@ pub struct DecodedEvent {
 }
 
 impl DecodedEvent {
-    /// Whether the event carries content. This is the one place that says which kinds do.
+    /// Whether the event carries content.
     pub const fn content(&self) -> EventContent {
-        let EventReading::Read(event) = &self.reading else {
-            return EventContent::Unread;
-        };
-        match event {
-            CallEvent::CallStarted { .. }
-            | CallEvent::CallEnded { .. }
-            | CallEvent::Heartbeat { .. }
-            | CallEvent::Health { .. }
-            | CallEvent::RecordingStopped { .. }
-            | CallEvent::RecordingResumed { .. } => EventContent::NoContent,
-            CallEvent::Titled { .. }
-            | CallEvent::Caption { .. }
-            | CallEvent::Chat { .. }
-            | CallEvent::Roster { .. } => EventContent::Content,
-            CallEvent::Unknown => EventContent::Unread,
-        }
+        content_of(&self.reading)
     }
 
     /// When the call started, for a `call_started` event. The pause check and tab video read
@@ -108,14 +93,51 @@ impl DecodedEvent {
     }
 }
 
+/// Whether an event carries content. This is the one place that says which kinds do.
+const fn content_of(reading: &EventReading) -> EventContent {
+    let EventReading::Read(event) = reading else {
+        return EventContent::Unread;
+    };
+    match event {
+        CallEvent::CallStarted { .. }
+        | CallEvent::CallEnded { .. }
+        | CallEvent::Heartbeat { .. }
+        | CallEvent::Health { .. }
+        | CallEvent::RecordingStopped { .. }
+        | CallEvent::RecordingResumed { .. } => EventContent::NoContent,
+        CallEvent::Titled { .. }
+        | CallEvent::Caption { .. }
+        | CallEvent::Chat { .. }
+        | CallEvent::Roster { .. } => EventContent::Content,
+        CallEvent::Unknown => EventContent::Unread,
+    }
+}
+
+fn reading_of(body: &str) -> EventReading {
+    match read_lines(&[body.as_bytes()]).map(|lines| lines.into_iter().next()) {
+        Ok(Some(line)) => EventReading::Read(line.event),
+        Ok(None) | Err(_) => EventReading::Unreadable,
+    }
+}
+
+/// Whether a stored Meet row's body carries content, by the gate's rule: a kind the host cannot
+/// read counts as content. The desktop's Stop and Resume writes drop such rows from their stretch.
+#[must_use]
+pub fn carries_content(body: &str) -> bool {
+    match content_of(&reading_of(body)) {
+        EventContent::NoContent => false,
+        EventContent::Content | EventContent::Unread => true,
+    }
+}
+
 fn body_text(seq: u64, received_at: Timestamp, event: impl std::fmt::Display) -> String {
     format!(r#"{{"seq":{seq},"received_at":"{received_at}","event":{event}}}"#)
 }
 
-/// Decodes one event. Its body is mc's log line, which the Meet parser reads: `seq`,
-/// `received_at` and the event. The host reads it with the same parser, for its pause check,
-/// its Stop rule and the line's time. A body the parser cannot read is stored as it came: the host must not
-/// drop a line a newer extension wrote.
+/// Decodes one event. Its body is mc's log line, which the Meet parser reads: `seq`, `received_at`
+/// and the event. The host reads it with the same parser, for its pause check, its Stop rule and
+/// the line's time. A body the parser cannot read is stored as it came: the host must not drop a
+/// line a newer extension wrote.
 ///
 /// # Errors
 ///
@@ -128,10 +150,7 @@ pub fn decode_event(
 ) -> Result<DecodedEvent, InvalidEvent> {
     check_session_id(session_id)?;
     let body = body_text(seq, received_at, event);
-    let reading = match read_lines(&[body.as_bytes()]).map(|lines| lines.into_iter().next()) {
-        Ok(Some(line)) => EventReading::Read(line.event),
-        Ok(None) | Err(_) => EventReading::Unreadable,
-    };
+    let reading = reading_of(&body);
     let observed_at = match &reading {
         EventReading::Read(event) => event.at().unwrap_or(received_at),
         EventReading::Unreadable => received_at,
@@ -151,7 +170,7 @@ pub fn decode_event(
     })
 }
 
-fn check_session_id(session_id: &str) -> Result<(), InvalidEvent> {
+pub(crate) fn check_session_id(session_id: &str) -> Result<(), InvalidEvent> {
     if session_id.is_empty() {
         return Err(InvalidEvent("is empty"));
     }

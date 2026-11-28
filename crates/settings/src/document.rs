@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::ServerZone;
 use crate::media::MediaSettings;
 use crate::notes::NotesSettings;
 
@@ -17,9 +18,11 @@ pub struct Settings {
     /// The name that replaces the local user's speaker label in notes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub my_name: Option<String>,
-    /// The IANA time zone for note names and shown times. Absent: Asia/Kolkata (IST), never the host zone.
+    /// The IANA time zone for note names and shown times, checked as it enters. Absent:
+    /// Asia/Kolkata (IST), never the host zone.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub time_zone: Option<String>,
+    #[schemars(with = "Option<String>")]
+    pub time_zone: Option<ServerZone>,
     pub notes: NotesSettings,
     pub google: GoogleSettings,
     pub llm: LlmSettings,
@@ -33,10 +36,12 @@ pub struct Settings {
 pub const DEFAULT_TIME_ZONE: &str = "Asia/Kolkata";
 
 impl Settings {
-    /// The IANA zone notes use now: the stored one, else `DEFAULT_TIME_ZONE`.
+    /// The zone notes use now: the stored one, else `DEFAULT_TIME_ZONE`.
     #[must_use]
-    pub fn time_zone_in_effect(&self) -> &str {
-        self.time_zone.as_deref().unwrap_or(DEFAULT_TIME_ZONE)
+    pub fn time_zone_in_effect(&self) -> ServerZone {
+        self.time_zone
+            .clone()
+            .unwrap_or_else(ServerZone::server_default)
     }
 }
 
@@ -115,6 +120,8 @@ impl LlmProvider {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::EnumString)]
+#[strum(serialize_all = "kebab-case")]
 pub enum Effort {
     Low,
     Medium,

@@ -15,8 +15,8 @@ use crate::{ObservationWrite, Result, call_audio, clock};
 /// A new finalize or archive line applies. A resend of one does not: its first send applied,
 /// or [`super::Store::replay_media_lines`] applies the stored line once its call or record
 /// exists. A `media_purged`, `media_purge_kept`, `media_restored` or `media_erased` line applies
-/// on every send of the stored body. A body that differs from the stored one under the same id applies nothing:
-/// the record must hold only facts that a stored observation holds. The store keeps only the
+/// on every send of the stored body. A body that differs from the stored one under the same id
+/// applies nothing: the record must hold only facts that a stored observation holds. The store keeps only the
 /// newest keep and restore report, by its `reported_at`.
 pub(crate) async fn apply_line_in(
     connection: &mut PgConnection,
@@ -88,6 +88,7 @@ pub(crate) async fn apply_media_line(
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::Diarization { .. } => Ok(MediaLineChange::NotDue),
     }
 }
@@ -132,6 +133,7 @@ async fn finalize_line_in(
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::Diarization { .. } => Ok(MediaLineChange::NotDue),
     }
 }
@@ -267,10 +269,12 @@ async fn archive_in(
             return Ok(MediaLineChange::Refused(refusal));
         }
     };
+    // A copy that lands while a video purge is due withdraws that mark with its keep reason.
     sqlx::query!(
         "UPDATE call_media
          SET state = $2, drive_folder_id = $3, drive_account = COALESCE($4, drive_account),
-             archived_at = now()
+             archived_at = now(), purge_marked_at = NULL, purge_kept_reason = NULL,
+             purge_kept_at = NULL
          WHERE call_id = $1",
         call.as_uuid(),
         <&'static str>::from(next),

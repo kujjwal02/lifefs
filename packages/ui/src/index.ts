@@ -50,3 +50,4 @@ export { applyShell, type ShellState, type ThemePreference, type WindowKind } fr
 export { Badge, type BadgeProps, type BadgeTone, Kbd, Skeleton } from "./status";
 export { Tabs } from "./tabs";
 export { Checkbox, type Choice, Segmented, type SegmentedProps, Switch } from "./toggles";
+export { isKnownZone, UTC_ZONE, zoneLabel, zoneOffsetMs } from "./zone-label";

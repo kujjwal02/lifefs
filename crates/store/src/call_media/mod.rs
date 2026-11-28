@@ -44,6 +44,7 @@ pub use purge_mark::PurgeSweep;
 pub use replay::MediaReplay;
 pub use transitions::{CallMediaCause, CallMediaTransition};
 
+use crate::meeting_pipeline::rerender_note_of_call_in;
 use crate::{Error, Result, Store, clock};
 
 /// Whether the call's media files are on the Mac, with the times of the record's state.
@@ -51,10 +52,11 @@ use crate::{Error, Result, Store, clock};
 pub enum LocalFiles {
     /// The files are in the call folder.
     OnDisk,
-    /// `PurgeDue`: the server marked the record. The desktop has not reported the delete.
+    /// `PurgeDue` or `VideoPurgeDue`: the server marked the record. The desktop has not
+    /// reported the delete.
     DeleteDue { marked_at: Timestamp },
-    /// `PurgeKept`: the desktop's last purge pass kept the files for `reason`, at `kept_at` by
-    /// the Mac's clock.
+    /// `PurgeKept` or `VideoPurgeKept`: the desktop's last purge pass kept the files for
+    /// `reason`, at `kept_at` by the Mac's clock.
     Kept {
         marked_at: Timestamp,
         reason: PurgeKept,
@@ -63,6 +65,9 @@ pub enum LocalFiles {
     /// `Purged`: the desktop deleted the files at `deleted_at`, by the Mac's clock for a line
     /// that carries its report time.
     Deleted { deleted_at: Timestamp },
+    /// `VideoPurged` (decision 112): the desktop deleted the video at `deleted_at`. The stems
+    /// stay on the Mac.
+    VideoDeleted { deleted_at: Timestamp },
     /// `EraseDue`: the meeting purge asked for every copy to go. The files may still be there.
     EraseDue { requested_at: Timestamp },
     /// `Erased`: the desktop erased the call folder and the Drive folder.
@@ -128,15 +133,17 @@ pub enum MediaLineChange {
     /// here in this state. The record is unchanged; the desktop sends the line again after the
     /// mark.
     DeleteNotDue(CallMedia),
-    /// A `media_purged` line recorded that the desktop deleted the files.
-    DeleteReported,
+    /// A `media_purged` line recorded that the desktop deleted the files, or the video alone
+    /// for a video purge; the state says which.
+    DeleteReported(CallMedia),
     /// A `media_purge_kept` line recorded why the desktop kept the files.
     KeptReported(PurgeKept),
     /// A `media_erased` line recorded that every copy of a purged meeting's media is gone.
     EraseReported,
 }
 
-/// Writes one state change of `call`'s record to `call_media_transitions`.
+/// Writes one state change of `call`'s record to `call_media_transitions`. A change to where the
+/// files are renders the call's note again, since its Recording section shows it (decision 115).
 pub(crate) async fn record_transition(
     connection: &mut PgConnection,
     call: CallId,
@@ -152,9 +159,33 @@ pub(crate) async fn record_transition(
         <&'static str>::from(to),
         <&'static str>::from(event),
     )
-    .execute(connection)
+    .execute(&mut *connection)
     .await?;
+    if moves_note_links(event) {
+        rerender_note_of_call_in(connection, call).await?;
+    }
     Ok(())
+}
+
+/// Whether the event changes what the note's Recording section shows: the files, the place of
+/// each, or the Drive folder.
+const fn moves_note_links(event: CallMediaEvent) -> bool {
+    match event {
+        CallMediaEvent::FinalizeSucceeded
+        | CallMediaEvent::FinalizeFailed
+        | CallMediaEvent::ArchiveVerified
+        | CallMediaEvent::Restored
+        | CallMediaEvent::LocalFilesDeleted => true,
+        // A mark or a keep leaves the files where they are, and an erase follows the meeting's
+        // purge, which leaves no note to render.
+        CallMediaEvent::FinalizeStarted
+        | CallMediaEvent::PurgeDue
+        | CallMediaEvent::PurgeKept
+        | CallMediaEvent::VideoPurgeDue
+        | CallMediaEvent::VideoPurgeWithdrawn
+        | CallMediaEvent::EraseRequested
+        | CallMediaEvent::Erased => false,
+    }
 }
 
 /// One `call_media` row as stored.
@@ -197,12 +228,13 @@ fn read_local_files(state: CallMedia, row: &RecordRow) -> Result<LocalFiles> {
         CallMedia::Stems
         | CallMedia::Finalizing
         | CallMedia::Finalized
+        | CallMedia::VideoPurgeWithdrawn
         | CallMedia::Archived
         | CallMedia::FinalizeFailed => LocalFiles::OnDisk,
-        CallMedia::PurgeDue => LocalFiles::DeleteDue {
+        CallMedia::PurgeDue | CallMedia::VideoPurgeDue => LocalFiles::DeleteDue {
             marked_at: marked_at()?,
         },
-        CallMedia::PurgeKept => LocalFiles::Kept {
+        CallMedia::PurgeKept | CallMedia::VideoPurgeKept => LocalFiles::Kept {
             marked_at: marked_at()?,
             reason: row
                 .purge_kept_reason
@@ -212,6 +244,9 @@ fn read_local_files(state: CallMedia, row: &RecordRow) -> Result<LocalFiles> {
             kept_at: required_time(row.purge_kept_at, "call_media.purge_kept_at")?,
         },
         CallMedia::Purged => LocalFiles::Deleted {
+            deleted_at: required_time(row.purged_at, "call_media.purged_at")?,
+        },
+        CallMedia::VideoPurged => LocalFiles::VideoDeleted {
             deleted_at: required_time(row.purged_at, "call_media.purged_at")?,
         },
         CallMedia::EraseDue => LocalFiles::EraseDue {
@@ -243,6 +278,10 @@ fn read_files(state: CallMedia, row: &RecordRow) -> Result<FinalizedFiles> {
             | CallMedia::PurgeDue
             | CallMedia::PurgeKept
             | CallMedia::Purged
+            | CallMedia::VideoPurgeDue
+            | CallMedia::VideoPurgeKept
+            | CallMedia::VideoPurged
+            | CallMedia::VideoPurgeWithdrawn
             | CallMedia::EraseDue
             | CallMedia::Erased,
             Some((manifest, finalized_at)),
@@ -258,7 +297,11 @@ fn read_files(state: CallMedia, row: &RecordRow) -> Result<FinalizedFiles> {
             | CallMedia::Archived
             | CallMedia::PurgeDue
             | CallMedia::PurgeKept
-            | CallMedia::Purged,
+            | CallMedia::Purged
+            | CallMedia::VideoPurgeDue
+            | CallMedia::VideoPurgeKept
+            | CallMedia::VideoPurged
+            | CallMedia::VideoPurgeWithdrawn,
             None,
         ) => Err(corrupt("call_media.manifest")),
     }

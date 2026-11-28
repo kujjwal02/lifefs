@@ -21,6 +21,7 @@ mod notes_view;
 mod ownership;
 mod render;
 mod splice;
+mod template_file;
 mod text;
 mod updated_key;
 mod views;
@@ -32,9 +33,10 @@ pub use error::ProjectorError;
 pub use export::{ExportedFile, export_file_name, write_export};
 pub use model::{
     ActionItem, CalendarEvent, CalendarMatch, CaptionFix, Citation, Commitment, CommitmentStrength,
-    Decision, ExtractedNotes, Extraction, LibraryTitle, NoteModel, OpenQuestion, RecordingLinks,
-    RecordingPart, VideoLink,
+    Decision, ExtractedNotes, Extraction, LibraryTitle, NoteModel, NoteTemplate, OpenQuestion,
+    RecordingLinks, RecordingPart, VideoLink,
 };
 pub use ownership::{EditPolicy, NoteOwnership, OwnershipUpdate, SectionName, WriteScope};
-pub use render::render_note;
+pub use render::{BUILT_IN_TEMPLATE, check_template, render_note};
+pub use template_file::{owner_template_path, read_owner_template};
 pub use write::{NotePlan, Projection, WriteOutcome, plan_note, project_note};

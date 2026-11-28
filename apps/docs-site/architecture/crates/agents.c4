@@ -10,7 +10,7 @@ model {
       claude-code = module 'claude-code runner' {
         #agent
         technology 'Rust'
-        description 'Runs `claude -p` in stream-json mode with a JSON schema, no tools and no settings. A `ClaudeProfile` picks the Claude Code profile: the default one, or a config folder passed as CLAUDE_CONFIG_DIR. Billed to that profile\'s Claude plan.'
+        description 'Runs `claude -p` in stream-json mode with a JSON schema, no tools and no settings. A `ClaudeProfile` picks the Claude Code profile: the default one, or a config folder passed as CLAUDE_CONFIG_DIR. Billed to that profile\'s Claude plan. `ClaudeEffort` adds --effort when set. Each turn ends after 5 min or at the call deadline, whichever comes first.'
         summary 'claude -p with a JSON schema'
         metadata { agentRunner 'ClaudeCode' }
       }
@@ -31,6 +31,7 @@ model {
 
   lifefs.check -> lifefs.agents 'clippy, cargo deny' { #runtime }
   lifefs.agents -> lifefs.login-shell 'captures the environment once' { #runtime }
+  lifefs.agents -> lifefs.settings 'maps llm.effort to --effort'
   lifefs.agents.claude-code -> lifefs.claude-cli 'one process per call, stream-json' { #runtime }
 }
 

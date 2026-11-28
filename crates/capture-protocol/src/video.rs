@@ -105,7 +105,7 @@ pub enum VideoReport {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::VariantArray)]
 #[serde(rename_all = "snake_case")]
 pub enum VideoErrorKind {
     /// A stdin line that is not a valid command, or a command that does not fit the state.

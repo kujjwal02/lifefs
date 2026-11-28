@@ -1,13 +1,14 @@
-// The meeting list: rows grouped by IST day, each with its menu, read a page at a time.
+// The meeting list: rows grouped by day in the shown zone, each with its menu, read a page at a time.
 import { AsyncView, Button, IconButton, Menu, RowList } from "@lifefs/ui";
 import { IconDots, IconTrash } from "@tabler/icons-react";
 import { useEffect, useRef } from "react";
-import { useIstDayClockMs } from "../../clock";
+import { useDayClockMs } from "../../clock";
+import { useShownTimes } from "../../shell/shown-zone";
 import { useMeetings } from "../client/queries";
 import type { MeetingSummary } from "../client/schema";
 import { focusUnlessMoved } from "../focus-on-mount";
 import { meetingView, useNavigation } from "../view";
-import { istDayLabel, meetingsByDay } from "./ist-day";
+import { meetingsByDay } from "./meeting-days";
 import { meetingListState } from "./meeting-list-state";
 import { MeetingRow } from "./meeting-row";
 
@@ -37,13 +38,14 @@ function MeetingDays({
   readonly onOpen: (meetingId: string) => void;
   readonly onDelete: (meeting: MeetingSummary) => void;
 }) {
-  const nowMs = useIstDayClockMs();
+  const nowMs = useDayClockMs();
+  const times = useShownTimes();
   return (
     <div className="flex flex-col gap-5">
-      {meetingsByDay(meetings).map((day) => {
+      {meetingsByDay(meetings, times).map((day) => {
         const firstMeeting = day.meetings[0];
         if (firstMeeting === undefined) return null;
-        const dayLabel = istDayLabel(firstMeeting.started_at, nowMs);
+        const dayLabel = times.dayLabel(firstMeeting.started_at, nowMs);
         return (
           <section key={day.dayKey} className="flex flex-col gap-2">
             <h2 className="text-caption font-medium text-muted">{dayLabel}</h2>

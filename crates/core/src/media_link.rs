@@ -11,9 +11,11 @@ use std::path::{Path, PathBuf};
 
 use crate::{Stem, VariantArray};
 
+/// The prefix of the links lifefs writes.
+const LIFEFS_LINK_PREFIX: &str = "lifefs://call/";
 /// The prefixes a media link starts with: `lifefs://` in links lifefs writes, `meetingcapture://`
 /// in notes meeting-capture wrote. The app registers both schemes.
-const LINK_PREFIXES: [&str; 2] = ["lifefs://call/", "meetingcapture://call/"];
+const LINK_PREFIXES: [&str; 2] = [LIFEFS_LINK_PREFIX, "meetingcapture://call/"];
 
 /// The longest file name APFS and ext4 store.
 const MAX_FOLDER_NAME_BYTES: usize = 255;
@@ -97,6 +99,20 @@ impl MediaLink {
     #[must_use]
     pub fn folder_in(&self, calls_dir: &Path) -> PathBuf {
         calls_dir.join(&self.folder_name)
+    }
+}
+
+/// The `lifefs://call/<folder>/<target>` URL that [`MediaLink::parse`] reads back.
+impl fmt::Display for MediaLink {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{LIFEFS_LINK_PREFIX}{}/", self.folder_name)?;
+        match self.target {
+            MediaTarget::Video => formatter.write_str("video"),
+            MediaTarget::Folder => formatter.write_str("folder"),
+            MediaTarget::Stem { number, stem } => {
+                write!(formatter, "{}/{number}", stem_link_name(stem))
+            }
+        }
     }
 }
 

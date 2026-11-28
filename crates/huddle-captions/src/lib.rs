@@ -74,6 +74,8 @@ pub enum StoppedHuddle {
 /// Whether the reader sends a recorded huddle's content. Stopped rows are read but not sent, so
 /// a resume does not send what was said meanwhile. Lines with no content (start, end, heartbeat,
 /// health) are sent in both states, so the server keeps the call open.
+// Only the macOS reader and its tracker read it.
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Capture {
     Recording,

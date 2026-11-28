@@ -1,4 +1,4 @@
-//! The step handler for the four meeting `JobKind`s (decision 34). It reads settings again for
+//! The step handler for the meeting `JobKind`s (decision 34). It reads settings again for
 //! every run, so a settings change reaches the next job, then hands the lease to the meeting
 //! pipeline, which runs the step for the lease's kind and queues the next one (decision 33).
 
@@ -15,11 +15,12 @@ use crate::store_port::{JobLease, ServerStore};
 use crate::worker::{StepError, StepHandler, StepHandlers};
 
 /// The kinds the meeting pipeline runs, in chain order.
-pub const MEETING_STEPS: [JobKind; 5] = [
+pub const MEETING_STEPS: [JobKind; 6] = [
     JobKind::Transcribe,
     JobKind::MatchCalendar,
     JobKind::Extract,
     JobKind::RenderNote,
+    JobKind::CaptionCheck,
     JobKind::EchoPass,
 ];
 

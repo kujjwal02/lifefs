@@ -30,6 +30,19 @@ pub struct HelperLogFolders {
     pub debug: PathBuf,
 }
 
+impl HelperLogFolders {
+    /// The helper's flags for these folders. They are global, so they come before the
+    /// subcommand.
+    pub(crate) fn global_flags(&self) -> [&Path; 4] {
+        [
+            Path::new("--log-dir"),
+            &self.log,
+            Path::new("--debug-dir"),
+            &self.debug,
+        ]
+    }
+}
+
 /// What the stdout thread hands over.
 #[derive(Debug)]
 pub(crate) enum HelperOutput {
@@ -87,12 +100,8 @@ impl Helper {
         stderr_log: &Path,
         on_output: impl Fn(HelperOutput) + Send + 'static,
     ) -> std::io::Result<Self> {
-        // Both flags are global, so they come before the subcommand.
         let mut child = Command::new(helper)
-            .arg("--log-dir")
-            .arg(&log_folders.log)
-            .arg("--debug-dir")
-            .arg(&log_folders.debug)
+            .args(log_folders.global_flags())
             .arg(subcommand)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -190,7 +199,7 @@ fn wait_for_killed(child: &mut Child) {
     }
 }
 
-fn open_stderr(path: &Path) -> std::io::Result<File> {
+pub(crate) fn open_stderr(path: &Path) -> std::io::Result<File> {
     let is_over_limit = std::fs::metadata(path).is_ok_and(|file| file.len() > STDERR_LIMIT_BYTES);
     OpenOptions::new()
         .create(true)

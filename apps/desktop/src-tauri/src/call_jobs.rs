@@ -25,7 +25,7 @@ pub struct CallJob {
     pub folder: String,
     pub started: CallStart,
     pub progress: CallJobProgress,
-    /// UTC, RFC 3339. The webview shows it in IST.
+    /// UTC, RFC 3339. The webview shows it in the cached server zone.
     pub updated_at: String,
 }
 
@@ -33,7 +33,7 @@ pub struct CallJob {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum CallStart {
-    /// UTC, RFC 3339. The webview shows it in IST.
+    /// UTC, RFC 3339. The webview shows it in the cached server zone.
     Known { at: String },
     /// The folder is named another way.
     Unknown,
@@ -78,6 +78,38 @@ pub const fn owner_alert_text(alert: OwnerAlert) -> OwnerText {
         OwnerAlert::SpeakerModelsUnreadable => OwnerText {
             title: "Speaker detection was skipped",
             instruction: "The speaker detection models could not be read, so a call has no speakers. Its transcript was sent. Install speaker detection again in Settings, Recording; the call then runs again.",
+        },
+        OwnerAlert::Failed(failure) => failure_text(failure),
+    }
+}
+
+/// The one text of each failure. The archive sweep runs a job that failed in its archive step
+/// again each hour; the watch announces a failure once per job, so a repeat stays quiet.
+const fn failure_text(failure: JobFailure) -> OwnerText {
+    match failure {
+        JobFailure::Refused => OwnerText {
+            title: "A call was refused",
+            instruction: "The server, Deepgram or Google Drive refused a call's request. If only the Drive copy is left, lifefs tries again each hour. Otherwise open Setup and choose Try again.",
+        },
+        JobFailure::Local => OwnerText {
+            title: "A call could not be read",
+            instruction: "lifefs could not read a call's folder or its recording on this Mac. Check that the disk is connected and has free space, then choose Try again in Setup.",
+        },
+        JobFailure::ModelNotInstalled => OwnerText {
+            title: "Install speech recognition",
+            instruction: "A call waits for speech recognition. Install it in Settings, Recording; the call then runs again.",
+        },
+        JobFailure::RetriesSpent => OwnerText {
+            title: "A call stopped after every retry",
+            instruction: "The server, Deepgram or Google Drive stayed out of reach for over an hour. If only the Drive copy is left, lifefs tries again each hour. Otherwise open Setup and choose Try again.",
+        },
+        JobFailure::DriveNeedsConsent => OwnerText {
+            title: "Google Drive needs your consent",
+            instruction: "A call was not copied to Google Drive. Sign in to Google with Drive access in Settings, Accounts; lifefs copies the call within minutes.",
+        },
+        JobFailure::ModelsUnreadable => OwnerText {
+            title: "The models folder could not be read",
+            instruction: "Install the models again in Settings, Recording, then choose Try again in Setup.",
         },
     }
 }
@@ -220,7 +252,8 @@ fn open_queue(app: &AppHandle) -> Result<DesktopJobQueue, lifefs_desktop_jobs::D
     DesktopJobQueue::open(&app.state::<DesktopState>().dirs().desktop_jobs())
 }
 
-/// The alert a job holds for the owner: the action it waits on, or a skip they can fix.
+/// The alert a job holds for the owner: the action it waits on, a skip they can fix, or its
+/// failure.
 #[must_use]
 pub const fn owner_alert_of(listed: &ListedState) -> Option<OwnerAlert> {
     match progress_of(listed) {
@@ -237,8 +270,8 @@ pub const fn owner_alert_of(listed: &ListedState) -> Option<OwnerAlert> {
         | CallJobProgress::Queued
         | CallJobProgress::Running { .. }
         | CallJobProgress::WaitingRetry
-        | CallJobProgress::Failed { .. }
         | CallJobProgress::Unreadable => None,
+        CallJobProgress::Failed { reason } => Some(OwnerAlert::Failed(reason)),
     }
 }
 
@@ -254,7 +287,7 @@ const fn progress_of(listed: &ListedState) -> CallJobProgress {
             action: *action,
             instruction: owner_text(*action).instruction,
         },
-        DesktopJob::Done { speakers } => CallJobProgress::Done {
+        DesktopJob::Done { speakers, .. } => CallJobProgress::Done {
             speakers: match speakers {
                 SpeakerStep::Diarized => CallJobSpeakers::Diarized,
                 SpeakerStep::Skipped {
@@ -270,6 +303,6 @@ const fn progress_of(listed: &ListedState) -> CallJobProgress {
                 },
             },
         },
-        DesktopJob::Failed { failure } => CallJobProgress::Failed { reason: *failure },
+        DesktopJob::Failed { failure, .. } => CallJobProgress::Failed { reason: *failure },
     }
 }

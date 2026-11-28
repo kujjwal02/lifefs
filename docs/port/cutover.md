@@ -204,7 +204,8 @@ extensions in one profile.
 
 Needs: phase 3, which covers Meet and huddles, and mic-holder detection for Zoom and Teams
 (`docs/tech-debt.md`). Sign off any video or Drive archive gap with the user first: calls in that
-window keep no video, or local media grows by about 230 MB per hour.
+window keep no video, or local media grows by about 230 MB per hour. Install lifefs from a release
+first, as `docs/install.md` describes.
 
 | # | Step | Check | Rollback |
 |---|---|---|---|
@@ -221,6 +222,11 @@ window keep no video, or local media grows by about 230 MB per hour.
 Rollback of the whole switch: run steps 8, 7, 5, 4, 3 in reverse with their rollback column. Notes
 lifefs wrote stay in its own folder: mc has no row for them and never sees them. To switch again,
 run steps 1 to 9; step 6 copies the meetings mc recorded in between.
+
+A lifefs server rolled back past a change that adds a call audio line kind, such as
+`language_check_complete`, cannot read stored lines of that kind. The error names `payload.type`,
+the stored value and the kinds it knows. The erase and the delete of a meeting with such a line
+then fail and write nothing. Roll the server forward to clear them.
 
 ### Stage 6: soak, then uninstall mc
 

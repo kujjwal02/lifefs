@@ -47,7 +47,8 @@ sync-remote:
     rsync -az --delete --exclude target/ --exclude node_modules/ --exclude .scratch/ \
       --exclude dist/ --exclude build/ --exclude .react-router/ --exclude .source/ ./ {{ remote_host }}:{{ remote_dir }}/
 
-# Follow dev logs in readable form, times in IST. `service` filters by file name prefix.
+# Follow dev logs in readable form, times in UTC as the files store them. `service` filters by
+# file name prefix.
 logs service="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -57,9 +58,11 @@ logs service="":
       echo "No logs in {{ dev_log_dir }} for '{{ service }}'" >&2
       exit 1
     fi
-    tail -F -n 50 "${files[@]}" | TZ=Asia/Kolkata jq -rR --unbuffered '
+    # UTC, not the machine zone: the Mac's zone can differ from the server's, and jq's %z under
+    # strflocaltime prints a wrong offset on some jq builds.
+    tail -F -n 50 "${files[@]}" | jq -rR --unbuffered '
       fromjson? // {body: .}
-      | [ ((.timestamp // "" | sub("\\.[0-9]+"; "") | fromdateiso8601? | strflocaltime("%H:%M:%S IST")) // "--:--:-- IST"),
+      | [ ((.timestamp // "" | sub("\\.[0-9]+"; "") | fromdateiso8601? | strftime("%H:%M:%S UTC")) // "--:--:-- UTC"),
           (.severity_text // "-"),
           (.resource["service.name"] // "-"),
           (.body // ""),

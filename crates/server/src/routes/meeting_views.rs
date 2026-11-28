@@ -36,6 +36,9 @@ pub enum MediaStateView {
     PurgeDue,
     PurgeKept,
     Purged,
+    VideoPurgeDue,
+    VideoPurgeKept,
+    VideoPurged,
     FinalizeFailed,
     EraseDue,
     Erased,
@@ -139,11 +142,18 @@ const fn media_view(media: MeetingMedia) -> MediaStateView {
         MeetingMedia::Imported(ImportedMedia::OnDrive) => MediaStateView::ImportedOnDrive,
         MeetingMedia::Tracked(CallMedia::Stems) => MediaStateView::Stems,
         MeetingMedia::Tracked(CallMedia::Finalizing) => MediaStateView::Finalizing,
-        MeetingMedia::Tracked(CallMedia::Finalized) => MediaStateView::Finalized,
+        // A withdrawn video purge leaves the video on the Mac as in `Finalized`; only a late
+        // delete report can still move it.
+        MeetingMedia::Tracked(CallMedia::Finalized | CallMedia::VideoPurgeWithdrawn) => {
+            MediaStateView::Finalized
+        }
         MeetingMedia::Tracked(CallMedia::Archived) => MediaStateView::Archived,
         MeetingMedia::Tracked(CallMedia::PurgeDue) => MediaStateView::PurgeDue,
         MeetingMedia::Tracked(CallMedia::PurgeKept) => MediaStateView::PurgeKept,
         MeetingMedia::Tracked(CallMedia::Purged) => MediaStateView::Purged,
+        MeetingMedia::Tracked(CallMedia::VideoPurgeDue) => MediaStateView::VideoPurgeDue,
+        MeetingMedia::Tracked(CallMedia::VideoPurgeKept) => MediaStateView::VideoPurgeKept,
+        MeetingMedia::Tracked(CallMedia::VideoPurged) => MediaStateView::VideoPurged,
         MeetingMedia::Tracked(CallMedia::FinalizeFailed) => MediaStateView::FinalizeFailed,
         MeetingMedia::Tracked(CallMedia::EraseDue) => MediaStateView::EraseDue,
         MeetingMedia::Tracked(CallMedia::Erased) => MediaStateView::Erased,

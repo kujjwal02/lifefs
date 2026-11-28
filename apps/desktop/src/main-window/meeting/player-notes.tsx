@@ -6,6 +6,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { commands as appCommands } from "../../gen/bindings";
 import { keptReasonText } from "../../media-kept";
 import { useOpenSettings } from "../../open-settings";
+import { useShownTimes } from "../../shell/shown-zone";
 import { failureMessage } from "../../server/api";
 import { type PlayedClock, sideWords } from "./played-file";
 import type {
@@ -15,6 +16,7 @@ import type {
   PlayerMedia,
   RestoreTarget,
 } from "./player-media";
+import type { Removal } from "./removal";
 
 /** Says the purge took the files off this Mac, with a restore when Drive keeps a copy. */
 export function RemovedNotice({
@@ -101,15 +103,34 @@ function OpenStorageSettings() {
   );
 }
 
+function dueText(removal: Removal): string {
+  switch (removal) {
+    case "all_media":
+      return "These files are marked for removal from this Mac. The Drive archive keeps a copy.";
+    case "video_only":
+      return "This call's video is marked for removal from this Mac. Google Drive holds no copy; the audio stays.";
+  }
+}
+
 /** Says when the files on show are due to leave this Mac, or why the last removal kept them. */
-export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocalFiles }) {
+export function RemovalNote({
+  localFiles,
+  removal,
+}: {
+  readonly localFiles: PlayableLocalFiles;
+  readonly removal: Removal;
+}) {
+  const times = useShownTimes();
   switch (localFiles.local_files) {
     case "on_disk":
       return null;
     case "delete_due":
+      return <p className="text-caption text-muted">{dueText(removal)}</p>;
+    case "video_deleted":
       return (
         <p className="text-caption text-muted">
-          These files are marked for removal from this Mac. The Drive archive keeps a copy.
+          The video was deleted from this Mac on {times.date(localFiles.deleted_at)}. The audio
+          stays here.
         </p>
       );
     case "kept":

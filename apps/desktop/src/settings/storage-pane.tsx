@@ -3,12 +3,13 @@
 import { Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { istStamp } from "../format";
+import { useShownTimes } from "../shell/shown-zone";
 import { keptReasonText } from "../media-kept";
 import { failureMessage } from "../server/api";
 import { useKeptRecordings, useRetryPurge } from "../server/queries";
 import type { KeptRecording } from "../server/schema";
 import { DriveCopyRow, PurgeRow } from "./drive-copy-rows";
+import { LoadedPreferenceSwitch } from "./preference-switch";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
@@ -81,19 +82,23 @@ function RetentionRowInApp() {
 }
 
 function KeptRow({ kept }: { readonly kept: KeptRecording }) {
+  const times = useShownTimes();
   return (
     <SettingRow
       title={
         // A call with no stored title shows its key, the only name it has.
         <span className={kept.title === undefined ? "font-mono text-caption" : undefined}>
           {kept.title ?? kept.call_key}
-          <span className="tabular-nums text-caption text-muted"> · {istStamp(kept.media_at)}</span>
+          <span className="tabular-nums text-caption text-muted">
+            {" "}
+            · {times.stamp(kept.media_at)}
+          </span>
         </span>
       }
       subtitle={
         <>
           {keptReasonText(kept.reason)}{" "}
-          <span className="tabular-nums">Kept {istStamp(kept.kept_at)}</span>
+          <span className="tabular-nums">Kept {times.stamp(kept.kept_at)}</span>
         </>
       }
     />
@@ -168,6 +173,11 @@ export function StoragePane() {
         <DriveCopyRow />
         <PurgeRow />
         <RetentionRow />
+        <LoadedPreferenceSwitch
+          setting="media_video_purge_without_drive_copy"
+          label="Remove video with no Drive copy"
+          hint="After the days set in Keep recordings on this Mac, a call's video leaves this Mac even when Google Drive holds no copy. Its audio stays."
+        />
       </SettingList>
       {kept.data !== undefined && keptCount > 0 ? <KeptList kept={kept.data} /> : null}
       {isCleared ? (

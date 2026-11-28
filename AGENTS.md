@@ -39,7 +39,8 @@ Rust server with Postgres, Tauri desktop app with tray, Chrome extension, iOS la
 - Fix the root cause in the module that owns it. No quick fixes or hacks, even when a hack is
   faster.
 - UI work uses the impeccable skill. Run `/impeccable audit` on changed screens.
-- Stored times are UTC. Times shown to the user are IST.
+- Stored times are UTC. Times shown to the user follow the server `time_zone` setting, labelled
+  as a UTC offset (decision 127).
 - No secrets, tokens, client data or call media in commits.
 - Temp files go in `.scratch/` (gitignored).
 

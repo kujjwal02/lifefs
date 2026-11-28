@@ -1,20 +1,21 @@
-//! The runner each Ask turn uses: the one `llm.provider`, `llm.model` and
+//! The runner each Ask turn uses: the one `llm.provider`, `llm.model`, `llm.effort` and
 //! `llm.claude_config_dir` name at turn start, so a settings change applies to the next question
 //! without a restart.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile};
+use lifefs_agents::{ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile};
 use lifefs_settings::{LlmProvider, Settings};
 
 use super::event::AskFailure;
 
-/// One runner per Claude model of the current profile, made on first use. Each keeps its captured
-/// login shell environment between turns, so a runner is reused rather than made per turn. A
-/// profile change drops the old profile's runners, so the map holds at most one per model.
+/// One runner per Claude model and effort of the current profile, made on first use. Each keeps
+/// its captured login shell environment between turns, so a runner is reused rather than made per
+/// turn. A profile change drops the old profile's runners, so the map holds at most one per model
+/// and effort.
 pub struct AskRunners {
-    by_choice: Mutex<HashMap<(ClaudeModel, ClaudeProfile), Arc<ClaudeCode>>>,
+    by_choice: Mutex<HashMap<(ClaudeModel, ClaudeEffort, ClaudeProfile), Arc<ClaudeCode>>>,
 }
 
 impl AskRunners {
@@ -48,10 +49,11 @@ impl AskRunners {
             .by_choice
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        by_choice.retain(|(_, kept_profile), _| *kept_profile == profile);
+        by_choice.retain(|(_, _, kept_profile), _| *kept_profile == profile);
+        let effort = ClaudeEffort::from(settings.llm.effort);
         let runner = by_choice
-            .entry((model, profile.clone()))
-            .or_insert_with(|| Arc::new(ClaudeCode::new(model, profile)));
+            .entry((model, effort, profile.clone()))
+            .or_insert_with(|| Arc::new(ClaudeCode::new(model, profile).with_effort(effort)));
         Ok(Arc::clone(runner))
     }
 }

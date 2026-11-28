@@ -1,13 +1,14 @@
-//! `lifefs jobs [--failed] [--kind <k>]`: jobs with state, tries, last error and IST times.
+//! `lifefs jobs [--failed] [--kind <k>]`: jobs with state, tries, last error and times in the server zone.
 
 use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::{ClosedSet, Job, JobKind, JobState, RetryCounts, UnknownVariant};
+use lifefs_settings::ServerZone;
 use lifefs_store::{JobFilter, JobSummary};
 
-use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
+use crate::shown_zone::server_zone;
 
 /// The store returns at most this many jobs per listing.
 const MAX_JOBS: u32 = 1000;
@@ -36,9 +37,11 @@ impl RunCommand for Jobs {
             kind: self.kind,
             limit: self.limit,
         };
-        let jobs = context.store().await?.list_jobs(filter).await?;
+        let store = context.store().await?;
+        let zone = server_zone(&store).await?;
+        let jobs = store.list_jobs(filter).await?;
         let mut out = std::io::stdout().lock();
-        write_jobs(&jobs, &mut out)?;
+        write_jobs(&jobs, &zone, &mut out)?;
         if jobs.len() >= usize::try_from(self.limit)? {
             writeln!(
                 out,
@@ -52,27 +55,27 @@ impl RunCommand for Jobs {
 
 /// One head line per job, then indented lines for its wait, lease or failure, its tries and its
 /// last error.
-fn write_jobs(jobs: &[JobSummary], mut out: impl Write) -> std::io::Result<()> {
+fn write_jobs(jobs: &[JobSummary], zone: &ServerZone, mut out: impl Write) -> std::io::Result<()> {
     if jobs.is_empty() {
         return writeln!(out, "no jobs");
     }
     writeln!(
         out,
-        "{:>6}  {:<14}  {:<13}  {:>5}  {:<23}  meeting",
+        "{:>6}  {:<14}  {:<13}  {:>5}  {:<29}  meeting",
         "job", "kind", "state", "tries", "updated"
     )?;
     for job in jobs {
         writeln!(
             out,
-            "{:>6}  {:<14}  {:<13}  {:>5}  {:<23}  {}",
+            "{:>6}  {:<14}  {:<13}  {:>5}  {:<29}  {}",
             job.job,
             job.kind.as_str(),
             job.progress.state.kind().as_str(),
             total_tries(&job.progress.retry_counts),
-            ist_time(job.updated_at),
+            zone.stamp(job.updated_at),
             job.meeting,
         )?;
-        if let Some(detail) = state_detail(&job.progress.state) {
+        if let Some(detail) = state_detail(&job.progress.state, zone) {
             writeln!(out, "        {detail}")?;
         }
         let tries = tries_detail(&job.progress.retry_counts);
@@ -86,7 +89,7 @@ fn write_jobs(jobs: &[JobSummary], mut out: impl Write) -> std::io::Result<()> {
     writeln!(out, "{} jobs", jobs.len())
 }
 
-fn state_detail(state: &Job) -> Option<String> {
+fn state_detail(state: &Job, zone: &ServerZone) -> Option<String> {
     match state {
         Job::Leased {
             leased_at,
@@ -94,13 +97,13 @@ fn state_detail(state: &Job) -> Option<String> {
             ..
         } => Some(format!(
             "leased at {}, lease ends {}",
-            ist_time(*leased_at),
-            ist_time(*expires_at)
+            zone.stamp(*leased_at),
+            zone.stamp(*expires_at)
         )),
         Job::WaitingRetry { wait, due_at } => Some(format!(
             "waiting ({}), due {}",
             wait.as_str(),
-            ist_time(*due_at)
+            zone.stamp(*due_at)
         )),
         Job::Failed {
             kind,

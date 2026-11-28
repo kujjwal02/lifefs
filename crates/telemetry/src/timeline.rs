@@ -1,13 +1,13 @@
 //! `lifefs debug timeline`: the daily log lines of chosen services in a time window, merged on
-//! one clock and shown in IST. Stored times stay UTC; only the printed time is IST.
+//! one clock. Stored times stay UTC; the caller words each printed time, in the server zone for
+//! the CLI (decision 127).
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{BufRead as _, BufReader, Write};
 use std::path::{Path, PathBuf};
 
-use jiff::tz::{Offset, TimeZone};
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 use serde_json::{Map, Value};
 
 use crate::field_policy::value_text;
@@ -18,12 +18,6 @@ use crate::resource::Service;
 
 /// The attributes a printed log line names after its body.
 const NOTED_KEYS: [&str; 3] = ["event.name", "error.kind", "code.filepath"];
-
-/// India Standard Time: UTC+05:30, no daylight saving.
-#[must_use]
-pub fn ist() -> TimeZone {
-    TimeZone::fixed(Offset::constant(5).saturating_add(SignedDuration::from_mins(30)))
-}
 
 /// Which lines a timeline keeps.
 #[derive(Debug, Clone)]
@@ -101,13 +95,17 @@ impl Timeline {
         Ok(())
     }
 
-    /// One row per line: IST time, service, severity and what happened.
+    /// One row per line: the time as `shown_at` words it, service, severity and what happened.
+    /// The time zone and its label belong to the caller, so this crate holds no zone rule.
     ///
     /// # Errors
     ///
     /// Returns the error from writing to `out`.
-    pub fn write_ist(&self, mut out: impl Write) -> std::io::Result<()> {
-        let time_zone = ist();
+    pub fn write(
+        &self,
+        shown_at: impl Fn(Timestamp) -> String,
+        mut out: impl Write,
+    ) -> std::io::Result<()> {
         for line in &self.lines {
             let severity = match &line.entry {
                 Entry::Log(log) => log.severity.text(),
@@ -120,9 +118,7 @@ impl Timeline {
             writeln!(
                 out,
                 "{}  {:<7}  {severity:<5}  {}{trace}",
-                line.at
-                    .to_zoned(time_zone.clone())
-                    .strftime("%Y-%m-%d %H:%M:%S%.3f IST"),
+                shown_at(line.at),
                 line.service,
                 self.describe(line),
             )?;

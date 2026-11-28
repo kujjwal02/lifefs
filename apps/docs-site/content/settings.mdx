@@ -22,8 +22,10 @@ document: see [Google accounts](/google-accounts).
 
 1. Serde reads the JSON and refuses unknown fields. A wrong enum value fails with every valid
    option, such as `llm.provider: unknown variant "gpt", expected one of "anthropic",
-   "openai-compatible", "claude-code"`.
-2. `validate` checks what serde cannot: an IANA time zone, a Google client id, an https
+   "openai-compatible", "claude-code"`. `time_zone` reads as a `ServerZone`, an IANA name this
+   build's zone database knows. `PATCH /settings` checks it the same way as it enters, and
+   `time_zone_in_effect()` returns it or `Asia/Kolkata`, so no caller parses the name again.
+2. `validate` checks what serde cannot: a Google client id, an https
    model URL, a speech model name and language code, a Drive folder name.
    `llm.effort` and `llm.claude_config_dir` are for `claude-code` only, and the profile folder
    must be an absolute path.
@@ -83,7 +85,7 @@ agent and no main window token opens these routes.
 | Route | What it does |
 |---|---|
 | `GET /settings` | The note model (`provider`, `model`, `base_url`), `my_name`, `time_zone` (null when unset), `time_zone_in_effect` (the stored zone, else the default `Asia/Kolkata`), `default_time_zone` (the default, which the General field shows as its fallback), and `media_purge_enabled`, which applies only while the Drive copy is on |
-| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_purge_enabled", "value": ... }`. `llm` takes `{ "provider": "off" }` or `{ "provider": "claude-code", "model": "opus" \| "sonnet" \| "haiku" }` and runs `ChangeLlmEndpoint`; the others run `SetField` |
+| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_purge_enabled", "value": ... }`. `llm` takes `{ "provider": "off" }` or `{ "provider": "claude-code", "model": "opus" \| "sonnet" \| "haiku" }` and runs `ChangeLlmEndpoint`; the others run `SetField`. Setting a provider marks every transcript-only note due for extraction |
 | `GET /settings/api-keys` | `set`, `not_set` or `unreadable` for `transcription_api_key` |
 | `PUT /settings/api-keys/{api_key}` | Stores `{ "value" }` through `set_api_key`. The reply holds the states only |
 | `DELETE /settings/api-keys/{api_key}` | Runs `clear_api_key` |

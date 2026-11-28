@@ -627,7 +627,7 @@
     "/calls/{call_id}/stop": {
       "post": {
         "tags": ["calls"],
-        "summary": "A user Stop: ends the call with `user_stopped`, and each call a session of it is in now, as\nafter a split moved the live tab into the next meeting. A call that already ended for another\nreason takes the Stop at its own end time (a drop end inside the rejoin window settles to the\nStop's time). A second Stop keeps the first Stop's time and stops only each next call, started\nbefore the first Stop, that the first left running.\nThe note follows from the jobs. A later session of the same meeting opens a new call.",
+        "summary": "A user Stop: ends the call with `user_stopped`, and each call a session of it is in now, as\nafter a split moved the live tab into the next meeting. A call that already ended for another\nreason takes the Stop at its own end time (a drop end inside the rejoin window settles to the\nStop's time). A second Stop keeps the first Stop's time and stops only each next call, started\nbefore the first Stop, that the first left running.\nThe note follows from the jobs. A later session of the same meeting opens a new call.\nA body's `stopped_at` is the press time: the call ends there, capped at the server's clock and\nfloored at the call's start. With no body, the Stop takes the server's time.",
         "operationId": "stop_call",
         "parameters": [
           {
@@ -640,6 +640,23 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "The press time, when the caller knows it",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StopCallBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The stopped call, with every session the Stop ended",
@@ -682,7 +699,7 @@
             }
           },
           "422": {
-            "description": "call_id is not a UUID",
+            "description": "call_id is not a UUID, or the body is not a StopCallBody",
             "content": {
               "application/json": {
                 "schema": {
@@ -2539,7 +2556,7 @@
     "/media/purge-due": {
       "post": {
         "tags": ["media"],
-        "summary": "Marks every `archived` record whose capture ended, and whose last restore happened,\n`retention_days` ago or longer as due for purge, then lists the records due whose delete the\ndesktop has not reported, and the copies the desktop must erase. Marks nothing and lists no\nrecord while `media.purge_enabled` or the Drive copy is off, also for a record marked before\nthen: off means no file is deleted for the retention. A repeat with the same days marks nothing\nnew. It is a POST because the mark moves records.",
+        "summary": "Marks every `archived` record whose capture ended, and whose last restore happened,\n`retention_days` ago or longer as due for purge, then lists the records due whose delete the\ndesktop has not reported, and the copies the desktop must erase. Marks nothing and lists no\nrecord while `media.purge_enabled` or the Drive copy is off, also for a record marked before\nthen: off means no file is deleted for the retention. With `video_purge_without_drive_copy`\non, it also marks every `finalized` record with video whose retention has passed as due for a\nvideo purge (decision 112) and lists those records; with it off, it moves such marks back to\n`finalized`. A repeat with the same body marks nothing new. It is a POST because the mark\nmoves records.",
         "operationId": "media_purge_due",
         "requestBody": {
           "content": {
@@ -5454,6 +5471,111 @@
         ]
       }
     },
+    "/sessions/{source}/{session_id}/stop": {
+      "post": {
+        "tags": ["calls"],
+        "summary": "A user Stop, at the press time, of the call that held the session at the press, as\n`POST /calls/{call_id}/stop` with a body does. A split since the press may have moved the\nsession into a later call; that call stays open. The call ends at the press, capped at the\nserver's clock.",
+        "operationId": "stop_session",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "The session's stream key: a Meet tab's session id, or the huddle id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The press time",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopCallBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stopped call, with every session the Stop ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No line of the session has reached the server yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "source is not `meet` or `slack-huddle`, the session id is empty or too long, or the body is not a StopCallBody",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/settings": {
       "get": {
         "tags": ["settings"],
@@ -7022,6 +7144,8 @@
               "purge_due",
               "purge_kept",
               "local_files_deleted",
+              "video_purge_due",
+              "video_purge_withdrawn",
               "erase_requested",
               "erased",
               "archive_id_repaired"
@@ -7037,6 +7161,10 @@
               "purge_due",
               "purge_kept",
               "purged",
+              "video_purge_due",
+              "video_purge_kept",
+              "video_purged",
+              "video_purge_withdrawn",
               "finalize_failed",
               "erase_due",
               "erased"
@@ -7052,6 +7180,10 @@
               "purge_due",
               "purge_kept",
               "purged",
+              "video_purge_due",
+              "video_purge_kept",
+              "video_purged",
+              "video_purge_withdrawn",
               "finalize_failed",
               "erase_due",
               "erased"
@@ -7121,6 +7253,10 @@
                   "purge_due",
                   "purge_kept",
                   "purged",
+                  "video_purge_due",
+                  "video_purge_kept",
+                  "video_purged",
+                  "video_purge_withdrawn",
                   "finalize_failed",
                   "erase_due",
                   "erased"
@@ -8417,7 +8553,14 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["transcribe", "match_calendar", "extract", "render_note", "echo_pass"]
+            "enum": [
+              "transcribe",
+              "match_calendar",
+              "extract",
+              "render_note",
+              "echo_pass",
+              "caption_check"
+            ]
           },
           "meeting_id": {
             "type": "string",
@@ -8670,6 +8813,21 @@
           },
           {
             "type": "object",
+            "description": "Decision 112: the desktop deleted the video with no Drive copy; the stems stay on the\nMac, so the call can still be heard. The meeting page shows \"Video deleted from this Mac;\naudio kept\" (decision 70).",
+            "required": ["deleted_at", "local_files"],
+            "properties": {
+              "deleted_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "local_files": {
+                "type": "string",
+                "enum": ["video_deleted"]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "The meeting was purged, and every copy of its media is to go (decision 93). The files\nmay still be on the Mac.",
             "required": ["requested_at", "local_files"],
             "properties": {
@@ -8729,6 +8887,9 @@
           "purge_due",
           "purge_kept",
           "purged",
+          "video_purge_due",
+          "video_purge_kept",
+          "video_purged",
           "finalize_failed",
           "erase_due",
           "erased"
@@ -9501,13 +9662,13 @@
             "items": {
               "$ref": "#/components/schemas/CallMediaView"
             },
-            "description": "The records the desktop may delete local files for, oldest first: state `purge_due` or\n`purge_kept`, each with a verified Drive copy. Empty while `media.purge_enabled` is off."
+            "description": "The records the desktop may delete local files for: state `purge_due` or `purge_kept`,\neach with a verified Drive copy, oldest first, while `media.purge_enabled` is on; then\nstate `video_purge_due` or `video_purge_kept`, oldest first, while the desktop's video\npurge switch is on (decision 112)."
           }
         }
       },
       "PurgeDueRequest": {
         "type": "object",
-        "description": "`POST /media/purge-due` body: the desktop's retention setting.",
+        "description": "`POST /media/purge-due` body: the desktop's retention setting and its video purge switch.",
         "required": ["retention_days"],
         "properties": {
           "retention_days": {
@@ -9516,6 +9677,10 @@
             "description": "The desktop's `media_retention_days`, from 1 to 3650 (decision 84).",
             "maximum": 3650,
             "minimum": 1
+          },
+          "video_purge_without_drive_copy": {
+            "type": "boolean",
+            "description": "The desktop's `media_video_purge_without_drive_copy` (decision 112). Absent reads as off."
           }
         },
         "additionalProperties": false
@@ -9543,7 +9708,8 @@
               "archive_off",
               "drive_needs_consent",
               "other_drive_folder",
-              "local_fault"
+              "local_fault",
+              "unsafe_fragment_path"
             ]
           }
         }
@@ -10135,6 +10301,18 @@
             "format": "uuid"
           }
         }
+      },
+      "StopCallBody": {
+        "type": "object",
+        "description": "When the person pressed Stop.",
+        "required": ["stopped_at"],
+        "properties": {
+          "stopped_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
       },
       "StreamTicketRenewal": {
         "type": "object",

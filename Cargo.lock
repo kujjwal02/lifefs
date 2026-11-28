@@ -624,6 +624,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "built"
+version = "0.7.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56ed6191a7e78c36abdb16ab65341eefd73d64d303fffccdbb00d51e4205967b"
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -910,6 +916,12 @@ name = "clap_lex"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
+
+[[package]]
+name = "claxon"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
 
 [[package]]
 name = "cmake"
@@ -1782,6 +1794,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
+name = "flacenc"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74c892c2b5fa08f967e8b5ad29121570b4762202f2402033ce08479ec65eccd0"
+dependencies = [
+ "built",
+ "crc",
+ "heapless",
+ "md-5 0.10.6",
+ "num-traits",
+ "rustversion",
+ "seq-macro",
+]
+
+[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2342,6 +2369,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hash32"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47d60b12902ba28e2730cd37e95b8c9223af2808df9e902d4df49588d1470606"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2400,6 +2436,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
 dependencies = [
  "hashbrown 0.17.1",
+]
+
+[[package]]
+name = "heapless"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
+dependencies = [
+ "hash32",
+ "stable_deref_trait",
 ]
 
 [[package]]
@@ -3132,6 +3178,7 @@ version = "0.0.0"
 dependencies = [
  "futures",
  "jiff",
+ "lifefs-settings",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -3230,6 +3277,7 @@ dependencies = [
  "lifefs-video-capture",
  "serde",
  "serde_json",
+ "strum",
  "tracing",
 ]
 
@@ -3319,6 +3367,7 @@ dependencies = [
  "lifefs-native-host",
  "lifefs-outbox",
  "lifefs-permissions",
+ "lifefs-projector",
  "lifefs-server-config",
  "lifefs-settings",
  "lifefs-source-meet",
@@ -3396,6 +3445,24 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "lifefs-detectors"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "lifefs-capture-protocol",
+ "lifefs-core",
+ "lifefs-huddle-captions",
+ "lifefs-stem-timing",
+ "lifefs-stem-writer",
+ "lifefs-telemetry",
+ "serde",
+ "serde_json",
+ "strum",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -3491,6 +3558,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "strum",
  "thiserror 2.0.21",
  "toml 1.2.1+spec-1.1.0",
  "tracing",
@@ -3556,10 +3624,14 @@ version = "0.0.0"
 dependencies = [
  "backon",
  "bytes",
+ "claxon",
+ "flacenc",
  "futures",
  "http-range-header",
  "jiff",
  "lifefs-core",
+ "lifefs-stem-writer",
+ "md-5 0.11.0",
  "oauth2",
  "reqwest 0.13.5",
  "serde",
@@ -3605,6 +3677,7 @@ dependencies = [
  "jiff",
  "lifefs-core",
  "lifefs-outbox",
+ "lifefs-settings",
  "lifefs-source-meet",
  "lifefs-video-capture",
  "serde",
@@ -3656,6 +3729,7 @@ name = "lifefs-projector"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "directories",
  "jiff",
  "lifefs-core",
  "minijinja",
@@ -3837,6 +3911,7 @@ name = "lifefs-stem-timing"
 version = "0.0.0"
 dependencies = [
  "serde",
+ "strum",
 ]
 
 [[package]]
@@ -3959,6 +4034,7 @@ dependencies = [
  "lifefs-stem-writer",
  "serde",
  "serde_json",
+ "strum",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
@@ -4074,6 +4150,16 @@ name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
+
+[[package]]
+name = "md-5"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
+dependencies = [
+ "cfg-if",
+ "digest 0.10.7",
+]
 
 [[package]]
 name = "md-5"
@@ -6100,6 +6186,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "seq-macro"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bc711410fbe7399f390ca1c3b60ad0f53f80e95c5eb935e52268a0e2cd49acc"
+
+[[package]]
 name = "serde"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6751,7 +6843,7 @@ dependencies = [
  "hmac",
  "itoa",
  "log",
- "md-5",
+ "md-5 0.11.0",
  "memchr",
  "rand 0.10.4",
  "serde",

@@ -9,7 +9,7 @@ use lifefs_store::Store;
 use crate::commands::{
     agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, mcp, media_replay,
     meetings, note_export, observations_stats, reprocess, retry, search, secrets_init_key,
-    secrets_set, sources, tokens_issue, tokens_list, tokens_revoke,
+    secrets_set, sources, tokens_issue, tokens_list, tokens_revoke, transcribe,
 };
 use crate::config::CliConfig;
 
@@ -63,11 +63,11 @@ macro_rules! command_registry {
 
 command_registry! {
     pub(crate) enum Command {
-        /// List jobs with their state, tries, last error and IST times.
+        /// List jobs with their state, tries, last error and times in the server zone.
         Jobs(jobs::Jobs),
         /// Queue failed jobs again.
         Retry(retry::Retry),
-        /// List recent calls with their state and note progress, in IST.
+        /// List recent calls with their state and note progress, in the server zone.
         Meetings(meetings::Meetings),
         /// Count stored observations.
         #[command(subcommand)]
@@ -81,6 +81,8 @@ command_registry! {
         CheckQuotes(check_quotes::CheckQuotes),
         /// Run extraction and render again for a meeting; an unchanged note writes 0 bytes.
         Reprocess(reprocess::Reprocess),
+        /// Use speech-to-text in every window of one meeting's call.
+        Transcribe(transcribe::Transcribe),
         /// Create the key file that seals stored secrets, and store the Google OAuth client.
         #[command(subcommand)]
         Secrets(SecretsCommand),
@@ -155,9 +157,9 @@ command_registry! {
 
 command_registry! {
     pub(crate) enum DebugCommand {
-        /// Print log lines of every service on one clock, in IST.
+        /// Print log lines of every service on one clock, in the server zone.
         Timeline(debug_timeline::DebugTimeline),
-        /// Show a meeting's observations and each job's transitions, in IST.
+        /// Show a meeting's observations and each job's transitions, in the server zone.
         Journey(debug_journey::DebugJourney),
     }
 }
@@ -175,7 +177,7 @@ command_registry! {
     pub(crate) enum TokensCommand {
         /// Issue a token, print it once, and store only its SHA-256.
         Issue(tokens_issue::TokensIssue),
-        /// List every token with its scopes, device, IST creation time and status.
+        /// List every token with its scopes, device, creation time and status.
         List(tokens_list::TokensList),
         /// Revoke a token. Its next request gets 401.
         Revoke(tokens_revoke::TokensRevoke),

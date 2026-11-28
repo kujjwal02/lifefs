@@ -208,6 +208,7 @@ function install(): void {
   wrapPeerConnection(connections);
   wrapFetch(reader);
   setInterval(() => {
+    connections.noteMeetingConnectionState();
     postTelemetry(link, connections);
   }, TELEMETRY_INTERVAL_MS);
   document.addEventListener(CONTENT_EVENT, (event) => {

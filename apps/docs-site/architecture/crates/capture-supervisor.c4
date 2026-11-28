@@ -3,7 +3,7 @@ model {
     capture-supervisor = module 'capture-supervisor' {
       #crate
       technology 'Rust, tokio, SQLite'
-      description 'Owns the capture helper process of each call. The app says when a call starts, pauses, resumes and ends. This crate spawns lifefs-capture record, speaks its JSON lines, restarts it after a failure with a backoff, and records each segment in the capture_segments table. It runs the window video process beside the audio and restarts it the same way. CaptureProcess, VideoTrack and the segment rows each move by a pure step. pause returns only when the helper process has exited or was killed, so no sample reaches disk while a call is paused. Its lines and the call_id of each helper command carry a per-install keyed hash of the call key, never the code. A silent call, a missing permission or mic, a stem with no file for a minute (MicMissing, SystemAudioMissing) and failed video each reach the app once as a CaptureReport, and a helper fault asks the helper to dump its flight recorder. It writes the capture_started and capture_ended lines of the call into the outbox, and at app start writes each capture_ended a refused write or an app crash left owed. The cut of a user Stop is held in the call folder and runs on the stems and the video when the helpers close; each resume is noted there first, so resumed media is never cut. A cut that fails logs an error with the call id.'
+      description 'Owns the capture helper process of each call. The app says when a call starts, pauses, resumes and ends. This crate spawns lifefs-capture record, speaks its JSON lines, and records each segment in the capture_segments table. A failed audio helper restarts after 1, 2 and 4 s, then every 30 s until the call ends; a helper that recorded for 60 s starts a new count. During a wait longer than 1.5 s it runs lifefs-capture await-device-change, and a device change (DeviceChanged) moves the restart 1.5 s out. Restarting carries the outage, Brief during the quick restarts and Long after them; a Long outage sends CaptureReport::AudioDown, and the first sample after it AudioBack, while a pause or a stop ends it with no report. Each move writes the call\'s CallAudioState (Starting, Recording, Restarting, Down, Asleep, Paused, Ending), which Supervisor::audio_state reads for the menu. It runs the window video process beside the audio; video restarts on its own table and gives up within its segment. CaptureProcess, VideoTrack and the segment rows each move by a pure step. pause returns only when the helper process has exited or was killed, so no sample reaches disk while a call is paused. Its lines and the call_id of each helper command carry a per-install keyed hash of the call key, never the code. A silent call, a missing permission or mic, a stem with no file for a minute (MicMissing, SystemAudioMissing) and failed video each reach the app once as a CaptureReport, and a helper fault asks the helper to dump its flight recorder. It writes the capture_started and capture_ended lines of the call into the outbox, and at app start writes each capture_ended a refused write or an app crash left owed. The cut of a user Stop is held in the call folder and runs on the stems and the video when the helpers close; each resume is noted there first, so resumed media is never cut. A cut that fails logs an error with the call id.'
       summary 'Spawns and supervises the helper'
       metadata { cargo 'lifefs-capture-supervisor' }
     }
@@ -16,7 +16,7 @@ model {
   lifefs.capture-supervisor -> lifefs.stem-writer 'next segment number, stem file names, folder repair, Stop and resume marks, the folder hold around the Stop cut'
   lifefs.capture-supervisor -> lifefs.video-capture 'window hint, next video segment number, video repair, the Stop cut'
   lifefs.capture-supervisor -> lifefs.telemetry 'CallLogKey: the call log id in lines and helper commands'
-  lifefs.capture-supervisor -> lifefs.capture 'spawns lifefs-capture record and lifefs-capture video' { #runtime }
+  lifefs.capture-supervisor -> lifefs.capture 'spawns lifefs-capture record and lifefs-capture video, and await-device-change during a restart wait' { #runtime }
   lifefs.capture-supervisor -> lifefs.call-audio 'produces capture lines for' { #runtime }
 }
 
@@ -26,5 +26,20 @@ views {
     description 'The supervisor, the helper it spawns and where its lines go.'
     include *, lifefs.capture, lifefs.capture-protocol, lifefs.stem-writer, lifefs.outbox, lifefs.desktop
     autoLayout LeftRight
+  }
+
+  dynamic view call-audio-outage {
+    title 'Call audio outage'
+    description 'A call\'s audio helper fails and does not come back at the quick restarts. The supervisor restarts it every 30 s, or 1.5 s after a device change, until the call ends; the menu and two notices tell the owner.'
+    lifefs.capture-supervisor -> lifefs.capture 'lifefs-capture record exits: HelperFailed, Restarting with a Brief outage'
+    lifefs.capture-supervisor -> lifefs.capture 'restarts after 1, 2 and 4 s'
+    lifefs.capture-supervisor -> lifefs.desktop.capture-driver 'quick restarts spent: the outage is Long, CaptureReport::AudioDown'
+    lifefs.desktop.capture-driver -> lifefs.desktop-macos 'Call audio stopped'
+    lifefs.desktop.live-calls -> lifefs.desktop.capture-driver 'every 10 s: call_audio_state is Down'
+    lifefs.desktop.live-calls -> lifefs.desktop.tray 'Audio: down since HH:MM and the zone, retrying every 30 s'
+    lifefs.capture-supervisor -> lifefs.capture 'await-device-change during the 30 s wait'
+    lifefs.capture-supervisor -> lifefs.capture 'a device changed: restart 1.5 s later'
+    lifefs.capture-supervisor -> lifefs.desktop.capture-driver '60 s of steady recording: RunSteady, CaptureReport::AudioBack'
+    lifefs.desktop.capture-driver -> lifefs.desktop-macos 'Call audio back'
   }
 }

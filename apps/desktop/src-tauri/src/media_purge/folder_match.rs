@@ -6,9 +6,10 @@ use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::{Component, Path};
 
-use lifefs_core::{CallKey, MediaFile, MediaManifest, MediaRole, Sha256Hex};
+use lifefs_core::{CallKey, MediaFile, MediaManifest, Sha256Hex};
 use sha2::{Digest as _, Sha256};
 
+use super::scope::PurgeScope;
 use crate::call_folder_file::{CallFolderFile, OpenRefusal};
 
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
@@ -17,29 +18,18 @@ const HASH_BUFFER_BYTES: usize = 64 * 1024;
 #[derive(Debug)]
 pub(super) enum FolderMatch {
     /// Every manifest file is present with the manifest's size and checksum. `media` holds the
-    /// files to delete.
+    /// files the purge's scope deletes.
     Complete { media: Vec<CallFolderFile> },
-    /// The finalize record matches, and of the media files some match and the rest are gone: a
-    /// run was killed mid-delete, or one delete failed. `media` holds the files left.
+    /// The files the scope keeps match, and of the files it deletes some match and the rest are
+    /// gone: a run was killed mid-delete, or one delete failed. `media` holds the files left.
     Partial { media: Vec<CallFolderFile> },
-    /// The finalize record matches and every media file is gone: an earlier run deleted them.
+    /// The files the scope keeps match and every file it deletes is gone: an earlier run deleted
+    /// them.
     MediaGone,
-    /// A file differs or is no regular file, a path goes through a symlink, or the finalize
-    /// record is gone while media files are.
+    /// A file differs or is no regular file, a path goes through a symlink, or a file the scope
+    /// keeps is gone while files it deletes are. A video purge so never runs on a folder whose
+    /// stems are gone.
     Different,
-}
-
-/// Whether the purge deletes this role's file. The finalize record stays as the folder's proof
-/// of which call it held, and the two manifests stay: they hold names and times only.
-pub(super) const fn is_deleted_role(role: MediaRole) -> bool {
-    match role {
-        MediaRole::CallVideo
-        | MediaRole::MixedAudio
-        | MediaRole::LocalStem
-        | MediaRole::RemoteStem
-        | MediaRole::VideoFragment => true,
-        MediaRole::FinalizeRecord | MediaRole::AudioManifest | MediaRole::VideoManifest => false,
-    }
 }
 
 /// One manifest file on disk.
@@ -86,9 +76,10 @@ fn file_on_disk(calls_dir: &Path, folder_name: &OsStr, file: &MediaFile) -> OnDi
     }
 }
 
-/// The finalize record of a folder, against the manifest.
+/// The files the scope keeps (the finalize record, and the stems in a video purge), against
+/// the manifest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RecordOnDisk {
+enum KeptOnDisk {
     NotInManifest,
     Matches,
     Missing,
@@ -98,34 +89,34 @@ pub(super) fn folder_match(
     calls_dir: &Path,
     folder_name: &OsStr,
     manifest: &MediaManifest,
+    scope: PurgeScope,
 ) -> FolderMatch {
     let mut media = Vec::new();
-    let mut record = RecordOnDisk::NotInManifest;
+    let mut kept = KeptOnDisk::NotInManifest;
     let mut missing_media_count = 0_usize;
     for file in &manifest.files {
         match (
             file_on_disk(calls_dir, folder_name, file),
-            is_deleted_role(file.role),
+            scope.deletes(file.role),
         ) {
             (OnDisk::Different, _) => return FolderMatch::Different,
             (OnDisk::Matches(opened), true) => media.push(opened),
             (OnDisk::Missing, true) => missing_media_count += 1,
-            // A second record entry that is missing outranks one that matches.
-            (OnDisk::Matches(_), false) if record == RecordOnDisk::NotInManifest => {
-                record = RecordOnDisk::Matches;
+            // A kept file that is missing outranks one that matches.
+            (OnDisk::Matches(_), false) if kept == KeptOnDisk::NotInManifest => {
+                kept = KeptOnDisk::Matches;
             }
             (OnDisk::Matches(_), false) => {}
-            (OnDisk::Missing, false) => record = RecordOnDisk::Missing,
+            (OnDisk::Missing, false) => kept = KeptOnDisk::Missing,
         }
     }
-    // Only a matching finalize record proves which call a folder with gone files held.
-    match (record, missing_media_count, media.is_empty()) {
-        (RecordOnDisk::NotInManifest | RecordOnDisk::Matches, 0, _) => {
-            FolderMatch::Complete { media }
-        }
-        (RecordOnDisk::Matches, _, true) => FolderMatch::MediaGone,
-        (RecordOnDisk::Matches, _, false) => FolderMatch::Partial { media },
-        (RecordOnDisk::NotInManifest | RecordOnDisk::Missing, _, _) => FolderMatch::Different,
+    // Only matching kept files, the finalize record first, prove which call a folder with gone
+    // files held.
+    match (kept, missing_media_count, media.is_empty()) {
+        (KeptOnDisk::NotInManifest | KeptOnDisk::Matches, 0, _) => FolderMatch::Complete { media },
+        (KeptOnDisk::Matches, _, true) => FolderMatch::MediaGone,
+        (KeptOnDisk::Matches, _, false) => FolderMatch::Partial { media },
+        (KeptOnDisk::NotInManifest | KeptOnDisk::Missing, _, _) => FolderMatch::Different,
     }
 }
 

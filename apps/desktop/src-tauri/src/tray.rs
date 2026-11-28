@@ -240,13 +240,7 @@ fn on_menu_event(app: &AppHandle, event: &MenuEvent, on_action: OnAction) {
     }
 }
 
-/// Offers the downloaded version in the menu, or drops the item when none is ready.
-pub fn show_update(app: &AppHandle, ready_version: Option<&str>) {
-    update(app, Rebuild::WhenChanged, |state| {
-        state.update = ready_version.map_or(model::UpdateOffer::NoneReady, |version| {
-            model::UpdateOffer::Ready {
-                version: version.to_owned(),
-            }
-        });
-    });
+/// Shows the updater's phase in the menu's update row.
+pub fn show_update(app: &AppHandle, offer: model::UpdateOffer) {
+    update(app, Rebuild::WhenChanged, |state| state.update = offer);
 }

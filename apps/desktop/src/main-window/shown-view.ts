@@ -2,7 +2,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect } from "react";
 import { commands as appCommands, events, type MainTarget } from "../gen/bindings";
-import { reportFailure } from "./app-log";
+import { reportFailure } from "../shell/webview-failure";
 import type { ViewArrival } from "./shell-state";
 import { atPosition, type MainView } from "./view";
 

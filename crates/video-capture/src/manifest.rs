@@ -213,7 +213,7 @@ pub struct VideoGapRecord {
     pub cause: VideoGapCause,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::VariantArray)]
 #[serde(rename_all = "snake_case")]
 pub enum VideoGapCause {
     /// The window was minimised, on another Space, or the screen was locked.

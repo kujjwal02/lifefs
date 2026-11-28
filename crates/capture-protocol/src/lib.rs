@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 
 pub mod report_lines;
 pub mod video;
+
+mod audio_outage;
+pub use audio_outage::AudioOutageEnd;
 pub use video::{VideoCommand, VideoErrorKind, VideoRebuildCause, VideoReport, log_video_report};
 pub use video_capture::{VideoCodec, VideoGapCause, WindowChangeCause, WindowHint, WindowRecord};
 
@@ -216,7 +219,7 @@ pub enum AudioErrorKind {
 }
 
 /// Why a stream moved to another device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::VariantArray)]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceChangeCause {
     /// The mic rule picks another input after a device change.

@@ -43,7 +43,8 @@ integrator copies it into the phase's `.scratch/` folder and adds phase-specific
 - A value compared in more than one place is a closed enum. Validate at entry, errors name the
   field and the valid options. No `default` arms in matches over our enums.
 - Files stay under 400 lines. Log fields come from the telemetry registry. Content never reaches
-  logs. Stored times are UTC; times shown to the user are IST.
+  logs. Stored times are UTC; times shown to the user follow the server `time_zone` setting
+  (decision 127).
 - No automated tests (decision 7). `just check` plus a live run is the gate.
 - Use a maintained library before hand-writing code.
 

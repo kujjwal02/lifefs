@@ -1,15 +1,19 @@
 // What the worker does with each message from the desktop app.
+import { isKnownZone, UTC_ZONE } from "@lifefs/ui";
 import { z } from "zod";
 import type { ExtensionMessage } from "../gen/ExtensionMessage";
+import type { MeetSettings } from "../gen/MeetSettings";
 import type { AppMessage, RejectionReason } from "../shared/native-messages";
-import { APPEARANCE_KEY, DEBUG_MODE_KEY } from "../shared/worker-state";
+import { APPEARANCE_KEY, DEBUG_MODE_KEY, MEET_SETTINGS_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
 import { apply } from "./session-runner";
 import { refreshLooks, serially, type WorkerContext } from "./worker-context";
 import { readBook, readLocalValue, removeAcked, removeQueued, unacked } from "./worker-storage";
 
-const SETTINGS_KEY = "settings";
 const RELOADED_FOR_KEY = "reloaded_for";
+// The last zone name this browser refused, so the refusal is noted once per name, not at each
+// welcome. Local storage, since the worker stops and starts many times an hour.
+const REFUSED_ZONE_KEY = "refused_time_zone";
 
 // The folder version to reload for once no call is open.
 let pendingReloadFor: string | undefined;
@@ -21,8 +25,8 @@ async function resendUnacked(context: WorkerContext): Promise<void> {
 /** The host's answer to one event. */
 type Verdict = "acked" | RejectionReason;
 
-// A decline, an unjudged session or a Stop refusal is the host's gate doing its job. Only an event the host can never
-// store is a fault.
+// A decline, an unjudged session or a Stop refusal is the host's gate doing its job. Only an
+// event the host can never store is a fault.
 function noteRejection(message: Extract<AppMessage, { type: "rejected" }>): void {
   switch (message.reason) {
     case "declined":
@@ -76,10 +80,19 @@ export async function closeIfIdle(context: WorkerContext): Promise<void> {
 // The app stamps the extension folder with its version and sends it in welcome. Chrome reads new
 // files only on a reload, and a reload mid-call would orphan the Meet tab's content scripts, so
 // the reload waits for idle. Once per folder version, so an unmanaged folder does not loop.
-async function noteFolderVersion(folderVersion: string | null | undefined): Promise<void> {
+async function noteFolderVersion(folderVersion: string | null): Promise<void> {
   if (!folderVersion || folderVersion === chrome.runtime.getManifest().version) return;
   const reloadedFor = await readLocalValue(RELOADED_FOR_KEY, z.string());
   if (reloadedFor !== folderVersion) pendingReloadFor = folderVersion;
+}
+
+// A host on another protocol records nothing from this extension, so no call needs the reload to
+// wait: a folder the app copied in its update is loaded at once, once per folder version.
+export function reloadForMismatch(folderVersion: string | null | undefined): void {
+  serially(async () => {
+    await noteFolderVersion(folderVersion ?? null);
+    await reloadIfPending();
+  });
 }
 
 async function reloadIfPending(): Promise<void> {
@@ -98,9 +111,25 @@ async function requestSnapshots(context: WorkerContext, sessionIds: readonly str
   }
 }
 
+/** Stores the settings for the tab and the popup. The one check of `time_zone`: the host's zone
+ * database and Chrome's can differ, and a zone Chrome lacks would stop the popup's clock. */
+async function storeSettings(settings: MeetSettings): Promise<void> {
+  if (isKnownZone(settings.time_zone)) {
+    await chrome.storage.local.set({ [MEET_SETTINGS_KEY]: settings });
+    await chrome.storage.local.remove(REFUSED_ZONE_KEY);
+    return;
+  }
+  await chrome.storage.local.set({ [MEET_SETTINGS_KEY]: { ...settings, time_zone: UTC_ZONE } });
+  const refused = await readLocalValue(REFUSED_ZONE_KEY, z.string());
+  if (refused === settings.time_zone) return;
+  console.warn("lifefs-meet: settings.time_zone is not a zone this browser knows; showing UTC");
+  await chrome.storage.local.set({ [REFUSED_ZONE_KEY]: settings.time_zone });
+  await noteError({ kind: "time_zone_unknown" });
+}
+
 function onWelcome(context: WorkerContext, message: Extract<AppMessage, { type: "welcome" }>) {
   console.info("lifefs-meet: app", message.app_version);
-  if (message.settings) void chrome.storage.local.set({ [SETTINGS_KEY]: message.settings });
+  serially(() => storeSettings(message.settings));
   serially(() => noteFolderVersion(message.folder_version));
   serially(() => resendUnacked(context));
   // A check-in opens the port with no work; it closes once the host has the hello.
@@ -123,7 +152,7 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       serially(() => onAck(context, message.session_id, message.seq, message.reason));
       return;
     case "settings":
-      void chrome.storage.local.set({ [SETTINGS_KEY]: message.settings });
+      serially(() => storeSettings(message.settings));
       return;
     case "debug_mode":
       void (message.until === null
@@ -138,6 +167,9 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       return;
     case "stop_session":
       serially(() => onStopSession(context, message));
+      return;
+    case "resume_session":
+      serially(() => onResumeSession(context, message));
       return;
     // The port layer handles a protocol_mismatch before this switch.
     case "protocol_mismatch":
@@ -161,6 +193,24 @@ async function onStopSession(
   });
   const applied: ExtensionMessage = {
     type: "stop_applied",
+    session_id: message.session_id,
+    request_id: message.request_id,
+  };
+  context.native.send(applied);
+}
+
+// As `onStopSession`, for the desktop's Resume.
+async function onResumeSession(
+  context: WorkerContext,
+  message: Extract<AppMessage, { type: "resume_session" }>,
+): Promise<void> {
+  await apply(context, {
+    kind: "resume_session",
+    sessionId: message.session_id,
+    requestId: message.request_id,
+  });
+  const applied: ExtensionMessage = {
+    type: "resume_applied",
     session_id: message.session_id,
     request_id: message.request_id,
   };

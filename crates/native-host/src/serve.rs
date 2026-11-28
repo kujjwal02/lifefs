@@ -1,20 +1,18 @@
-use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use lifefs_outbox::{Outbox, OutboxError, StopRequest};
+use lifefs_outbox::{Outbox, OutboxError};
 
 use crate::click_request::follow_capture_state;
 use crate::event::decode_event;
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
-use crate::message::{ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason};
-use crate::presence::{SeenNote, note_alive, note_hello};
-use crate::settings::read_appearance;
-use crate::video::TabVideos;
+use crate::message::{ExtensionMessage, HostMessage, RejectionReason};
+use crate::port::{Port, PortPhase};
+use crate::presence::{note_alive, note_hello};
 
 /// How often the host looks for stop requests the desktop wrote. A timer sets
 /// it, not an idle port: a tab in a busy call sends frames faster than once a second.
@@ -40,68 +38,19 @@ pub enum HostError {
     Encode(#[source] serde_json::Error),
 }
 
-/// What the host knows of the port between frames.
-struct Port {
-    is_welcomed: bool,
-    /// Sessions this host saw in `hello` or in an event. A second Chrome profile runs a second
-    /// host on the same outbox, and it must not take this host's stop requests.
-    held_sessions: Vec<String>,
-    /// The stop request this host last sent for each session, kept until the worker confirms its
-    /// id with `stop_applied`. A request that is not here, or differs (the user pressed Stop
-    /// again), is sent at the next relay. A new host starts empty, so it sends every request the
-    /// worker never confirmed.
-    stops_in_flight: HashMap<String, StopRequest>,
-    /// When the stop relay last ran. `None` runs it at the next turn.
-    last_relay: Option<Instant>,
-    /// The Meet tab videos this port writes into call folders.
-    tab_videos: TabVideos,
-    /// When this port last told the outbox the extension is there.
-    seen: SeenNote,
-    /// Sessions this port refused as unjudged. The worker drops a session's queue at the first
-    /// refusal, but events already in flight are refused too, and one log line per session says
-    /// it all. A new host logs a session again.
-    unjudged_sessions: HashSet<String>,
-}
-
-impl Port {
-    fn hold(&mut self, session_id: &str) {
-        if !self.held_sessions.iter().any(|held| held == session_id) {
-            self.held_sessions.push(session_id.to_owned());
-        }
-    }
-
-    /// Answers a hello. Only a hello at this host's protocol opens the port.
-    fn greet(&mut self, protocol: u32, sessions: &[String]) -> HostMessage {
-        if protocol != PROTOCOL_VERSION {
-            return HostMessage::ProtocolMismatch {
-                host_protocol: PROTOCOL_VERSION,
-                app_version: env!("CARGO_PKG_VERSION"),
-            };
-        }
-        self.is_welcomed = true;
-        for session_id in sessions {
-            self.hold(session_id);
-        }
-        HostMessage::Welcome {
-            protocol: PROTOCOL_VERSION,
-            app_version: env!("CARGO_PKG_VERSION"),
-            open_sessions: Vec::new(),
-        }
-    }
-}
-
-/// Reads frames from `from_extension` until it ends and answers each on `to_extension`. An
-/// event is acked only after `enqueue` returned `Ok`. A frame that is not JSON ends the port: the
-/// extension never writes one. A known frame that does not decode is skipped, and an event is
-/// answered `rejected`, so it cannot block the frames behind it. Once the extension has said
-/// hello, the host also sends a `stop_session` for each stop request of a session it holds (kept
-/// until the worker confirms its id), checked on a 1 s timer. A session whose `call_started` came
-/// while Meet was paused is declined, and each of its events is answered `rejected` with reason
-/// `declined` and not stored. Each event of a session whose `call_started` never came is answered
-/// `rejected` with reason `unjudged`. A `hello` on another protocol version is answered
+/// Reads frames from `from_extension` until it ends and answers each on `to_extension`. An event is
+/// acked only after `enqueue` returned `Ok`. A frame that is not JSON ends the port: the extension
+/// never writes one. A known frame that does not decode is skipped, and an event is answered
+/// `rejected`, so it cannot block the frames behind it. Once the extension has said hello, the host
+/// also sends a `stop_session` or `resume_session` for each desktop request of a session it holds
+/// (kept until the worker confirms its id), checked on a 1 s timer. A session whose `call_started`
+/// came while Meet was paused is declined, and each of its events is answered `rejected` with
+/// reason `declined` and not stored. Each event of a session whose `call_started` never came is
+/// answered `rejected` with reason `unjudged`. A `hello` on another protocol version is answered
 /// `protocol_mismatch` and the host ends. A tab video that waits for a click becomes a click
-/// request the desktop answers with a press of the extension's shortcut (decision 91). An event
-/// the Meet parser cannot read is stored as it came, so a newer extension loses no line.
+/// request the desktop answers with a press of the extension's shortcut (decision 91). An event the
+/// Meet parser cannot read is stored as it came, so a newer extension loses no line. On the same
+/// timer the host sends `settings` when the desktop changed what the extension acts on.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
 /// with the process, which is the host's whole life.
@@ -127,15 +76,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
             }
         }
     });
-    let mut port = Port {
-        is_welcomed: false,
-        held_sessions: Vec::new(),
-        stops_in_flight: HashMap::new(),
-        last_relay: None,
-        tab_videos: TabVideos::new(data_dir),
-        unjudged_sessions: HashSet::new(),
-        seen: SeenNote::NotYet,
-    };
+    let mut port = Port::new(data_dir);
     loop {
         let wait = port
             .last_relay
@@ -158,57 +99,30 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
-        if port.is_welcomed && port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
-            relay_stops(to_extension, outbox, &mut port)?;
+        let PortPhase::Welcomed { settings_sent } = &port.phase else {
+            continue;
+        };
+        if port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
+            port.in_flight
+                .relay(to_extension, outbox, &port.held_sessions)?;
+            if let Some(settings) = port.settings.changed_meet_settings(settings_sent) {
+                send(
+                    to_extension,
+                    &HostMessage::Settings {
+                        settings: settings.clone(),
+                    },
+                )?;
+                port.phase = PortPhase::Welcomed {
+                    settings_sent: settings,
+                };
+            }
             port.last_relay = Some(Instant::now());
             port.seen = note_alive(outbox, port.seen);
         }
     }
 }
 
-/// Sends each stop request of a held session once per host, with its request id. The request
-/// stays in the outbox until the worker confirms that id, so a frame lost with the port, or a
-/// worker that ended before it stored the stop, gets the stop again from the next host; the
-/// worker applies each id once.
-fn relay_stops<W: Write>(
-    to_extension: &mut W,
-    outbox: &Outbox,
-    port: &mut Port,
-) -> Result<(), HostError> {
-    for request in outbox.stop_requests_for(&port.held_sessions)? {
-        if port.stops_in_flight.get(&request.session_id) == Some(&request) {
-            continue;
-        }
-        let stop = HostMessage::StopSession {
-            session_id: request.session_id.clone(),
-            request_id: request.request_id(),
-        };
-        send(to_extension, &stop)?;
-        port.stops_in_flight
-            .insert(request.session_id.clone(), request);
-    }
-    Ok(())
-}
-
-/// The worker stored the stop `request_id`. The request in flight is done when it is that one; a
-/// confirmation of an older id leaves a newer Stop in flight.
-fn confirm_stop(
-    outbox: &Outbox,
-    port: &mut Port,
-    session_id: &str,
-    request_id: i64,
-) -> Result<(), HostError> {
-    let is_in_flight = port
-        .stops_in_flight
-        .get(session_id)
-        .is_some_and(|request| request.request_id() == request_id);
-    if is_in_flight && let Some(request) = port.stops_in_flight.remove(session_id) {
-        outbox.forget_stop_request(&request)?;
-    }
-    Ok(())
-}
-
-fn send<W: Write>(to_extension: &mut W, message: &HostMessage) -> Result<(), HostError> {
+pub(crate) fn send<W: Write>(to_extension: &mut W, message: &HostMessage) -> Result<(), HostError> {
     write_frame(
         to_extension,
         FrameFlow::ToExtension,
@@ -227,9 +141,8 @@ fn answer(
     if !ExtensionMessage::TYPES.contains(&envelope.kind.as_str()) {
         return Ok(None);
     }
-    let message: ExtensionMessage = match serde_json::from_slice(frame) {
-        Ok(message) => message,
-        Err(_) => return Ok(undecodable(frame, &envelope.kind)),
+    let Ok(message) = serde_json::from_slice::<ExtensionMessage>(frame) else {
+        return Ok(undecodable(frame, &envelope.kind));
     };
     Ok(Some(match message {
         ExtensionMessage::Ping => HostMessage::Pong,
@@ -245,39 +158,21 @@ fn answer(
                 extension_version.as_deref(),
                 browser.as_deref(),
             );
-            port.greet(protocol, &sessions)
+            port.greet(protocol, &sessions, data_dir)
         }
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
-            appearance: read_appearance(data_dir),
+            appearance: port.settings.appearance(),
         },
-        ExtensionMessage::StopApplied {
-            session_id,
-            request_id,
-        } => {
-            confirm_stop(outbox, port, &session_id, request_id)?;
+        quiet @ (ExtensionMessage::StopApplied { .. }
+        | ExtensionMessage::ResumeApplied { .. }
+        | ExtensionMessage::VideoFragment(_)
+        | ExtensionMessage::VideoState(_)
+        | ExtensionMessage::Telemetry(_)) => {
+            take_unanswered(outbox, port, quiet)?;
             return Ok(None);
         }
-        ExtensionMessage::VideoFragment(fragment) => {
-            // The hello is the version gate, as for events.
-            if port.is_welcomed {
-                port.tab_videos.take_gated_fragment(outbox, &fragment)?;
-            }
-            return Ok(None);
-        }
-        ExtensionMessage::VideoState(state) => {
-            port.tab_videos.take_state(&state);
-            if port.is_welcomed {
-                follow_capture_state(outbox, &state);
-            }
-            return Ok(None);
-        }
-        ExtensionMessage::Event { .. } if !port.is_welcomed => {
-            // The version gate is the hello. An event before it is not answered, so the
-            // extension keeps it unacked and sends it again after its hello.
-            tracing::warn!(
-                error.kind = "native_host.event_before_hello",
-                "an event arrived on a port that did not say hello; it is not stored"
-            );
+        ExtensionMessage::Event { .. } if !port.is_welcomed() => {
+            log_event_before_hello();
             return Ok(None);
         }
         ExtensionMessage::Event {
@@ -286,6 +181,47 @@ fn answer(
             event,
         } => take_event(outbox, port, session_id, seq, &event)?,
     }))
+}
+
+/// Takes a message the host sends no answer to.
+fn take_unanswered(
+    outbox: &Outbox,
+    port: &mut Port,
+    message: ExtensionMessage,
+) -> Result<(), HostError> {
+    match message {
+        ExtensionMessage::StopApplied {
+            session_id,
+            request_id,
+        } => port
+            .in_flight
+            .confirm_stop(outbox, &session_id, request_id)?,
+        ExtensionMessage::ResumeApplied {
+            session_id,
+            request_id,
+        } => port
+            .in_flight
+            .confirm_resume(outbox, &session_id, request_id)?,
+        ExtensionMessage::VideoFragment(fragment) => {
+            // The hello is the version gate, as for events.
+            if port.is_welcomed() {
+                port.tab_videos.take_gated_fragment(outbox, &fragment)?;
+            }
+        }
+        ExtensionMessage::VideoState(state) => {
+            port.tab_videos.take_state(&state);
+            if port.is_welcomed() {
+                follow_capture_state(outbox, &state);
+            }
+        }
+        ExtensionMessage::Telemetry(telemetry) => port.take_telemetry(&telemetry),
+        // `answer` answers these.
+        ExtensionMessage::Ping
+        | ExtensionMessage::Hello { .. }
+        | ExtensionMessage::GetAppearance
+        | ExtensionMessage::Event { .. } => {}
+    }
+    Ok(())
 }
 
 /// Stores one event from the tab, or refuses it: a session id that cannot name an observation,
@@ -337,6 +273,15 @@ fn take_event(
         seq,
         reason,
     })
+}
+
+/// The version gate is the hello. An event before it is not answered, so the extension keeps it
+/// unacked and sends it again after its hello.
+fn log_event_before_hello() {
+    tracing::warn!(
+        error.kind = "native_host.event_before_hello",
+        "an event arrived on a port that did not say hello; it is not stored"
+    );
 }
 
 fn log_unjudged() {

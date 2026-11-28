@@ -1,8 +1,9 @@
 //! The lifecycle of one call's media files on the Mac, and the manifest that names the files.
 //! [`step`] is the only way a [`CallMedia`] state changes. The retention purge deletes the local
 //! files only from [`CallMedia::PurgeDue`] or [`CallMedia::PurgeKept`], which follow a verified
-//! archive. The erase of a purged meeting's media (decision 93) runs from
-//! [`CallMedia::EraseDue`] and removes every copy.
+//! archive. The video purge of decision 112 deletes the video alone, with no Drive copy, from
+//! [`CallMedia::VideoPurgeDue`] or [`CallMedia::VideoPurgeKept`]. The erase of a purged
+//! meeting's media (decision 93) runs from [`CallMedia::EraseDue`] and removes every copy.
 
 use jiff::Timestamp;
 use schemars::JsonSchema;
@@ -14,6 +15,10 @@ pub use crate::media_manifest::{
     VideoPresence, stem_segment_of,
 };
 use crate::{ClosedSet, UnknownVariant};
+
+mod transitions;
+
+pub use transitions::step;
 
 /// Where a call's media files are in their life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -38,6 +43,17 @@ pub enum CallMedia {
     PurgeKept,
     /// The desktop deleted the local files. Drive holds the only copy.
     Purged,
+    /// The retention is over and Drive holds no copy; the owner's switch lets the desktop
+    /// delete the video (decision 112). The stems stay.
+    VideoPurgeDue,
+    /// Due for a video purge, and the last pass kept `call.mp4` for a reason (decision 79).
+    VideoPurgeKept,
+    /// The desktop deleted the video. The stems and the finalize record stay.
+    VideoPurged,
+    /// The owner's switch went off while a video purge was due. The files are on the Mac as in
+    /// `Finalized`, but a desktop pass that held the mark may still report its delete, so the
+    /// record takes that late delete. A new mark, a Drive copy or an erase moves it on.
+    VideoPurgeWithdrawn,
     /// The finalize job failed. The stems are intact.
     FinalizeFailed,
     /// The call's meeting was purged (decision 93). Every copy goes: the files on the Mac and
@@ -71,6 +87,11 @@ pub enum CallMediaEvent {
     PurgeKept,
     /// The desktop deleted the local files of a record due for purge.
     LocalFilesDeleted,
+    /// The retention period after the call is over, Drive holds no copy, and the owner's
+    /// switch of decision 112 is on.
+    VideoPurgeDue,
+    /// The switch of decision 112 went off before the video was deleted.
+    VideoPurgeWithdrawn,
     /// The call's meeting was purged, so every copy of its media is to go.
     EraseRequested,
     /// The desktop erased the local files and the Drive folder.
@@ -113,6 +134,10 @@ pub enum CallMediaRejection {
     NotDue,
     #[error("the local files are purged already")]
     AlreadyPurged,
+    /// Decision 112: the video was deleted with no Drive copy, so the manifest's video cannot
+    /// reach Drive.
+    #[error("the video was deleted with no Drive copy")]
+    VideoGone,
     /// Decision 93: once the meeting is purged, no line brings the media back or moves it on.
     #[error("the call's media is being erased")]
     Erasing,
@@ -120,221 +145,6 @@ pub enum CallMediaRejection {
     AlreadyErased,
     #[error("no erase of the call's media was asked for")]
     EraseNotRequested,
-}
-
-/// One legal move: in state `from`, event `event` leads to state `to`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct CallMediaTransitionRule {
-    from: CallMedia,
-    event: CallMediaEvent,
-    to: CallMedia,
-}
-
-const fn rule(from: CallMedia, event: CallMediaEvent, to: CallMedia) -> CallMediaTransitionRule {
-    CallMediaTransitionRule { from, event, to }
-}
-
-/// Every legal move. [`step`] rejects a move missing from this table. `Purged` is a target only
-/// from `PurgeDue` and `PurgeKept`, which only `Archived` reaches, so no path deletes media that
-/// Drive has not verified. `EraseDue` and `Erased` take no event but the erase's own, so nothing
-/// brings back the media of a purged meeting.
-const CALL_MEDIA_TRANSITIONS: &[CallMediaTransitionRule] = {
-    use CallMedia as S;
-    use CallMediaEvent as E;
-    &[
-        rule(S::Stems, E::FinalizeStarted, S::Finalizing),
-        // Decision 64: a host killed during the mux leaves a stored `Finalizing`, and the resumed
-        // job starts the finalize again.
-        rule(S::Finalizing, E::FinalizeStarted, S::Finalizing),
-        rule(S::Finalizing, E::FinalizeSucceeded, S::Finalized),
-        rule(S::Finalizing, E::FinalizeFailed, S::FinalizeFailed),
-        // A failed finalize job can be queued again.
-        rule(S::FinalizeFailed, E::FinalizeStarted, S::Finalizing),
-        rule(S::Finalized, E::ArchiveVerified, S::Archived),
-        rule(S::Archived, E::Restored, S::Archived),
-        rule(S::Archived, E::PurgeDue, S::PurgeDue),
-        rule(S::PurgeDue, E::PurgeKept, S::PurgeKept),
-        // A later pass keeps the files for another reason.
-        rule(S::PurgeKept, E::PurgeKept, S::PurgeKept),
-        rule(S::PurgeDue, E::LocalFilesDeleted, S::Purged),
-        rule(S::PurgeKept, E::LocalFilesDeleted, S::Purged),
-        // A restore puts the files back on disk next to the Drive copy, and the retention
-        // counts again.
-        rule(S::PurgeDue, E::Restored, S::Archived),
-        rule(S::PurgeKept, E::Restored, S::Archived),
-        rule(S::Purged, E::Restored, S::Archived),
-        // The server stores no `Stems` or `Finalizing` record today; these rules keep an erase
-        // possible for any record that is not yet archived, should one be stored.
-        rule(S::Stems, E::EraseRequested, S::EraseDue),
-        rule(S::Finalizing, E::EraseRequested, S::EraseDue),
-        rule(S::Finalized, E::EraseRequested, S::EraseDue),
-        rule(S::FinalizeFailed, E::EraseRequested, S::EraseDue),
-        rule(S::Archived, E::EraseRequested, S::EraseDue),
-        rule(S::PurgeDue, E::EraseRequested, S::EraseDue),
-        rule(S::PurgeKept, E::EraseRequested, S::EraseDue),
-        rule(S::Purged, E::EraseRequested, S::EraseDue),
-        rule(S::EraseDue, E::Erased, S::Erased),
-    ]
-};
-
-/// # Errors
-/// Returns [`CallMediaError`] when `current` does not accept `event`, with the reason.
-pub fn step(current: &CallMedia, event: &CallMediaEvent) -> Result<CallMedia, CallMediaError> {
-    let refuse = |reason| CallMediaError {
-        current: *current,
-        event: *event,
-        reason,
-    };
-    let next = propose(*current, *event).map_err(refuse)?;
-    let is_legal = CALL_MEDIA_TRANSITIONS
-        .iter()
-        .any(|candidate| *candidate == rule(*current, *event, next));
-    if !is_legal {
-        return Err(refuse(CallMediaRejection::NotInTable));
-    }
-    Ok(next)
-}
-
-fn propose(current: CallMedia, event: CallMediaEvent) -> Result<CallMedia, CallMediaRejection> {
-    use CallMedia as S;
-    use CallMediaEvent as E;
-    match event {
-        E::FinalizeStarted => finalize_started(current),
-        E::FinalizeSucceeded => finalize_ended(current, S::Finalized),
-        E::FinalizeFailed => finalize_ended(current, S::FinalizeFailed),
-        E::ArchiveVerified => archive_verified(current),
-        E::Restored => restored(current),
-        E::PurgeDue => purge_due(current),
-        E::PurgeKept => purge_reported(current, S::PurgeKept),
-        E::LocalFilesDeleted => purge_reported(current, S::Purged),
-        E::EraseRequested => erase_requested(current),
-        E::Erased => erased(current),
-    }
-}
-
-/// Every state but the erase's own takes the request: a purged meeting's media goes whatever
-/// its life had reached.
-const fn erase_requested(current: CallMedia) -> Result<CallMedia, CallMediaRejection> {
-    match current {
-        CallMedia::Stems
-        | CallMedia::Finalizing
-        | CallMedia::Finalized
-        | CallMedia::FinalizeFailed
-        | CallMedia::Archived
-        | CallMedia::PurgeDue
-        | CallMedia::PurgeKept
-        | CallMedia::Purged => Ok(CallMedia::EraseDue),
-        CallMedia::EraseDue => Err(CallMediaRejection::Erasing),
-        CallMedia::Erased => Err(CallMediaRejection::AlreadyErased),
-    }
-}
-
-const fn erased(current: CallMedia) -> Result<CallMedia, CallMediaRejection> {
-    match current {
-        CallMedia::EraseDue => Ok(CallMedia::Erased),
-        CallMedia::Erased => Err(CallMediaRejection::AlreadyErased),
-        CallMedia::Stems
-        | CallMedia::Finalizing
-        | CallMedia::Finalized
-        | CallMedia::FinalizeFailed
-        | CallMedia::Archived
-        | CallMedia::PurgeDue
-        | CallMedia::PurgeKept
-        | CallMedia::Purged => Err(CallMediaRejection::EraseNotRequested),
-    }
-}
-
-const fn finalize_started(current: CallMedia) -> Result<CallMedia, CallMediaRejection> {
-    match current {
-        CallMedia::Stems | CallMedia::Finalizing | CallMedia::FinalizeFailed => {
-            Ok(CallMedia::Finalizing)
-        }
-        CallMedia::Finalized
-        | CallMedia::Archived
-        | CallMedia::PurgeDue
-        | CallMedia::PurgeKept
-        | CallMedia::Purged => Err(CallMediaRejection::AlreadyFinalized),
-        CallMedia::EraseDue => Err(CallMediaRejection::Erasing),
-        CallMedia::Erased => Err(CallMediaRejection::AlreadyErased),
-    }
-}
-
-/// A running finalize ended in `outcome`.
-const fn finalize_ended(
-    current: CallMedia,
-    outcome: CallMedia,
-) -> Result<CallMedia, CallMediaRejection> {
-    match current {
-        CallMedia::Finalizing => Ok(outcome),
-        CallMedia::Stems | CallMedia::FinalizeFailed => Err(CallMediaRejection::NotFinalizing),
-        CallMedia::Finalized
-        | CallMedia::Archived
-        | CallMedia::PurgeDue
-        | CallMedia::PurgeKept
-        | CallMedia::Purged => Err(CallMediaRejection::AlreadyFinalized),
-        CallMedia::EraseDue => Err(CallMediaRejection::Erasing),
-        CallMedia::Erased => Err(CallMediaRejection::AlreadyErased),
-    }
-}
-
-const fn archive_verified(current: CallMedia) -> Result<CallMedia, CallMediaRejection> {
-    match current {
-        CallMedia::Finalized => Ok(CallMedia::Archived),
-        CallMedia::Stems | CallMedia::Finalizing | CallMedia::FinalizeFailed => {
-            Err(CallMediaRejection::NotFinalized)
-        }
-        CallMedia::Archived | CallMedia::PurgeDue | CallMedia::PurgeKept | CallMedia::Purged => {
-            Err(CallMediaRejection::AlreadyArchived)
-        }
-        CallMedia::EraseDue => Err(CallMediaRejection::Erasing),
-        CallMedia::Erased => Err(CallMediaRejection::AlreadyErased),
-    }
-}
-
-const fn restored(current: CallMedia) -> Result<CallMedia, CallMediaRejection> {
-    match current {
-        CallMedia::Archived | CallMedia::PurgeDue | CallMedia::PurgeKept | CallMedia::Purged => {
-            Ok(CallMedia::Archived)
-        }
-        CallMedia::Stems
-        | CallMedia::Finalizing
-        | CallMedia::Finalized
-        | CallMedia::FinalizeFailed => Err(CallMediaRejection::NotArchived),
-        CallMedia::EraseDue => Err(CallMediaRejection::Erasing),
-        CallMedia::Erased => Err(CallMediaRejection::AlreadyErased),
-    }
-}
-
-const fn purge_due(current: CallMedia) -> Result<CallMedia, CallMediaRejection> {
-    match current {
-        CallMedia::Archived => Ok(CallMedia::PurgeDue),
-        CallMedia::PurgeDue | CallMedia::PurgeKept => Err(CallMediaRejection::AlreadyDue),
-        CallMedia::Purged => Err(CallMediaRejection::AlreadyPurged),
-        CallMedia::Stems
-        | CallMedia::Finalizing
-        | CallMedia::Finalized
-        | CallMedia::FinalizeFailed => Err(CallMediaRejection::NotArchived),
-        CallMedia::EraseDue => Err(CallMediaRejection::Erasing),
-        CallMedia::Erased => Err(CallMediaRejection::AlreadyErased),
-    }
-}
-
-/// The desktop's report on a record due for purge: it kept the files, or deleted them.
-const fn purge_reported(
-    current: CallMedia,
-    outcome: CallMedia,
-) -> Result<CallMedia, CallMediaRejection> {
-    match current {
-        CallMedia::PurgeDue | CallMedia::PurgeKept => Ok(outcome),
-        CallMedia::Purged => Err(CallMediaRejection::AlreadyPurged),
-        CallMedia::Stems
-        | CallMedia::Finalizing
-        | CallMedia::Finalized
-        | CallMedia::FinalizeFailed
-        | CallMedia::Archived => Err(CallMediaRejection::NotDue),
-        CallMedia::EraseDue => Err(CallMediaRejection::Erasing),
-        CallMedia::Erased => Err(CallMediaRejection::AlreadyErased),
-    }
 }
 
 /// The end of a capture's last sample: the `at` of every media line of that capture. The store
@@ -393,6 +203,9 @@ pub enum PurgeKept {
     OtherDriveFolder,
     /// This Mac could not read the folder's receipt, its job row or the job queue.
     LocalFault,
+    /// A video segment folder holds a symlink or a folder, so no fragment of the call was
+    /// deleted, and nor was any other file.
+    UnsafeFragmentPath,
 }
 
 impl ClosedSet for PurgeKept {

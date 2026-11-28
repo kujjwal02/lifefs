@@ -1,7 +1,6 @@
 // Where a Google sign-in stands, in words, under the row that started it. A failed sign-in
 // always offers Try again, which repeats the same request.
 import { Button } from "@lifefs/ui";
-import { istClock } from "../format";
 import type { RefusalReason } from "../server/schema";
 import {
   type GoogleSignIn,
@@ -10,6 +9,8 @@ import {
   type SignInTarget,
 } from "./google-sign-in";
 import { SettingError } from "./rows";
+import type { ShownTimes } from "../shown-times";
+import { useShownTimes } from "../shell/shown-zone";
 
 function refusalText(reason: RefusalReason): string {
   switch (reason) {
@@ -31,12 +32,12 @@ function refusalText(reason: RefusalReason): string {
 }
 
 /** The sentence a stage shows. Idle and signed in need no Try again. */
-function stageText(stage: Exclude<SignInStage, { stage: "idle" }>): string {
+function stageText(stage: Exclude<SignInStage, { stage: "idle" }>, times: ShownTimes): string {
   switch (stage.stage) {
     case "starting":
       return "Starting the sign-in…";
     case "waiting":
-      return `Finish signing in on Google's page in your browser. lifefs waits until ${istClock(stage.expiresAt)}.`;
+      return `Finish signing in on Google's page in your browser. lifefs waits until ${times.clock(stage.expiresAt)}.`;
     case "signed_in":
       return `Signed in as ${stage.email}.`;
     case "refused":
@@ -75,6 +76,7 @@ export function SignInProgress({
   readonly signIn: GoogleSignIn;
   readonly target: SignInTarget;
 }) {
+  const times = useShownTimes();
   const { stage, request } = signIn;
   if (stage.stage === "idle" || request === null || !isSignInFor(signIn, target)) return null;
   const isFailed = isFailure(stage);
@@ -89,7 +91,7 @@ export function SignInProgress({
               : "text-caption text-pretty text-muted"
           }
         >
-          {stageText(stage)}
+          {stageText(stage, times)}
         </p>
         {stage.stage === "waiting" ? (
           <div className="flex shrink-0 gap-2">

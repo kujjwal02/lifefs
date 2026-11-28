@@ -1,26 +1,34 @@
 // What the popup shows, read fresh each second: the active tab's call from its content script,
-// and the queue, the link and the appearance from the worker's storage.
+// and the queue, the link, the appearance and the time zone from the worker's storage.
+import { UTC_ZONE } from "@lifefs/ui";
 import { useEffect, useState } from "react";
 import {
   appearanceSchema,
   type Appearance,
   linkStatusSchema,
   type LinkStatus,
+  meetSettingsSchema,
 } from "../shared/native-messages";
 import { MEET_ORIGIN, POPUP_PORT_NAME } from "../shared/names";
 import { type TabStatus, tabStatusSchema } from "../shared/tab-messages";
+import { tabCaptureSchema } from "../tab-video/capture-rules";
 import {
   APPEARANCE_KEY,
   ERROR_KINDS_KEY,
   type ErrorRecord,
   errorRecordsSchema,
   LINK_KEY,
+  MEET_SETTINGS_KEY,
   type PopupToWorker,
+  VIDEO_CAPTURE_KEY,
 } from "../shared/worker-state";
 
 const REFRESH_MS = 1000;
 
-export type TabView =
+/** What the tab video does for the popup's tab. */
+export type TabVideo = "starting" | "recording" | "needs_click" | "failed" | "off";
+
+type TabView =
   | { readonly kind: "loading" }
   | { readonly kind: "not_meet" }
   /** A Meet tab whose content script did not answer: opened before the extension loaded. */
@@ -32,7 +40,10 @@ export interface PopupView {
   /** Undefined until the worker first tries the app. */
   readonly link: LinkStatus | undefined;
   readonly appearance: Appearance;
+  /** The zone times show in, as the worker checked it. UTC before the app first answered. */
+  readonly timeZone: string;
   readonly unackedLines: number;
+  readonly video: TabVideo;
   readonly errors: readonly ErrorRecord[];
   /** When this view was read; relative times count from it. */
   readonly readAtMs: number;
@@ -42,7 +53,9 @@ const initialView: PopupView = {
   tab: { kind: "loading" },
   link: undefined,
   appearance: "system",
+  timeZone: UTC_ZONE,
   unackedLines: 0,
+  video: "off",
   errors: [],
   readAtMs: 0,
 };
@@ -61,6 +74,20 @@ async function readTab(): Promise<TabView> {
     : { kind: "no_answer", tabId };
 }
 
+function videoOf(stored: unknown, tab: TabView): TabVideo {
+  const capture = tabCaptureSchema.safeParse(stored);
+  if (!capture.success || tab.kind !== "meet") return "off";
+  switch (capture.data.kind) {
+    case "starting":
+    case "recording":
+    case "needs_click":
+    case "failed":
+      return capture.data.target.tabId === tab.tabId ? capture.data.kind : "off";
+    case "idle":
+      return "off";
+  }
+}
+
 async function countUnacked(sessionId: string): Promise<number> {
   const prefix = `q:${sessionId}:`;
   const keys = await chrome.storage.local.getKeys();
@@ -69,7 +96,14 @@ async function countUnacked(sessionId: string): Promise<number> {
 
 async function readView(): Promise<PopupView> {
   const tab = await readTab();
-  const stored = await chrome.storage.session.get([LINK_KEY, APPEARANCE_KEY, ERROR_KINDS_KEY]);
+  const stored = await chrome.storage.session.get([
+    LINK_KEY,
+    APPEARANCE_KEY,
+    ERROR_KINDS_KEY,
+    VIDEO_CAPTURE_KEY,
+  ]);
+  const local = await chrome.storage.local.get(MEET_SETTINGS_KEY);
+  const settings = meetSettingsSchema.safeParse(local[MEET_SETTINGS_KEY]);
   const link = linkStatusSchema.safeParse(stored[LINK_KEY]);
   const appearance = appearanceSchema.safeParse(stored[APPEARANCE_KEY]);
   const errors = errorRecordsSchema.safeParse(stored[ERROR_KINDS_KEY]);
@@ -82,7 +116,10 @@ async function readView(): Promise<PopupView> {
       appearance.success && link.success && link.data.kind === "connected"
         ? appearance.data
         : "system",
+    // The last zone the app sent holds while the app is away, as the desktop's cache does.
+    timeZone: settings.success ? settings.data.time_zone : UTC_ZONE,
     unackedLines: isInCall ? await countUnacked(tab.status.session_id) : 0,
+    video: videoOf(stored[VIDEO_CAPTURE_KEY], tab),
     errors: errors.success ? errors.data : [],
     readAtMs: Date.now(),
   };

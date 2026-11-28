@@ -219,6 +219,7 @@ pub(super) fn without_content(line: CallAudioLine) -> Option<CallAudioLine> {
             provider,
             words,
             audio,
+            heard_as,
         } => (!words.is_empty()).then(|| CallAudioLine::TranscriptWindow {
             call_key,
             stem,
@@ -228,6 +229,7 @@ pub(super) fn without_content(line: CallAudioLine) -> Option<CallAudioLine> {
             words: Vec::new(),
             // Lengths and speech times hold no words.
             audio,
+            heard_as,
         }),
         CallAudioLine::Diarization {
             call_key,
@@ -245,6 +247,7 @@ pub(super) fn without_content(line: CallAudioLine) -> Option<CallAudioLine> {
         CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. }

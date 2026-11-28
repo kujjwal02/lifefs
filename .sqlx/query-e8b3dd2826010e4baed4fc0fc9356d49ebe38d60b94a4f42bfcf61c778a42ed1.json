@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"call?\" FROM meetings m\n           LEFT JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key\n           WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "call?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e8b3dd2826010e4baed4fc0fc9356d49ebe38d60b94a4f42bfcf61c778a42ed1"
+}

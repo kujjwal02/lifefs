@@ -11,6 +11,7 @@
 //! process runs.
 
 mod archive_step;
+mod archive_sweep;
 mod call_job;
 mod diarize_step;
 mod drive_grant;
@@ -19,8 +20,10 @@ mod erase_gate;
 mod error;
 mod failure;
 mod finalize_step;
+mod fragment_pass;
 mod host;
 mod host_lock;
+mod idle_pass;
 mod job;
 mod job_history;
 mod job_transitions;
@@ -37,16 +40,21 @@ mod step_record;
 mod stop_marks;
 mod transcribe;
 
+pub use call_finalize::{FragmentPurgeError, UnplacedVideo};
 pub use diarize_step::{VoiceErase, erase_diarized_voices};
 pub use drive_grant::DriveConsentProblem;
 pub use erase_gate::{EraseRefusal, JobRow};
 pub use error::DesktopJobError;
+pub use fragment_pass::purge_video_fragments;
 pub use host::{AppLink, HostOptions, run_host};
-pub use job::{DesktopJob, DesktopJobId, InvalidJobStep, JobFailure, JobStep, OwnerAction};
+pub use job::{
+    ArchiveRun, DesktopJob, DesktopJobId, InvalidJobStep, JobFailure, JobStep, OwnerAction,
+    Unfinished,
+};
 pub use job_history::{JobTransition, read_job_history};
 pub use language::{NextCallRoute, SpeechRoute, next_call_route};
 pub use owner_alerts::{AnnouncedAlert, OwnerAlert};
-pub use purge_gate::{ArchiveCheck, PurgeRefusal};
+pub use purge_gate::{ArchiveCheck, DriveRefusal, PurgeLeaves, PurgeRefusal, refuse_landed_copy};
 pub use queue::DesktopJobQueue;
 pub use queue_read::{ListedJob, ListedState};
 pub use restore_gate::RestoreRefusal;

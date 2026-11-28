@@ -28,6 +28,16 @@ export const commands = {
 	 */
 	setMediaRetentionDays: (days: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_media_retention_days", { days }, options),
 	/**
+	 *  Turns the video purge with no Drive copy on or off (decision 112). The purge sends it with
+	 *  its next check; off withdraws every video purge not yet done.
+	 */
+	setMediaVideoPurgeWithoutDriveCopy: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_media_video_purge_without_drive_copy", { isOn }, options),
+	/**
+	 *  Shows or hides Meet's caption box during a call. The native host sends the change to an open
+	 *  call within a second.
+	 */
+	setMeetHideCaptions: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_meet_hide_captions", { isOn }, options),
+	/**
 	 *  Sets the language of this Mac's calls. A call whose job has started keeps the language it
 	 *  pinned; the next call reads this one.
 	 */
@@ -172,11 +182,12 @@ export const commands = {
 	extensionStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ExtensionStatus>("extension_status", undefined, options),
 	extensionInstallRoute: (options?: InvokeOptions) => __TAURI_INVOKE<ExtensionInstallRoute>("extension_install_route", undefined, options),
 	/**
-	 *  Shows the built extension folder in Finder.
+	 *  Shows the built extension folder in Finder. The installed app copies the bundled extension
+	 *  again first, which repairs a folder with missing files.
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` when the folder is not built or Finder did not open.
+	 *  A `CommandError` when the folder is not built, the copy failed or Finder did not open.
 	 */
 	revealExtensionFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_extension_folder", undefined, options),
 	/**
@@ -218,6 +229,29 @@ export const commands = {
 	 *  A `CommandError` when Finder does not open the folder.
 	 */
 	revealLogsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_logs_folder", undefined, options),
+	/**
+	 *  Checks now, for "Check for updates" in Settings, General. A found update downloads before
+	 *  the reply, so the menu bar offers it at once.
+	 */
+	checkForUpdates: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateCheck>("check_for_updates", undefined, options),
+	/**
+	 *  Reads the owner's template file and checks it as a render will.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the OS reports no home folder.
+	 */
+	noteTemplateRow: (options?: InvokeOptions) => __TAURI_INVOKE<NoteTemplateRow>("note_template_row", undefined, options),
+	/**
+	 *  Opens the owner's template in the default text editor, first writing the built-in template
+	 *  there when no file exists.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the server reads another machine's file, or when the file cannot be
+	 *  written or the editor does not open.
+	 */
+	openNoteTemplate: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_note_template", undefined, options),
 };
 
 /** Events */
@@ -226,6 +260,7 @@ export const events = {
 	showInspectorJob: makeEvent<ShowInspectorJob, ShowInspectorJob>("show-inspector-job"),
 	showMainView: makeEvent<ShowMainView, ShowMainView>("show-main-view"),
 	showSettingsPane: makeEvent<ShowSettingsPane_Serialize, ShowSettingsPane_Deserialize>("show-settings-pane"),
+	timeZoneChanged: makeEvent<TimeZoneChanged, TimeZoneChanged>("time-zone-changed"),
 };
 
 /* Types */
@@ -254,7 +289,7 @@ export type CallJob = {
 	folder: string,
 	started: CallStart,
 	progress: CallJobProgress,
-	/**  UTC, RFC 3339. The webview shows it in IST. */
+	/**  UTC, RFC 3339. The webview shows it in the cached server zone. */
 	updated_at: string,
 };
 
@@ -328,7 +363,12 @@ export type CallJobStep =
 /**  Repairs what a dead capture left open. A row written before steps existed reads as this. */
 { name: "repair" } | 
 /**  Speech-to-text of `window` (from 0) out of `windows`. */
-{ name: "transcribe"; window: number; windows: number } | { name: "finalize" } | { name: "diarize" } | { name: "archive" };
+{ name: "transcribe"; window: number; windows: number } | { name: "finalize" } | { name: "diarize" } | { name: "archive" } | 
+/**
+ *  The spoken-language check again, after its request failed in the transcribe step, and
+ *  Deepgram in `multi` for each window it finds not English (decision 120).
+ */
+{ name: "spoken_language" };
 
 /**
  *  The 25 languages of Parakeet TDT 0.6B v3, then the languages only Deepgram takes. The serde
@@ -356,7 +396,7 @@ export type CallRoute =
 
 /**  When the call started, from its folder name. */
 export type CallStart = 
-/**  UTC, RFC 3339. The webview shows it in IST. */
+/**  UTC, RFC 3339. The webview shows it in the cached server zone. */
 { state: "known"; at: string } | 
 /**  The folder is named another way. */
 { state: "unknown" };
@@ -399,7 +439,16 @@ export type DesktopPreferences = {
 	call_language: CallLanguage,
 	/**  Days after a call before its media leaves this Mac, once Drive holds a copy (decision 84). */
 	media_retention_days: number,
+	/**  Decision 112: the purge may delete a call's video with no Drive copy; the stems stay. */
+	media_video_purge_without_drive_copy: boolean,
+	/**  The Meet extension hides Meet's caption box while lifefs reads the captions. */
+	meet_hide_captions: boolean,
 	open_at_login: boolean,
+	/**
+	 *  The IANA zone the windows show times in: the server's, as the settings file caches it
+	 *  (decision 127). `TimeZoneChanged` tells the windows of a new one.
+	 */
+	time_zone: ZoneName,
 };
 
 /**
@@ -423,10 +472,12 @@ export type ExtensionInstallRoute =
 { route: "unpacked"; folder: string } | 
 /**  The source is here but not built: `bun run build` in `source_folder` writes it. */
 { route: "not_built"; source_folder: string } | 
-/**  This Mac has no copy of the source the app was built from. */
-{ route: "no_source" };
+/**  A dev build with no source checkout on this Mac. */
+{ route: "no_source" } | 
+/**  An installed app whose bundle holds no extension. */
+{ route: "not_bundled" };
 
-/**  Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows IST. */
+/**  Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows the cached server zone. */
 export type ExtensionStatus = 
 /**
  *  The host never stored a hello on this Mac: the extension is not installed, or Chrome
@@ -475,6 +526,22 @@ export type MeetingId = string;
 export type ModelSet = "speech" | "speakers";
 
 export type ModelSetInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
+
+/**  The template row: the file's place and what notes render with. */
+export type NoteTemplateRow = 
+/**  The server runs on this Mac and reads this file. */
+{ kind: "this_mac"; path: string; template_use: NoteTemplateUse } | 
+/**  The server runs on another machine and reads the template file there. */
+{ kind: "other_machine" };
+
+/**  What notes render with now. */
+export type NoteTemplateUse = 
+/**  No file yet: notes use the built-in template. */
+{ kind: "built_in" } | 
+/**  The owner's file parses, and notes use it. */
+{ kind: "owner" } | 
+/**  The owner's file fails, so notes use the built-in template. */
+{ kind: "broken"; error: string };
 
 export type NotesAiFact = {
 	chosen: ChosenAi,
@@ -596,8 +663,22 @@ export type SourceConnection = "healthy" | "degraded" | "needs_auth" | "paused";
 /**  One audio side of a call, as the main window names it. */
 export type StemSide = "local" | "remote";
 
+/**  Tells every window the zone changed, so each formats times in it. */
+export type TimeZoneChanged = {
+	time_zone: ZoneName,
+};
+
 /**  Whether the stored token files of a remote choice are there and usable. */
 export type TokenFiles = "stored" | "missing";
+
+/**  What one check found. */
+export type UpdateCheck = 
+/**  A dev build, or a build with no update address. It never checks. */
+{ outcome: "off" } | 
+/**  Another check or an install runs now. */
+{ outcome: "busy" } | { outcome: "up_to_date" } | 
+/**  This version is downloaded. It installs from the menu bar or at quit. */
+{ outcome: "ready"; version: string } | { outcome: "failed" };
 
 /**  What failed in the page. */
 export type WebviewFailure = 
@@ -620,7 +701,20 @@ export type WebviewFailure =
  */
 "stream_stopped" | 
 /**  The server refused or did not answer a stream ticket's renewal; the player asks a new one. */
-"stream_renewal_failed";
+"stream_renewal_failed" | 
+/**
+ *  The webview's Intl lacks the zone the app sent, so the window shows UTC while the menu
+ *  shows the zone.
+ */
+"time_zone_unknown" | 
+/**  `desktop_preferences` failed, so the window shows UTC until the next `TimeZoneChanged`. */
+"time_zone_unread";
+
+/**
+ *  An IANA zone name this app's zone database knows. The webview checks it again against its
+ *  own Intl, which can lack a zone the app knows.
+ */
+export type ZoneName = string;
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

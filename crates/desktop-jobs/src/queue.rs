@@ -10,8 +10,9 @@ use lifefs_core::CallKey;
 use rusqlite::{Connection, TransactionBehavior, params};
 
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId, JobFailure};
+use crate::job::{ClaimedRun, DesktopJob, DesktopJobEvent, DesktopJobId, JobFailure};
 use crate::job_history::{NewJob, store_new_job, store_step};
+use crate::job_transitions::claimed_run;
 use crate::speaker_models::SpeakerStep;
 use crate::stems::has_stems;
 
@@ -64,6 +65,8 @@ pub(crate) struct ClaimedJob {
     pub job_id: DesktopJobId,
     pub call_key: CallKey,
     pub folder: PathBuf,
+    /// The run's counts, which say what a failure of it does to the job.
+    pub run: ClaimedRun,
 }
 
 /// The queue file. Safe to share between threads.
@@ -161,6 +164,7 @@ impl DesktopJobQueue {
         self.for_each_row(|row| match &row.state {
             DesktopJob::Failed {
                 failure: JobFailure::ModelNotInstalled,
+                ..
             } => Ok(Some(DesktopJobEvent::ModelInstalled)),
             DesktopJob::Failed {
                 failure:
@@ -169,6 +173,7 @@ impl DesktopJobQueue {
                     | JobFailure::RetriesSpent
                     | JobFailure::DriveNeedsConsent
                     | JobFailure::ModelsUnreadable,
+                ..
             }
             | DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
@@ -191,6 +196,7 @@ impl DesktopJobQueue {
         self.for_each_row(|row| match &row.state {
             DesktopJob::Done {
                 speakers: SpeakerStep::Skipped { reason },
+                ..
             } if reason.waits_for_models() => {
                 let event = match has_stems(Path::new(&row.folder)) {
                     Ok(true) => DesktopJobEvent::SpeakerModelsInstalled,
@@ -281,12 +287,15 @@ impl DesktopJobQueue {
                 )?;
                 continue;
             };
-            store_step(&transaction, row.job_id, &row.state, event)?;
+            let running = store_step(&transaction, row.job_id, &row.state, event)?;
+            // An error drops the transaction, which rolls the claim back.
+            let run = claimed_run(&row.state, event, &running)?;
             transaction.commit()?;
             return Ok(Some(ClaimedJob {
                 job_id: row.job_id,
                 call_key,
                 folder: PathBuf::from(row.folder),
+                run,
             }));
         }
         // Keeps the rows failed above.
@@ -318,7 +327,7 @@ impl DesktopJobQueue {
         Ok(next)
     }
 
-    fn for_each_row(
+    pub(crate) fn for_each_row(
         &self,
         mut event_of: impl FnMut(&JobRow) -> Result<Option<DesktopJobEvent>, DesktopJobError>,
     ) -> Result<(), DesktopJobError> {
@@ -342,11 +351,11 @@ impl DesktopJobQueue {
     }
 }
 
-struct JobRow {
+pub(crate) struct JobRow {
     job_id: DesktopJobId,
     call_key: String,
     folder: String,
-    state: DesktopJob,
+    pub(crate) state: DesktopJob,
 }
 
 /// Every row whose state this build can read, for a write. A row whose state it cannot read is

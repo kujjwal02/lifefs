@@ -12,6 +12,7 @@ import { type PermissionNeed, PermissionNeeds, permissionStatuses } from "./perm
 import { usePermissionRows } from "./permissions-query";
 import { RowAnchor } from "./row-anchor";
 import { type RowStatus, sourceStatus } from "./row-status";
+import { LoadedPreferenceSwitch } from "./preference-switch";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 import { healthOf, SourceSwitch } from "./source-switch";
 
@@ -109,9 +110,16 @@ export function RecordingPane() {
               </RowAnchor>
               {/* The extension is how Meet reaches the app, so its row sits under Meet's. */}
               {source === "meet" ? (
-                <RowAnchor row="chrome-extension">
-                  <ExtensionRow />
-                </RowAnchor>
+                <>
+                  <RowAnchor row="chrome-extension">
+                    <ExtensionRow />
+                  </RowAnchor>
+                  <LoadedPreferenceSwitch
+                    setting="meet_hide_captions"
+                    label="Hide Meet captions"
+                    hint="lifefs still reads them. Meet's caption box stays hidden, so it covers no shared screen."
+                  />
+                </>
               ) : null}
             </Fragment>
           ))}

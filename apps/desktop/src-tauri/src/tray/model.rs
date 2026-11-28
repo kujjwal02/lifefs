@@ -1,6 +1,7 @@
 //! What the menu bar menu shows (decision 71), as a pure function of one `TrayState`. The menu is
 //! rebuilt from this model whenever the model changes, so no menu item keeps state of its own.
 
+mod action;
 mod call_rows;
 mod feed;
 mod own_server;
@@ -8,10 +9,11 @@ mod pause_label;
 mod text;
 mod upload_rows;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use lifefs_core::SourceKind;
 use lifefs_permissions::PermissionState;
+use lifefs_settings::ServerZone;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::device_pauses::DeviceSource;
@@ -20,11 +22,14 @@ use crate::server_replies::ConnectionName;
 use crate::uploads::UploadsStatus;
 use crate::windows::{SettingsPlace, SettingsRow};
 
-pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
+pub use self::action::{SwitchTo, TrayAction};
+pub use self::call_rows::{AudioRow, CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
 pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;
-use crate::call_stop::StopTarget;
+use crate::call_stop::StopKey;
+use crate::call_stop::mac_sessions::MacSession;
+use crate::call_stop::owed_stops::MenuStop;
 use crate::server::NoteProgress;
 
 /// macOS widens a menu to its longest row, so long titles are cut to keep the menu narrow.
@@ -39,11 +44,18 @@ pub struct NoteRow {
     pub progress: NoteProgress,
 }
 
-/// Whether the menu offers an update.
+/// The menu's update row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateOffer {
-    NoneReady,
-    Ready { version: String },
+    /// A dev build, or a build with no update address.
+    Off,
+    /// "Check for updates".
+    CheckOffered,
+    Checking,
+    Ready {
+        version: String,
+    },
+    Installing,
 }
 
 /// Everything the menu shows. Server rows and `uploads` come from the 10 s poll; `paused_here`
@@ -52,12 +64,24 @@ pub enum UpdateOffer {
 pub struct TrayState {
     /// Written only through `show_calls`, so a stopped call stays hidden.
     pub(in crate::tray) call: Feed<CallNow>,
+    /// The calls of the last read the server answered, so Stop stays in the menu while the
+    /// server is down or slow: the Mac stops without it.
+    last_live: CallNow,
+    /// The calls of the last read the server answered, stopped ones included, so a Stop row of
+    /// a call the server still lists stays while it does.
+    last_listed: CallNow,
     pub notes: Feed<Vec<NoteRow>>,
     pub sources: Feed<Vec<(SourceKind, ConnectionName)>>,
     pub uploads: Feed<UploadsStatus>,
-    /// Calls ended from this menu. A poll that read the live calls before a stop can land after
-    /// it, and an ended call never goes live again, so their rows stay hidden for the app's life.
-    stopped_here: BTreeSet<String>,
+    /// Calls stopped from this menu, by what each Stop names. A poll that read the live calls
+    /// before a stop can land after it, and the server may not know of the stop yet, so their
+    /// rows stay hidden until a Resume, or until the Stop is no longer owed and neither this Mac
+    /// nor the server holds its call.
+    stopped_here: BTreeMap<StopKey, MenuStop>,
+    /// The capture sessions on this Mac, read without the server (decision 118).
+    mac_sessions: Vec<MacSession>,
+    /// Jobs in `failed` at the last read, for Retry failed.
+    failed_jobs: u32,
     pub paused_here: BTreeSet<SourceKind>,
     pub pause: PauseLabel,
     /// This Mac's Screen Recording answer. A refusal records calls without video and says so
@@ -66,97 +90,28 @@ pub struct TrayState {
     pub update: UpdateOffer,
     /// The app's own server, so a failed read says it is starting rather than unreachable.
     pub own_server: OwnServerShown,
+    /// The zone the rows show times in: the server's, as the settings file caches it.
+    pub time_zone: ServerZone,
 }
 
 impl Default for TrayState {
     fn default() -> Self {
         Self {
             call: Feed::Loading,
+            last_live: CallNow::Idle,
+            last_listed: CallNow::Idle,
             notes: Feed::Loading,
             sources: Feed::Loading,
             uploads: Feed::Loading,
-            stopped_here: BTreeSet::new(),
+            stopped_here: BTreeMap::new(),
+            mac_sessions: Vec::new(),
+            failed_jobs: 0,
             paused_here: BTreeSet::new(),
             pause: PauseLabel::PauseAll,
             screen_recording: PermissionState::Unknown,
-            update: UpdateOffer::NoneReady,
+            update: UpdateOffer::Off,
             own_server: OwnServerShown::NotRun,
-        }
-    }
-}
-
-impl TrayState {
-    /// Shows a read of the live calls, without the calls this menu stopped.
-    pub fn show_calls(&mut self, read: Feed<CallNow>) {
-        self.call = match read {
-            Feed::Read(call) => Feed::Read(call.without(&self.stopped_here)),
-            Feed::Loading => Feed::Loading,
-            Feed::Failed(failure) => Feed::Failed(failure),
-        };
-    }
-
-    /// Hides `call_id`'s rows now, before the server is read again.
-    pub fn mark_stopped(&mut self, call_id: String) {
-        self.stopped_here.insert(call_id);
-        let shown = std::mem::replace(&mut self.call, Feed::Loading);
-        self.show_calls(shown);
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SwitchTo {
-    Pause,
-    Resume,
-}
-
-/// What a click on a menu row does.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TrayAction {
-    StopCall(StopTarget),
-    Reconnect,
-    RetryUploads,
-    OpenMain,
-    OpenMeeting(MeetingId),
-    OpenNotesFolder,
-    SwitchSource {
-        source: SourceKind,
-        to: SwitchTo,
-    },
-    /// Settings, scrolled to the row that holds the fix.
-    OpenSettingsAt(SettingsPlace),
-    SwitchAll(SwitchTo),
-    OpenSettings,
-    OpenInspector,
-    InstallUpdate,
-    Quit,
-}
-
-impl TrayAction {
-    /// The menu item id. It names the action, not the row's place, so a click on a menu built
-    /// before a rebuild still finds the same action.
-    #[must_use]
-    pub fn menu_id(&self) -> String {
-        match self {
-            Self::StopCall(target) => format!("stop:{}", target.call_id),
-            Self::Reconnect => "reconnect".to_owned(),
-            Self::RetryUploads => "retry-uploads".to_owned(),
-            Self::OpenMain => "main".to_owned(),
-            Self::OpenMeeting(meeting_id) => format!("meeting:{}", meeting_id.as_str()),
-            Self::OpenNotesFolder => "notes-folder".to_owned(),
-            Self::SwitchSource { source, to } => {
-                let verb = match to {
-                    SwitchTo::Pause => "pause",
-                    SwitchTo::Resume => "resume",
-                };
-                format!("source:{verb}:{source}")
-            }
-            Self::OpenSettingsAt(place) => format!("settings-{}", place.menu_name()),
-            Self::SwitchAll(SwitchTo::Pause) => "pause-all".to_owned(),
-            Self::SwitchAll(SwitchTo::Resume) => "resume-all".to_owned(),
-            Self::OpenSettings => "settings".to_owned(),
-            Self::OpenInspector => "inspector".to_owned(),
-            Self::InstallUpdate => "install-update".to_owned(),
-            Self::Quit => "quit".to_owned(),
+            time_zone: ServerZone::utc(),
         }
     }
 }
@@ -194,13 +149,15 @@ fn action(text: &str, action: TrayAction, accelerator: Option<&'static str>) -> 
 /// The whole menu for `state`.
 #[must_use]
 pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
-    let mut entries = call_rows::status_entries(&state.call, state.own_server);
+    let mut entries = call_rows::status_entries(&state.call, state.own_server, &state.time_zone);
+    entries.extend(call_rows::stopped_entries(state));
     entries.extend(call_rows::call_entries(state));
     entries.extend(screen_recording_entry(state.screen_recording));
     entries.push(MenuEntry::Separator);
-    let upload_entries = upload_rows::upload_entries(&state.uploads);
-    if !upload_entries.is_empty() {
-        entries.extend(upload_entries);
+    let mut attention_entries = upload_rows::upload_entries(&state.uploads);
+    attention_entries.extend(upload_rows::retry_failed_entry(state.failed_jobs));
+    if !attention_entries.is_empty() {
+        entries.extend(attention_entries);
         entries.push(MenuEntry::Separator);
     }
     entries.extend([
@@ -231,17 +188,26 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
             Some("Alt+Cmd+I"),
         ),
     ]);
-    match &state.update {
-        UpdateOffer::NoneReady => {}
-        UpdateOffer::Ready { version } => entries.push(MenuEntry::Action {
-            text: text::install_update(version),
-            action: TrayAction::InstallUpdate,
-            accelerator: None,
-        }),
-    }
+    entries.push(update_entry(&state.update));
     entries.push(MenuEntry::Separator);
     entries.push(action(text::QUIT, TrayAction::Quit, Some("Cmd+Q")));
     entries
+}
+
+fn update_entry(offer: &UpdateOffer) -> MenuEntry {
+    match offer {
+        UpdateOffer::Off => MenuEntry::Status(text::UPDATES_OFF.to_owned()),
+        UpdateOffer::CheckOffered => {
+            action(text::CHECK_FOR_UPDATES, TrayAction::CheckForUpdates, None)
+        }
+        UpdateOffer::Checking => MenuEntry::Status(text::CHECKING_FOR_UPDATES.to_owned()),
+        UpdateOffer::Ready { version } => MenuEntry::Action {
+            text: text::install_update(version),
+            action: TrayAction::InstallUpdate,
+            accelerator: None,
+        },
+        UpdateOffer::Installing => MenuEntry::Status(text::INSTALLING_UPDATE.to_owned()),
+    }
 }
 
 fn note_entries(notes: &Feed<Vec<NoteRow>>, own_server: OwnServerShown) -> Vec<MenuEntry> {

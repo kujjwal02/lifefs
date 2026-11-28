@@ -112,12 +112,81 @@ Finalize deletes no input. The WAV stems and the video fragments stay in the cal
 step returns a `MediaManifest`: `call.mp4`, every stem and the finalize record, each with its
 bytes and SHA-256. The job writes the manifest into one `media_finalized` line in the outbox.
 
+## Fragment release
+
+`call.mp4` holds every frame of the video fragments it was joined from, so the fragments go about
+an hour after the finalize run that wrote it, with no Drive copy needed and whatever
+`media.purge_enabled` says. `call_finalize::release_fragments` (`fragment_release/`) does the
+delete. The job host runs a pass every 10 min while no job is due (`fragment_pass.rs`). It visits
+the folder of each done job, and of each failed job whose only unfinished step is the archive or
+the spoken-language check, that has `media-manifest.json`. It holds the folder's `finalize.lock` and
+`archive.lock`, so no Stop cut, archive, restore, purge or erase works in it meanwhile. A busy
+folder waits for the next pass.
+
+`FragmentRelease` is the folder's fragment lifecycle, one enum with a pure `step`, stored in
+`video-fragments.json`. It is apart from `CallMedia`: no manifest of a call lifefs recorded lists a
+fragment, so the server has nothing to track.
+
+| From | Event | To |
+|---|---|---|
+| `Held` (no record) | `Kept { reason }` | `Kept { tries: 1 }` |
+| `Kept { tries }`, fewer than 4 tries after it | `Kept` | `Kept { tries + 1 }` |
+| `Kept { tries }`, the 4th try | `Kept` | `GaveUp { reason }` |
+| `Held`, `Kept` | `Released { file_count, bytes, unplaced_segments }` | `Released` |
+| `Held`, `Kept`, `GaveUp`, `Released` | `Purged { file_count, bytes, kept_unplaced_segments }` | `Purged` |
+| `Purged` with kept unplaced segments | `Purged` | `Purged` |
+
+Every other move is refused. `is_purge_due`, beside `step`, decides before the purge reads a
+folder: a `Purged` that kept no folder gets no purge, and a `Purged` that kept folders gets one
+only with the switch on. A `Purged` record holds the last purge's `file_count`, `bytes` and
+`purged_at`: a later purge overwrites them. After 4 kept tries the pass stops and logs a warning
+once: `GaveUp` stays until a media purge deletes the fragments. It is log-only and shows nowhere in
+Settings (decision 123). Both purge scopes delete the `NNN-video` folders directly in the call
+folder through `purge_fragments`, under the folder's `archive.lock`, before the media files. A
+folder `call.mp4` does not fully hold has frames no verified Drive copy holds. The purge asks
+which those are of the function the release pass asks, with the record's manifest the gate
+verified: checks 1, 4 and 5 below, and the record half of check 3. The gate's Drive check already
+hashed `call.mp4` against that manifest. While the switch `media_video_purge_without_drive_copy`
+is off, the purge keeps each such folder and lists it in `kept_unplaced_segments` (decision 126).
+It keeps every folder when a check fails: the finalize record or plan does not read or match, the
+manifest says `call.mp4` has no video, or `call.mp4` is shorter than its placed parts. A segment
+the plan skips only as empty holds no frame, so its folder goes. A folder `video.json` does not
+list stays, and counts as unplaced. With the switch
+on, every folder goes. The desktop reads the switch under the `archive.lock`. A later purge of the
+call, after a restore, deletes the kept folders if the switch is on by then. The purge checks every
+folder it deletes first and deletes nothing when one holds a symlink or a folder: the record is
+kept as `unsafe_fragment_path`. The log carries `media.unplaced_segment_count` with the kept
+folders.
+
+A pass runs on `Held` once 1 h has passed since the finalize run's `recorded_at`, and on `Kept`
+6 h after `kept_at`, because each try may hash the whole `call.mp4`. It deletes a file only when
+all of these hold:
+
+1. The finalize record's last run wrote `call.mp4` from `audio.json` and `video.json` as they are
+   now, and `call.mp4` exists.
+2. The media manifest lists no video fragment.
+3. `call.mp4` is a regular file, not a symlink, with bytes. Its size equals the finalize record's
+   and the manifest's, and its SHA-256 equals the manifest's.
+4. The manifest has video, and every placed part ends within the length AVFoundation reported for
+   the written file, plus 1 ms.
+5. The finalize plan places a part of the segment and skips no video of it except as empty. A
+   segment skipped as still open, with no clock or with no part record keeps its folder whole and
+   is listed in `unplaced_segments`.
+6. The file is a placed part's init or fragment file, directly in a real `NNN-video` directory
+   directly in the call folder. The playlist and the directory go only when nothing else is left.
+
+Any failed check keeps every fragment and steps to `Kept` with one reason: `not_finalized`,
+`call_file_not_regular`, `call_file_changed`, `no_video_in_call_file`, `call_file_short`,
+`fragments_in_manifest`, `unsafe_path`, `delete_failed` or `local_fault`. A release logs
+`media.fragment_bytes_freed`, and a refusal logs a warning with `media.fragments_kept`.
+
 ## The media record
 
 `CallMedia` is the lifecycle of the media of a call. It is one enum with a pure `step` in
-`lifefs-core`: stems, finalizing, finalized, archived, purge due, purge kept, purged, finalize
-failed, erase due or erased. Each purge and erase step is a state of its own, so no reader works
-it out from empty columns. A call keeps its own four states, and media never moves a call.
+`lifefs-core`: stems, finalizing, finalized, archived, purge due, purge kept, purged, video purge
+due, video purge kept, video purge withdrawn, video purged, finalize failed, erase due or erased.
+Each purge and erase step is a state of its own, so no reader works it out from empty columns. A
+call keeps its own four states, and media never moves a call.
 
 The server holds one media record per call: the state, the manifest and the call folder name. The
 record moves only through `step`, and each change is written to `call_media_transitions` with its
@@ -192,6 +261,10 @@ reused when Drive holds the manifest's bytes in that folder. Drive may drop a se
 send; the step then starts a new one, at most twice per file in a run. The file is removed once
 every file of a run is at Drive, and its `Debug` form never prints the upload id.
 
+A WAV stem is sent as lossless FLAC. The run encodes the stem into a staged file, decodes that file,
+and sends it only when the decode has the manifest's size and SHA-256. The local stem stays WAV. The
+receipt holds the FLAC's size and SHA-256, and a restore decodes the FLAC back into the WAV.
+
 A network fault, a 5xx or a rate limit is tried again with exponential backoff, about a minute in
 all. A transfer read that stalls for 60 s fails. Three sent chunks in a row with no new byte at
 Drive end the run. A reply that does not decode, or a folder listing that repeats a page token,
@@ -250,7 +323,7 @@ answers 409 when the OAuth client is not set and 503 when Google cannot be reach
 after 6 requests in one minute, from all callers together. The server narrows the token to the
 `drive.file` scope itself. The step skips the call on `copy_off`, ends the run on `keeper_changed`
 so the retry starts in the new keeper's Drive, and fails with `DriveNeedsConsent` on
-`needs_consent`.
+`needs_consent`. A done job remembers a skipped archive (`ArchiveRun::SkippedCopyOff`).
 
 A grant request that fails is a `GrantFailure`: a status code, a timeout, no connection, or a reply
 that does not read. The run log carries it as `error.type`, with `http.response.status_code` for a
@@ -264,9 +337,29 @@ that ends in that hour as `RetriesSpent`, and the owner would choose Try again o
 | The grant route answers another status, or a reply that is no grant | Retries, as a network fault |
 | Drive cannot be reached, or Drive refused the renewed token too | Retries, as a network fault |
 | A Stop's cut changed the media after `call.mp4` was written | Fails as `Local`, and uploads nothing |
-| The Google sign-in has no Drive access | Fails as `drive_needs_consent`; the owner signs in, then requeues |
+| The Google sign-in has no Drive access | Fails as `drive_needs_consent`; the copy check queues it again after the owner signs in |
 | Drive is full, or a folder is missing or trashed | Fails as `Refused` |
 | A local file or Drive's copy does not match its hash | Fails as `Local` |
+
+While the queue is idle the job host runs two archive passes (`archive_sweep`):
+
+- The archive sweep, every hour. A job that failed in its archive step alone, with Drive out of
+  reach or full, is queued for one run, and again each hour while that run fails. A `Local`
+  failure is not swept: a checksum or file fault repeats until the owner looks. A missing Drive
+  consent is not swept either: the copy check below queues it once a sign-in gives consent. A
+  spoken-language check whose own failure would end the job, or that waits for a server Deepgram
+  key, settles English, and the job is done (decision 125). A key set later reruns nothing for that
+  call. A check that waits for `pair_device` keeps the job waiting, and the purge with it. A job
+  fails with that check unfinished only when the settling could not be written on this Mac, or the
+  step's start or folder repair failed; it is not swept.
+- The copy check, every 5 minutes while a job waits for a Drive copy: a call done while the copy was
+  off, or a job failed for Drive consent. The host asks the grant route for a `new_upload` token and
+  drops the token. A `granted` reply means the copy is on and its keeper has Drive access, so each
+  waiting job takes the `DriveCopyReady` event of its lifecycle and runs again. The run repeats no
+  finished step, so it costs a folder repair and the archive.
+
+The owner hears of a failed job once per call and failure cause, not at each hourly re-fail. The
+app keeps the causes it announced for a job until the job is done.
 
 ## Purge
 
@@ -311,6 +404,48 @@ line: a busy `archive.lock`, a Drive network fault or expired token, a fault of 
 may pass by itself, such as a failed Drive grant, a purge record that cannot be written, and a job
 record that cannot be deleted after the media went. Each is logged with its kind, and the next pass
 tries again.
+
+### Video purge with no Drive copy
+
+Decision 112 lets the owner free the space of a call's video when Drive holds no copy. The
+desktop switch `media_video_purge_without_drive_copy` (Settings, Storage, "Remove video with no
+Drive copy") starts off. The desktop sends it as `video_purge_without_drive_copy` in each
+`POST /media/purge-due`; an absent field reads as off. The switch does not depend on
+`media.purge_enabled`: it is the owner's consent to lose the video.
+
+With the switch on, the server marks every `finalized` record whose capture ended, and whose last
+restore happened, the retention days ago, and whose manifest holds a `call_video` file, with the
+event `video_purge_due`. `finalized` means Drive holds no verified copy. With the switch off, it
+moves every `video_purge_due` and `video_purge_kept` record to `video_purge_withdrawn`. A desktop
+pass that took the mark before the switch went off may still delete the video; the desktop reads the
+switch again under the folder's `archive.lock` before it deletes, and a delete it reports moves the
+record to `video_purged`. The meeting page shows `video_purge_withdrawn` as finalized. The reply's
+`records` lists the records due for a video purge beside the others.
+
+| From | Event | To |
+|---|---|---|
+| `finalized` | `video_purge_due` | `video_purge_due` |
+| `video_purge_due`, `video_purge_kept` | a `media_purge_kept` line | `video_purge_kept` |
+| `video_purge_due`, `video_purge_kept` | a `media_purged` line | `video_purged` |
+| `video_purge_due`, `video_purge_kept` | `video_purge_withdrawn` | `video_purge_withdrawn` |
+| `video_purge_withdrawn` | a `media_purged` line | `video_purged` |
+| `video_purge_withdrawn` | `video_purge_due` | `video_purge_due` |
+| `video_purge_due`, `video_purge_kept`, `video_purge_withdrawn` | `archive_verified` | `archived` |
+| `video_purge_due`, `video_purge_kept`, `video_purge_withdrawn`, `video_purged` | an erase request | `erase_due` |
+
+The desktop reports a video purge with the same `media_purge_kept` and `media_purged` lines, and
+the record's state says which purge it was. A finalize or restore event is refused from the
+four video purge states. A Drive copy verified while a video purge is due ends the mark, and the
+purge of every file takes over.
+
+The desktop deletes `call.mp4` and its video fragments alone (`PurgeScope::VideoOnly`). It skips the
+Drive check and keeps the stems, the transcript records, the finalize record and both manifests. The
+stems count as kept files when it matches the folder, so it refuses a folder whose stems are missing
+or changed (`no_matching_folder`). It closes the folder's job first. While the job's speaker step
+waits for its models, the gate refuses with `job_open`, so the call keeps its speakers.
+`GET /calls/{call_id}/media` shows a `video_purged` record as `local_files: video_deleted` with
+`deleted_at`, and the meeting page plays the audio from this Mac and says the video was deleted on
+the date in the shown zone. `GET /media/purge-kept` lists `video_purge_kept` records too.
 
 A finalize that fails for good writes a `media_finalize_failed` line with the call folder name and
 the `at` the `media_finalized` line would have had. A finalize that is busy or still recording
@@ -419,6 +554,14 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 
 ## Known limits
 
+- With the video purge switch off, a purged call keeps each video segment folder `call.mp4` does
+  not fully hold (decision 126). Turning the switch on later deletes nothing: only a later purge of
+  the call, after a restore, or the call's erase removes them.
+- A fragment release that gave up after its 4th kept try shows nowhere in Settings (decision
+  123). The owner learns that the fragments are still on disk only from the one warning with
+  `media.fragments_kept`. They stay until a media purge deletes them.
+- The archive sweep has no limit: a Drive that stays full or out of reach gives a failed run
+  every hour for as long as it lasts.
 - A capture whose first sample came more than 2 minutes after its start command, such as after
   helper restarts, starts before the `stray_stems` window, and its folder stays.
 - The `stray_stems` list is never pruned: every purged meeting with a capture stays in it, and
@@ -501,3 +644,12 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
   no meeting with such a recording.
 - An imported meeting mc recorded no media for has no recording. The oldest call folder mc kept is
   from 2026-11-01.
+- A fragment release refusal shows only in `video-fragments.json` and a warning in the job host
+  log. The meeting page and Settings do not list it.
+- The media purge's warning that it cannot tell which video fragments `call.mp4` holds is
+  log-only, as the warnings of decisions 123 and 125 are. No detector or journey stage reads it.
+- A call purged before fragment release existed has no `call.mp4` on the Mac, so its fragments
+  stay, kept as `not_finalized` and then `GaveUp`. No pass deletes them.
+- A clock set forward can bring a fragment release early. Every content check still holds then.
+- A video purge of a call whose job waits for speaker models waits too, with `job_open`, until the
+  models run.

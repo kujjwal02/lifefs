@@ -1,0 +1,129 @@
+name: Release
+
+# Push a tag such as v0.2.0 on a commit whose workspace version is 0.2.0.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # scripts/release/config.sh reads these. The releases live in the repository that runs this.
+  LIFEFS_RELEASE_REPOSITORY: ${{ github.repository }}
+  LIFEFS_TAP_REPOSITORY: ${{ github.repository_owner }}/homebrew-tap
+  LIFEFS_SIGNING_IDENTITY: lifefs Release
+
+jobs:
+  # Runs just check itself, so a release waits for one macOS runner and not two.
+  release:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      dmg-sha256: ${{ steps.publish.outputs.dmg-sha256 }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-deny,cargo-shear,taplo-cli,typos-cli,rumdl,tauri-cli
+      - run: bun install --frozen-lockfile
+
+      - name: Check the tag matches the workspace version
+        id: version
+        run: |
+          source scripts/release/config.sh
+          version="$(release_version)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match workspace version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - run: just check
+
+      # The same identity as `just signing-cert`, so macOS keeps the app's permissions across
+      # updates.
+      - name: Import the signing identity
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/identity.p12"
+          security import "$RUNNER_TEMP/identity.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/identity.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security find-certificate -c "$LIFEFS_SIGNING_IDENTITY" -p "$keychain" > "$RUNNER_TEMP/signing.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+            -k /Library/Keychains/System.keychain "$RUNNER_TEMP/signing.pem"
+          security find-identity -v -p codesigning "$keychain" | grep "\"$LIFEFS_SIGNING_IDENTITY\""
+
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: just release-bundle
+
+      - name: Publish the GitHub release
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          source scripts/release/config.sh
+          dist="$(target_directory)/dist"
+          gh release create "$GITHUB_REF_NAME" "$dist"/* --verify-tag \
+            --title "lifefs $VERSION" --generate-notes
+          dmg_sha256=$(cut -d ' ' -f 1 "$dist/$(dmg_name "$VERSION").sha256")
+          echo "dmg-sha256=$dmg_sha256" >> "$GITHUB_OUTPUT"
+
+  homebrew-tap:
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          path: lifefs
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ env.LIFEFS_TAP_REPOSITORY }}
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+      - name: Point the cask at the new release
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          DMG_SHA256: ${{ needs.release.outputs.dmg-sha256 }}
+        run: |
+          mkdir -p tap/Casks
+          sed \
+            -e "s|@VERSION@|$VERSION|g" \
+            -e "s|@DMG_SHA256@|$DMG_SHA256|g" \
+            -e "s|@RELEASE_REPOSITORY@|$LIFEFS_RELEASE_REPOSITORY|g" \
+            lifefs/scripts/release/lifefs.rb > tap/Casks/lifefs.rb
+          cd tap
+          git add Casks/lifefs.rb
+          git diff --cached --exit-code --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "lifefs $VERSION"
+          git push

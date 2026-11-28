@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                 SELECT 1 FROM call_media\n                 WHERE state = $1\n                   AND GREATEST(media_at, restored_at) <= now() - make_interval(days => $2)\n               ) AS \"is_any!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_any!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b9942bfa83dddb51fa2e73bbc72f52a81afcc9fe39ecf69e4fe3c641408eba63"
+}

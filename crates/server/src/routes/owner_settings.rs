@@ -7,7 +7,10 @@ use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use lifefs_agents::ClaudeModel;
-use lifefs_settings::{DEFAULT_TIME_ZONE, FieldChange, LlmProvider, Settings, SettingsCommand};
+use lifefs_settings::{
+    DEFAULT_TIME_ZONE, FieldChange, LlmProvider, ServerZone, Settings, SettingsCommand,
+    SettingsError,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -135,8 +138,11 @@ fn owner_view(settings: &Settings) -> OwnerSettingsView {
             base_url: settings.llm.base_url.clone(),
         },
         my_name: settings.my_name.clone(),
-        time_zone: settings.time_zone.clone(),
-        time_zone_in_effect: settings.time_zone_in_effect().to_owned(),
+        time_zone: settings
+            .time_zone
+            .as_ref()
+            .map(|zone| zone.name().to_owned()),
+        time_zone_in_effect: settings.time_zone_in_effect().name().to_owned(),
         default_time_zone: DEFAULT_TIME_ZONE.to_owned(),
         media_purge_enabled: settings.media.purge_enabled,
     }
@@ -158,15 +164,21 @@ fn llm_command(choice: LlmChoice) -> SettingsCommand {
     }
 }
 
-fn command(change: SettingChange) -> SettingsCommand {
+/// The command for `change`. The zone is checked here, where it enters, so the settings hold a
+/// zone the database knows.
+fn command(change: SettingChange) -> Result<SettingsCommand, SettingsError> {
     let trimmed = |text: Option<String>| text.map(|text| text.trim().to_owned());
     let field = match change {
-        SettingChange::Llm(choice) => return llm_command(choice),
+        SettingChange::Llm(choice) => return Ok(llm_command(choice)),
         SettingChange::MyName(name) => FieldChange::MyName(trimmed(name)),
-        SettingChange::TimeZone(zone) => FieldChange::TimeZone(trimmed(zone)),
+        SettingChange::TimeZone(zone) => FieldChange::TimeZone(
+            trimmed(zone)
+                .map(|name| ServerZone::parse("time_zone", &name))
+                .transpose()?,
+        ),
         SettingChange::MediaPurgeEnabled(is_enabled) => FieldChange::MediaPurgeEnabled(is_enabled),
     };
-    SettingsCommand::SetField(field)
+    Ok(SettingsCommand::SetField(field))
 }
 
 /// The settings the desktop Settings shows for notes, storage and the owner.
@@ -214,14 +226,51 @@ pub async fn change_owner_setting(
     let Json(change) =
         body.map_err(|rejection| body_refused_among(&rejection, &closed_inputs()))?;
     let changes_runner = matches!(change, SettingChange::Llm(_));
+    let command = command(change).map_err(|error| settings_failure(&error))?;
+    let sets_provider = matches!(
+        command,
+        SettingsCommand::ChangeLlmEndpoint {
+            provider: Some(_),
+            ..
+        }
+    );
     let saved = app
         .settings
-        .execute(command(change))
+        .execute(command)
         .await
         .map_err(|error| settings_failure(&error))?
         .settings;
     if changes_runner {
         app.agent_health.reset();
     }
+    if sets_provider {
+        queue_transcript_only_notes(&app).await;
+    }
     Ok(Json(owner_view(&saved)))
+}
+
+/// A note written while no model was set holds the transcript alone. Once a provider is set,
+/// each such note is due for extraction, and the pipeline sweep queues it. The setting is saved
+/// already, so a failure here is logged and the owner can retry the meeting's job.
+/// Behaviour from meeting-capture `crates/jobs/src/lib.rs:556-569` at 9ea7e3a.
+async fn queue_transcript_only_notes(app: &AppState) {
+    match app.store.mark_transcript_only_notes_due().await {
+        Ok(0) => {}
+        Ok(count) => log_notes_due(count),
+        Err(error) => log_notes_not_marked(error.kind()),
+    }
+}
+
+fn log_notes_due(count: u64) {
+    tracing::info!(
+        meeting.count = count,
+        "a model provider was set; transcript-only notes are due for extraction"
+    );
+}
+
+fn log_notes_not_marked(kind: &str) {
+    tracing::warn!(
+        error.kind = kind,
+        "the transcript-only notes could not be marked for extraction"
+    );
 }

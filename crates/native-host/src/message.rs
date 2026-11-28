@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::caption_events::TelemetryFrame;
+use crate::settings::MeetSettings;
 use crate::video::{VideoFragmentFrame, VideoStateFrame};
 
 /// The port protocol both sides must share. The host and the extension refuse a peer on another
@@ -13,8 +15,11 @@ use crate::video::{VideoFragmentFrame, VideoStateFrame};
 /// text. Version 6 (decision 72): the host judges a session once, at its `call_started`, and
 /// refuses every event of a declined session with `declined`; `call_status` and `titled` are
 /// gone. Version 7: a session whose `call_started` never reached the host is refused with
-/// `unjudged`, not `declined`.
-pub const PROTOCOL_VERSION: u32 = 7;
+/// `unjudged`, not `declined`. Version 8: the host sends `settings` and fills `welcome`'s
+/// `settings` and `folder_version`, and logs the tab's `telemetry` frames. Version 9
+/// (decision 118): the menu's Resume, as `resume_session` and its answer `resume_applied`.
+/// Version 10 (decision 127): `settings` carries `time_zone`, the zone the popup shows times in.
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]
@@ -55,25 +60,38 @@ pub enum ExtensionMessage {
         #[ts(type = "number")]
         request_id: i64,
     },
+    /// The worker stored a `resume_session`, or had already applied that request, or found the
+    /// session ended or not stopped. The host relays the Resume until this arrives.
+    ResumeApplied {
+        session_id: String,
+        #[ts(type = "number")]
+        request_id: i64,
+    },
     /// One fragment of the Meet tab's video. The host writes it into the call folder and sends
     /// no answer: a lost fragment costs two seconds of video.
     VideoFragment(VideoFragmentFrame),
     /// The tab capture of a session changed state.
     VideoState(VideoStateFrame),
+    /// One second of a tab's caption channel counters and events. The host logs the events and
+    /// sends no answer: a lost second costs nothing.
+    Telemetry(TelemetryFrame),
 }
 
 impl ExtensionMessage {
-    /// The `type` values this enum decodes. Any other type comes from a newer extension or is for
-    /// the app, so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
+    /// The `type` values this enum decodes. Any other type comes from a newer extension, or is
+    /// debug material this Mac has no store for (`telemetry_frames`, `frame_failed`,
+    /// `page_snapshot`), so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
     /// variant is not possible here.
-    pub const TYPES: [&'static str; 7] = [
+    pub const TYPES: [&'static str; 9] = [
         "ping",
         "hello",
         "event",
         "get_appearance",
         "stop_applied",
+        "resume_applied",
         "video_fragment",
         "video_state",
+        "telemetry",
     ];
 }
 
@@ -120,7 +138,16 @@ pub enum HostMessage {
     Welcome {
         protocol: u32,
         app_version: &'static str,
+        /// The version of the extension folder on disk. The extension reloads itself, once per
+        /// version and with no call open, when it runs another. `None` when the data folder
+        /// holds no extension.
+        folder_version: Option<String>,
         open_sessions: Vec<String>,
+        settings: MeetSettings,
+    },
+    /// The desktop settings the extension acts on changed while the port was open.
+    Settings {
+        settings: MeetSettings,
     },
     /// The event is in the outbox on disk. The extension may drop it. `seq` counts one session, so
     /// the extension matches on `(session_id, seq)`.
@@ -140,15 +167,27 @@ pub enum HostMessage {
         appearance: Appearance,
     },
     /// The `hello` named another protocol version. The host ends the port after this frame, and
-    /// the extension shows the state instead of retrying as if the app were missing.
+    /// the extension shows the state instead of retrying as if the app were missing. A peer on
+    /// any version reads this frame, so it only gains fields. `folder_version` is as in
+    /// `welcome`: an extension older than the folder the app copied reloads itself into it, so an
+    /// app update that bumps the protocol needs no hand reload in Chrome.
     ProtocolMismatch {
         host_protocol: u32,
         app_version: &'static str,
+        folder_version: Option<String>,
     },
     /// The user pressed Stop on the call in the desktop. The extension applies its Stop for
     /// that session once per `request_id` and answers `stop_applied` each time, so a stop sent
     /// again by a new host after a closed port never stops a session the user resumed since.
     StopSession {
+        session_id: String,
+        #[ts(type = "number")]
+        request_id: i64,
+    },
+    /// The user pressed Resume on a call the desktop stopped. The extension applies the popup's
+    /// Resume rules for that session once per `request_id` and answers `resume_applied`. The host
+    /// sends it only while no newer `stop_session` of the session waits.
+    ResumeSession {
         session_id: String,
         #[ts(type = "number")]
         request_id: i64,

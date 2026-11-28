@@ -8,6 +8,7 @@ import { commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { useRefetchOnWindowFocus } from "../window-focus";
 import { type SetupChecklist, type SetupProgress, setupChecklist, setupProgress } from "./steps";
+import { useShownTimes } from "../shell/shown-zone";
 
 /** Every query key of the Setup facts, so a write elsewhere rereads them without a copy. */
 export const setupKeys = {
@@ -56,10 +57,11 @@ export function useSetupChecklist(): ChecklistRead {
     enabled: isTauri(),
     refetchInterval: POLL_MS,
   });
+  const times = useShownTimes();
   if (!isTauri()) return { state: "outside_app" };
   if (local.isError) return { state: "failed", message: failureMessage(local.error) };
   if (server.isError) return { state: "failed", message: failureMessage(server.error) };
   if (local.data === undefined || server.data === undefined) return { state: "loading" };
-  const checklist = setupChecklist(local.data, server.data);
+  const checklist = setupChecklist(local.data, server.data, times);
   return { state: "read", checklist, progress: setupProgress(checklist) };
 }

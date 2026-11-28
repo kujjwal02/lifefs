@@ -12,6 +12,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 
 use crate::server::TokenFile;
+use crate::shown_zone::ZoneName;
 use crate::state::{DesktopState, apply_appearance};
 use crate::windows::{self, MainTarget, SettingsPane, SettingsRow};
 
@@ -109,6 +110,10 @@ fn connection_of(server: &crate::server::ServerClient, file: TokenFile) -> Serve
 
 /// The per-Mac settings and the login item's state.
 #[derive(Debug, Serialize, specta::Type)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one independent Settings switch, as in `DesktopSettings`"
+)]
 pub struct DesktopPreferences {
     pub appearance: Appearance,
     pub notify_note_ready: bool,
@@ -116,7 +121,14 @@ pub struct DesktopPreferences {
     pub call_language: CallLanguage,
     /// Days after a call before its media leaves this Mac, once Drive holds a copy (decision 84).
     pub media_retention_days: u16,
+    /// Decision 112: the purge may delete a call's video with no Drive copy; the stems stay.
+    pub media_video_purge_without_drive_copy: bool,
+    /// The Meet extension hides Meet's caption box while lifefs reads the captions.
+    pub meet_hide_captions: bool,
     pub open_at_login: bool,
+    /// The IANA zone the windows show times in: the server's, as the settings file caches it
+    /// (decision 127). `TimeZoneChanged` tells the windows of a new one.
+    pub time_zone: ZoneName,
 }
 
 #[tauri::command]
@@ -129,8 +141,11 @@ pub fn desktop_preferences(app: AppHandle, state: State<'_, DesktopState>) -> De
         remind_calendar_events: settings.remind_calendar_events,
         call_language: settings.call_language,
         media_retention_days: settings.media_retention_days.days(),
+        media_video_purge_without_drive_copy: settings.media_video_purge_without_drive_copy,
+        meet_hide_captions: settings.meet_hide_captions,
         // An unreadable login item reads as off; turning it on rewrites it.
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
+        time_zone: ZoneName::of(&settings.time_zone.shown()),
     }
 }
 
@@ -188,6 +203,34 @@ pub fn set_media_retention_days(
         MediaRetention::from_days(days).map_err(|error| CommandError::new(error.to_string()))?;
     state
         .change_settings(|settings| settings.media_retention_days = retention)
+        .map(|_| ())
+        .map_err(|error| CommandError::new(error.to_string()))
+}
+
+/// Turns the video purge with no Drive copy on or off (decision 112). The purge sends it with
+/// its next check; off withdraws every video purge not yet done.
+#[tauri::command]
+#[specta::specta]
+pub fn set_media_video_purge_without_drive_copy(
+    state: State<'_, DesktopState>,
+    is_on: bool,
+) -> Result<(), CommandError> {
+    state
+        .change_settings(|settings| settings.media_video_purge_without_drive_copy = is_on)
+        .map(|_| ())
+        .map_err(|error| CommandError::new(error.to_string()))
+}
+
+/// Shows or hides Meet's caption box during a call. The native host sends the change to an open
+/// call within a second.
+#[tauri::command]
+#[specta::specta]
+pub fn set_meet_hide_captions(
+    state: State<'_, DesktopState>,
+    is_on: bool,
+) -> Result<(), CommandError> {
+    state
+        .change_settings(|settings| settings.meet_hide_captions = is_on)
         .map(|_| ())
         .map_err(|error| CommandError::new(error.to_string()))
 }

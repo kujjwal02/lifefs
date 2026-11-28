@@ -6,7 +6,7 @@ model {
   extend lifefs.desktop.main-window {
     meeting-header = module 'Meeting header' {
       technology 'React'
-      description 'Two lines above the tabs. The first holds the back button, the title, the now-playing pill and a menu with Export note and Delete. The second holds the IST start, the length in minutes and the people count; the names sit in its title. Export and delete outcomes show under it.'
+      description 'Two lines above the tabs. The first holds the back button, the title, the now-playing pill and a menu with Export note and Delete. The second holds the start in the shown zone, the length in minutes and the people count; the names sit in its title. Export and delete outcomes show under it.'
       summary 'Title, facts, pill, menu'
     }
     now-playing = module 'Now-playing pill' {

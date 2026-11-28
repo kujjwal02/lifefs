@@ -1,7 +1,8 @@
 import { Badge, Notice, RowList, Section } from "@lifefs/ui";
 import type { ReactNode } from "react";
 import { useClockMs } from "../../clock";
-import { elapsed, istClock } from "../../format";
+import { elapsed } from "../../format";
+import { useShownTimes } from "../../shell/shown-zone";
 import { failureMessage } from "../../server/api";
 import { useLiveCalls } from "../../server/queries";
 import type { LiveCall } from "../../server/schema";
@@ -21,6 +22,7 @@ function LiveStatus({ call }: { readonly call: LiveCall }): ReactNode {
 }
 
 function LiveCallRow({ call, nowMs }: { readonly call: LiveCall; readonly nowMs: number }) {
+  const times = useShownTimes();
   return (
     <li className="flex min-h-12 items-center gap-3 px-3 py-2">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -28,7 +30,7 @@ function LiveCallRow({ call, nowMs }: { readonly call: LiveCall; readonly nowMs:
           {call.title ?? "Call in progress"}
         </span>
         <span className="truncate text-caption text-muted tabular-nums">
-          Since {istClock(call.started_at)} · {elapsed(call.started_at, nowMs)}
+          Since {times.clock(call.started_at)} · {elapsed(call.started_at, nowMs)}
         </span>
       </span>
       <LiveStatus call={call} />

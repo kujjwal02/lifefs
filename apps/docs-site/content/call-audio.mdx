@@ -92,11 +92,10 @@ Stop of the call that recorded it: the call of the key that started last before 
 window keeps its time, length and speech spans. Every call audio line takes the call book lock, so a
 call that opens at the same moment cannot change the answer.
 
-`CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,
-`ResumeDue` and `GaveUp`. A start or resume the supervisor refuses is tried again after 5 s, 30 s,
-then every 2 min while the call wants to record. A pause the call thread did not answer in time
-counts as a pause: the supervisor killed the helper, and the next resume writes into the same
-folder. `GaveUp` follows a helper that failed after the supervisor's restarts.
+`CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue` and
+`ResumeDue`. A start or resume the supervisor refuses is tried again after 5 s, 30 s, then every
+2 min while the call wants to record. A pause the call thread did not answer in time counts as a
+pause: the supervisor killed the helper, and the next resume writes into the same folder.
 
 The first huddle that records reads Screen Recording. When the user never answered, the app asks
 macOS once. With it denied, no huddle video starts and the app posts one notification, logged as
@@ -120,9 +119,38 @@ host time, so the two stems line up with each other and with UTC. The stems stay
 No step converts or joins them after the call.
 
 The helper is its own process, so a crash or a hung Core Audio call does not stop the tray. The
-supervisor restarts a failed helper after 1, 2, 4 and 30 s, then every 5 minutes. After about an
-hour of failures it reports the capture failed. A helper that recorded for 60 s before it failed
-starts a new count. `CaptureProcess` is one enum with a pure `step`.
+supervisor restarts a failed helper after 1, 2 and 4 s, then every 30 s until the call ends. A
+device change during a wait restarts it 1.5 s later. When the quick restarts do not bring audio
+back, the app posts 'Call audio stopped', and 'Call audio back' once a helper has recorded
+for 60 s in a row. A helper that recorded for 60 s before it failed starts a new count.
+
+`CaptureProcess` is one enum with a pure `step`. `Restarting`, `Spawning`, `Recording` and
+`Asleep` carry the outage: `Brief` during the quick restarts, `Long` after them. An outage keeps
+its start time, and once `Long` it stays `Long` until `RunSteady`: the clock fires it when the
+helper has recorded for 60 s, and only then is the outage over. A helper that records 10 s and
+fails again keeps the outage, so a flapping helper gives one notice pair, not one per run.
+`DeviceChanged` keeps `Restarting` as it is and moves the restart 1.5 s out: during a 30 s wait,
+the supervisor runs `lifefs-capture await-device-change` and applies the event when a device
+changes. The quick waits run no watch. Every line of the call thread and its device watch carries
+the call's log id as `call.id`. The down line logs `event.name` `capture.audio.down` with
+`audio.outage_since`, and the back line logs `capture.audio.back`. A pause or a
+stop ends an outage with no "back" notice, because the owner chose that end. Each move writes the
+call's `CallAudioState`: `Starting`, `Recording`, `Restarting { since }` during a brief outage,
+`Down { since }` during a long one, `Asleep`, `Paused` or `Ending`.
+
+The menu shows one audio row for each live call this Mac captures. It reads the state through
+`CaptureDriver::call_audio_state` at each read of the live calls, every 10 s:
+
+| State | Row |
+|---|---|
+| `Recording` | Audio: recording |
+| `Starting` | Audio: starting |
+| `Restarting` | Audio: the recorder stopped, restarting |
+| `Down` | Audio: down since HH:MM and the zone (`15:40 UTC+05:30`), retrying every 30 s |
+| `Asleep` | Audio: paused while the Mac sleeps |
+
+A paused or ending call, and a call this Mac does not capture, has no audio row. With more than
+one live call, each row reads `<title> · Audio: ...`.
 
 The supervisor records each segment in its `capture_segments` table, one row per stem. A row goes
 from `requested` to `open` to `closed` or `interrupted`, through a pure `segment_step`. Final rows
@@ -211,7 +239,8 @@ the owner shows what to do: pair the Mac, set the Deepgram key
 the settings file, or install the multilingual model. A failed job shows its reason. Both have Try
 again, which calls `requeue_call_job`; the job skips the steps it already finished. For a job that
 waits on the settings file, Try again first writes the file from the app's settings. Queued and
-running jobs show their step and the time of the last change in IST. A done job whose speakers were
+running jobs show their step and the time of the last change in the shown zone (see
+[Desktop app](/desktop#time-zone)). A done job whose speakers were
 skipped because the speaker models did not read shows what to do and no Try again: the host runs it
 again once the models read. When a job starts to wait for the owner, or ends with that skip, the app
 sends one notification per job and alert, and a click opens Settings on Setup, which lists the job
@@ -268,15 +297,67 @@ line, the job saves `transcript-record.json` and deletes the saved replies.
 When a Deepgram request fails, the run asks Deepgram for no later window. It still writes the
 lines Parakeet answers and ends without the closing line.
 
+### Spoken language per window
+
+A call in English on the Mac route first gets the spoken-language check (decision 120). Meet
+writes English captions over Hindi and Hinglish speech, and Parakeet hears that speech as English.
+The check sends at most 120 s of the call's speech to Deepgram in `multi`, which tags each word with
+its language:
+
+1. The voice detector runs over every stem window. A window with 6 s of speech or more on its two
+   stems counts.
+2. Each counted window gets up to 30 s of clip, split between the stems by their speech. A call
+   with more than 15 counted windows gets 15 windows sampled evenly, 8 s each.
+3. The pieces go in one request, 300 ms of silence apart, and the gaps count toward the 120 s.
+   The job reads each piece from its stem window alone, so a long call never sits in memory.
+
+A window with 8 or more tagged words, 20 % or more of them not `en`, is `not_english`. A window
+with fewer words is heard as English: audio leaves the Mac only on evidence. A window the sample
+left out is `not_english` only when the nearest sampled window on each side is; otherwise it is
+heard in the call's language. The verdicts are pinned in `spoken-language.json` with the speech
+the voice detector found in each window, so a resumed run spends no second check. A checked
+call's stem windows still pass the voice detector twice: once for the check and once inside
+Parakeet's hearing.
+
+The 120 s is per call, across every retry. After the request, the job adds its clip length to
+`spoken-language-spend.json` when Deepgram may have heard the audio: a reply, a server error, a
+timeout or an unreadable reply. A failure before the audio reached Deepgram spends nothing. A
+later request goes out only when the spend plus its clips fits 120 s. Otherwise the check is
+refused: every window is pinned as English and the log carries `stt.clip_ms` with the spend.
+
+The transcribe step hears every window on the call's route and sends no check request, so the
+Parakeet line of every window goes out and the closing line never waits on Deepgram. For a
+checked call the transcript record notes the check as pending. The job's last step,
+`spoken_language`, runs after the archive and sends the check. A failed check retries inside the
+job's 12 runs. A failure of the check itself that would end the job, the 12th passing failure or
+a failure for good, settles the check as English instead (decision 125), as `step` decides it from
+the claimed run: the job logs one warning with `job.step`
+`spoken_language` and `error.kind`, sends the closing line, and ends `done`, so the media purge
+goes ahead. Windows the step heard in `multi` before the failure keep their lines; every other
+window keeps its English transcript. A wait for the owner, the server's budget or the server spends
+no run and settles nothing, except a wait for a server Deepgram key (`set_server_key`): the owner
+may run with no key, so that wait settles English too, and a key set later reruns nothing for the
+call. A failure before the check, in the step's start or the folder repair,
+is the run's own and settles nothing either. Deepgram hears
+both stems of each `not_english` window in `multi`, with silences over 1 s cut. Those lines carry
+`heard_as: not_english` and their own external id, ending in `:not_english`. The step ends with
+one `language_check_complete` line, whose `at` is the capture's end, then settles the record and
+deletes the saved replies. The server queues `transcribe` again on that line alone, once, when the
+capture holds its `transcripts_complete` line and a `not_english` window, so the step costs one
+revision. A `not_english` line queues nothing, unless it reaches the server after both closing
+lines. The outbox keeps a session's rows in order through its retries, so that happens only when
+the server refused the line and the owner sends refused rows again. The log carries
+`stt.not_english_windows` and `stt.clip_ms`.
+
 | Failure | What the job does |
 |---|---|
-| Network, timeout, 408, Deepgram's 429, 5xx | `WaitingRetry`: 30 s, doubling to 600 s. Fails as `RetriesSpent` after 12 runs |
+| Network, timeout, 408, Deepgram's 429, 5xx | `WaitingRetry`: 30 s, doubling to 600 s. Fails as `RetriesSpent` after 12 runs; in the `spoken_language` step the 12th settles English and the job is done |
 | The server's 429 for a spent device limit | `WaitingRetry` until `Retry-After`. Counts no run |
 | No device token, a token the server refuses | `AwaitingOwner` with `pair_device` |
-| No Deepgram key at the server, or Deepgram refuses it | `AwaitingOwner` with `set_server_key` |
+| No Deepgram key at the server, or Deepgram refuses it | `AwaitingOwner` with `set_server_key`; in the `spoken_language` step it settles English and the job is done |
 | The desktop settings file does not read | `AwaitingOwner` with `fix_settings_file` |
 | The language needs Parakeet v3 and it is not loaded | `AwaitingOwner` with `install_multilingual_model` |
-| Deepgram's 402, or another 4xx | Fails as `Refused` |
+| Deepgram's 402, or another 4xx | Fails as `Refused`; in the `spoken_language` step it settles English and the job is done |
 
 An `AwaitingOwner` job counts no run. It looks again every 600 s, and a requeue runs it at once.
 The host loads the model again between jobs, so `install_multilingual_model` clears at the next
@@ -324,7 +405,7 @@ call at its start, and the intake stores every line it gets. `POST /sources/call
 |---|---|
 | Before its call exists | The server stores it. The rule finds it once Meet or the huddle reader opens the call |
 | While the call is open | The server stores it. The first transcribe job reads it when the call ends |
-| After the call ended | The server stores it. A `transcripts_complete` line, or a capture edge that moves lines, queues `transcribe` again |
+| After the call ended | The server stores it. A `transcripts_complete` line, a `language_check_complete` line after `not_english` windows, or a capture edge that moves lines, queues `transcribe` again |
 | Twice | The same bytes are unchanged, other bytes under the same id are a conflict. Neither queues a job |
 
 The transcribe step parses the captions, reads the call's audio lines and calls `merged_transcript`,
@@ -339,14 +420,20 @@ line carries `audio`: the window's length and the stretches the voice detector m
 speech minutes are the union of both stems' stretches. A window takes its speech words up to the end
 of its audio, clipped to the next window. A window with a line from an older desktop, which sends no
 `audio`, counts the time its words cover instead, with pauses under 1 s, and ends at its last word.
-A window that fails takes its speech words. Caption lines stay outside those windows. The store
+A window that fails takes its speech words. A window with a `not_english` line on a stem reads
+that line and drops the stem's other line, and it always takes its speech words
+(`non_english_speech`): Meet writes dense garbled English over Hinglish, so caption density does not
+keep it. Caption lines stay outside those windows. The store
 places each window in the closed capture that holds its start, within 30 s, so a rejoin's captures
-never share a window. Each remote speech word takes the speaker of its own capture's diarization
-turn that covers it most, on that capture's clock (see the speakers page). A speech line ends at a
-pause over 0.8 s, at 60 words, and at a change of speaker, and it carries the call's speaker number
-as `speaker_number`. A word in no turn joins the line before it. A remote speech line takes the name
-of the caption speaker with the most overlap. The merge drops a mic word that echoes the remote
-audio. The labels step names the lines the captions did not, after the echo pass read them.
+never share a window. A closing line, said at its capture's end, goes to the same capture. When two
+captures hold a time, a line said at a capture's end takes the capture whose end is nearest, and a
+window the capture that started last. Each remote speech word takes the speaker of its own
+capture's diarization turn that covers it most, on that capture's clock (see the speakers page). A
+speech line ends at a pause over 0.8 s, at 60 words, and at a change of speaker, and it carries the
+call's speaker number as `speaker_number`. A word in no turn joins the line before it. A remote
+speech line takes the name of the caption speaker with the most overlap. The merge drops a mic word
+that echoes the remote audio. The labels step names the lines the captions did not, after the echo
+pass read them.
 
 The echo pass is its own job (decision 90), so a transcript never waits for the model runner. The
 job runs on the same revision as the transcribe step and merges it again. It asks the model which
@@ -393,13 +480,27 @@ transcript changed: an equal transcript reuses the extraction and writes no note
   left without speakers stays so.
 - A job that fails as `RetriesSpent` or `Refused` writes no closing line, so the server does not
   queue `transcribe` again for that call.
+- A spoken-language check that spends the job's runs, as in a Deepgram outage, settles English
+  (decision 125). A stretch of that call in another language keeps its English transcript, and
+  only the log's warning says so.
+- A `not_english` line the server refused, then sent again by the owner after both closing lines,
+  opens one revision of its own. N such lines cost N revisions.
+- Three host crashes inside the `spoken_language` step, as from a native model fault, fail the job
+  as `Local` with `earlier_step` unfinished, and nothing settles English. The label does not name
+  the check, and the media purge waits until the owner requeues the job.
+- A desktop built before `language_check_complete` sends its `not_english` lines with no closing
+  line, and the server reruns the transcript on none of them. A later rerun of that call, such as
+  a speaker change, merges them.
 - `Asleep` has no time limit. If the helper's wake report is lost, the call records nothing
   until it is paused, resumed or stopped. The log shows "capture process moved" to `asleep` with
   no move out.
 - If the app dies after `capture_started` reaches the outbox and before its end-line row is
   stored, no `capture_ended` is written for that folder.
-- A failing capture retries for about an hour before it reports `Failed`. The tray shows nothing
-  in that hour.
+- A helper that never records again restarts every 30 s until the call ends. Nothing marks the
+  call as given up; the audio row and the "Call audio stopped" notice say it is down.
+- A device watch can outlive a pause, a stop or an app quit by up to 30 s. It records nothing, and
+  its answer is dropped.
+- The audio row moves at the next live-calls read, up to 10 s after the state changes.
 - Two calls with the same key that start within one second share a call folder.
 - A silence notification has no "keep going" control. It comes once per quiet stretch.
 - The server ends a call whose lines stop for 5 min. If uploads lag that long while the server

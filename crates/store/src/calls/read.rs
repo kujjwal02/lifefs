@@ -122,7 +122,7 @@ struct RecentRow {
 /// ended call whose meeting the user deleted.
 macro_rules! select_recent {
     ($tail:literal $(, $argument:expr)* $(,)?) => {
-        // The meeting's stream key is the call id (see `end.rs`).
+        // Joins a call to its meeting by the key `calls::read::meeting_of` states.
         sqlx::query_as!(
             RecentRow,
             r#"SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,
@@ -287,4 +287,39 @@ pub(crate) async fn transitions_of(
             ))
         })
         .collect()
+}
+
+/// The meeting made from `call`: a call's meeting is keyed by its source and the call id as the
+/// stream key. `None` before the intake made one. This and [`call_of`] state the call-to-meeting
+/// key; a query that joins the two inside a larger one names it here in a comment.
+pub(crate) async fn meeting_of(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<Option<MeetingId>> {
+    let meeting = sqlx::query_scalar!(
+        "SELECT m.id FROM meetings m
+         JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key
+         WHERE c.id = $1",
+        call.as_uuid(),
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(meeting.map(MeetingId::from_uuid))
+}
+
+/// The call `meeting` was made from, by the key [`meeting_of`] reads. `None` for a meeting with no
+/// call, such as an import.
+pub(crate) async fn call_of(
+    connection: &mut PgConnection,
+    meeting: MeetingId,
+) -> Result<Option<CallId>> {
+    let id = sqlx::query_scalar!(
+        "SELECT c.id FROM meetings m
+         JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key
+         WHERE m.id = $1",
+        meeting.as_uuid(),
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(id.map(CallId::from_uuid))
 }

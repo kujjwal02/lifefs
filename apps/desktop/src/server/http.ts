@@ -37,6 +37,7 @@ function keptRecordingOf(view: CallMediaView): KeptRecording {
     case "on_disk":
     case "delete_due":
     case "deleted":
+    case "video_deleted":
     case "erase_due":
     case "erased":
       throw new ServerFailure("bad_reply", "The server listed a recording it did not keep.");

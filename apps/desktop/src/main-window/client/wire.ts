@@ -36,8 +36,14 @@ function recordStateOf(state: Schemas["CallMediaView"]["state"]): CallMedia["sta
     case "purge_due":
     case "purge_kept":
     case "purged":
+    case "video_purge_due":
+    case "video_purge_kept":
+    case "video_purged":
     case "finalize_failed":
       return state;
+    // The video is still on the Mac; only a late delete report can move the record on.
+    case "video_purge_withdrawn":
+      return "finalized";
   }
 }
 
@@ -55,6 +61,9 @@ function mediaStateOf(view: Schemas["MediaStateView"]): MediaState {
     case "purge_due":
     case "purge_kept":
     case "purged":
+    case "video_purge_due":
+    case "video_purge_kept":
+    case "video_purged":
     case "finalize_failed":
     case "erase_due":
     case "erased":
@@ -80,6 +89,8 @@ function localFilesOf(view: Schemas["LocalFilesView"]): LocalFiles {
       };
     case "deleted":
       return { local_files: "deleted", deleted_at: view.deleted_at };
+    case "video_deleted":
+      return { local_files: "video_deleted", deleted_at: view.deleted_at };
   }
 }
 

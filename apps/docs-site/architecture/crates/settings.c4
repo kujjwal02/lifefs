@@ -9,7 +9,7 @@ model {
 
       settings-document = module 'Settings document' {
         technology 'serde, schemars'
-        description 'Settings::parse: serde with deny_unknown_fields, then validate. Errors name the dotted field and what it accepts.'
+        description 'Settings::parse: serde with deny_unknown_fields, then validate. Errors name the dotted field and what it accepts. time_zone is a ServerZone, checked against the zone database as it enters; time_zone_in_effect gives it or the Asia/Kolkata default, so the server and the CLI never parse the name again.'
         summary 'Parse, then validate'
       }
       settings-commands = module 'Settings commands' {
@@ -29,7 +29,7 @@ model {
       }
       desktop-settings = module 'Desktop settings' {
         technology 'serde'
-        description 'DesktopSettings: the settings.json of one Mac. Appearance, note notifications, calendar reminders and CallLanguage, the language of the Mac\'s calls: one of the 25 Parakeet v3 languages, Hindi or multi, English by default. ServerChoice: local, or remote with a RemoteServerUrl, https or http to this Mac; its tokens live in files of the app, never in settings.json. The app writes it; the job host reads the call language when a call\'s job starts.'
+        description 'DesktopSettings: the settings.json of one Mac. Appearance, note notifications, calendar reminders and CallLanguage, the language of the Mac\'s calls: one of the 25 Parakeet v3 languages, Hindi or multi, English by default. ServerChoice: local, or remote with a RemoteServerUrl, https or http to this Mac; its tokens live in files of the app, never in settings.json. time_zone: a CachedZone, the server\'s zone the desktop caches (decision 127), checked as the file is read; UTC by default. A name this Mac\'s zone database refuses reads as UTC and keeps the name, so one stale cache never fails the rest of the file. The app writes it; the job host reads the call language when a call\'s job starts.'
         summary 'Per-Mac settings and call language'
       }
       mc-settings = module 'mc settings reader' {

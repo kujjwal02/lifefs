@@ -69,7 +69,7 @@ use crate::voice_redaction::strip_redacted_in;
 use crate::{NewObservation, ObservationWrite, Result, Store, calls};
 use after_stop::without_words_after_stop;
 pub(crate) use lines::OwnedLine;
-pub use lines::transcript_lines;
+pub use lines::{CallAudioPresence, call_audio_presence, transcript_lines};
 use lines::{LineKind, lines_of_call};
 pub(crate) use lines::{read_body, said_at};
 pub(crate) use moves::{CallSpanChange, OwnJob, SpanBefore, after_call_span_change};
@@ -78,6 +78,7 @@ pub use naming::{
 };
 pub(crate) use naming::{NamingPin, naming_pin_in, naming_position, pin_confirmed_calls};
 pub(crate) use ownership::{CALL_SOURCES, Span, key_book};
+pub(crate) use rerun::resubmit_latest;
 pub use rerun::{TranscriptRerun, rerun_transcript_of_call, rerun_transcript_of_meeting};
 use rerun::{book_before_edge, rerun_after_put};
 
@@ -103,12 +104,13 @@ pub struct AudioLineWrite {
 /// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete` line
 /// queues the owning meeting's transcribe step again, in the same transaction and under the call
 /// book lock, so a call that ends at the same moment either has its meeting here or queues its
-/// first job after this line is stored. A new capture edge queues the step of every call it
-/// moved a merged line to or from. Every line takes the lock, since each reads the rule to change
-/// what it stores: a call that opens or ends at the same moment must not change the answer. A new
-/// diarization line loses the vectors of the speakers whose voice was forgotten in its call. A
-/// transcript window is stored without the words said after the user stopped the call that
-/// recorded them (decision 104).
+/// first job after this line is stored. A new `language_check_complete` line queues it once when
+/// its capture holds `not_english` window lines. A new capture edge queues the step of every
+/// call it moved a merged line to or from. Every line takes the lock, since each reads the rule
+/// to change what it stores: a call that opens or ends at the same moment must not change the
+/// answer. A new diarization line loses the vectors of the speakers whose voice was forgotten in
+/// its call. A transcript window is stored without the words said after the user stopped the
+/// call that recorded them (decision 104).
 ///
 /// # Errors
 /// As [`Store::put_observation`], and [`Error::Database`] when the queue write fails.
@@ -144,6 +146,7 @@ pub async fn put_line(
             | CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
             | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::LanguageCheckComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::MediaArchived { .. }
             | CallAudioLine::MediaPurged { .. }
@@ -211,15 +214,8 @@ pub(crate) async fn capture_starts_in(
 /// # Errors
 /// [`Error::Database`].
 pub async fn call_of_meeting(store: &Store, meeting: MeetingId) -> Result<Option<CallId>> {
-    let id = sqlx::query_scalar!(
-        "SELECT c.id FROM meetings m
-         JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key
-         WHERE m.id = $1",
-        meeting.as_uuid(),
-    )
-    .fetch_optional(&store.pool)
-    .await?;
-    Ok(id.map(CallId::from_uuid))
+    let mut connection = store.pool.acquire().await?;
+    calls::read::call_of(&mut connection, meeting).await
 }
 
 /// [`diarization_lines`] as the crate reads them. The one order of "newest" for the speakers

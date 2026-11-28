@@ -4,6 +4,7 @@
 import {
   type AppMessage,
   appMessageSchema,
+  hostGreetingSchema,
   type LinkStatus,
   linkStatusSchema,
 } from "../shared/native-messages";
@@ -30,6 +31,9 @@ export interface NativeHandlers {
   /** Whether a port is worth holding: unacked events, open sessions or an open popup. */
   readonly hasWork: () => Promise<boolean>;
   readonly onMessage: (message: AppMessage) => void;
+  /** The host speaks another protocol and closed the port. `folderVersion` is the version of the
+   * extension folder the app copied, when the host sent it. */
+  readonly onProtocolMismatch: (folderVersion: string | null | undefined) => void;
   /** The link changed between reachable and not. */
   readonly onLinkChanged: (status: LinkStatus) => void;
 }
@@ -172,22 +176,27 @@ export class NativeConnection {
 
   #onPortMessage(port: chrome.runtime.Port, raw: unknown): void {
     if (!this.#isCurrent(port)) return;
-    const parsed = appMessageSchema.safeParse(raw);
-    if (!parsed.success) return;
-    const message = parsed.data;
     // A host on another version cannot take this extension's frames and may send ones it cannot
     // read, so the port closes before any of them cross. An older host welcomes with its own
-    // version; a newer host says so and ends.
-    if (message.type === "protocol_mismatch" || message.type === "welcome") {
-      const hostProtocol = message.type === "welcome" ? message.protocol : message.host_protocol;
+    // version; a newer host says so and ends. Its greeting is read by the fields every version
+    // sends, since the full schema is this version's.
+    const greeting = hostGreetingSchema.safeParse(raw);
+    if (greeting.success) {
+      const hello = greeting.data;
+      const hostProtocol = hello.type === "welcome" ? hello.protocol : hello.host_protocol;
       if (hostProtocol !== PROTOCOL_VERSION) {
         console.warn("lifefs-meet: the desktop app speaks protocol", hostProtocol);
         void noteError({ kind: "native_protocol_mismatch" });
         port.disconnect();
         this.#apply({ kind: "protocol_mismatch", hostProtocol });
+        if (hello.type === "protocol_mismatch")
+          this.#handlers.onProtocolMismatch(hello.folder_version);
         return;
       }
     }
+    const parsed = appMessageSchema.safeParse(raw);
+    if (!parsed.success) return;
+    const message = parsed.data;
     if (message.type === "welcome")
       this.#apply({ kind: "welcomed", appVersion: message.app_version });
     if (message.type === "app_unavailable") {

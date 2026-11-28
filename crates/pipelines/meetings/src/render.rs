@@ -7,12 +7,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
 use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
-    EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate,
-    ProjectorError, WriteOutcome, WriteScope, changes_only_section_text, plan_note,
+    EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, NoteTemplate,
+    OwnershipUpdate, ProjectorError, WriteOutcome, WriteScope, changes_only_section_text,
+    plan_note,
 };
 use lifefs_settings::Settings;
 use lifefs_store::{
@@ -22,7 +22,7 @@ use lifefs_store::{
 
 use crate::extract::note_extraction;
 use crate::fault::StepFault;
-use crate::{LeaseCheck, StepSettings, imported, note_model, transcribe};
+use crate::{LeaseCheck, StepSettings, imported, note_model, note_template, recording, transcribe};
 
 /// What a render wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +38,7 @@ pub(crate) async fn run<L: LeaseCheck>(
     meeting: MeetingId,
     revision: InputRevision,
     step_settings: &StepSettings,
+    edit_policy: EditPolicy,
     lease: &L,
 ) -> Result<RenderReport, StepFault> {
     if !step_settings.notes_folder.is_absolute() {
@@ -45,7 +46,7 @@ pub(crate) async fn run<L: LeaseCheck>(
             "notes.folder must be an absolute path".to_owned(),
         ));
     }
-    let model = note(store, meeting, revision, &step_settings.settings).await?;
+    let mut model = note(store, meeting, revision, &step_settings.settings).await?;
     let status = match model.extraction {
         Extraction::Complete { .. } => NoteStatus::Complete,
         Extraction::Partial => NoteStatus::Partial,
@@ -54,7 +55,14 @@ pub(crate) async fn run<L: LeaseCheck>(
         .note_corrections(meeting)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let plan = plan(store, &model, &corrections, &step_settings.notes_folder).await?;
+    let plan = plan(
+        store,
+        &mut model,
+        &corrections,
+        &step_settings.notes_folder,
+        edit_policy,
+    )
+    .await?;
     let rendered_markdown = plan.uncorrected_contents().to_owned();
     let note_path = path_text(plan.note_path())?;
     if let Some(note_sha256) = plan.pending_note_sha256() {
@@ -92,25 +100,46 @@ pub(crate) async fn run<L: LeaseCheck>(
     Ok(report)
 }
 
-/// The projector's plan, with the editors' stored corrections replayed on the fresh note.
+/// The projector's plan, with the editors' stored corrections replayed on the fresh note. The
+/// replay runs under both edit policies: `Overwrite` discards what the owner typed into the file,
+/// not the corrections the store keeps (decision 76). An owner's template that fails gives way to
+/// the built-in one, so a broken template never costs the note; Settings shows the owner why.
 async fn plan(
     store: &Store,
-    model: &NoteModel,
+    model: &mut NoteModel,
     corrections: &[StoredCorrection],
     notes_folder: &std::path::Path,
+    edit_policy: EditPolicy,
 ) -> Result<NotePlan, StepFault> {
     let ownership = ownership(store, model.meeting_id, notes_folder).await?;
     let correct = |note: &str| reapply_corrections(note, corrections, &changes_only_section_text);
-    plan_note(
-        notes_folder,
-        model,
-        &ownership,
-        WriteScope::WholeNote,
-        EditPolicy::Keep,
-        Timestamp::now(),
-        &correct,
-    )
-    .map_err(|error| projector_fault(&error))
+    let planned = |model: &NoteModel| {
+        plan_note(
+            notes_folder,
+            model,
+            &ownership,
+            WriteScope::WholeNote,
+            edit_policy,
+            Timestamp::now(),
+            &correct,
+        )
+    };
+    let first = planned(model);
+    let is_owner_template_fault = match (&first, &model.template) {
+        (
+            Err(ProjectorError::Template(_) | ProjectorError::TemplateMarkers(_)),
+            NoteTemplate::Owner(_),
+        ) => true,
+        (Err(_) | Ok(_), NoteTemplate::Owner(_) | NoteTemplate::BuiltIn) => false,
+    };
+    let plan = if is_owner_template_fault {
+        note_template::log_fallback();
+        model.template = NoteTemplate::BuiltIn;
+        planned(model)
+    } else {
+        first
+    };
+    plan.map_err(|error| projector_fault(&error))
 }
 
 struct NoteOnDisk {
@@ -180,9 +209,9 @@ async fn note(
         None => Extraction::Partial,
     };
     // Never the host zone: a render on Linux and on the Mac must give the same bytes.
-    let time_zone = TimeZone::get(settings.time_zone_in_effect())
-        .map_err(|error| StepFault::needs_user(format!("time_zone: {error}")))?;
+    let time_zone = settings.time_zone_in_effect().zone().clone();
     let library_title = library_title(store, meeting).await?;
+    let recording = recording::links(store, meeting, &time_zone).await?;
     let (legacy_meeting_id, transcription) =
         imported::note_source(store, meeting, revision).await?;
     let owner_notes_markdown = store
@@ -199,10 +228,11 @@ async fn note(
         extraction,
         my_name: settings.my_name.clone(),
         time_zone,
-        recording: None,
+        recording,
         transcription,
         library_title,
         owner_notes_markdown,
+        template: note_template::owner_or_built_in(),
     })
 }
 
@@ -261,7 +291,9 @@ fn path_text(path: &std::path::Path) -> Result<String, StepFault> {
         .ok_or_else(|| StepFault::needs_user("the note path is not valid UTF-8".to_owned()))
 }
 
-/// An edit inside a marked section waits for the user; a failed read or write may pass.
+/// An edit inside a marked section waits for the user; a failed read or write may pass. A
+/// template fault is in the built-in template: `plan` falls back to it from a failing owner
+/// template, and `commit` renders nothing.
 fn projector_fault(error: &ProjectorError) -> StepFault {
     let kind = match error {
         ProjectorError::NoteEdited { .. } | ProjectorError::NoteNameTaken { .. } => {
@@ -271,8 +303,8 @@ fn projector_fault(error: &ProjectorError) -> StepFault {
         | ProjectorError::WriteNote { .. }
         | ProjectorError::EraseNote { .. } => FailureKind::Transient,
         ProjectorError::Template(_)
-        | ProjectorError::Frontmatter(_)
-        | ProjectorError::TemplateMarkers(_) => FailureKind::NeedsCodeFix,
+        | ProjectorError::TemplateMarkers(_)
+        | ProjectorError::Frontmatter(_) => FailureKind::NeedsCodeFix,
     };
     StepFault::of_kind(kind, error.to_string())
 }

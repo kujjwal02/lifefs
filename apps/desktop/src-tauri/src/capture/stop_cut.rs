@@ -43,7 +43,7 @@ impl CaptureDriver {
     }
 
     /// The call key of each session's capture.
-    fn call_keys_of(&self, source: SourceKind, session_ids: &[String]) -> Vec<CallKey> {
+    pub(super) fn call_keys_of(&self, source: SourceKind, session_ids: &[String]) -> Vec<CallKey> {
         let driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
         let driving = match &*driven {
             Driven::Driving(driving) => driving,

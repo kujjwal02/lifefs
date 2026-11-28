@@ -43,7 +43,7 @@ are the tools for both. Each lands in the phase named, before the features that 
   It does not write the native messaging manifest, so it captures no Meet call. Pause Slack
   huddles in the dev app's menu (Sources › Slack huddles) after the first install, so it captures
   no real huddle until the switch-over. The Mac owns that pause, not the server.
-- `just logs [service]` follows the dev JSON-lines logs in readable form, times in IST.
+- `just logs [service]` follows the dev JSON-lines logs in readable form, times in UTC.
 
 ### Real data to test on (phase 1)
 
@@ -76,8 +76,8 @@ the same table.
 
 - `lifefs jobs [--failed] [--kind <k>]` lists jobs with state, attempts and last error.
 - `lifefs retry <job>`, `lifefs retry --failed --kind needs_code_fix` re-queue failed jobs.
-- `lifefs reprocess <meeting> [--from <step>]` reruns from a stored step.
-- `lifefs extract <meeting> --print-prompt` shows the exact prompt without calling the model.
+- `lifefs reprocess <meeting> [--discard-edits] [--json]` reruns extraction and render on the
+  meeting's stored transcript. `--discard-edits` replaces hand edits in the note file.
 - `lifefs debug journey <call.id>` prints each stage of a call with times.
 
 ### Run a batch of live steps (phase 2)

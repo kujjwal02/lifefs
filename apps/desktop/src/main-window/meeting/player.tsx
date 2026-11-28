@@ -49,7 +49,7 @@ function MediaElement({
         }}
       />
       <StemNote clock={media.clock} onPlayWholeCall={onPlayWholeCall} />
-      <RemovalNote localFiles={media.localFiles} />
+      <RemovalNote localFiles={media.localFiles} removal={media.removal} />
     </div>
   );
 }

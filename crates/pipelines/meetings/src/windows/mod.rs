@@ -1,21 +1,27 @@
 //! The merge of captions with speech-to-text, per 5-minute window of the capture. A window
 //! keeps its caption lines unless mc's caption checks fail for it (empty, too few, failed,
-//! sparse, other script); then the desktop's speech words for that window replace them. The
-//! merge is pure: the transcribe step reads the inputs and stores the output.
+//! sparse, other script, or a stored model verdict that the captions are garbled or in another
+//! language), the owner forced speech for the call, or the Mac heard the window as not English;
+//! then the desktop's speech words for that window replace them. The merge is pure: the
+//! transcribe step reads the inputs and stores the output.
 //!
-//! mc's LLM coherence check and its language-check clips are not here: both need the audio,
-//! which stays on the desktop.
+//! mc's spoken-language check is not here: its clips need the stems, which stay on the desktop.
+//! The Mac sends its verdict as `heard_as` on each window line (decision 120).
 
+mod call_flag;
 mod checks;
+mod gather;
 mod plan;
 mod timeline;
 
-use std::collections::BTreeMap;
+pub(crate) use call_flag::{CallJudgement, TranscriptMode};
+pub(crate) use checks::is_speech;
 
-use jiff::{SignedDuration, Timestamp};
-use lifefs_core::{CallAudioLine, Stem, TimedWord, Transcript, WindowAudio};
+use lifefs_core::{CallAudioLine, Stem, Transcript, WindowAudio};
 use lifefs_speakers::align::{CallSpeakers, RemoteSpeaker};
 use lifefs_store::call_audio::CallAudioInput;
+
+use gather::speech_windows;
 
 /// Why a window takes its lines from speech-to-text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,8 +34,31 @@ pub(crate) enum SpeechReason {
     Failed,
     /// The window's captions hold too few words for the speech in it.
     Sparse,
-    /// The captions are in another script or language.
+    /// The captions are in another script or language, by the script count or the model.
     OtherLanguage,
+    /// The model read the captions as English words that make no sense together.
+    Garbled,
+    /// The owner marked the call for speech-to-text (decision 121).
+    Forced,
+    /// The Mac heard the window as not English and Deepgram heard it in `multi` (decision 120).
+    /// Meet writes dense garbled English over Hinglish, so caption density does not keep it.
+    NonEnglishSpeech,
+}
+
+impl SpeechReason {
+    /// The `transcript.speech_reason` log value.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Empty => "empty",
+            Self::TooFew => "too_few",
+            Self::Failed => "failed",
+            Self::Sparse => "sparse",
+            Self::OtherLanguage => "other_language",
+            Self::Garbled => "garbled",
+            Self::Forced => "forced",
+            Self::NonEnglishSpeech => "non_english_speech",
+        }
+    }
 }
 
 /// A stretch of the call, in seconds from the transcript's start.
@@ -62,6 +91,17 @@ struct SpeechWindow {
     local: Vec<SpokenWord>,
     remote: Vec<SpokenWord>,
     measure: AudioMeasure,
+    hearing: WindowHearing,
+}
+
+/// Which lines of a window the merge reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowHearing {
+    /// The lines heard in the call's language.
+    CallLanguage,
+    /// A stem of the window has a `not_english` line; the merge reads those and drops the
+    /// window's `call_language` lines of the same stem.
+    NotEnglish,
 }
 
 /// What the window's lines say about its audio, on the transcript's clock.
@@ -107,6 +147,14 @@ pub(crate) struct MergeCounts {
     pub echo_words: usize,
     /// Remote speech lines no caption speaker overlaps.
     pub unnamed_lines: usize,
+    pub speech: SpeechTally,
+}
+
+/// The windows that took speech-to-text, and why the earliest of them did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SpeechTally {
+    pub windows: usize,
+    pub first_reason: Option<SpeechReason>,
 }
 
 /// Where a line of the merged transcript came from.
@@ -141,29 +189,40 @@ pub(crate) struct Merged {
 /// The caption transcript with the windows that fail the caption checks replaced by the speech
 /// in `lines`. With no speech lines, or when every window keeps its captions, the reply is the
 /// captions from the capture's start (see [`from_capture_start`]). `speakers` splits the remote
-/// speech into one line per speaker, each capture by its own turns.
+/// speech into one line per speaker, each capture by its own turns. `judgement` holds the owner's
+/// mark and the model's stored verdict on the captions (see [`CallJudgement::flag`]).
 pub(crate) fn merged_transcript(
     captions: &Transcript,
     lines: &[CallAudioInput],
     speakers: Option<&CallSpeakers>,
+    judgement: CallJudgement,
 ) -> Merged {
     let windows = speech_windows(captions, lines, speakers);
-    let call_flag = checks::first_failed(captions);
+    let call_flag = judgement.flag(captions);
     let plans = plan::plan(captions, &windows, call_flag);
     let mut speech_spans = Vec::new();
     let mut speech_lines = Vec::new();
+    let mut tally = SpeechTally {
+        windows: 0,
+        first_reason: None,
+    };
     for (window, plan) in windows.iter().zip(&plans) {
         match plan.speech {
             Some(
-                SpeechReason::Empty
+                reason @ (SpeechReason::Empty
                 | SpeechReason::TooFew
                 | SpeechReason::Failed
                 | SpeechReason::Sparse
-                | SpeechReason::OtherLanguage,
+                | SpeechReason::OtherLanguage
+                | SpeechReason::Garbled
+                | SpeechReason::Forced
+                | SpeechReason::NonEnglishSpeech),
             ) => {
                 speech_spans.push(plan.span);
                 speech_lines.extend(timeline::speech_lines(Stem::Local, &window.local));
                 speech_lines.extend(timeline::speech_lines(Stem::Remote, &window.remote));
+                tally.windows += 1;
+                tally.first_reason = tally.first_reason.or(Some(reason));
             }
             None => {}
         }
@@ -174,6 +233,7 @@ pub(crate) fn merged_transcript(
             speech_lines: 0,
             echo_words: 0,
             unnamed_lines: 0,
+            speech: tally,
         };
         return Merged {
             transcript: from_capture_start(captions, lines),
@@ -181,7 +241,20 @@ pub(crate) fn merged_transcript(
             origins: vec![LineOrigin::Caption; captions.segments.len()],
         };
     }
-    timeline::merged(captions, &speech_spans, speech_lines)
+    timeline::merged(captions, &speech_spans, speech_lines, tally)
+}
+
+/// Whether a model verdict on the captions can change the merge: the call is not forced, no
+/// free check flags it, and a window with speech keeps captions a `Garbled` flag would replace.
+/// The model call costs a turn, so only captions that pass every free check pay it, as in mc.
+pub(crate) fn is_caption_check_due(
+    captions: &Transcript,
+    lines: &[CallAudioInput],
+    mode: TranscriptMode,
+) -> bool {
+    mode == TranscriptMode::Merge
+        && checks::first_failed(captions).is_none()
+        && plan::flag_changes_plan(captions, &speech_windows(captions, lines, None))
 }
 
 /// The captions, starting when the capture started when that is before the first caption
@@ -196,6 +269,7 @@ fn from_capture_start(captions: &Transcript, lines: &[CallAudioInput]) -> Transc
             | CallAudioLine::TranscriptWindow { .. }
             | CallAudioLine::Diarization { .. }
             | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::LanguageCheckComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::MediaArchived { .. }
             | CallAudioLine::MediaPurged { .. }
@@ -216,144 +290,4 @@ fn from_capture_start(captions: &Transcript, lines: &[CallAudioInput]) -> Transc
     }
     transcript.started_at = started_at;
     transcript
-}
-
-/// The transcript windows in `lines`, by capture and window number, with word times moved from each
-/// window's own start to the transcript's clock.
-///
-/// A window's span is the time its speech words can stand in for captions. It starts at the
-/// earlier of its two stems' first samples. It ends at the later of the two stems' audio ends,
-/// clipped to the next window's start, and never before its own start. The last window of a
-/// capture segment is shorter than 5 minutes, so a fixed length would reach into a pause or the
-/// next window. A window with a line that carries no audio length ends at its last speech word
-/// instead, and captions after that word stay.
-fn speech_windows(
-    captions: &Transcript,
-    lines: &[CallAudioInput],
-    speakers: Option<&CallSpeakers>,
-) -> Vec<SpeechWindow> {
-    // Each capture counts its windows from 0, so a rejoin's captures share window numbers. The
-    // store places each window in its capture.
-    let mut by_number: BTreeMap<(Option<Timestamp>, u32), SpeechWindow> = BTreeMap::new();
-    for input in lines {
-        match &input.line {
-            CallAudioLine::TranscriptWindow {
-                stem,
-                window,
-                window_started_at,
-                words,
-                audio,
-                ..
-            } => {
-                let from_s = window_started_at
-                    .duration_since(captions.started_at)
-                    .as_secs_f64();
-                let entry = by_number
-                    .entry((input.capture_started_at, *window))
-                    .or_insert_with(|| SpeechWindow {
-                        span: CallSpan {
-                            from_s,
-                            to_s: from_s,
-                        },
-                        local: Vec::new(),
-                        remote: Vec::new(),
-                        measure: AudioMeasure::Audio {
-                            end_s: from_s,
-                            speech: Vec::new(),
-                        },
-                    });
-                // The two stems of a window start within a few samples of each other.
-                entry.span.from_s = entry.span.from_s.min(from_s);
-                let measure = std::mem::replace(&mut entry.measure, AudioMeasure::Words);
-                entry.measure = measure.with(audio.as_ref(), from_s);
-                match stem {
-                    // The mic stem holds the owner alone and is not diarised.
-                    Stem::Local => entry
-                        .local
-                        .extend(words.iter().map(|word| on_call_clock(word, from_s, None))),
-                    Stem::Remote => entry.remote.extend(words.iter().map(|word| {
-                        let speaker = speakers.and_then(|speakers| {
-                            speaker_of(speakers, input, *window_started_at, word)
-                        });
-                        on_call_clock(word, from_s, speaker)
-                    })),
-                }
-            }
-            CallAudioLine::CaptureStarted { .. }
-            | CallAudioLine::CaptureEnded { .. }
-            | CallAudioLine::TranscriptsComplete { .. }
-            | CallAudioLine::MediaFinalized { .. }
-            | CallAudioLine::Diarization { .. }
-            | CallAudioLine::MediaArchived { .. }
-            | CallAudioLine::MediaPurged { .. }
-            | CallAudioLine::MediaFinalizeFailed { .. }
-            | CallAudioLine::MediaPurgeKept { .. }
-            | CallAudioLine::MediaRestored { .. }
-            | CallAudioLine::MediaErased { .. } => {}
-        }
-    }
-    let mut windows: Vec<SpeechWindow> = by_number.into_values().collect();
-    end_spans(&mut windows);
-    windows
-}
-
-/// Sorts each window's words and ends its span at its audio's end, or at its last word when
-/// the audio was not measured, clipped to the next window's start.
-fn end_spans(windows: &mut [SpeechWindow]) {
-    for window in windows.iter_mut() {
-        window
-            .local
-            .sort_by(|first, second| first.start_s.total_cmp(&second.start_s));
-        window
-            .remote
-            .sort_by(|first, second| first.start_s.total_cmp(&second.start_s));
-    }
-    let next_starts_s: Vec<f64> = windows
-        .iter()
-        .skip(1)
-        .map(|window| window.span.from_s)
-        .chain([f64::INFINITY])
-        .collect();
-    for (window, next_start_s) in windows.iter_mut().zip(next_starts_s) {
-        let end_s = match &window.measure {
-            AudioMeasure::Audio { end_s, .. } => *end_s,
-            AudioMeasure::Words => window
-                .local
-                .iter()
-                .chain(&window.remote)
-                .map(|word| word.end_s)
-                .fold(window.span.from_s, f64::max),
-        };
-        window.span.to_s = end_s.min(next_start_s).max(window.span.from_s);
-    }
-}
-
-/// The speaker of a remote word, from the turns of its own capture. The turns count from the
-/// capture's first sample, so the word's own moments are asked, never seconds on the
-/// transcript's clock.
-fn speaker_of(
-    speakers: &CallSpeakers,
-    input: &CallAudioInput,
-    window_started_at: Timestamp,
-    word: &TimedWord,
-) -> Option<RemoteSpeaker> {
-    let at = |ms: u32| {
-        window_started_at
-            .checked_add(SignedDuration::from_millis(i64::from(ms)))
-            .unwrap_or(window_started_at)
-    };
-    speakers.speaker(input.capture_started_at, at(word.start_ms), at(word.end_ms))
-}
-
-fn on_call_clock(
-    word: &TimedWord,
-    window_from_s: f64,
-    speaker: Option<RemoteSpeaker>,
-) -> SpokenWord {
-    SpokenWord {
-        text: word.text.clone(),
-        start_s: window_from_s + f64::from(word.start_ms) / 1000.0,
-        end_s: window_from_s + f64::from(word.end_ms) / 1000.0,
-        speaker,
-    }
 }

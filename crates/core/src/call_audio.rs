@@ -6,15 +6,17 @@
 use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
-use strum::{Display, EnumString, IntoStaticStr, VariantArray};
+use strum::{Display, EnumString, IntoStaticStr, VariantArray, VariantNames};
 
 use crate::{
     CaptureEnd, ClosedSet, GoogleEmail, MediaManifest, PurgeKept, SpeakerTurn, UnknownVariant,
     VoiceEmbedding,
 };
 
+mod heard_as;
 mod key;
 
+pub use heard_as::HeardAs;
 pub use key::{CallKey, CallKeyError};
 
 /// The length of one transcript window. Window `n` of a capture covers the samples from
@@ -147,8 +149,9 @@ pub struct WindowAudio {
 
 /// One line the desktop writes to the outbox for source `call-audio`. It is not `Eq`: a
 /// `Diarization` line holds voice vectors of `f32`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, VariantNames)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum CallAudioLine {
     /// The capture helper started to record the call.
     CaptureStarted { call_key: CallKey, at: Timestamp },
@@ -168,9 +171,15 @@ pub enum CallAudioLine {
         /// when absent, so such a line keeps its bytes and its id.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         audio: Option<WindowAudio>,
+        #[serde(default, skip_serializing_if = "HeardAs::is_call_language")]
+        heard_as: HeardAs,
     },
     /// Every window of both stems is written.
     TranscriptsComplete { call_key: CallKey, at: Timestamp },
+    /// The spoken-language check of a capture is settled (decision 120): every `not_english`
+    /// window line it sent was written before this one. `at` is the capture's end, as on
+    /// `TranscriptsComplete`. The server queues the call's transcript again once, on this line.
+    LanguageCheckComplete { call_key: CallKey, at: Timestamp },
     /// The finalize job wrote the mixed audio, the video and the manifest.
     MediaFinalized {
         call_key: CallKey,
@@ -248,6 +257,9 @@ pub enum CallAudioLine {
 }
 
 impl CallAudioLine {
+    /// Every `type` tag a line serializes, for an error that names the valid ones.
+    pub const TYPES: &'static [&'static str] = <Self as VariantNames>::VARIANTS;
+
     #[must_use]
     pub fn call_key(&self) -> &CallKey {
         match self {
@@ -255,6 +267,7 @@ impl CallAudioLine {
             | Self::CaptureEnded { call_key, .. }
             | Self::TranscriptWindow { call_key, .. }
             | Self::TranscriptsComplete { call_key, .. }
+            | Self::LanguageCheckComplete { call_key, .. }
             | Self::MediaFinalized { call_key, .. }
             | Self::MediaFinalizeFailed { call_key, .. }
             | Self::Diarization { call_key, .. }
@@ -270,15 +283,15 @@ impl CallAudioLine {
     /// UTC milliseconds: `window_started_at` of a transcript window and `at` of every other
     /// line. A Meet code names every call of a recurring meeting, so a window number would give
     /// two calls one id. A line written twice has one id only when its time is the same both
-    /// times: the writer of `TranscriptsComplete` sets `at` to the end of the capture's last
-    /// sample, never to the time of writing, and every media line carries that time as a
-    /// [`CaptureEnd`]. The store also places a line in a call by this time, so a later time would
-    /// tie an archive or a purge of a recurring meeting to the wrong call. A `MediaPurgeKept`,
-    /// `MediaRestored`, `MediaErased` or `MediaPurged` line reports what happened at
-    /// `reported_at`, and a capture can have many such reports (a restore and a second purge),
-    /// so `n` is `<at>-<reported_at>` for those. Both times are needed: one purge pass can report
-    /// on two captures of one call key in one millisecond. A `MediaPurged` line written before it
-    /// carried `reported_at` keeps its old id.
+    /// times: the writers of `TranscriptsComplete` and `LanguageCheckComplete` set `at` to the
+    /// end of the capture's last sample, never to the time of writing, and every media line
+    /// carries that time as a [`CaptureEnd`]. The store also places a line in a call by this
+    /// time, so a later time would tie an archive or a purge of a recurring meeting to the wrong
+    /// call. A `MediaPurgeKept`, `MediaRestored`, `MediaErased` or `MediaPurged` line reports
+    /// what happened at `reported_at`, and a capture can have many such reports (a restore and
+    /// a second purge), so `n` is `<at>-<reported_at>` for those. Both times are needed: one
+    /// purge pass can report on two captures of one call key in one millisecond. A
+    /// `MediaPurged` line written before it carried `reported_at` keeps its old id.
     #[must_use]
     pub fn external_id(&self) -> String {
         match self {
@@ -292,13 +305,17 @@ impl CallAudioLine {
                 call_key,
                 stem,
                 window_started_at,
+                heard_as,
                 ..
-            } => format!(
-                "{call_key}:transcript_window:{stem}:{}",
-                window_started_at.as_millisecond()
-            ),
+            } => window_id(call_key, *stem, *window_started_at, *heard_as),
             Self::TranscriptsComplete { call_key, at } => {
                 format!("{call_key}:transcripts_complete:-:{}", at.as_millisecond())
+            }
+            Self::LanguageCheckComplete { call_key, at } => {
+                format!(
+                    "{call_key}:language_check_complete:-:{}",
+                    at.as_millisecond()
+                )
             }
             Self::MediaFinalized { call_key, at, .. } => media_id(call_key, "media_finalized", *at),
             Self::MediaFinalizeFailed { call_key, at, .. } => {
@@ -335,6 +352,21 @@ impl CallAudioLine {
                 reported_at,
             } => report_id(call_key, "media_erased", *at, *reported_at),
         }
+    }
+}
+
+/// A `TranscriptWindow` line's id. A `not_english` line has its own id, beside the window's
+/// `call_language` line, which keeps the id an older build sent.
+fn window_id(
+    call_key: &CallKey,
+    stem: Stem,
+    window_started_at: Timestamp,
+    heard_as: HeardAs,
+) -> String {
+    let at_ms = window_started_at.as_millisecond();
+    match heard_as {
+        HeardAs::CallLanguage => format!("{call_key}:transcript_window:{stem}:{at_ms}"),
+        HeardAs::NotEnglish => format!("{call_key}:transcript_window:{stem}:{at_ms}:not_english"),
     }
 }
 

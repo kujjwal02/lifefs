@@ -29,6 +29,7 @@ pub(super) async fn without_words_after_stop(
         provider,
         words,
         audio,
+        heard_as,
     } = line.clone()
     else {
         return Ok(None);
@@ -56,5 +57,6 @@ pub(super) async fn without_words_after_stop(
         provider,
         words: kept,
         audio,
+        heard_as,
     }))
 }

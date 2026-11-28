@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { AsyncView, Segmented, Skeleton, Switch } from "@lifefs/ui";
+import { AsyncView, Button, Segmented, Skeleton } from "@lifefs/ui";
 import { IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react";
-import type { Appearance } from "../gen/bindings";
+import { useMutation } from "@tanstack/react-query";
+import { type Appearance, commands, type UpdateCheck } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { filledState } from "../server/queries";
 import { useOwnerSettings } from "../server/settings-queries";
@@ -10,7 +11,8 @@ import { type PermissionNeed, PermissionNeeds, permissionStatuses } from "./perm
 import { usePermissionRows } from "./permissions-query";
 import type { RowStatus } from "./row-status";
 import { SavedTextRow } from "./saved-text-row";
-import { PaneHeading, SettingCell, SettingError, SettingList, SettingRow } from "./rows";
+import { PreferenceSwitch } from "./preference-switch";
+import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 
 /** A refused notification permission breaks the two alert switches, so it matters only when one is on. */
 function notificationNeeds(preferences: DesktopPreferences): readonly PermissionNeed[] {
@@ -62,37 +64,6 @@ const appearances = [
     ),
   },
 ] as const satisfies readonly { value: Appearance; label: ReactNode }[];
-
-type SwitchSetting = "open_at_login" | "notify_note_ready" | "remind_calendar_events";
-
-/** One switch with its own save, so a press waits for that save and no other. */
-function PreferenceSwitch({
-  preferences,
-  setting,
-  label,
-  hint,
-}: {
-  readonly preferences: DesktopPreferences;
-  readonly setting: SwitchSetting;
-  readonly label: string;
-  readonly hint: string;
-}) {
-  const change = useChangePreference();
-  return (
-    <SettingCell>
-      <Switch
-        label={label}
-        hint={hint}
-        checked={preferences[setting]}
-        isPending={change.isPending}
-        onCheckedChange={(isOn) => {
-          change.mutate({ setting, isOn });
-        }}
-      />
-      <SettingError message={change.isError ? failureMessage(change.error) : null} />
-    </SettingCell>
-  );
-}
 
 function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences }) {
   const change = useChangePreference();
@@ -163,7 +134,7 @@ function IdentityRows() {
           <SavedTextRow
             field="time_zone"
             title="Time zone"
-            subtitle="The zone for dates and times written in note files and their names. The app shows IST. Clear it to use the server default."
+            subtitle="Notes, this app, the menu bar and the Meet popup show times in this zone. Clear it to use the server default."
             savedValue={owner.time_zone ?? null}
             placeholder={`${owner.default_time_zone} (server default)`}
             suggestions={timeZones}
@@ -171,6 +142,50 @@ function IdentityRows() {
         </SettingList>
       )}
     </AsyncView>
+  );
+}
+
+const updateRule = "lifefs checks every hour and installs an update only when no call is live.";
+
+function updateCheckText(check: UpdateCheck): string {
+  switch (check.outcome) {
+    case "off":
+      return "This build does not check for updates.";
+    case "busy":
+      return "A check is already running.";
+    case "up_to_date":
+      return "lifefs is up to date.";
+    case "ready":
+      return `Version ${check.version} is downloaded. Pick "Install update ${check.version} and restart" in the menu bar, or quit lifefs.`;
+    case "failed":
+      return "The check failed. Check the network, then try again.";
+  }
+}
+
+function UpdateRows() {
+  const check = useMutation({ mutationFn: () => commands.checkForUpdates() });
+  return (
+    <div className="flex flex-col gap-2">
+      <SettingList label="Updates">
+        <SettingRow
+          title="Check for updates"
+          subtitle={check.data === undefined ? updateRule : updateCheckText(check.data)}
+          control={
+            <Button
+              size="sm"
+              variant="tinted"
+              isPending={check.isPending}
+              onClick={() => {
+                check.mutate();
+              }}
+            >
+              Check for updates
+            </Button>
+          }
+        />
+      </SettingList>
+      <SettingError message={check.isError ? failureMessage(check.error) : null} />
+    </div>
   );
 }
 
@@ -187,6 +202,7 @@ export function GeneralPane() {
       >
         {(value) => <GeneralRows preferences={value} />}
       </AsyncView>
+      <UpdateRows />
     </div>
   );
 }

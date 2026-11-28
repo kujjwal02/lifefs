@@ -4,6 +4,7 @@
 use std::io::Write as _;
 
 use lifefs_agents::{ClaudeCode, ClaudeModel, ClaudeProfile, HealthOutcome, check};
+use lifefs_settings::ServerZone;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::io::Result<std::process::ExitCode> {
@@ -12,7 +13,8 @@ async fn main() -> std::io::Result<std::process::ExitCode> {
         ClaudeProfile::Default,
     ))
     .await;
-    writeln!(std::io::stdout(), "{health}")?;
+    // A live check has no server to name a zone, so it prints UTC with its label.
+    writeln!(std::io::stdout(), "{}", health.line(&ServerZone::utc()))?;
     Ok(match health.outcome {
         HealthOutcome::Ready => std::process::ExitCode::SUCCESS,
         HealthOutcome::Failing(_) => std::process::ExitCode::FAILURE,

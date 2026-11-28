@@ -6,9 +6,10 @@ use std::process::ExitCode;
 
 use lifefs_core::{ClosedSet, MeetingId};
 use lifefs_extraction::{Extraction, QuoteVerdict, StoredExtraction, StoredOutcome};
+use lifefs_settings::ServerZone;
 
-use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
+use crate::shown_zone::server_zone;
 
 #[derive(clap::Args)]
 pub(crate) struct CheckQuotes {
@@ -22,6 +23,7 @@ pub(crate) struct CheckQuotes {
 impl RunCommand for CheckQuotes {
     async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
         let store = context.store().await?;
+        let zone = server_zone(&store).await?;
         let Some(stored) = lifefs_extraction::latest(&store, self.meeting).await? else {
             anyhow::bail!("meeting {} has no extraction", self.meeting);
         };
@@ -36,7 +38,7 @@ impl RunCommand for CheckQuotes {
                     });
                     writeln!(out, "{counts}")?;
                 } else {
-                    write_header(&stored, &mut out)?;
+                    write_header(&stored, &zone, &mut out)?;
                     write_checks(extraction, &mut out)?;
                 }
                 failed_count
@@ -60,12 +62,16 @@ impl RunCommand for CheckQuotes {
     }
 }
 
-fn write_header(stored: &StoredExtraction, out: &mut impl Write) -> std::io::Result<()> {
+fn write_header(
+    stored: &StoredExtraction,
+    zone: &ServerZone,
+    out: &mut impl Write,
+) -> std::io::Result<()> {
     writeln!(
         out,
         "extraction {}  {}  {} {}  prompt {}  repair turns {}",
         stored.id,
-        ist_time(stored.recorded_at),
+        zone.stamp(stored.recorded_at),
         stored.runner,
         stored.model,
         stored.prompt_version,

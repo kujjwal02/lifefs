@@ -1,6 +1,7 @@
 //! The derived rows of a purged meeting (decision 65): transcripts, notes, imports, voices,
-//! titles and citations. Derived data is rebuildable from observations, which the purge has
-//! erased in the same transaction.
+//! titles and citations, and the owner's facts about it: title edits and the speech mark of
+//! decision 121. Derived data is rebuildable from observations, which the purge has erased in the
+//! same transaction; the owner's facts name a meeting that no longer has content.
 
 use lifefs_core::MeetingId;
 use sqlx::PgConnection;
@@ -16,7 +17,8 @@ pub(super) async fn erase_derived(connection: &mut PgConnection, meeting: Meetin
     let id = meeting.as_uuid();
     erase_transcripts_and_notes(connection, id).await?;
     erase_imports_and_voices(connection, id).await?;
-    erase_titles_and_citations(connection, id).await
+    erase_owner_facts(connection, id).await?;
+    erase_legacy_rows_and_citations(connection, id).await
 }
 
 async fn erase_transcripts_and_notes(connection: &mut PgConnection, id: Uuid) -> Result<()> {
@@ -27,6 +29,8 @@ async fn erase_transcripts_and_notes(connection: &mut PgConnection, id: Uuid) ->
             sqlx::query!("DELETE FROM meeting_transcripts WHERE meeting_id = $1", id),
             // The echo pass's muted spans and the audio lines a transcript merged describe it.
             sqlx::query!("DELETE FROM echo_judgements WHERE meeting_id = $1", id),
+            // A verdict names a hash of caption lines, which the erase removes.
+            sqlx::query!("DELETE FROM caption_verdicts WHERE meeting_id = $1", id),
             sqlx::query!(
                 "DELETE FROM meeting_transcript_audio WHERE meeting_id = $1",
                 id
@@ -75,11 +79,13 @@ async fn erase_imports_and_voices(connection: &mut PgConnection, id: Uuid) -> Re
     .await
 }
 
-async fn erase_titles_and_citations(connection: &mut PgConnection, id: Uuid) -> Result<()> {
+/// The owner's title edits and speech mark, and the titles they set.
+async fn erase_owner_facts(connection: &mut PgConnection, id: Uuid) -> Result<()> {
     execute_each(
         connection,
         [
             sqlx::query!("DELETE FROM meeting_title_edits WHERE meeting_id = $1", id),
+            sqlx::query!("DELETE FROM meeting_speech_marks WHERE meeting_id = $1", id),
             // With its edits gone, the meeting no longer has an owner title.
             sqlx::query!(
                 "UPDATE meetings SET title = NULL, title_source = 'captured' WHERE id = $1",
@@ -91,6 +97,15 @@ async fn erase_titles_and_citations(connection: &mut PgConnection, id: Uuid) -> 
                  WHERE id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
                 id
             ),
+        ],
+    )
+    .await
+}
+
+async fn erase_legacy_rows_and_citations(connection: &mut PgConnection, id: Uuid) -> Result<()> {
+    execute_each(
+        connection,
+        [
             // An mc-imported meeting's frozen extraction, calendar match and transcription keys.
             sqlx::query!("DELETE FROM legacy_extractions WHERE meeting_id = $1", id),
             sqlx::query!("DELETE FROM calendar_matches WHERE meeting_id = $1", id),

@@ -1,5 +1,5 @@
 // Which file of a finalized call the player opens: the one a media link named, or, for the
-// whole call, the video when there is one and else the mixed audio.
+// whole call, the video when there is one, else the mixed audio, else the first stem.
 import type { PlayedMedia, StemSide } from "../../gen/bindings";
 import type { MediaFile, MediaManifest } from "../client/schema";
 
@@ -18,7 +18,7 @@ export type FileChoice =
   | { readonly kind: "found"; readonly file: MediaFile; readonly clock: PlayedClock }
   /** The link named a file the recording lacks. */
   | { readonly kind: "link_missing"; readonly reason: string }
-  /** The recording has neither a video nor a mixed audio file. */
+  /** The recording has no video, mixed audio or stem file. */
   | { readonly kind: "recording_empty" };
 
 /** "your microphone" or "the other side", as the player's notes name a stem. */
@@ -39,15 +39,33 @@ function stemFile(manifest: MediaManifest, segment: number, side: StemSide): Med
 
 const callClock: PlayedClock = { kind: "call" };
 
+/**
+ * The earliest segment's stem, the other side before your microphone: after a video purge a call
+ * with no mixed audio still plays from its start.
+ */
+function firstStem(manifest: MediaManifest): FileChoice {
+  const segments = manifest.files.flatMap((file) =>
+    (file.role === "local_stem" || file.role === "remote_stem") && file.segment !== null
+      ? [file.segment]
+      : [],
+  );
+  if (segments.length === 0) return { kind: "recording_empty" };
+  const segment = Math.min(...segments);
+  for (const side of ["remote", "local"] as const) {
+    const file = stemFile(manifest, segment, side);
+    if (file !== undefined) return { kind: "found", file, clock: { kind: "stem", segment, side } };
+  }
+  return { kind: "recording_empty" };
+}
+
 export function playedFile(manifest: MediaManifest, played: PlayedMedia): FileChoice {
   const { files } = manifest;
   const video = files.find((file) => file.role === "call_video");
   switch (played.file) {
     case "folder": {
       const file = video ?? files.find((file) => file.role === "mixed_audio");
-      return file === undefined
-        ? { kind: "recording_empty" }
-        : { kind: "found", file, clock: callClock };
+      if (file !== undefined) return { kind: "found", file, clock: callClock };
+      return firstStem(manifest);
     }
     case "video":
       return video === undefined

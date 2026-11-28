@@ -12,8 +12,18 @@ pub struct StepFault {
 }
 
 impl StepFault {
-    /// A store call failed. The database may be back on the next try.
+    /// A store call failed. The database may be back on the next try. A stored value this build
+    /// cannot read waits for a code change instead: a retry reads the same value.
     pub(crate) fn store(error: &lifefs_store::Error) -> Self {
+        if matches!(
+            error,
+            lifefs_store::Error::StoredVariant(_)
+                | lifefs_store::Error::StoredPipelineVersion(_)
+                | lifefs_store::Error::Corrupt { .. }
+                | lifefs_store::Error::UnknownLineType(_)
+        ) {
+            return Self::needs_code_fix(format!("store: {error}"));
+        }
         Self {
             failure: StepFailure::Network {
                 fault: NetworkFault::Service,

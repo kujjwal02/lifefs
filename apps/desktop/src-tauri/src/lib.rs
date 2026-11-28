@@ -21,6 +21,7 @@ mod google_links;
 pub mod host_mode;
 mod huddle;
 mod job_host;
+mod job_retry;
 mod job_watch;
 mod jobs;
 mod live_calls;
@@ -29,12 +30,15 @@ mod log;
 mod logs_folder;
 mod main_view_ids;
 // macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
+mod io_failure;
 #[cfg(target_os = "macos")]
 mod media_links;
 mod media_protocol;
 mod media_purge;
+mod meet_extension;
 mod menu_actions;
 mod native_manifest;
+mod note_template;
 mod notifications;
 mod opener_failure;
 pub mod outbox_drain;
@@ -50,6 +54,7 @@ mod server_replies;
 mod server_source;
 mod server_watch;
 mod setup_facts;
+mod shown_zone;
 mod sibling_binary;
 mod state;
 mod tray;
@@ -166,6 +171,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(updater::Updates::default())
         .manage(local_models::ModelSetInstallRuns::default())
         .manage(server_choice::LaunchedServer::of(&source))
+        .manage(meet_extension::FolderCopy::default())
         .invoke_handler(bindings.invoke_handler())
         .on_window_event(windows::on_window_event)
         .setup(move |app| {
@@ -292,6 +298,7 @@ fn setup(
     state::apply_appearance(&handle, state.settings().appearance);
     notifications::initialize(&handle);
     tray::install(&handle, menu_actions::run)?;
+    let zone_read = shown_zone::show_cached(&handle);
     match source {
         server_source::ServerSource::External(_) => {}
         server_source::ServerSource::Own(own) => server_keeper::start(&handle, own),
@@ -303,10 +310,13 @@ fn setup(
     } else {
         install_manifest();
     }
+    meet_extension::start(&handle);
     notifications::clicks::route(&handle);
     notifications::reminders::start(&handle);
-    tauri::async_runtime::spawn(server_watch::run(handle.clone()));
+    tauri::async_runtime::spawn(server_watch::run(handle.clone(), zone_read));
     tauri::async_runtime::spawn(live_calls::run(handle.clone()));
+    call_stop::owed_stops::start(&handle);
+    call_stop::mac_sessions::start(&handle);
     start_drainer(&handle);
     jobs::start(&handle);
     permission_rows::start(&handle);

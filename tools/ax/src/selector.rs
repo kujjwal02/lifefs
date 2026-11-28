@@ -80,7 +80,8 @@ impl Root {
     }
 }
 
-/// Which text attribute a match reads.
+/// Which text attribute a match reads. The match types serve the macOS walk only.
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextField {
     DomId,
@@ -88,12 +89,14 @@ pub enum TextField {
     Title,
 }
 
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextRule {
     Exact,
     Prefix,
 }
 
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextMatch {
     pub field: TextField,
@@ -101,6 +104,7 @@ pub struct TextMatch {
     pub text: String,
 }
 
+#[cfg(target_os = "macos")]
 impl TextMatch {
     #[must_use]
     pub fn holds(&self, found: Option<&str>) -> bool {
@@ -112,6 +116,7 @@ impl TextMatch {
 }
 
 /// A control the walk looks for: every part given must hold.
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     pub role: Option<String>,

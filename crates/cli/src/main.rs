@@ -2,8 +2,8 @@
 
 mod commands;
 mod config;
-mod ist;
 mod registry;
+mod shown_zone;
 mod when;
 
 use std::process::ExitCode;

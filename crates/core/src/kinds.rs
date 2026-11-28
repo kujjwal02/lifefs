@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
-use crate::{ClosedSet, UnknownVariant};
+use crate::{ClosedSet, JobState, UnknownVariant};
 
 /// Where an observation came from. A new source adds one variant here and one `#source`
 /// element in the architecture model.
@@ -89,10 +89,80 @@ pub enum JobKind {
     /// Judge which mic lines of the merge repeat remote speech (decision 90). It runs beside the
     /// chain on the transcribe step's revision, so no step waits for it.
     EchoPass,
+    /// Ask the model whether the captions make sense (decision 122). It runs beside the chain,
+    /// before the echo pass of the same revision.
+    CaptionCheck,
 }
 
 impl ClosedSet for JobKind {
     const FIELD: &'static str = "job_kind";
+}
+
+impl JobKind {
+    /// The kind whose end queues this one, and the states of that kind that do (decision 122).
+    /// The step that ends queues the next kind, and the chain repair finds a kind missing after
+    /// its predecessor ended, from this one rule. The echo pass and the render start on a
+    /// failed predecessor too: a caption check or an extraction that ran out of retries must not
+    /// cost the call its echo judgement or its note (decision 18).
+    #[must_use]
+    pub const fn starts_after(self) -> Option<(Self, &'static [JobState])> {
+        match self {
+            Self::Transcribe => None,
+            Self::MatchCalendar | Self::CaptionCheck => {
+                Some((Self::Transcribe, &[JobState::Succeeded]))
+            }
+            Self::EchoPass => Some((Self::CaptionCheck, &[JobState::Succeeded, JobState::Failed])),
+            Self::Extract => Some((Self::MatchCalendar, &[JobState::Succeeded])),
+            Self::RenderNote => Some((Self::Extract, &[JobState::Succeeded, JobState::Failed])),
+        }
+    }
+
+    /// The kinds that `done` ending in `state` starts, by [`Self::starts_after`], for a meeting
+    /// that holds `held`. Two steps go ahead of this rule, each beside its call: a caption
+    /// verdict that changes the merge starts no echo pass, since the new revision's transcribe
+    /// starts its own checks; and a failed extraction queues the render at once, so a partial
+    /// note is written while it retries (decision 18).
+    pub fn started_by(done: Self, state: JobState, held: ChainScope) -> impl Iterator<Item = Self> {
+        Self::VARIANTS.iter().copied().filter(move |next| {
+            next.starts_after()
+                .is_some_and(|(step, states)| step == done && states.contains(&state))
+                && held.covers(next.scope())
+        })
+    }
+
+    /// The meetings this kind runs for. The caption check and the echo pass read the merge
+    /// with call audio, so a meeting with none never needs them.
+    #[must_use]
+    pub const fn scope(self) -> ChainScope {
+        match self {
+            Self::CaptionCheck | Self::EchoPass => ChainScope::MergedCallAudio,
+            Self::Transcribe | Self::MatchCalendar | Self::Extract | Self::RenderNote => {
+                ChainScope::EveryMeeting
+            }
+        }
+    }
+}
+
+/// The meetings a job kind runs for, and what a meeting's revision holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChainScope {
+    EveryMeeting,
+    /// The revisions whose transcript merged call audio. The echo pass judges mic lines, which
+    /// only call audio brings, and a transcript from before the echo pass, such as an mc
+    /// import's, records no audio, so its missing echo job is no broken chain.
+    MergedCallAudio,
+}
+
+impl ChainScope {
+    /// Whether a revision that holds `self` holds what a kind of scope `needed` reads.
+    #[must_use]
+    pub(crate) const fn covers(self, needed: Self) -> bool {
+        match (self, needed) {
+            (Self::MergedCallAudio, Self::EveryMeeting | Self::MergedCallAudio)
+            | (Self::EveryMeeting, Self::EveryMeeting) => true,
+            (Self::EveryMeeting, Self::MergedCallAudio) => false,
+        }
+    }
 }
 
 /// The version of the code that made a derived record or a failure. A deploy that raises it

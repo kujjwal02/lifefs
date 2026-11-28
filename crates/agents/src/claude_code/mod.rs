@@ -99,11 +99,48 @@ impl ClaudeProfile {
     }
 }
 
+/// How hard the model thinks before it replies, as `claude --effort` takes it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ClaudeEffort {
+    /// Claude Code's own default for the model: no `--effort` flag.
+    #[default]
+    Default,
+    Low,
+    Medium,
+    High,
+}
+
+/// The one mapping from `llm.effort` to the flag: every Claude Code runner the settings start
+/// takes its effort through it.
+impl From<Option<lifefs_settings::Effort>> for ClaudeEffort {
+    fn from(effort: Option<lifefs_settings::Effort>) -> Self {
+        match effort {
+            None => Self::Default,
+            Some(lifefs_settings::Effort::Low) => Self::Low,
+            Some(lifefs_settings::Effort::Medium) => Self::Medium,
+            Some(lifefs_settings::Effort::High) => Self::High,
+        }
+    }
+}
+
+impl ClaudeEffort {
+    /// The level `claude --effort` takes. `None` leaves the flag out.
+    const fn flag_value(self) -> Option<&'static str> {
+        match self {
+            Self::Default => None,
+            Self::Low => Some("low"),
+            Self::Medium => Some("medium"),
+            Self::High => Some("high"),
+        }
+    }
+}
+
 /// Runs calls through the `claude` CLI with the login shell's environment.
 #[derive(Debug)]
 pub struct ClaudeCode {
     model: ClaudeModel,
     profile: ClaudeProfile,
+    effort: ClaudeEffort,
     environment: EnvironmentCell,
 }
 
@@ -113,8 +150,16 @@ impl ClaudeCode {
         Self {
             model,
             profile,
+            effort: ClaudeEffort::default(),
             environment: EnvironmentCell::new(),
         }
+    }
+
+    /// The same runner with `--effort` set from `effort`.
+    #[must_use]
+    pub fn with_effort(mut self, effort: ClaudeEffort) -> Self {
+        self.effort = effort;
+        self
     }
 
     fn command(
@@ -145,6 +190,9 @@ impl ClaudeCode {
             .args(["--system-prompt", system])
             .args(["--json-schema", schema])
             .current_dir(work_dir);
+        if let Some(level) = self.effort.flag_value() {
+            command.args(["--effort", level]);
+        }
         Ok(command)
     }
 

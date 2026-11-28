@@ -274,7 +274,7 @@ pub(crate) async fn pin_confirmed_calls(pool: &PgPool) -> Result<Vec<UnreadableP
         .await
         {
             Ok(NamingCheck::Holds | NamingCheck::Changed) => transaction.commit().await?,
-            Err(Error::Corrupt { .. }) => {
+            Err(Error::Corrupt { .. } | Error::UnknownLineType(_)) => {
                 transaction.rollback().await?;
                 unreadable.push(UnreadablePinLine {
                     call,
@@ -322,6 +322,7 @@ pub(crate) fn naming_position<'line>(
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. }

@@ -1,7 +1,7 @@
 // The popup's desktop app section: is the app reachable, and what it has not saved yet.
 import { LiveBadge } from "./live-badge";
 import type { LinkStatus } from "../shared/native-messages";
-import { sinceLabel } from "./call-section";
+import { sinceLabel } from "./time-labels";
 
 interface DesktopProps {
   readonly link: LinkStatus | undefined;

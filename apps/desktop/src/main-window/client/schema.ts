@@ -133,6 +133,9 @@ export function importedStateOf(media: MediaState): ImportedMediaState | null {
     case "purge_due":
     case "purge_kept":
     case "purged":
+    case "video_purge_due":
+    case "video_purge_kept":
+    case "video_purged":
     case "finalize_failed":
       return null;
   }

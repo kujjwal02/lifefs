@@ -2,7 +2,7 @@
 import { Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { IconRefresh } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
-import { istClock, shortPath } from "../format";
+import { shortPath } from "../format";
 import { commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { useAgentHealth, useNotesSettings, useSetNotesFolder } from "../server/queries";
@@ -11,8 +11,11 @@ import { useChangeSetting, useOwnerSettings } from "../server/settings-queries";
 import { DeepgramKeyRow, useDeepgramStatus } from "./deepgram-key";
 import { type FixStep, FixSteps } from "./fix-steps";
 import { agentStatus, type NotesAi, notesAiStatus, type RowStatus } from "./row-status";
+import { TemplateRow } from "./note-template-row";
 import { RowAnchor } from "./row-anchor";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
+import type { ShownTimes } from "../shown-times";
+import { useShownTimes } from "../shell/shown-zone";
 
 function notesAiOf(llm: OwnerSettings["llm"]): NotesAi {
   switch (llm.provider ?? null) {
@@ -83,11 +86,11 @@ function FolderRow() {
 }
 
 /** Why the runner is not ready, as the row's one-sentence reason. */
-function agentReason(agent: AgentHealth): string {
+function agentReason(agent: AgentHealth, times: ShownTimes): string {
   switch (agent.status) {
     case "ready":
     case "checking":
-      return `Claude Code · checked ${istClock(agent.checked_at)}`;
+      return `Claude Code · checked ${times.clock(agent.checked_at)}`;
     case "missing":
       return "Claude Code is not installed, so notes get no summary.";
     case "signed_out":
@@ -205,6 +208,7 @@ function AiChoiceRow() {
 }
 
 function AgentRow() {
+  const times = useShownTimes();
   const agent = useAgentHealth();
   const status = agent.data === undefined ? undefined : agentStatus(agent.data.status);
   const steps = agent.data === undefined ? [] : agentSteps(agent.data.status);
@@ -216,7 +220,7 @@ function AgentRow() {
         agent.error === null
           ? agent.data === undefined
             ? "Checking…"
-            : agentReason(agent.data)
+            : agentReason(agent.data, times)
           : failureMessage(agent.error)
       }
       control={
@@ -241,10 +245,12 @@ export function NotesPane() {
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="Notes">
-        Where notes go, the AI that writes their summaries, and the key for speech to text.
+        Where notes go, their layout, the AI that writes their summaries, and the key for speech to
+        text.
       </PaneHeading>
       <SettingList label="Notes">
         <FolderRow />
+        <TemplateRow />
         <RowAnchor row="notes-ai">
           <AiChoiceRow />
         </RowAnchor>

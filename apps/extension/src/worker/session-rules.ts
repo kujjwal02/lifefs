@@ -6,7 +6,7 @@
 // so seq runs 1, 2, 3 ... per session and survives a worker restart. An event the worker makes
 // itself (a call_ended) takes the next seq, and the session is ended from then on: a later tab
 // event with a new `n` is queued after that end at the next seq, so no seq is ever used twice.
-import { isRefused, type TabToWorker } from "../shared/tab-messages";
+import type { TabToWorker } from "../shared/tab-messages";
 import {
   attachTab,
   type Effect,
@@ -18,10 +18,17 @@ import {
   type Session,
   type SessionBook,
   type SessionRefusal,
+  isRefusedRecording,
   withSession,
 } from "./session-book";
 import { onPendingDue, onTabClosed, onTabGone, onTabsMissing, onUnloading } from "./session-page";
-import { desktopStop, onRefused, onResumeRecording, onStop } from "./session-recording";
+import {
+  desktopResume,
+  desktopStop,
+  onRefused,
+  onResumeRecording,
+  onStop,
+} from "./session-recording";
 
 export type SessionInput =
   | { readonly kind: "tab_message"; readonly tabId: number; readonly message: TabToWorker }
@@ -32,6 +39,7 @@ export type SessionInput =
   | { readonly kind: "tabs_missing"; readonly tabIds: readonly number[] }
   | { readonly kind: "stop"; readonly tabId: number }
   | { readonly kind: "stop_session"; readonly sessionId: string; readonly requestId: number }
+  | { readonly kind: "resume_session"; readonly sessionId: string; readonly requestId: number }
   | { readonly kind: "resume_recording"; readonly tabId: number }
   /** The host answered an event of the session `rejected` with reason `declined` or `unjudged`. */
   | { readonly kind: "refused"; readonly sessionId: string; readonly refusal: SessionRefusal };
@@ -90,7 +98,7 @@ function onEvent(
   // The host refuses every event of a refused session, so the worker keeps them from it. Only the
   // end goes: the host's answer to it lets the idle worker close the native port. The tab drops
   // what it held when it heard of the refusal, so a gap in its numbers is no fault.
-  const isSessionRefused = known !== undefined && isRefused(known.recording.kind);
+  const isSessionRefused = known !== undefined && isRefusedRecording(known.recording);
   const expectedSeq = (known?.lastSeq ?? 0) + 1;
   if (message.n > expectedSeq && !isSessionRefused) {
     outcome.effects.push({ kind: "fault", fault: "seq_gap", sessionId, seq: expectedSeq });
@@ -134,9 +142,23 @@ function onResume(outcome: Outcome, tabId: number, sessionId: string, nowMs: num
   attachTab(outcome, tabId, sessionId, nowMs);
   schedulePendingEnds(outcome, nowMs);
   const attached = outcome.book.sessions[sessionId];
-  if (attached?.phase === "attached") {
-    const capture = attached.recording.kind;
-    outcome.effects.push({ kind: "recording_state", tabId, sessionId, capture });
+  if (attached?.phase !== "attached") return;
+  const recording = attached.recording;
+  switch (recording.kind) {
+    // The desktop resumed the session while the page was away: the tab says so as it records.
+    case "resuming":
+      outcome.book = withSession(outcome.book, sessionId, {
+        ...attached,
+        recording: { kind: "capturing" },
+      });
+      outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
+      return;
+    case "capturing":
+    case "stopped":
+    case "declined":
+    case "unjudged":
+      outcome.effects.push({ kind: "recording_state", tabId, sessionId, capture: recording.kind });
+      return;
   }
 }
 
@@ -166,6 +188,9 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       return;
     case "stop_session":
       desktopStop(outcome, input.sessionId, input.requestId, nowMs);
+      return;
+    case "resume_session":
+      desktopResume(outcome, input.sessionId, input.requestId, nowMs);
       return;
     case "resume_recording":
       onResumeRecording(outcome, input.tabId, nowMs);

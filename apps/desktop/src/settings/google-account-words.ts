@@ -1,6 +1,5 @@
 // The words of a Google account row: its uses, why a use needs the user, and how a removal or a
 // client change went.
-import { istDayClock } from "../format";
 import type {
   AuthProblem,
   DriveCopyChoice,
@@ -11,6 +10,7 @@ import type {
   UseHealth,
 } from "../server/schema";
 import { googleUseStatus } from "./row-status";
+import type { ShownTimes } from "../shown-times";
 
 export function googleUseName(use: GoogleUse): string {
   switch (use) {
@@ -86,8 +86,12 @@ export function usesNeedingSignIn(account: GoogleAccount): GoogleUse[] {
     .map(([use]) => use);
 }
 
-/** "Calendar and Drive playback · keeps recordings · calendar read 26 Nov, 10:42 IST". */
-export function accountSummary(account: GoogleAccount, isKeeper: boolean): string {
+/** "Calendar and Drive playback · keeps recordings · calendar read 26 Nov, 10:42 UTC+05:30", in the shown zone. */
+export function accountSummary(
+  account: GoogleAccount,
+  isKeeper: boolean,
+  times: ShownTimes,
+): string {
   const on = accountUses(account)
     .filter(([, health]) => health.health !== "off")
     .map(([use]) => googleUseName(use));
@@ -96,7 +100,7 @@ export function accountSummary(account: GoogleAccount, isKeeper: boolean): strin
     isKeeper ? "keeps recordings" : null,
     account.calendar_synced_at === undefined || account.calendar_synced_at === null
       ? null
-      : `calendar read ${istDayClock(account.calendar_synced_at)}`,
+      : `calendar read ${times.dayClock(account.calendar_synced_at)}`,
   ];
   return parts.filter((part) => part !== null).join(" · ");
 }

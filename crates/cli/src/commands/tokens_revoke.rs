@@ -6,8 +6,8 @@ use std::process::ExitCode;
 use lifefs_core::TokenId;
 use lifefs_store::Revocation;
 
-use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
+use crate::shown_zone::server_zone;
 
 #[derive(clap::Args)]
 pub(crate) struct TokensRevoke {
@@ -17,16 +17,18 @@ pub(crate) struct TokensRevoke {
 
 impl RunCommand for TokensRevoke {
     async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
-        let revocation = context.store().await?.revoke_token(self.token_id).await?;
+        let store = context.store().await?;
+        let zone = server_zone(&store).await?;
+        let revocation = store.revoke_token(self.token_id).await?;
         let mut out = std::io::stdout().lock();
         let token = self.token_id;
         match revocation {
             Revocation::Revoked { at } => {
-                writeln!(out, "token {token} revoked {}", ist_time(at))?;
+                writeln!(out, "token {token} revoked {}", zone.stamp(at))?;
                 Ok(ExitCode::SUCCESS)
             }
             Revocation::AlreadyRevoked { at } => {
-                writeln!(out, "token {token} was already revoked {}", ist_time(at))?;
+                writeln!(out, "token {token} was already revoked {}", zone.stamp(at))?;
                 Ok(ExitCode::SUCCESS)
             }
             Revocation::NotFound => {

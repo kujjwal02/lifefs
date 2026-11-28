@@ -72,12 +72,14 @@ pub async fn export_note(
         .settings()
         .await
         .map_err(|_| export_failure("settings"))?;
+    let zone = settings.time_zone_in_effect();
     let folder = notes_folder(&settings)
         .ok_or_else(|| export_failure("no_notes_folder"))?
         .join(EXPORT_FOLDER_NAME);
     let file_name = export_file_name(
         detail.summary.title.as_deref(),
         detail.summary.started_at,
+        zone.zone(),
         meeting,
         note.revision,
     );

@@ -34,8 +34,8 @@ pub use call::{
     meeting_boundary,
 };
 pub use call_audio::{
-    CallAudioLine, CallFolderName, CallFolderNameError, CallKey, CallKeyError, Stem, SttProvider,
-    TRANSCRIPT_WINDOW_MS, TimedWord, WindowAudio, WindowSpan,
+    CallAudioLine, CallFolderName, CallFolderNameError, CallKey, CallKeyError, HeardAs, Stem,
+    SttProvider, TRANSCRIPT_WINDOW_MS, TimedWord, WindowAudio, WindowSpan,
 };
 pub use call_media::{
     CallMedia, CallMediaError, CallMediaEvent, CaptureEnd, MediaFile, MediaManifest, MediaPath,
@@ -63,7 +63,9 @@ pub use job::{
     PastSchedule, RESOURCE_HELD_SCHEDULE, Recurrence, Rejection, RetryCounts, RetrySchedule,
     RunProgress, SWEEP_INTERVAL, StepFailure, TRANSIENT_SCHEDULE, WaitKind, step,
 };
-pub use kinds::{InvalidPipelineVersion, JobKind, PipelineVersion, SourceKind, TokenScope};
+pub use kinds::{
+    ChainScope, InvalidPipelineVersion, JobKind, PipelineVersion, SourceKind, TokenScope,
+};
 pub use media_link::{MediaLink, MediaLinkError, MediaTarget};
 pub use pause::{
     CallAdmission, PauseSpan, SourcePause, SourcePauseEvent, SourcePauseTransitionError,
@@ -71,8 +73,8 @@ pub use pause::{
 pub use speaker::{Separation, SpeakerIdentity, SpeakerTurn, VOICE_EMBEDDING_DIMS, VoiceEmbedding};
 pub use stt_proxy::UPSTREAM_HEADER;
 pub use transcript::{
-    Attendee, CaptionRefusal, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle,
-    SpeakerNaming, Transcript, TranscriptOrigin,
+    Attendee, CaptionRefusal, CaptionVerdict, ChatMessage, HuddleHealth, Platform, Segment,
+    SlackHuddle, SpeakerNaming, Transcript, TranscriptOrigin,
 };
 pub use transcript_sha::{TranscriptSha256, TranscriptSha256Error};
 pub use transcription_source::{FallbackReason, TranscriptionSource};

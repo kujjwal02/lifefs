@@ -16,6 +16,7 @@ import { type GoogleSignIn, isSignInFor } from "./google-sign-in";
 import { googleAccountStatus } from "./row-status";
 import { SettingRow } from "./rows";
 import { SignInProgress } from "./sign-in-progress";
+import { useShownTimes } from "../shell/shown-zone";
 
 function problemLine(account: GoogleAccount): string | null {
   const problems = accountUses(account)
@@ -33,13 +34,14 @@ function AccountSubtitle({
   readonly isKeeper: boolean;
   readonly signIn: GoogleSignIn;
 }) {
+  const times = useShownTimes();
   const problem = problemLine(account);
   const { canSignIn } = signIn;
   const elsewhereReason =
     canSignIn.kind === "server_elsewhere" && !isClientRefused(account) ? canSignIn.reason : null;
   return (
     <>
-      {accountSummary(account, isKeeper)}
+      {accountSummary(account, isKeeper, times)}
       {problem === null ? null : (
         <>
           <br />

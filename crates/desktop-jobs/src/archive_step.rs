@@ -12,6 +12,7 @@ use lifefs_outbox::Outbox;
 
 use crate::drive_grant::{DriveAccess, DriveGrantClient, DrivePurpose};
 use crate::error::DesktopJobError;
+use crate::job::ArchiveRun;
 use crate::live_call::is_call_recording;
 use crate::queue::ClaimedJob;
 use crate::stems::CaptureSpan;
@@ -19,7 +20,7 @@ use crate::step_record::{RECEIPT_FILE_NAME, save_record, saved_record};
 use crate::transcribe::enqueue_line;
 
 /// Archives the finalized call once and writes the `MediaArchived` line. With the archive off
-/// it does nothing. A folder that holds the receipt is not uploaded again.
+/// it does nothing and says so. A folder that holds the receipt is not uploaded again.
 ///
 /// The receipt is kept in the call folder, so a run that starts over skips the upload. The
 /// media purge leaves it there, so a restore can read it after the media is gone.
@@ -38,7 +39,7 @@ pub(crate) fn archive_finalized_call(
     grants: &DriveGrantClient,
     outbox: &Outbox,
     capture: &CaptureSpan,
-) -> Result<(), DesktopJobError> {
+) -> Result<ArchiveRun, DesktopJobError> {
     let receipt =
         if let Some(receipt) = saved_record::<ArchiveReceipt>(&job.folder, RECEIPT_FILE_NAME)? {
             receipt
@@ -49,7 +50,7 @@ pub(crate) fn archive_finalized_call(
                 .build()
                 .map_err(DesktopJobError::ArchiveRuntime)?;
             let Some(receipt) = runtime.block_on(upload_call(job, held, manifest, grants))? else {
-                return Ok(());
+                return Ok(ArchiveRun::SkippedCopyOff);
             };
             save_record(&job.folder, RECEIPT_FILE_NAME, &receipt)?;
             receipt
@@ -60,7 +61,8 @@ pub(crate) fn archive_finalized_call(
         drive_folder_id: receipt.drive_folder_id.to_string(),
         drive_account: receipt.drive_account,
     };
-    enqueue_line(outbox, &line, capture.ended_at)
+    enqueue_line(outbox, &line, capture.ended_at)?;
+    Ok(ArchiveRun::Ran)
 }
 
 /// The verified receipt, or `None` when the Drive copy is off. The access token lives in

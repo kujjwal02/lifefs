@@ -22,6 +22,7 @@ impl Store {
     /// [`crate::Error::Corrupt`] for a stored line that does not read,
     /// [`crate::Error::Database`].
     pub async fn cover_late_call_audio(&self, limit: u32) -> Result<u64> {
+        // Joins a call to its meeting by the key `calls::read::meeting_of` states.
         let meetings = sqlx::query_scalar!(
             "SELECT d.meeting_id FROM meeting_deletions d
              JOIN meetings m ON m.id = d.meeting_id
@@ -59,6 +60,7 @@ pub(crate) async fn cover_moved_call_audio(
     connection: &mut PgConnection,
     call: CallId,
 ) -> Result<()> {
+    // Joins a call to its meeting by the key `calls::read::meeting_of` states.
     let meeting = sqlx::query_scalar!(
         "SELECT d.meeting_id FROM meeting_deletions d
          JOIN meetings m ON m.id = d.meeting_id
@@ -78,6 +80,7 @@ async fn cover_call_audio(connection: &mut PgConnection, meeting: MeetingId) -> 
     let Some(state) = locked_erasure(connection, meeting).await? else {
         return Ok(());
     };
+    // Joins a call to its meeting by the key `calls::read::meeting_of` states.
     let row = sqlx::query!(
         r#"SELECT m.stream_key, (SELECT max(o.received_at) FROM observations o
                                 WHERE o.source_id = $2 AND o.stream_key = c.meeting_key)

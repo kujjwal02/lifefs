@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{CallEndReason, CallState, JobState};
-use lifefs_meetings::MIN_HUDDLE_LENGTH;
 use lifefs_store::{NoteProgress, NoteState, TranscriptVerdict};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -31,6 +30,7 @@ use self::stored_facts::{
 use super::call_audio::put_line;
 
 pub const TIMERS: Timers = Timers::SHORT;
+
 /// The channel both huddles name, and so the title of their calls.
 const CHANNEL: &str = "team-review";
 /// A chain step starts within one worker poll of the step before it; 300 polls leave the steps
@@ -47,11 +47,15 @@ const SECOND_HUDDLE_AFTER: SignedDuration = SignedDuration::from_hours(1);
 /// verdict or count is a failed check.
 pub async fn run(live: &Live) -> anyhow::Result<()> {
     point_notes_folder(live).await?;
+    // The run's server starts on default settings, so its `slack.min_huddle_seconds` is the default.
+    let min_huddle_length = Duration::from_secs(u64::from(
+        lifefs_settings::SlackSettings::default().min_huddle_seconds,
+    ));
     let first_start = Timestamp::now() - HUDDLES_BEFORE;
-    let kept = Huddle::at(first_start, MIN_HUDDLE_LENGTH + LENGTH_MARGIN);
+    let kept = Huddle::at(first_start, min_huddle_length + LENGTH_MARGIN);
     let short = Huddle::at(
         first_start + SECOND_HUDDLE_AFTER,
-        MIN_HUDDLE_LENGTH.saturating_sub(SHORT_HUDDLE_GAP),
+        min_huddle_length.saturating_sub(SHORT_HUDDLE_GAP),
     );
 
     send_huddle(live, "huddle 1", &kept).await?;

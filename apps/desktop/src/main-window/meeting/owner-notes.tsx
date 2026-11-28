@@ -1,6 +1,6 @@
 import { AsyncView, Button, Skeleton } from "@lifefs/ui";
 import { useId, useState } from "react";
-import { istDayClock } from "../../format";
+import { useShownTimes } from "../../shell/shown-zone";
 import { asyncState, filledState } from "../../server/queries";
 import { useOwnerNotes } from "../client/note-queries";
 import { useNote } from "../client/queries";
@@ -20,13 +20,14 @@ type OwnerNotesEditing =
   | { readonly mode: "reading"; readonly focus: FocusOnOpen }
   | ({ readonly mode: "editing" } & OwnerNotesDraft);
 
-/** When the owner last saved, in IST; nothing for notes never saved. */
+/** When the owner last saved, in the shown zone; nothing for notes never saved. */
 function SavedAt({ notes }: { readonly notes: OwnerNotesState }) {
+  const times = useShownTimes();
   switch (notes.kind) {
     case "blank":
       return null;
     case "written":
-      return <p className="text-caption text-muted">Saved {istDayClock(notes.written_at)}</p>;
+      return <p className="text-caption text-muted">Saved {times.dayClock(notes.written_at)}</p>;
   }
 }
 

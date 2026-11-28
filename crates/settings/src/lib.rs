@@ -2,16 +2,18 @@
 //!
 //! - `Settings` is the settings document. `Settings::parse` is the one entry: serde with
 //!   `deny_unknown_fields`, then `validate`, with errors that name the field and what it accepts.
+//!   Its `time_zone` is a `ServerZone`, checked against the zone database as it enters.
 //! - `SettingsCommand` is every change a caller can ask for. Dropping a secret and queueing
 //!   extractions are commands of their own, never side effects of a save.
 //! - `ApiKey` names the keys the owner types in; callers learn only their `SecretState`.
 //! - Secrets are sealed with XChaCha20-Poly1305 under a key file of mode 0600 (decision 28).
 //! - `SettingsService` runs it all over a `SettingsRepository`, which the store implements.
 //! - `DesktopSettings` is the per-Mac file: the theme, the notifications, the call language, the
-//!   media retention and the server choice.
+//!   media retention, the server choice and the cached time zone (`CachedZone`).
 //! - `McSettings` reads meeting-capture's settings file for `lifefs import mc`.
 
 mod api_key;
+mod cached_zone;
 mod call_language;
 mod command;
 mod desktop;
@@ -24,12 +26,14 @@ mod notes;
 mod repository;
 mod secret;
 mod server_choice;
+mod server_zone;
 mod service;
 mod validate;
 
 use std::path::PathBuf;
 
 pub use api_key::{ApiKey, SecretState};
+pub use cached_zone::CachedZone;
 pub use call_language::CallLanguage;
 pub use command::{FieldChange, SettingsCommand};
 pub use desktop::{Appearance, DesktopSettings};
@@ -47,6 +51,7 @@ pub use repository::{
 };
 pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
 pub use server_choice::{ExtraUrlPart, RemoteServerUrl, RemoteUrlProblem, ServerChoice};
+pub use server_zone::ServerZone;
 pub use service::{Executed, SettingsService, WriteOutcome};
 
 /// Every error names its input: a settings field, a key file path, or a secret kind. None carries

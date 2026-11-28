@@ -18,7 +18,7 @@ mod records;
 mod rerender;
 
 use lifefs_core::{
-    ClosedSet, InputRevision, JobKind, JobState, MeetingId, ObservationId, SourceKind,
+    ChainScope, ClosedSet, InputRevision, JobKind, JobState, MeetingId, ObservationId, SourceKind,
 };
 use uuid::Uuid;
 
@@ -26,7 +26,7 @@ use crate::{Error, Result, Store};
 
 use chain::{Queue, cancel, is_held, lock_meeting, queue_on, retry, submit};
 pub(crate) use chain::{cancel_active_jobs, submit_input_in};
-pub(crate) use rerender::rerender_note_in;
+pub(crate) use rerender::{rerender_note_in, rerender_note_of_call_in};
 
 pub use guard::MeetingHold;
 pub use mc_imported::{ImportedNoteSource, InputOrigin};
@@ -113,16 +113,6 @@ pub struct ChainLink<'states> {
     pub step_states: &'states [JobState],
     pub next: JobKind,
     pub scope: ChainScope,
-}
-
-/// The meetings a chain link holds for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChainScope {
-    EveryMeeting,
-    /// The revisions whose transcript merged call audio. The echo pass judges mic lines, which
-    /// only call audio brings, and a transcript from before the echo pass, such as an mc
-    /// import's, records no audio, so its missing echo job is no broken chain.
-    MergedCallAudio,
 }
 
 impl Store {

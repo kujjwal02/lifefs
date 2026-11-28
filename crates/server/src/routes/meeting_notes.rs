@@ -369,7 +369,7 @@ const fn notes_failure(failure: FailureCode) -> NotesFailure {
         FailureCode::RateLimit => NotesFailure::RateLimit,
         FailureCode::Unavailable => NotesFailure::Unavailable,
         FailureCode::Exited => NotesFailure::Exited,
-        FailureCode::Timeout => NotesFailure::Timeout,
+        FailureCode::Timeout | FailureCode::TurnTimeout => NotesFailure::Timeout,
         FailureCode::InvalidReply => NotesFailure::InvalidReply,
         FailureCode::Rejected => NotesFailure::Rejected,
     }

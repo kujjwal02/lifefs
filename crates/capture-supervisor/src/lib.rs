@@ -6,7 +6,10 @@
 //! with an error, only when the helper process has exited or was killed, and only `resume`
 //! starts a new one.
 
+mod audio_state;
+mod capture_report;
 mod closing;
+mod device_watch;
 mod error;
 mod folder_name;
 mod helper;
@@ -38,13 +41,17 @@ use lifefs_outbox::Outbox;
 use telemetry::CallLogKey;
 use tokio::sync::broadcast;
 
+pub use audio_state::CallAudioState;
 pub use capture_protocol::{PermissionService, WindowHint};
+pub use capture_report::CaptureReport;
 pub use error::CaptureError;
 pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
+pub use restart_backoff::AUDIO_LATE_DELAY;
 pub use stem_writer::StopMark;
 pub use stop_cut::{KeptMarks, StopCutError};
 
+use audio_state::SharedAudioState;
 use helper_slot::SharedHelperSlot;
 use lifecycle::CaptureProcess;
 use run::{CallRun, Input, PAUSE_LIMIT, Request, STOP_LIMIT, Shared, StartedLine};
@@ -61,6 +68,7 @@ struct CallHandle {
     inputs: Sender<Input>,
     folder: PathBuf,
     helper_slot: SharedHelperSlot,
+    audio_state: SharedAudioState,
     thread: JoinHandle<()>,
     stop: StopAnswer,
 }
@@ -72,50 +80,6 @@ enum StopAnswer {
     NotAsked,
     /// The stop went unanswered, so the thread may still be closing.
     Unanswered,
-}
-
-/// What the app hears about a capture.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CaptureReport {
-    /// The first sample of the call reached its folder.
-    Started { call_key: CallKey, folder: PathBuf },
-    /// The call ended and the helper is gone. The outbox has `capture_started` and the folder
-    /// is ready for the transcript job.
-    Stopped { call_key: CallKey, folder: PathBuf },
-    /// The call ended and the helper is gone, but the outbox has no `capture_started` line: no
-    /// sample arrived, or the outbox refused the line. No `capture_ended` was written. Queue
-    /// no transcript job for this call.
-    StoppedEmpty { call_key: CallKey },
-    /// The helper failed too often. The capture waits for `stop`.
-    Failed { call_key: CallKey },
-    /// Both stems were silent for five minutes. The capture goes on.
-    BothStemsSilent { call_key: CallKey },
-    /// The call audio stem was silent for one minute, sent once per call. The capture goes on.
-    SystemAudioSilent { call_key: CallKey },
-    /// The mic stem had no file for one minute while its permission did not read as denied or
-    /// restricted, and the mic was not reported unavailable. Sent once per call.
-    MicMissing { call_key: CallKey },
-    /// The call audio stem had no file for one minute while its permission did not read as
-    /// denied or restricted. Sent once per call.
-    SystemAudioMissing { call_key: CallKey },
-    /// A helper read a permission the capture needs as denied or restricted. Sent when the
-    /// state changes, not at each segment start.
-    PermissionMissing {
-        call_key: CallKey,
-        service: PermissionService,
-    },
-    /// The mic has no safe input, so the mic stem records a gap until one comes back. Sent once
-    /// per loss.
-    MicUnavailable { call_key: CallKey },
-    /// Window video stopped until the next audio segment: macOS refused it or its restarts ran
-    /// out. Sent once per call. The audio goes on.
-    VideoFailed { call_key: CallKey },
-    /// A user Stop or a resume was not written to the call folder, and the call job will find
-    /// it in `KeptMarks`. A resume records either way.
-    MarkKeptForJob { call_key: CallKey, mark: StopMark },
-    /// A Stop or a resume neither its folder nor `KeptMarks` took. Read them with
-    /// `take_unkept_marks`.
-    MarksNotKept,
 }
 
 /// The captures of every call in progress. Share it by reference or in an `Arc`.
@@ -215,6 +179,7 @@ impl Supervisor {
         let (inputs_in, inputs) = channel();
         let now = Instant::now();
         let helper_slot = SharedHelperSlot::new();
+        let audio_state = SharedAudioState::new();
         let call_run = CallRun {
             shared: Arc::clone(&self.shared),
             log_id: self.shared.call_log_key.log_id(call_key.as_str()),
@@ -223,6 +188,7 @@ impl Supervisor {
             inputs,
             inputs_from_helper: inputs_in.clone(),
             state: CaptureProcess::Idle,
+            audio_state: audio_state.clone(),
             helper: None,
             helper_slot: helper_slot.clone(),
             generation: 0,
@@ -234,9 +200,11 @@ impl Supervisor {
             started_line: StartedLine::Owed,
             video: video::VideoRun::new(),
         };
+        // Every line of the run carries the call's log id, so concurrent calls stay apart.
+        let span = telemetry::spans::call_span(&call_run.log_id);
         let thread = std::thread::Builder::new()
             .name("capture-call".to_owned())
-            .spawn(move || call_run.run())
+            .spawn(move || span.in_scope(|| call_run.run()))
             .map_err(CaptureError::SpawnThread)?;
         calls.insert(
             call_key,
@@ -244,6 +212,7 @@ impl Supervisor {
                 inputs: inputs_in,
                 folder: folder.clone(),
                 helper_slot,
+                audio_state,
                 thread,
                 stop: StopAnswer::NotAsked,
             },
@@ -256,7 +225,7 @@ impl Supervisor {
     ///
     /// # Errors
     ///
-    /// Returns `NotCapturing`, `InvalidTransition` for a failed capture, or `NoAnswer`. With
+    /// Returns `NotCapturing`, `InvalidTransition` for a stopping capture, or `NoAnswer`. With
     /// `NoAnswer` the call thread was busy for 3 s: the helper was killed from this thread
     /// and none starts before a `resume`. The call counts as paused.
     pub fn pause(&self, call_key: &CallKey) -> Result<(), CaptureError> {
@@ -356,6 +325,14 @@ impl Supervisor {
         inputs
             .send(Input::Window(window_hint))
             .map_err(|_| CaptureError::NotCapturing)
+    }
+
+    /// What the call's audio is doing now. `None` when the call key has no capture.
+    #[must_use]
+    pub fn audio_state(&self, call_key: &CallKey) -> Option<CallAudioState> {
+        self.calls()
+            .get(call_key)
+            .map(|call| call.audio_state.read())
     }
 
     /// Every report from now on.

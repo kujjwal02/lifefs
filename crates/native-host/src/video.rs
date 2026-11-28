@@ -21,6 +21,7 @@ use video_capture::{
 };
 
 mod call_folder;
+mod stop_gate;
 
 use call_folder::{FolderWanted, PairedAudio, open_writer};
 
@@ -165,11 +166,12 @@ impl TabVideos {
         self.call_starts.insert(session_id.to_owned(), at);
     }
 
-    /// Writes one fragment unless the session was declined at its start (decision 72) or got a
-    /// stop. The extension stops its capture in both cases; the host refuses here so a late or
-    /// wrong fragment of such a session never reaches disk. A refusal also ends the session's open
-    /// segment. A fragment of a session not judged yet waits: the tab sends video apart from the
-    /// events, so it can come before the `call_started` that judges the session.
+    /// Writes one fragment unless the session was declined at its start (decision 72), or the
+    /// user's Stop holds its frames (`stop_gate`). The extension stops its capture in both cases;
+    /// the host refuses here so a late or wrong fragment of such a session never reaches disk. A
+    /// refusal also ends the session's open segment. A fragment of a session not judged yet waits:
+    /// the tab sends video apart from the events, so it can come before the `call_started` that
+    /// judges the session.
     ///
     /// # Errors
     ///
@@ -179,7 +181,7 @@ impl TabVideos {
         outbox: &Outbox,
         frame: &VideoFragmentFrame,
     ) -> Result<(), OutboxError> {
-        let is_stopped = outbox.stop_requested_at(&frame.session_id)?.is_some();
+        let is_stopped = stop_gate::is_stopped(outbox, frame)?;
         match (outbox.session_judgement(&frame.session_id)?, is_stopped) {
             (Some(CallAdmission::Record), false) => self.take_fragment(frame),
             (None, false) => self.hold_unjudged(frame),
@@ -368,14 +370,7 @@ fn close(session: SessionVideo) {
 }
 
 fn decode(frame: &VideoFragmentFrame) -> Result<TabFragment, TabVideoError> {
-    // The browser sends fractional milliseconds; the writer keeps microseconds.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "a UTC time in microseconds fits i64 for the next 290000 years"
-    )]
-    let first_frame_us = (frame.first_frame_utc_ms * 1000.0).round() as i64;
-    let first_frame_at =
-        Timestamp::from_microsecond(first_frame_us).map_err(|_| TabVideoError::FirstFrameTime)?;
+    let first_frame_at = stop_gate::first_frame_at(frame)?;
     Ok(TabFragment {
         capture_id: frame.capture_id.clone(),
         part: frame.part,

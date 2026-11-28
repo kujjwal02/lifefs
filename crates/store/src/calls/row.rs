@@ -64,6 +64,35 @@ pub(crate) async fn linked(
     .await?)
 }
 
+/// The call that held the session's lines at `pressed_at`: the newest call with a line of the
+/// session that started at or before it. A split or a Resume may have moved the session into a
+/// later call since, which this skips. When every call of the session started after the press
+/// (the clocks of the Mac and the server differ), its first call. `None` before its first line.
+pub(crate) async fn held_at(
+    connection: &mut PgConnection,
+    (source, stream_key): (SourceKind, &str),
+    pressed_at: Timestamp,
+) -> Result<Option<CallRow>> {
+    let pressed_at = clock::to_db(pressed_at, "stopped_at")?;
+    Ok(sqlx::query_as!(
+        CallRow,
+        "SELECT c.id, c.source_kind, c.meeting_key, c.title, c.call, c.started_at
+         FROM calls c
+         WHERE c.id IN (
+             SELECT l.call_id FROM call_lines l JOIN observations o ON o.id = l.observation_id
+             WHERE o.source_id = $1 AND o.stream_key = $2)
+         ORDER BY c.started_at <= $3 DESC,
+                  CASE WHEN c.started_at <= $3 THEN c.started_at END DESC,
+                  c.started_at, c.id
+         LIMIT 1 FOR UPDATE OF c",
+        source.as_str(),
+        stream_key,
+        pressed_at,
+    )
+    .fetch_optional(connection)
+    .await?)
+}
+
 /// The id of the call a session is linked to. `None` before its first line.
 pub(crate) async fn linked_call(
     connection: &mut PgConnection,

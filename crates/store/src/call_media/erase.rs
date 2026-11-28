@@ -51,7 +51,11 @@ impl Store {
                 | CallMedia::Archived
                 | CallMedia::PurgeDue
                 | CallMedia::PurgeKept
-                | CallMedia::Purged),
+                | CallMedia::Purged
+                | CallMedia::VideoPurgeDue
+                | CallMedia::VideoPurgeKept
+                | CallMedia::VideoPurged
+                | CallMedia::VideoPurgeWithdrawn),
             ) => {
                 let next = step(&current, &CallMediaEvent::EraseRequested)?;
                 sqlx::query!(
@@ -156,6 +160,10 @@ pub(super) async fn note_drive_copy_in(
         | CallMedia::PurgeDue
         | CallMedia::PurgeKept
         | CallMedia::Purged
+        | CallMedia::VideoPurgeDue
+        | CallMedia::VideoPurgeKept
+        | CallMedia::VideoPurged
+        | CallMedia::VideoPurgeWithdrawn
         | CallMedia::FinalizeFailed
         | CallMedia::Erased => {}
     }

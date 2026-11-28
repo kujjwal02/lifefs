@@ -33,6 +33,7 @@ impl From<Error> for StoreError {
             | Error::StoredVariant(_)
             | Error::StoredPipelineVersion(_)
             | Error::Corrupt { .. }
+            | Error::UnknownLineType(_)
             | Error::Invalid { .. }
             | Error::Json(_)
             | Error::TimeRange { .. }
@@ -105,6 +106,13 @@ impl ServerStore for PostgresStore {
     async fn expire_leases(&self, version: &PipelineVersion) -> Result<u64, StoreError> {
         self.0
             .expire_leases(version)
+            .await
+            .map_err(StoreError::from)
+    }
+
+    async fn mark_transcript_only_notes_due(&self) -> Result<u64, StoreError> {
+        self.0
+            .mark_transcript_only_notes_due()
             .await
             .map_err(StoreError::from)
     }

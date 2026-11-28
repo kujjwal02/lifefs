@@ -2,7 +2,7 @@
 //! call's transitions, and the tray's Stop. Each view is a projection of the stored `Call`.
 
 use axum::Json;
-use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use jiff::Timestamp;
 use lifefs_core::{
@@ -14,7 +14,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{closed_set_schema, source_kind_schema};
-use crate::api_error::{ApiError, ErrorCode, query_refused};
+use crate::api_error::{ApiError, ErrorCode, body_refused, query_refused};
 use crate::app::AppState;
 use crate::call_port::{
     CallId, CallRecord, CallTransitionRecord, NoteProgress, RecentCall, StoredNoteState,
@@ -289,18 +289,28 @@ pub async fn call_transitions(
     ))
 }
 
+/// When the person pressed Stop.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StopCallBody {
+    pub stopped_at: Timestamp,
+}
+
 /// A user Stop: ends the call with `user_stopped`, and each call a session of it is in now, as
 /// after a split moved the live tab into the next meeting. A call that already ended for another
 /// reason takes the Stop at its own end time (a drop end inside the rejoin window settles to the
 /// Stop's time). A second Stop keeps the first Stop's time and stops only each next call, started
 /// before the first Stop, that the first left running.
 /// The note follows from the jobs. A later session of the same meeting opens a new call.
+/// A body's `stopped_at` is the press time: the call ends there, capped at the server's clock and
+/// floored at the call's start. With no body, the Stop takes the server's time.
 #[utoipa::path(
     post,
     path = "/calls/{call_id}/stop",
     tag = "calls",
     security(("bearer" = [])),
     params(CallPath),
+    request_body(content = Option<StopCallBody>, description = "The press time, when the caller knows it"),
     responses(
         (
             status = 200,
@@ -310,18 +320,22 @@ pub async fn call_transitions(
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 404, description = "No call has this id", body = ApiError),
-        (status = 422, description = "call_id is not a UUID", body = ApiError),
+        (status = 422, description = "call_id is not a UUID, or the body is not a StopCallBody", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
 pub async fn stop_call(
     State(app): State<AppState>,
     path: Result<Path<CallPath>, PathRejection>,
+    body: Result<Option<Json<StopCallBody>>, JsonRejection>,
 ) -> Result<Json<CallView>, ApiError> {
     let id = call_id(path)?;
+    let pressed_at = body
+        .map_err(|rejection| body_refused(&rejection))?
+        .map(|Json(body)| body.stopped_at);
     let record = app
         .calls
-        .stop_call(id, &app.pipeline_version)
+        .stop_call(id, pressed_at, &app.pipeline_version)
         .await
         .map_err(call_failure)?;
     Ok(Json(CallView::from(&record)))

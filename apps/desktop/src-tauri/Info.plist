@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- The app starts in the menu bar with no window. `setup` sets the same policy, but only after
+       launch has shown a Dock icon. A window that opens later brings the Dock icon back. -->
+  <key>LSUIElement</key>
+  <true/>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

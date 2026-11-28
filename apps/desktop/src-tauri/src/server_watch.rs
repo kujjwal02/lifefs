@@ -1,7 +1,7 @@
 //! Polls the server for what the menu bar shows: a notification when a note is written or its
 //! summary fails, and the menu's recent notes, sources and pause item. The call status row comes
-//! from `live_calls`, which owns that read. This loop keeps only which notes it has announced;
-//! the server holds the rest.
+//! from `live_calls`, which owns that read. Each poll also reads the server's time zone for
+//! `shown_zone`. This loop keeps only which notes it has announced; the server holds the rest.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -15,6 +15,7 @@ use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
 use crate::permission_rows;
 use crate::server::{NoteProgress, RecentNote, ServerClient, ServerError};
+use crate::shown_zone::ZoneRead;
 use crate::tray::model::{Feed, NoteRow, ReadFailure};
 use crate::tray::{self, Rebuild};
 
@@ -81,22 +82,22 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
         Announcement::SummaryFailed { meeting_id } => NoteAlert {
             title: "Summary failed".to_owned(),
             body: format!(
-                "{title}: the note has the transcript. Choose Inspector in the lifefs menu to retry it."
+                "{title}: the note has the transcript. Choose Retry failed in the lifefs menu to retry it."
             ),
             click_target: meeting_id,
         },
         Announcement::NoteFailed { meeting_id } => NoteAlert {
             title: "Note failed".to_owned(),
             body: format!(
-                "{title}: no note was written. Choose Inspector in the lifefs menu to retry it."
+                "{title}: no note was written. Choose Retry failed in the lifefs menu to retry it."
             ),
             click_target: meeting_id,
         },
     }
 }
 
-/// Polls until the app quits.
-pub async fn run(app: AppHandle) {
+/// Polls until the app quits. `zone_read` is how the cached zone read at start.
+pub async fn run(app: AppHandle, mut zone_read: ZoneRead) {
     let mut watch = NoteWatch::Unprimed;
     let mut jobs = JobWatch::Unprimed;
     let mut polls_since_read: u32 = 0;
@@ -106,6 +107,7 @@ pub async fn run(app: AppHandle) {
         }
         polls_since_read = (polls_since_read + 1) % POLLS_PER_PERMISSION_READ;
         let server = app.state::<DesktopState>().server();
+        zone_read = crate::shown_zone::refresh(&app, &server, zone_read).await;
         let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
         watch = announce_notes(&app, &notes, watch).await;
         jobs = job_watch::announce_failed_jobs(&app, &server, jobs).await;
