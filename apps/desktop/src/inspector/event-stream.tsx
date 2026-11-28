@@ -1,7 +1,7 @@
 import { type AsyncState, AsyncView, Segmented } from "@lifefs/ui";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
-import { istSeconds } from "../format";
+import { useShownTimes } from "../shell/shown-zone";
 import {
   useCallTransitionLists,
   useInspectorCalls,
@@ -70,6 +70,7 @@ function useFeed() {
 }
 
 function FeedRow({ line, isFresh }: { readonly line: FeedLine; readonly isFresh: boolean }) {
+  const times = useShownTimes();
   return (
     <li className="grid grid-cols-[1rem_5.5rem_3rem_minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)] items-baseline gap-3 border-b border-line py-1 font-mono text-caption">
       <span aria-hidden={!isFresh} className="flex justify-center">
@@ -81,7 +82,7 @@ function FeedRow({ line, isFresh }: { readonly line: FeedLine; readonly isFresh:
         ) : null}
       </span>
       <time dateTime={line.at} className="text-muted">
-        {istSeconds(line.at)}
+        {times.seconds(line.at)}
       </time>
       <span className="text-muted">{line.subject === "call" ? "Call" : "Job"}</span>
       <span className="truncate font-sans text-body">{line.label}</span>

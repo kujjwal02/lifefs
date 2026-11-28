@@ -63,11 +63,11 @@ macro_rules! command_registry {
 
 command_registry! {
     pub(crate) enum Command {
-        /// List jobs with their state, tries, last error and IST times.
+        /// List jobs with their state, tries, last error and times in the server zone.
         Jobs(jobs::Jobs),
         /// Queue failed jobs again.
         Retry(retry::Retry),
-        /// List recent calls with their state and note progress, in IST.
+        /// List recent calls with their state and note progress, in the server zone.
         Meetings(meetings::Meetings),
         /// Count stored observations.
         #[command(subcommand)]
@@ -157,9 +157,9 @@ command_registry! {
 
 command_registry! {
     pub(crate) enum DebugCommand {
-        /// Print log lines of every service on one clock, in IST.
+        /// Print log lines of every service on one clock, in the server zone.
         Timeline(debug_timeline::DebugTimeline),
-        /// Show a meeting's observations and each job's transitions, in IST.
+        /// Show a meeting's observations and each job's transitions, in the server zone.
         Journey(debug_journey::DebugJourney),
     }
 }
@@ -177,7 +177,7 @@ command_registry! {
     pub(crate) enum TokensCommand {
         /// Issue a token, print it once, and store only its SHA-256.
         Issue(tokens_issue::TokensIssue),
-        /// List every token with its scopes, device, IST creation time and status.
+        /// List every token with its scopes, device, creation time and status.
         List(tokens_list::TokensList),
         /// Revoke a token. Its next request gets 401.
         Revoke(tokens_revoke::TokensRevoke),

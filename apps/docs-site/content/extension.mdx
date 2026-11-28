@@ -208,14 +208,21 @@ with the session it was read in, so a new call in the same tab never shows the l
 | `VID` | The tab video waits for a click |
 | `OFF` | The desktop app is not reachable, or speaks another protocol version |
 
-The popup shows the call's start as an IST clock time, the age of the last caption line, the
+The popup shows the call's start as a clock time, the age of the last caption line, the
 caption source, the tab video state and the last 5 problems since the call began: the tab's
-caption problems and the worker's faults, each with its IST time. No caption text reaches the popup.
+caption problems and the worker's faults, each with its time. No caption text reaches the popup.
+Times are in the server's `time_zone` setting, as the host sends it in `settings` (decision 127),
+with the zone label every surface shows, such as `15:40 UTC+05:30` (`zoneLabel` in `@lifefs/ui`).
+Before the worker first hears from the app, the popup shows UTC. The debug report adds the UTC
+time to each and names the zone.
 
 ## Settings and self-reload
 
-The host's `welcome` and `settings` frames carry `hide_captions`. The worker stores it and each
-tab hides or shows Meet's caption box by it. `welcome` also names the version of the extension
+The host's `welcome` and `settings` frames carry `hide_captions` and `time_zone`. The worker
+stores them; each tab hides or shows Meet's caption box by `hide_captions`, and the popup shows
+times in `time_zone`. The worker checks the zone once, as it stores it: when Chrome does not know
+the zone, it stores `UTC`, logs a warning naming `settings.time_zone` and records the
+`time_zone_unknown` fault for the debug report. `welcome` also names the version of the extension
 folder on disk. When that differs from the running manifest's version, the worker reloads the
 extension once no call is open, and once per folder version. A `protocol_mismatch` carries the
 same version from protocol 9 on, so an extension older than the host reloads too; one from

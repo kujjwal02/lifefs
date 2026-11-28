@@ -1,7 +1,9 @@
 // What the worker does with each message from the desktop app.
 import { z } from "zod";
 import type { ExtensionMessage } from "../gen/ExtensionMessage";
+import type { MeetSettings } from "../gen/MeetSettings";
 import type { AppMessage, RejectionReason } from "../shared/native-messages";
+import { isKnownZone, UTC_ZONE } from "../shared/shown-zone";
 import { APPEARANCE_KEY, DEBUG_MODE_KEY, MEET_SETTINGS_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
 import { apply } from "./session-runner";
@@ -106,9 +108,21 @@ async function requestSnapshots(context: WorkerContext, sessionIds: readonly str
   }
 }
 
+/** Stores the settings for the tab and the popup. The one check of `time_zone`: the host's zone
+ * database and Chrome's can differ, and a zone Chrome lacks would stop the popup's clock. */
+function storeSettings(settings: MeetSettings): void {
+  const isKnown = isKnownZone(settings.time_zone);
+  if (!isKnown) {
+    console.warn("lifefs-meet: settings.time_zone is not a zone this browser knows; showing UTC");
+    void noteError({ kind: "time_zone_unknown" });
+  }
+  const checked = isKnown ? settings : { ...settings, time_zone: UTC_ZONE };
+  void chrome.storage.local.set({ [MEET_SETTINGS_KEY]: checked });
+}
+
 function onWelcome(context: WorkerContext, message: Extract<AppMessage, { type: "welcome" }>) {
   console.info("lifefs-meet: app", message.app_version);
-  void chrome.storage.local.set({ [MEET_SETTINGS_KEY]: message.settings });
+  storeSettings(message.settings);
   serially(() => noteFolderVersion(message.folder_version));
   serially(() => resendUnacked(context));
   // A check-in opens the port with no work; it closes once the host has the hello.
@@ -131,7 +145,7 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       serially(() => onAck(context, message.session_id, message.seq, message.reason));
       return;
     case "settings":
-      void chrome.storage.local.set({ [MEET_SETTINGS_KEY]: message.settings });
+      storeSettings(message.settings);
       return;
     case "debug_mode":
       void (message.until === null

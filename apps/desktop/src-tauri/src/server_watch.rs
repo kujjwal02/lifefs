@@ -1,7 +1,7 @@
 //! Polls the server for what the menu bar shows: a notification when a note is written or its
 //! summary fails, and the menu's recent notes, sources and pause item. The call status row comes
-//! from `live_calls`, which owns that read. This loop keeps only which notes it has announced;
-//! the server holds the rest.
+//! from `live_calls`, which owns that read. Each poll also reads the server's time zone for
+//! `shown_zone`. This loop keeps only which notes it has announced; the server holds the rest.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -106,6 +106,7 @@ pub async fn run(app: AppHandle) {
         }
         polls_since_read = (polls_since_read + 1) % POLLS_PER_PERMISSION_READ;
         let server = app.state::<DesktopState>().server();
+        crate::shown_zone::refresh(&app, &server).await;
         let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
         watch = announce_notes(&app, &notes, watch).await;
         jobs = job_watch::announce_failed_jobs(&app, &server, jobs).await;

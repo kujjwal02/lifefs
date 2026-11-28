@@ -22,6 +22,7 @@ import { edgeScrollClass, pageInsetClass } from "./page-inset";
 import { wholeCall } from "./played-file";
 import { type Run, useRun } from "./playback";
 import { playerMediaOf } from "./player-media";
+import { useShownTimes } from "../../shell/shown-zone";
 
 function useMeetingCommands(showTab: (tab: MeetingTab) => void, exportNote: () => void) {
   const commands = useMemo(
@@ -75,12 +76,13 @@ function MeetingPage({
   readonly at: MeetingAt;
   readonly played: PlayedMedia;
 }) {
+  const times = useShownTimes();
   const transcript = useWholeTranscript(meeting.id);
   const callMedia = useCallMedia(meeting.call_id);
   const imported = useImportedRecording(
     importedStateOf(meeting.media) === null ? null : meeting.id,
   );
-  const player = playerMediaOf(meeting, { callMedia, imported }, played);
+  const player = playerMediaOf(meeting, { callMedia, imported }, played, times);
   const { shownClock, playerPlayback, transcriptPlayback, seekLine, playWholeCall } =
     useClocks(player);
   const [tab, setTab] = useState<MeetingTab>("transcript");

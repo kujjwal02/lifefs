@@ -260,6 +260,7 @@ export const events = {
 	showInspectorJob: makeEvent<ShowInspectorJob, ShowInspectorJob>("show-inspector-job"),
 	showMainView: makeEvent<ShowMainView, ShowMainView>("show-main-view"),
 	showSettingsPane: makeEvent<ShowSettingsPane_Serialize, ShowSettingsPane_Deserialize>("show-settings-pane"),
+	timeZoneChanged: makeEvent<TimeZoneChanged, TimeZoneChanged>("time-zone-changed"),
 };
 
 /* Types */
@@ -288,7 +289,7 @@ export type CallJob = {
 	folder: string,
 	started: CallStart,
 	progress: CallJobProgress,
-	/**  UTC, RFC 3339. The webview shows it in IST. */
+	/**  UTC, RFC 3339. The webview shows it in the cached server zone. */
 	updated_at: string,
 };
 
@@ -395,7 +396,7 @@ export type CallRoute =
 
 /**  When the call started, from its folder name. */
 export type CallStart = 
-/**  UTC, RFC 3339. The webview shows it in IST. */
+/**  UTC, RFC 3339. The webview shows it in the cached server zone. */
 { state: "known"; at: string } | 
 /**  The folder is named another way. */
 { state: "unknown" };
@@ -443,6 +444,11 @@ export type DesktopPreferences = {
 	/**  The Meet extension hides Meet's caption box while lifefs reads the captions. */
 	meet_hide_captions: boolean,
 	open_at_login: boolean,
+	/**
+	 *  The IANA zone the windows show times in: the server's, as the settings file caches it
+	 *  (decision 127). `TimeZoneChanged` tells the windows of a new one.
+	 */
+	time_zone: string,
 };
 
 /**
@@ -471,7 +477,7 @@ export type ExtensionInstallRoute =
 /**  An installed app whose bundle holds no extension. */
 { route: "not_bundled" };
 
-/**  Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows IST. */
+/**  Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows the cached server zone. */
 export type ExtensionStatus = 
 /**
  *  The host never stored a hello on this Mac: the extension is not installed, or Chrome
@@ -656,6 +662,12 @@ export type SourceConnection = "healthy" | "degraded" | "needs_auth" | "paused";
 
 /**  One audio side of a call, as the main window names it. */
 export type StemSide = "local" | "remote";
+
+/**  Tells every window the zone changed, so each formats times in it. */
+export type TimeZoneChanged = {
+	/**  An IANA zone name, checked against the app's zone database. */
+	time_zone: string,
+};
 
 /**  Whether the stored token files of a remote choice are there and usable. */
 export type TokenFiles = "stored" | "missing";

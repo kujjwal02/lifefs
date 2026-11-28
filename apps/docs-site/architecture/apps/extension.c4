@@ -21,7 +21,7 @@ model {
       }
       popup = module 'popup' {
         technology 'React'
-        description 'Call state, Stop and Resume, and the debug report. Rows for the call\'s start in IST, the age of the last caption, the caption source, the tab video state and the last 5 problems, with no caption text.'
+        description 'Call state, Stop and Resume, and the debug report. Rows for the call\'s start in the server zone the host sends (decision 127), UTC before the first welcome, the age of the last caption, the caption source, the tab video state and the last 5 problems, with no caption text.'
       }
     }
   }

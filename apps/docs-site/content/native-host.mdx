@@ -17,8 +17,9 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 9. The host and the extension must match. The export example writes it into
-the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 9 adds the
+`PROTOCOL_VERSION` is 10. The host and the extension must match. The export example writes it into
+the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 10 adds
+`time_zone` to `settings` (decision 127). Version 9 adds the
 desktop's Resume: `resume_session` and `resume_applied`. Version 8 adds the
 host's `settings` frame, fills `welcome`'s `settings` and `folder_version`, and logs the tab's
 `telemetry` frames. Version 7 adds the
@@ -53,7 +54,8 @@ reads.
 | `telemetry` with a tab's caption channel counters and events | none. The host logs each event |
 | any other type | none |
 
-The host also sends `settings` on its own, within 1 s of a change to `meet_hide_captions` (see
+The host also sends `settings` on its own, within 1 s of a change to `meet_hide_captions` or
+`time_zone` (see
 Extension folder and settings below).
 
 The host stores an event only on a port that said `hello` with its version. An event before it
@@ -154,8 +156,10 @@ profile that does not bind the command still gets the key down in its focused pa
 folder, or `null` when that file is missing. The extension reloads itself when it runs another
 version. `welcome` also carries `settings` with `hide_captions`, read from `meet_hide_captions` in
 `settings.json` through `lifefs-settings`, the desktop's own reader, and `true` when the file or the
-key is missing. `get_appearance` reads the same file. While a welcomed port is open the host reads
-the key once a second and sends a `settings` frame when it changed. The read is all or nothing: a
+key is missing. `settings` also carries `time_zone`, the server's zone the desktop cached in the
+same file, and `UTC` when the file or the key is missing (decision 127). `get_appearance` reads the
+same file. While a welcomed port is open the host reads the keys once a second and sends a
+`settings` frame when they changed. The read is all or nothing: a
 value that does not parse, or a key this build does not know, gives the defaults for every key. The
 port then logs `native_host.settings_unreadable` with `error.type` `invalid` or `desktop_file`,
 once until a read works again.

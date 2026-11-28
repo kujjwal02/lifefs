@@ -10,6 +10,7 @@ import { stepRowStatus } from "../setup/readiness";
 import { type FixStep, FixSteps, shellWord } from "./fix-steps";
 import type { RowStatus } from "./row-status";
 import { SettingError, SettingRow } from "./rows";
+import { useShownTimes } from "../shell/shown-zone";
 
 /** The extension checks in every 15 minutes; a minute's poll shows a load soon after it happens. */
 const STATUS_POLL_MS = 60_000;
@@ -34,7 +35,8 @@ function useInstallRoute() {
 /** The extension row's status, for the Recording pane's Needs you dot. */
 export function useExtensionStatuses(): RowStatus[] {
   const status = useExtensionStatus().data;
-  const shown = status === undefined ? undefined : stepRowStatus(extensionReadiness(status));
+  const times = useShownTimes();
+  const shown = status === undefined ? undefined : stepRowStatus(extensionReadiness(status, times));
   return shown === undefined ? [] : [shown];
 }
 
@@ -105,6 +107,7 @@ function InstallSteps() {
 }
 
 export function ExtensionRow() {
+  const times = useShownTimes();
   const status = useExtensionStatus();
   const title = "Chrome extension";
   if (!isTauri()) {
@@ -118,7 +121,7 @@ export function ExtensionRow() {
   if (status.data === undefined) {
     return <SettingRow title={title} subtitle={<Skeleton className="mt-1 h-3 w-48" />} />;
   }
-  const readiness = extensionReadiness(status.data);
+  const readiness = extensionReadiness(status.data, times);
   return (
     <SettingRow
       title={title}

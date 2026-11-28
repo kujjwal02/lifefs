@@ -64,7 +64,7 @@ impl ExtensionVersion {
     }
 }
 
-/// Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows IST.
+/// Whether the extension reaches the app. Times are UTC, RFC 3339; the webview shows the cached server zone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum ExtensionStatus {

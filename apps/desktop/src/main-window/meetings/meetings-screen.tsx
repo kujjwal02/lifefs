@@ -81,7 +81,7 @@ function useSearchCommand(searchInput: RefObject<HTMLInputElement | null>) {
 
 const meetingsView = { view: "meetings" } as const;
 
-/** Every meeting, newest first, grouped by IST day, with search and delete. */
+/** Every meeting, newest first, grouped by day in the shown zone, with search and delete. */
 export function MeetingsScreen(): ReactNode {
   const [searchText, setSearchText] = useState("");
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt>(closedPrompt);

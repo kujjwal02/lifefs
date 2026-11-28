@@ -17,9 +17,11 @@ const rejectionReasonSchema = z.enum([
   "invalid",
 ]) satisfies z.ZodType<RejectionReason>;
 
-/** The desktop settings the tab acts on. The worker stores them and the tab reads them. */
+/** The desktop settings the tab and the popup act on. The worker stores them, and the tab and
+ * the popup read them. The worker checks `time_zone` once, as it stores them. */
 export const meetSettingsSchema = z.object({
   hide_captions: z.boolean(),
+  time_zone: z.string(),
 }) satisfies z.ZodType<MeetSettings>;
 
 /** The first answer to a hello, read before the full schema: a host on another protocol may

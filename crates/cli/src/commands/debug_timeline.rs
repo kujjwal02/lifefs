@@ -1,4 +1,4 @@
-//! `lifefs debug timeline`: log lines of every service on one clock, in IST.
+//! `lifefs debug timeline`: log lines of every service on one clock, in the server zone.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -10,6 +10,7 @@ use telemetry::timeline::{Timeline, TimelineQuery};
 use telemetry::trace::TraceId;
 
 use crate::registry::{Context, RunCommand};
+use crate::shown_zone::server_zone_or_utc;
 use crate::when::When;
 
 #[derive(clap::Args)]
@@ -20,7 +21,7 @@ pub(crate) struct DebugTimeline {
     /// Only these services: desktop, server or cli. Repeat for more. Default: all.
     #[arg(long = "service", value_parser = parse_service)]
     services: Vec<Service>,
-    /// Start of the window: a span back from now (`90m`, `2h`), an IST time
+    /// Start of the window: a span back from now (`90m`, `2h`), a time in the server zone
     /// (`2026-11-18 16:00`), or an RFC 3339 time with its offset.
     #[arg(long, default_value = "1h", value_parser = When::parse)]
     since: When,
@@ -43,10 +44,11 @@ impl RunCommand for DebugTimeline {
         if !log_dir.is_dir() {
             anyhow::bail!("log folder {} does not exist", log_dir.display());
         }
+        let zone = server_zone_or_utc(context).await?;
         let now = Timestamp::now();
-        let since = self.since.resolve(now, "--since")?;
+        let since = self.since.resolve(now, &zone, "--since")?;
         let until = match self.until {
-            Some(until) => until.resolve(now, "--until")?,
+            Some(until) => until.resolve(now, &zone, "--until")?,
             None => now,
         };
         if since > until {
@@ -71,7 +73,8 @@ impl RunCommand for DebugTimeline {
             tokio::task::spawn_blocking(move || Timeline::read_log_dir(&log_dir, &query))
                 .await
                 .context("the log reader stopped")??;
-        match timeline.write_ist(std::io::stdout().lock()) {
+        let shown_at = |at| zone.shown(at, "%Y-%m-%d %H:%M:%S%.3f");
+        match timeline.write(shown_at, std::io::stdout().lock()) {
             // A pager or `head` that stops reading has all it wanted.
             Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
             other => other?,

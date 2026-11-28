@@ -59,21 +59,21 @@ pub(super) fn live_status(phase: CallPhase, title: &str, others: usize) -> Strin
     format!("{}: {title}{more}", self::phase(phase))
 }
 
-/// The second row for a live call: its start time, `<HH:MM>` in IST.
+/// The second row for a live call: its start time, as `ShownZone::clock` writes it.
 pub(super) fn live_since(since: &str) -> String {
-    format!("Since {since} IST")
+    format!("Since {since}")
 }
 
-/// The audio row under a live call. `None` for a hidden row. `ist` writes `HH:MM` in IST.
-pub(super) fn audio(row: AudioRow, ist: impl Fn(Timestamp) -> String) -> Option<String> {
+/// The audio row under a live call. `None` for a hidden row. `clock` writes a time with its zone.
+pub(super) fn audio(row: AudioRow, clock: impl Fn(Timestamp) -> String) -> Option<String> {
     match row {
         AudioRow::Hidden => None,
         AudioRow::Starting => Some("Audio: starting".to_owned()),
         AudioRow::Recording => Some("Audio: recording".to_owned()),
         AudioRow::Restarting => Some("Audio: the recorder stopped, restarting".to_owned()),
         AudioRow::Down { since } => Some(format!(
-            "Audio: down since {} IST, retrying every {} s",
-            ist(since),
+            "Audio: down since {}, retrying every {} s",
+            clock(since),
             lifefs_capture_supervisor::AUDIO_LATE_DELAY.as_secs()
         )),
         AudioRow::Asleep => Some("Audio: paused while the Mac sleeps".to_owned()),

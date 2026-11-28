@@ -1,5 +1,5 @@
 //! The server's side of the Setup checklist: the AI chosen for notes, its runner's health and the
-//! Google accounts.
+//! Google accounts. Also the server's time zone, which the Mac shows times in.
 
 use super::{ServerClient, ServerError};
 use crate::server_replies::{
@@ -17,6 +17,18 @@ impl ServerClient {
         let response = Self::send(self.request(reqwest::Method::GET, "/settings")?).await?;
         let reply: OwnerSettingsView = response.json().await.map_err(ServerError::Reply)?;
         Ok(reply.llm.provider)
+    }
+
+    /// `GET /settings`: the IANA zone the server writes notes in, `time_zone` or its default.
+    /// The Mac shows times in it (decision 127).
+    ///
+    /// # Errors
+    ///
+    /// `ServerError` when the server cannot answer.
+    pub async fn time_zone_in_effect(&self) -> Result<String, ServerError> {
+        let response = Self::send(self.request(reqwest::Method::GET, "/settings")?).await?;
+        let reply: OwnerSettingsView = response.json().await.map_err(ServerError::Reply)?;
+        Ok(reply.time_zone_in_effect)
     }
 
     /// `GET /agents/health`: whether the runner that writes notes answers.

@@ -18,7 +18,8 @@ use crate::video::{VideoFragmentFrame, VideoStateFrame};
 /// `unjudged`, not `declined`. Version 8: the host sends `settings` and fills `welcome`'s
 /// `settings` and `folder_version`, and logs the tab's `telemetry` frames. Version 9
 /// (decision 118): the menu's Resume, as `resume_session` and its answer `resume_applied`.
-pub const PROTOCOL_VERSION: u32 = 9;
+/// Version 10 (decision 127): `settings` carries `time_zone`, the zone the popup shows times in.
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]

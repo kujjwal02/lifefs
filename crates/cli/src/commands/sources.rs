@@ -1,4 +1,4 @@
-//! `lifefs sources`: every source kind with its stored connections and their state, times in IST.
+//! `lifefs sources`: every source kind with its stored connections and their state, times in the server zone.
 //! `sources sign-in` and `sources pull` are its subcommands.
 
 use std::collections::BTreeMap;
@@ -6,11 +6,12 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::{ClosedSet as _, SourceConnection, SourceKind, VariantArray as _};
+use lifefs_settings::ShownZone;
 use lifefs_source_sdk::{ConnectionKey, SourceRepository as _, StoredConnection};
 
 use crate::commands::{sources_pull, sources_sign_in};
-use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
+use crate::shown_zone::server_zone;
 
 #[derive(clap::Args)]
 #[command(args_conflicts_with_subcommands = true)]
@@ -33,8 +34,10 @@ impl RunCommand for Sources {
             Some(SourcesAction::SignIn(command)) => command.run(context).await,
             Some(SourcesAction::Pull(command)) => command.run(context).await,
             None => {
-                let connections = context.store().await?.connections().await?;
-                write_sources(&connections, std::io::stdout().lock())?;
+                let store = context.store().await?;
+                let zone = server_zone(&store).await?;
+                let connections = store.connections().await?;
+                write_sources(&connections, &zone, std::io::stdout().lock())?;
                 Ok(ExitCode::SUCCESS)
             }
         }
@@ -43,6 +46,7 @@ impl RunCommand for Sources {
 
 fn write_sources(
     connections: &[(ConnectionKey, StoredConnection)],
+    zone: &ShownZone,
     mut out: impl Write,
 ) -> std::io::Result<()> {
     let mut by_kind: BTreeMap<SourceKind, Vec<&(ConnectionKey, StoredConnection)>> =
@@ -66,24 +70,24 @@ fn write_sources(
             };
             let last_pull = connection.last_success_at.map_or_else(
                 || "never pulled".to_owned(),
-                |at| format!("last pull {}", ist_time(at)),
+                |at| format!("last pull {}", zone.stamp(at)),
             );
             writeln!(
                 out,
                 "{}{account}  {}  {last_pull}",
                 kind.as_str(),
-                state_text(connection.state),
+                state_text(connection.state, zone),
             )?;
         }
     }
     Ok(())
 }
 
-fn state_text(state: SourceConnection) -> String {
+fn state_text(state: SourceConnection, zone: &ShownZone) -> String {
     match state {
         SourceConnection::NeedsAuth { problem, since } => format!(
             "needs sign-in ({problem}) since {}: run `lifefs sources sign-in`",
-            ist_time(since)
+            zone.stamp(since)
         ),
         SourceConnection::Healthy { .. } => "healthy".to_owned(),
         SourceConnection::Degraded {
@@ -92,8 +96,8 @@ fn state_text(state: SourceConnection) -> String {
             since,
         } => format!(
             "degraded since {} ({failures} failed pulls, last {fault})",
-            ist_time(since)
+            zone.stamp(since)
         ),
-        SourceConnection::Paused { since } => format!("paused since {}", ist_time(since)),
+        SourceConnection::Paused { since } => format!("paused since {}", zone.stamp(since)),
     }
 }

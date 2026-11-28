@@ -60,8 +60,8 @@ headed `app_request`. Each dump adds only the lines since the last one into that
 ## Reading the logs back
 
 `telemetry::timeline::Timeline` reads the daily files of chosen services for a time window,
-merges them on one clock and prints each line in IST. The CLI shows it as
-`lifefs debug timeline`.
+merges them on one clock and prints each line with the time its caller words. The CLI shows it as
+`lifefs debug timeline`, in the server zone (see [CLI](/cli#times)).
 
 ## Known limits
 

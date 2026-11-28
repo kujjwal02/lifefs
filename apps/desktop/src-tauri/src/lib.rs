@@ -54,6 +54,7 @@ mod server_replies;
 mod server_source;
 mod server_watch;
 mod setup_facts;
+mod shown_zone;
 mod sibling_binary;
 mod state;
 mod tray;
@@ -297,6 +298,7 @@ fn setup(
     state::apply_appearance(&handle, state.settings().appearance);
     notifications::initialize(&handle);
     tray::install(&handle, menu_actions::run)?;
+    shown_zone::show_cached(&handle);
     match source {
         server_source::ServerSource::External(_) => {}
         server_source::ServerSource::Own(own) => server_keeper::start(&handle, own),

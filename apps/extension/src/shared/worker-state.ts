@@ -4,7 +4,8 @@ import { z } from "zod";
 
 export const LINK_KEY = "link";
 export const APPEARANCE_KEY = "appearance";
-/** The desktop settings the tab acts on, in local storage, as the host last sent them. */
+/** The desktop settings the tab and the popup act on, in local storage, as the host last sent
+ * them and the worker checked them. */
 export const MEET_SETTINGS_KEY = "settings";
 export const ERROR_KINDS_KEY = "error_kinds";
 export const DEBUG_MODE_KEY = "debugModeUntil";
@@ -23,6 +24,8 @@ const errorKindSchema = z.enum([
   // An event came with a number past the next one: the events between are lost (seq is the
   // first missing number).
   "seq_gap",
+  // The app sent a time zone this browser does not know; the popup shows UTC.
+  "time_zone_unknown",
 ]);
 export type ErrorKind = z.infer<typeof errorKindSchema>;
 

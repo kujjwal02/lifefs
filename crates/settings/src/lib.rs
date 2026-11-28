@@ -8,7 +8,7 @@
 //! - Secrets are sealed with XChaCha20-Poly1305 under a key file of mode 0600 (decision 28).
 //! - `SettingsService` runs it all over a `SettingsRepository`, which the store implements.
 //! - `DesktopSettings` is the per-Mac file: the theme, the notifications, the call language, the
-//!   media retention and the server choice.
+//!   media retention, the server choice and the cached time zone (`ShownZone`).
 //! - `McSettings` reads meeting-capture's settings file for `lifefs import mc`.
 
 mod api_key;
@@ -25,6 +25,7 @@ mod repository;
 mod secret;
 mod server_choice;
 mod service;
+mod shown_zone;
 mod validate;
 
 use std::path::PathBuf;
@@ -48,6 +49,7 @@ pub use repository::{
 pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
 pub use server_choice::{ExtraUrlPart, RemoteServerUrl, RemoteUrlProblem, ServerChoice};
 pub use service::{Executed, SettingsService, WriteOutcome};
+pub use shown_zone::ShownZone;
 
 /// Every error names its input: a settings field, a key file path, or a secret kind. None carries
 /// a secret value or an account email.

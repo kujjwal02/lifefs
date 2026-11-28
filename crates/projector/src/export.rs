@@ -2,15 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use jiff::{SignedDuration, Timestamp};
 use lifefs_core::MeetingId;
 
 use crate::durable_write;
 use crate::error::ProjectorError;
 use crate::text::sha256_hex;
 
-const IST_OFFSET_S: i64 = 19_800;
 const MAX_SLUG_CHARS: usize = 60;
 const MEETING_ID_CHARS: usize = 8;
 
@@ -22,7 +21,8 @@ pub struct ExportedFile {
     pub bytes: u64,
 }
 
-/// `<IST date>-<title slug>-<meeting id end>-r<revision>.md`. The id keeps two meetings with
+/// `<date>-<title slug>-<meeting id end>-r<revision>.md`, the date the meeting started in
+/// `time_zone`, the server's `time_zone_in_effect` that notes use (decision 127). The id keeps two meetings with
 /// one title on one day apart. It is the id's last characters: a meeting id is a UUID v7, whose
 /// first characters are the clock and match for meetings made close together. The revision
 /// gives each revision its own file, so each `projection_files` row describes the file at its
@@ -31,14 +31,11 @@ pub struct ExportedFile {
 pub fn export_file_name(
     title: Option<&str>,
     started_at: Timestamp,
+    time_zone: &TimeZone,
     meeting: MeetingId,
     note_revision: u32,
 ) -> String {
-    // The user reads dates in IST; shifting the instant gives the IST calendar date.
-    let shifted = started_at
-        .checked_add(SignedDuration::from_secs(IST_OFFSET_S))
-        .unwrap_or(started_at);
-    let date = shifted.to_zoned(TimeZone::UTC).date();
+    let date = started_at.to_zoned(time_zone.clone()).date();
     let slug = title.map(title_slug).filter(|slug| !slug.is_empty());
     let hex: Vec<char> = meeting
         .to_string()

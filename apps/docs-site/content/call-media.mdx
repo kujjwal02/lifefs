@@ -435,7 +435,7 @@ or changed (`no_matching_folder`). It closes the folder's job first. While the j
 waits for its models, the gate refuses with `job_open`, so the call keeps its speakers.
 `GET /calls/{call_id}/media` shows a `video_purged` record as `local_files: video_deleted` with
 `deleted_at`, and the meeting page plays the audio from this Mac and says the video was deleted on
-the IST date. `GET /media/purge-kept` lists `video_purge_kept` records too.
+the date in the shown zone. `GET /media/purge-kept` lists `video_purge_kept` records too.
 
 A finalize that fails for good writes a `media_finalize_failed` line with the call folder name and
 the `at` the `media_finalized` line would have had. A finalize that is busy or still recording

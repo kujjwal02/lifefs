@@ -24,8 +24,8 @@ model {
       }
       host-settings = module 'Extension settings' {
         technology 'Rust, lifefs-settings'
-        description 'Reads meet_hide_captions and the appearance from the desktop settings.json through DesktopSettings, the desktop\'s own reader (true and system when the file or the key is missing) and the version in extension/manifest.json in the data folder (folder_version, null when missing). welcome carries both. While a welcomed port is open it reads the key once a second and sends a settings frame when it changed.'
-        summary 'hide_captions and folder_version'
+        description 'Reads meet_hide_captions, the cached server time_zone (UTC when missing) and the appearance from the desktop settings.json through DesktopSettings, the desktop\'s own reader (true and system when the file or the key is missing) and the version in extension/manifest.json in the data folder (folder_version, null when missing). welcome carries both. While a welcomed port is open it reads the keys once a second and sends a settings frame when it changed.'
+        summary 'hide_captions, time_zone and folder_version'
       }
       host-caption-events = module 'Caption events' {
         technology 'Rust, tracing'

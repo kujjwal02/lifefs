@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use lifefs_core::SourceKind;
 use lifefs_permissions::PermissionState;
+use lifefs_settings::ShownZone;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::device_pauses::DeviceSource;
@@ -89,6 +90,8 @@ pub struct TrayState {
     pub update: UpdateOffer,
     /// The app's own server, so a failed read says it is starting rather than unreachable.
     pub own_server: OwnServerShown,
+    /// The zone the rows show times in: the server's, as the settings file caches it.
+    pub time_zone: ShownZone,
 }
 
 impl Default for TrayState {
@@ -108,6 +111,7 @@ impl Default for TrayState {
             screen_recording: PermissionState::Unknown,
             update: UpdateOffer::Off,
             own_server: OwnServerShown::NotRun,
+            time_zone: ShownZone::utc(),
         }
     }
 }
@@ -145,7 +149,7 @@ fn action(text: &str, action: TrayAction, accelerator: Option<&'static str>) -> 
 /// The whole menu for `state`.
 #[must_use]
 pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
-    let mut entries = call_rows::status_entries(&state.call, state.own_server);
+    let mut entries = call_rows::status_entries(&state.call, state.own_server, &state.time_zone);
     entries.extend(call_rows::stopped_entries(state));
     entries.extend(call_rows::call_entries(state));
     entries.extend(screen_recording_entry(state.screen_recording));

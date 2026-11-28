@@ -74,7 +74,11 @@ fn print_timeline(log_dir: &std::path::Path) -> Result<(), Box<dyn std::error::E
         until: now,
         trace_id: None,
     };
-    Timeline::read_log_dir(log_dir, &query)?.write_ist(std::io::stdout().lock())?;
+    // A live check has no server to name a zone, so it prints UTC with its label.
+    Timeline::read_log_dir(log_dir, &query)?.write(
+        |at| at.strftime("%Y-%m-%d %H:%M:%S%.3f UTC").to_string(),
+        std::io::stdout().lock(),
+    )?;
     Ok(())
 }
 

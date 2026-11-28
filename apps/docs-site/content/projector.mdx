@@ -92,6 +92,13 @@ not lost.
 A render that matches the file, apart from the `updated` date, writes 0 bytes. A reprocess the
 next day does not touch the file.
 
+## Export
+
+`export_file_name` names an exported revision
+`<yyyy-mm-dd>-<title slug>-<last 8 hex of the meeting id>-r<revision>.md`. The date is the day the
+meeting started in the zone the caller passes: the server's `time_zone_in_effect` (decision 127),
+as for the note path. `write_export` writes it through the same staged write as a note.
+
 ## Known limits
 
 - Settings checks the template's syntax and markers only. A template that fails at render time,

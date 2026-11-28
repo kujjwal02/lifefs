@@ -3,6 +3,8 @@
 //! pressed while the server is down or slow still ends the server's call at the press. The
 //! Stops live in a private file in the app's data folder, so an app restart still delivers them.
 //! A Resume pressed before the server recorded the Stop takes it out unsent ([`ServerStop`]).
+//! A Stop loaded at start is still delivered, but the menu offers no Resume for it (decision
+//! 124): [`PressedIn`] is not stored, so every loaded Stop reads as pressed before the restart.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -38,6 +40,18 @@ pub struct MenuStop {
     /// The press, on the Mac's clock: the Stop's instant here and on the server.
     pub pressed_at: Timestamp,
     pub server: ServerStop,
+    /// Not in the file: a Stop read from it was pressed before this app run.
+    #[serde(skip)]
+    pub pressed_in: PressedIn,
+}
+
+/// Which app run pressed a Stop. Only a Stop pressed in this run offers Resume (decision 124).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PressedIn {
+    ThisRun,
+    /// Loaded from the owed Stops file at start.
+    #[default]
+    EarlierRun,
 }
 
 /// The owed Stops, by what each names. Managed state.
@@ -80,6 +94,7 @@ pub fn owe(app: &AppHandle, press: StopPress, pressed_at: Timestamp) {
         title: press.title,
         pressed_at,
         server: ServerStop::pressed(pressed_at),
+        pressed_in: PressedIn::ThisRun,
     };
     let Some(owed) = app.try_state::<OwedStops>() else {
         show(app, &pressed);
@@ -101,9 +116,14 @@ pub fn owe(app: &AppHandle, press: StopPress, pressed_at: Timestamp) {
 
 impl MenuStop {
     /// This Stop with a later press or delivery of the same key folded in: the earliest press,
-    /// every session either stopped, and this Stop's server record.
+    /// every session either stopped, and this Stop's server record. A press in this run makes
+    /// the joined Stop one of this run, since it stopped sessions this run holds.
     fn joined(mut self, later: Self) -> Self {
         self.pressed_at = self.pressed_at.min(later.pressed_at);
+        self.pressed_in = match (self.pressed_in, later.pressed_in) {
+            (PressedIn::EarlierRun, PressedIn::EarlierRun) => PressedIn::EarlierRun,
+            (PressedIn::ThisRun, _) | (_, PressedIn::ThisRun) => PressedIn::ThisRun,
+        };
         for session_id in later.session_ids {
             if !self.session_ids.contains(&session_id) {
                 self.session_ids.push(session_id);

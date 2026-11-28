@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant as StdInstant};
 
+use lifefs_settings::ShownZone;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio::time::Instant;
@@ -42,21 +43,21 @@ pub enum HealthOutcome {
     Failing(Failure),
 }
 
-impl std::fmt::Display for RunnerHealth {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let local = self.checked_at.to_zoned(jiff::tz::TimeZone::system());
-        write!(
-            formatter,
-            "{} ({}) at {}: ",
+impl RunnerHealth {
+    /// `claude-code (sonnet) at 2026-11-18 21:26:17 UTC+05:30: ok in 2601 ms`, the check time in
+    /// `zone`: the server's zone (decision 127), never the machine's, which is UTC on a server.
+    #[must_use]
+    pub fn line(&self, zone: &ShownZone) -> String {
+        let head = format!(
+            "{} ({}) at {}",
             self.runner.as_str(),
             self.model,
-            local.strftime("%Y-%m-%d %H:%M:%S %Z"),
-        )?;
+            zone.stamp(self.checked_at)
+        );
         match self.outcome {
-            HealthOutcome::Ready => write!(formatter, "ok in {} ms", self.duration_ms),
-            HealthOutcome::Failing(failure) => write!(
-                formatter,
-                "failed after {} ms: {failure} [{}]",
+            HealthOutcome::Ready => format!("{head}: ok in {} ms", self.duration_ms),
+            HealthOutcome::Failing(failure) => format!(
+                "{head}: failed after {} ms: {failure} [{}]",
                 self.duration_ms,
                 failure.code()
             ),

@@ -8,7 +8,7 @@ use super::{
     text,
 };
 use crate::call_stop::mac_sessions::{MacRecording, MacSession};
-use crate::call_stop::owed_stops::MenuStop;
+use crate::call_stop::owed_stops::{MenuStop, PressedIn};
 use crate::call_stop::server_stop::ServerStop;
 use crate::call_stop::{ResumePress, StopKey, StopPress, StopTarget};
 use crate::uploads::{UploadsNow, UploadsStatus};
@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 
 use jiff::Timestamp;
 use lifefs_capture_supervisor::CallAudioState;
+use lifefs_settings::ShownZone;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallNow {
@@ -167,28 +168,27 @@ impl TrayState {
     }
 }
 
-/// The disabled first rows: the live call and its start time in IST, or why there is none.
-/// Then an audio row for each live call this Mac captures, named when more than one is live.
-pub(super) fn status_entries(call: &Feed<CallNow>, own_server: OwnServerShown) -> Vec<MenuEntry> {
+/// The disabled first rows: the live call and its start time in `time_zone`, or why there is
+/// none. Then an audio row for each live call this Mac captures, named when more than one is live.
+pub(super) fn status_entries(
+    call: &Feed<CallNow>,
+    own_server: OwnServerShown,
+    time_zone: &ShownZone,
+) -> Vec<MenuEntry> {
     let rows = match call {
         Feed::Loading => vec![text::CHECKING_FOR_CALL.to_owned()],
         Feed::Failed(failure) => vec![text::failure_text(*failure, own_server)],
         Feed::Read(CallNow::Idle) => vec![text::NO_CALL.to_owned()],
         Feed::Read(CallNow::Live { first, others }) => {
-            let since = first
-                .started_at
-                .to_zoned(telemetry::timeline::ist())
-                .strftime("%H:%M")
-                .to_string();
             let mut rows = vec![
                 text::live_status(
                     first.phase,
                     &shorten(title_of(first), STATUS_TITLE_CHARS),
                     others.len(),
                 ),
-                text::live_since(&since),
+                text::live_since(&time_zone.clock(first.started_at)),
             ];
-            rows.extend(audio_rows(first, others));
+            rows.extend(audio_rows(first, others, time_zone));
             rows
         }
     };
@@ -198,17 +198,13 @@ pub(super) fn status_entries(call: &Feed<CallNow>, own_server: OwnServerShown) -
 fn audio_rows<'a>(
     first: &'a LiveCallRow,
     others: &'a [LiveCallRow],
+    time_zone: &'a ShownZone,
 ) -> impl Iterator<Item = String> + 'a {
     let is_alone = others.is_empty();
     std::iter::once(first)
         .chain(others)
         .filter_map(move |live| {
-            let audio = text::audio(live.audio, |since| {
-                since
-                    .to_zoned(telemetry::timeline::ist())
-                    .strftime("%H:%M")
-                    .to_string()
-            })?;
+            let audio = text::audio(live.audio, |since| time_zone.clock(since))?;
             Some(if is_alone {
                 audio
             } else {
@@ -220,12 +216,16 @@ fn audio_rows<'a>(
 /// For each call stopped here: a disabled row while the server owes or refused the Stop, or
 /// while the source still holds the session, then Resume while it does. meeting-capture offered
 /// Resume for as long as the stopped call lasted (`crates/app/src/tray.rs:228-247` at 9ea7e3a).
-/// A recorded Stop of a call that is gone needs no row.
+/// A Stop pressed before an app restart offers no Resume (decision 124). A recorded Stop of a
+/// call that is gone needs no row.
 pub(super) fn stopped_entries(state: &TrayState) -> Vec<MenuEntry> {
     let resumable: Vec<&MenuStop> = state
         .stopped_here
         .values()
-        .filter(|stopped| is_held_here(stopped, &state.mac_sessions))
+        .filter(|stopped| match stopped.pressed_in {
+            PressedIn::ThisRun => is_held_here(stopped, &state.mac_sessions),
+            PressedIn::EarlierRun => false,
+        })
         .collect();
     let is_named = resumable.len() > 1;
     let mut entries = Vec::new();

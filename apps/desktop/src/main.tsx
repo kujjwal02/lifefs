@@ -10,6 +10,7 @@ import { ServerProvider } from "./server/provider";
 import { useAppearance } from "./shell/appearance";
 import { CrashBoundary } from "./shell/crash-boundary";
 import { type Route, routeFrom } from "./shell/route";
+import { ShownZoneProvider } from "./shell/shown-zone";
 import { SettingsWindow } from "./settings/settings-window";
 
 function Page({ route, backends }: { readonly route: Route; readonly backends: Backends }) {
@@ -44,9 +45,11 @@ createRoot(root).render(
   <StrictMode>
     <UiProvider>
       <ServerProvider api={backends.server}>
-        <CrashBoundary subject="This window" onCrash={windowCrashReport(route)}>
-          <Page route={route} backends={backends} />
-        </CrashBoundary>
+        <ShownZoneProvider>
+          <CrashBoundary subject="This window" onCrash={windowCrashReport(route)}>
+            <Page route={route} backends={backends} />
+          </CrashBoundary>
+        </ShownZoneProvider>
       </ServerProvider>
     </UiProvider>
   </StrictMode>,

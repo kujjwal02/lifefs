@@ -13,7 +13,7 @@ use crate::settings::{MeetSettings, SettingsReader};
 use crate::video::TabVideos;
 
 /// Whether the extension's hello opened the port.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PortPhase {
     AwaitingHello,
     /// `settings_sent` is what the extension last heard from this port.
@@ -99,7 +99,7 @@ impl Port {
         }
         let settings = self.settings.meet_settings();
         self.phase = PortPhase::Welcomed {
-            settings_sent: settings,
+            settings_sent: settings.clone(),
         };
         HostMessage::Welcome {
             protocol: PROTOCOL_VERSION,

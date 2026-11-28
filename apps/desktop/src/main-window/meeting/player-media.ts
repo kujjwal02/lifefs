@@ -2,7 +2,6 @@
 // one place that decides it, so the page's clocks and the player never disagree.
 import type { UseQueryResult } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
-import { istDate } from "../../format";
 import type { PlayedMedia } from "../../gen/bindings";
 import { failureMessage } from "../../server/api";
 import type {
@@ -19,6 +18,7 @@ import { mediaUrl } from "../media";
 import { streamedArchive, streamedImport } from "./drive-stream";
 import { type PlayedClock, playedFile, sideWords } from "./played-file";
 import { type Removal, removalOf } from "./removal";
+import type { ShownTimes } from "../../shown-times";
 
 /**
  * Files still on this Mac: maybe marked for removal, maybe kept by the last removal check, maybe
@@ -95,11 +95,12 @@ function fromCallMedia(
   media: CallMedia | null,
   played: PlayedMedia,
   reread: () => void,
+  times: ShownTimes,
 ): PlayerMedia {
   if (media === null) return { kind: "absent", reason: notListed };
   switch (media.local_files.local_files) {
     case "deleted": {
-      const deletedOn = istDate(media.local_files.deleted_at);
+      const deletedOn = times.date(media.local_files.deleted_at);
       if (media.state === "finalized") {
         return {
           kind: "removed",
@@ -260,6 +261,7 @@ export function playerMediaOf(
   meeting: MeetingDetail,
   queries: RecordingQueries,
   played: PlayedMedia,
+  times: ShownTimes,
 ): PlayerMedia {
   const { callMedia } = queries;
   const state = meeting.media;
@@ -291,7 +293,7 @@ export function playerMediaOf(
     case "video_purge_kept":
     case "video_purged":
       return whenLoaded(callMedia, (media) =>
-        fromCallMedia(meeting, media, played, () => void callMedia.refetch()),
+        fromCallMedia(meeting, media, played, () => void callMedia.refetch(), times),
       );
   }
 }

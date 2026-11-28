@@ -4,13 +4,14 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::{ClosedSet, MeetingId};
+use lifefs_settings::ShownZone;
 use lifefs_store::{
     MeetingDeletion, MeetingDetail, MeetingListQuery, MeetingMedia, MeetingSummary, Store,
     TranscriptPage,
 };
 
-use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
+use crate::shown_zone::server_zone;
 
 #[derive(clap::Subcommand)]
 pub(crate) enum MeetingsCommand {
@@ -41,6 +42,7 @@ pub(crate) enum MeetingsCommand {
 impl RunCommand for MeetingsCommand {
     async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
         let store = context.store().await?;
+        let zone = server_zone(&store).await?;
         let out = std::io::stdout();
         match self {
             Self::List {
@@ -54,12 +56,12 @@ impl RunCommand for MeetingsCommand {
                     offset,
                 };
                 let page = store.list_meetings(&query).await?;
-                write_list(&page.meetings, page.total_count, out.lock())?;
+                write_list(&page.meetings, page.total_count, &zone, out.lock())?;
                 Ok(ExitCode::SUCCESS)
             }
             Self::Show { meeting } => match store.meeting_detail(meeting).await? {
                 Some(detail) => {
-                    write_detail(&detail, out.lock())?;
+                    write_detail(&detail, &zone, out.lock())?;
                     Ok(ExitCode::SUCCESS)
                 }
                 None => Ok(no_such_meeting(meeting)),
@@ -110,15 +112,16 @@ fn minutes_text(duration_ms: Option<u64>) -> String {
 fn write_list(
     meetings: &[MeetingSummary],
     total_count: u64,
+    zone: &ShownZone,
     mut out: impl Write,
 ) -> std::io::Result<()> {
     for summary in meetings {
         writeln!(
             out,
-            "{:<36}  {:<12}  {:<23}  {:>8}  {}",
+            "{:<36}  {:<12}  {:<29}  {:>8}  {}",
             summary.id,
             summary.source_kind.as_str(),
-            ist_time(summary.started_at),
+            zone.stamp(summary.started_at),
             minutes_text(summary.duration_ms),
             title_text(summary),
         )?;
@@ -126,12 +129,16 @@ fn write_list(
     writeln!(out, "{} of {total_count} meetings", meetings.len())
 }
 
-fn write_detail(detail: &MeetingDetail, mut out: impl Write) -> std::io::Result<()> {
+fn write_detail(
+    detail: &MeetingDetail,
+    zone: &ShownZone,
+    mut out: impl Write,
+) -> std::io::Result<()> {
     let summary = &detail.summary;
     writeln!(out, "meeting    {}", summary.id)?;
     writeln!(out, "title      {}", title_text(summary))?;
     writeln!(out, "source     {}", summary.source_kind.as_str())?;
-    writeln!(out, "started    {}", ist_time(summary.started_at))?;
+    writeln!(out, "started    {}", zone.stamp(summary.started_at))?;
     writeln!(out, "length     {}", minutes_text(summary.duration_ms))?;
     writeln!(out, "attendees  {}", detail.attendee_names.join(", "))?;
     let revision = summary
