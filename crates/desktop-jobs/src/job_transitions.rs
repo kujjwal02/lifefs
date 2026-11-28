@@ -30,7 +30,7 @@ use jiff::{SignedDuration, Timestamp};
 mod settled;
 
 use crate::job::{
-    DesktopJob, DesktopJobEvent, InvalidJobStep, JobFailure, JobStep, OwnerAction, RunBudget,
+    ClaimedRun, DesktopJob, DesktopJobEvent, InvalidJobStep, JobFailure, JobStep, OwnerAction,
     Unfinished,
 };
 use settled::{after_done, after_failed};
@@ -202,26 +202,43 @@ const fn after_lost_run(attempts_done: u32, interrupted_runs: u32) -> DesktopJob
     }
 }
 
-/// The budget of the run a job in `state` is in. A job that is not running has no run, so it has
-/// no last one either.
-pub(crate) const fn run_budget(state: &DesktopJob) -> RunBudget {
-    match state {
-        DesktopJob::Running { attempt, .. } => budget_of_attempt(*attempt),
+/// The run a claim started: `running` is what `step` gave for `event` on `from`.
+///
+/// # Errors
+///
+/// `InvalidJobStep` when `running` is no `Running`; `Claimed` and `RetryDue` always give one.
+pub(crate) fn claimed_run(
+    from: &DesktopJob,
+    event: DesktopJobEvent,
+    running: &DesktopJob,
+) -> Result<ClaimedRun, InvalidJobStep> {
+    match running {
+        DesktopJob::Running {
+            attempt,
+            interrupted_runs,
+            ..
+        } => Ok(ClaimedRun {
+            attempt: *attempt,
+            interrupted_runs: *interrupted_runs,
+        }),
         DesktopJob::Queued { .. }
         | DesktopJob::WaitingRetry { .. }
         | DesktopJob::AwaitingOwner { .. }
         | DesktopJob::Done { .. }
-        | DesktopJob::Failed { .. } => RunBudget::MoreRuns,
+        | DesktopJob::Failed { .. } => Err(InvalidJobStep {
+            from: from.clone(),
+            event,
+        }),
     }
 }
 
-/// The one rule of the last run: run `MAX_ATTEMPTS` and later.
-const fn budget_of_attempt(attempt: u32) -> RunBudget {
-    if attempt >= MAX_ATTEMPTS {
-        RunBudget::LastRun
-    } else {
-        RunBudget::MoreRuns
-    }
+/// Whether `event`, the failure of `run`, ends the job: `step` from that run's `Running` state
+/// gives `Failed`. A caller asks before it stores the event, so it may act first.
+pub(crate) fn is_ended_by(run: ClaimedRun, event: DesktopJobEvent) -> bool {
+    matches!(
+        after_running(run.attempt, run.interrupted_runs, event),
+        Some(DesktopJob::Failed { .. })
+    )
 }
 
 /// The wait after a passing failure in run `attempt`: 30 s, doubling to 600 s, and `Failed` after
@@ -232,14 +249,11 @@ fn after_passing_failure(
     at: Timestamp,
     unfinished: Unfinished,
 ) -> DesktopJob {
-    match budget_of_attempt(attempt) {
-        RunBudget::LastRun => {
-            return DesktopJob::Failed {
-                failure: JobFailure::RetriesSpent,
-                unfinished,
-            };
-        }
-        RunBudget::MoreRuns => {}
+    if attempt >= MAX_ATTEMPTS {
+        return DesktopJob::Failed {
+            failure: JobFailure::RetriesSpent,
+            unfinished,
+        };
     }
     let doublings = attempt.saturating_sub(1).min(16);
     let wait_s = FIRST_RETRY_WAIT_S

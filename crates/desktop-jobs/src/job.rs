@@ -117,14 +117,12 @@ pub enum Unfinished {
     SpokenLanguageOnly,
 }
 
-/// Whether a run the host claimed may be followed by another after a passing failure.
-/// `job_transitions::run_budget` gives it from the running state.
+/// The counts of the `Running` state a claim gave, which `job_transitions` reads to tell what a
+/// failure of this run does to the job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RunBudget {
-    /// A passing failure of this run waits for a retry.
-    MoreRuns,
-    /// A passing failure of this run fails the job as `RetriesSpent`.
-    LastRun,
+pub(crate) struct ClaimedRun {
+    pub(crate) attempt: u32,
+    pub(crate) interrupted_runs: u32,
 }
 
 /// What the archive step of a done job did.

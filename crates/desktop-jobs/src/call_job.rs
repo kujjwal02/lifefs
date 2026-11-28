@@ -23,6 +23,7 @@
 use std::path::Path;
 
 use call_finalize::HeldFolder;
+use jiff::Timestamp;
 use lifefs_core::MediaManifest;
 use lifefs_outbox::Outbox;
 use lifefs_stt::DeepgramProxy;
@@ -236,7 +237,14 @@ fn settled_check(
 ) -> Result<(), DesktopJobError> {
     match rechecked {
         Ok(()) => Ok(()),
-        Err(error) if ends_job(&error, job.run_budget) => {
+        Err(error)
+            if ends_job(
+                &error,
+                job.run,
+                Timestamp::now(),
+                Unfinished::SpokenLanguageOnly,
+            ) =>
+        {
             settle_as_english(job, outbox, capture, &error)
         }
         Err(error) => Err(error),
