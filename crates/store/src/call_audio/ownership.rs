@@ -14,6 +14,11 @@
 //!
 //! A capture counts once both its `capture_started` and `capture_ended` lines are stored. An
 //! open capture has no end to bound it, and a key's next call may be a week later.
+//!
+//! A line's capture, which joins a capture's windows to its closing lines, is the closed capture
+//! that holds its time within the slack. When two hold it, a line said at a capture's end takes
+//! the capture whose end is nearest, and any other line the capture that started last
+//! ([`CaptureMoment`]).
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -22,7 +27,7 @@ use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{Call, CallAudioLine, CallEndReason, CallId, ClosedSet, SourceKind};
 use sqlx::PgConnection;
 
-use super::lines::{read_body, said_at};
+use super::lines::{CaptureMoment, read_body, said_at};
 use crate::{Result, clock};
 
 /// How far a line's time may fall outside its call or its capture. The desktop starts and stops
@@ -111,7 +116,7 @@ impl KeyBook {
             .max_by_key(|call| call.span.started_at);
         holding_call
             .or_else(|| {
-                self.capture_at(at)
+                self.capture_at(at, CaptureMoment::Inside)
                     .and_then(|capture| self.capture_owner(capture))
             })
             .or_else(|| self.nearest_call(at))
@@ -168,18 +173,33 @@ impl KeyBook {
         })
     }
 
-    /// When the closed capture that holds `at`, within the slack, started. The capture a
-    /// window or a complete line belongs to. `None` when no closed capture is that near.
-    pub(crate) fn capture_started_near(&self, at: Timestamp) -> Option<Timestamp> {
-        self.capture_at(at).map(|capture| capture.started_at)
+    /// When the closed capture that holds a line said at `at`, within the slack, started. The
+    /// capture a window or a closing line belongs to. When two captures hold `at`, `moment`
+    /// breaks the tie: a line said at a capture's end goes to the capture whose end is nearest.
+    /// `None` when no closed capture is that near.
+    pub(crate) fn capture_started_near(
+        &self,
+        at: Timestamp,
+        moment: CaptureMoment,
+    ) -> Option<Timestamp> {
+        self.capture_at(at, moment)
+            .map(|capture| capture.started_at)
     }
 
-    fn capture_at(&self, at: Timestamp) -> Option<&Span> {
+    fn capture_at(&self, at: Timestamp, moment: CaptureMoment) -> Option<&Span> {
+        let end_gap = |capture: &Span| match moment {
+            CaptureMoment::Inside => SignedDuration::ZERO,
+            CaptureMoment::End => capture.ended_at.map_or(SignedDuration::MAX, |ended_at| {
+                at.duration_since(ended_at).abs()
+            }),
+        };
         self.captures
             .iter()
             .map(|capture| (capture.distance_to(at), capture))
             .filter(|(distance, _)| *distance <= CALL_EDGE_SLACK)
-            .min_by_key(|(distance, capture)| (*distance, Reverse(capture.started_at)))
+            .min_by_key(|(distance, capture)| {
+                (*distance, end_gap(capture), Reverse(capture.started_at))
+            })
             .map(|(_, capture)| capture)
     }
 

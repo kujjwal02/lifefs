@@ -421,12 +421,15 @@ that line and drops the stem's other line, and it always takes its speech words
 (`non_english_speech`): Meet writes dense garbled English over Hinglish, so caption density does not
 keep it. Caption lines stay outside those windows. The store
 places each window in the closed capture that holds its start, within 30 s, so a rejoin's captures
-never share a window. Each remote speech word takes the speaker of its own capture's diarization
-turn that covers it most, on that capture's clock (see the speakers page). A speech line ends at a
-pause over 0.8 s, at 60 words, and at a change of speaker, and it carries the call's speaker number
-as `speaker_number`. A word in no turn joins the line before it. A remote speech line takes the name
-of the caption speaker with the most overlap. The merge drops a mic word that echoes the remote
-audio. The labels step names the lines the captions did not, after the echo pass read them.
+never share a window. A closing line, said at its capture's end, goes to the same capture. When two
+captures hold a time, a line said at a capture's end takes the capture whose end is nearest, and a
+window the capture that started last. Each remote speech word takes the speaker of its own
+capture's diarization turn that covers it most, on that capture's clock (see the speakers page). A
+speech line ends at a pause over 0.8 s, at 60 words, and at a change of speaker, and it carries the
+call's speaker number as `speaker_number`. A word in no turn joins the line before it. A remote
+speech line takes the name of the caption speaker with the most overlap. The merge drops a mic word
+that echoes the remote audio. The labels step names the lines the captions did not, after the echo
+pass read them.
 
 The echo pass is its own job (decision 90), so a transcript never waits for the model runner. The
 job runs on the same revision as the transcribe step and merges it again. It asks the model which

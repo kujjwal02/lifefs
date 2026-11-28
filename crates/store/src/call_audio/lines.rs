@@ -9,6 +9,18 @@ use uuid::Uuid;
 use super::ownership::key_book;
 use crate::{Error, Result, Store, clock};
 
+/// Where in its capture a line's said time falls, which breaks a tie between two captures that
+/// both hold the time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaptureMoment {
+    /// Inside the capture, from its start: a capture start or a transcript window. Of two
+    /// captures the newest start wins.
+    Inside,
+    /// At the capture's end: every other line, which the desktop says at the end of the
+    /// capture's last sample. The capture whose end is nearest wins.
+    End,
+}
+
 /// The kinds of call audio line, as the `type` tag of a stored body names them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LineKind {
@@ -59,6 +71,24 @@ impl LineKind {
             CallAudioLine::MediaPurgeKept { .. } => Self::MediaPurgeKept,
             CallAudioLine::MediaRestored { .. } => Self::MediaRestored,
             CallAudioLine::MediaErased { .. } => Self::MediaErased,
+        }
+    }
+
+    /// Where in its capture a line of this kind is said.
+    pub(crate) const fn moment(self) -> CaptureMoment {
+        match self {
+            Self::CaptureStarted | Self::TranscriptWindow => CaptureMoment::Inside,
+            Self::CaptureEnded
+            | Self::TranscriptsComplete
+            | Self::LanguageCheckComplete
+            | Self::MediaFinalized
+            | Self::Diarization
+            | Self::MediaArchived
+            | Self::MediaPurged
+            | Self::MediaFinalizeFailed
+            | Self::MediaPurgeKept
+            | Self::MediaRestored
+            | Self::MediaErased => CaptureMoment::End,
         }
     }
 
@@ -156,7 +186,8 @@ pub(crate) async fn lines_of_call(
             lines.push(OwnedLine {
                 observation: row.id,
                 received_at: clock::from_db(row.received_at, "received_at")?,
-                capture_started_at: book.capture_started_near(line_said_at),
+                capture_started_at: book
+                    .capture_started_near(line_said_at, LineKind::of(&line).moment()),
                 line,
             });
         }

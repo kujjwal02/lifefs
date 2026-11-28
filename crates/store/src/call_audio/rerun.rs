@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallId, CallKey, HeardAs, MeetingId};
 use sqlx::PgConnection;
 
-use super::lines::{LineKind, lines_of_call};
+use super::lines::{CaptureMoment, LineKind, lines_of_call};
 use super::moves::after_capture_edge;
 use super::ownership::KeyBook;
 use super::{key_book, owning_call_in, said_at};
@@ -131,7 +131,7 @@ async fn rerun_after_language_check(
     let Some(call) = book.owning_call(capture_ended_at) else {
         return Ok(TranscriptRerun::NoCall);
     };
-    let Some(capture) = book.capture_started_near(capture_ended_at) else {
+    let Some(capture) = book.capture_started_near(capture_ended_at, CaptureMoment::End) else {
         return Ok(TranscriptRerun::NotDue);
     };
     let kinds = [LineKind::TranscriptsComplete, LineKind::TranscriptWindow];
@@ -169,7 +169,7 @@ async fn rerun_after_late_not_english(
     // The closing line reports a call that is missing; each window line would repeat it.
     let (Some(call), Some(capture)) = (
         book.owning_call(window_started_at),
-        book.capture_started_near(window_started_at),
+        book.capture_started_near(window_started_at, CaptureMoment::Inside),
     ) else {
         return Ok(TranscriptRerun::NotDue);
     };
