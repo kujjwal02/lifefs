@@ -3,7 +3,10 @@
 //! so the `NNN-video` folders directly in the call folder go. A folder `call.mp4` does not fully
 //! hold has frames no verified Drive copy holds: with the video purge switch off it stays
 //! (decision 126). Which folders those are comes from `check::segments_in_call_file`, the
-//! checks the release pass makes, so the two never disagree on what `call.mp4` holds. A purge before this existed left every fragment; decision 119 covers those.
+//! checks the release pass makes, so the two never disagree on what `call.mp4` holds.
+//!
+//! A purge before this existed left every fragment of its call. Nothing deletes those yet: the
+//! release pass keeps them as `not_finalized`, then gives up.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
