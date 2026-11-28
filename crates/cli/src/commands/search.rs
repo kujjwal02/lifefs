@@ -4,7 +4,7 @@ use lifefs_core::ClosedSet;
 use std::io::Write;
 use std::process::ExitCode;
 
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 use lifefs_store::{SearchHit, SearchQuery, SearchTarget};
 
 use crate::registry::{Context, RunCommand};
@@ -38,7 +38,7 @@ impl RunCommand for Search {
 }
 
 /// One line naming what matched with its time in the server zone, then the snippet with matches in `[ ]`.
-fn write_hits(hits: &[SearchHit], zone: &ShownZone, mut out: impl Write) -> std::io::Result<()> {
+fn write_hits(hits: &[SearchHit], zone: &ServerZone, mut out: impl Write) -> std::io::Result<()> {
     for hit in hits {
         match &hit.target {
             SearchTarget::MeetingTitle { id, started_at } => {

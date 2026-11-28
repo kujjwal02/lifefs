@@ -1,6 +1,7 @@
 import { cn } from "@lifefs/ui";
 import { IconArrowRight } from "@tabler/icons-react";
 import { useShownTimes } from "../shell/shown-zone";
+import { useZoneHeading } from "./zone-heading";
 import { causeWord } from "./labels";
 
 export interface TransitionRow<State extends string> {
@@ -62,6 +63,7 @@ export function TransitionList<State extends string>({
   readonly label: string;
 }) {
   const times = useShownTimes();
+  const zone = useZoneHeading();
   if (rows.length === 0) {
     return <p className="text-body text-muted">No transitions yet. The job has not moved.</p>;
   }
@@ -73,7 +75,7 @@ export function TransitionList<State extends string>({
           className="grid grid-cols-[5.5rem_minmax(0,14rem)_minmax(0,1fr)] gap-3 py-0.5"
         >
           <time dateTime={row.at} className="text-muted">
-            {times.seconds(row.at)}
+            {times.secondsUnder(row.at, zone)}
           </time>
           <span>
             {wordOf(row.from)} → {wordOf(row.to)}

@@ -3,26 +3,23 @@
 
 import { zoneLabel, zoneOffsetMs } from "@lifefs/ui";
 
-/** The zone before the desktop has read the server's settings, and in a plain browser preview. */
-export const UTC_ZONE = "UTC";
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Every way a window shows a time, in one zone. Make it with `shownTimes`. */
 export interface ShownTimes {
-  /** The IANA name. */
-  readonly timeZone: string;
-  /** "UTC+05:30", the zone label at `atMs`, which follows a clock change. */
+  /** "UTC+05:30", the zone label at `atMs`, which follows a clock change. A page that states
+   * the zone once, in a heading, shows this. */
   readonly zoneLabel: (atMs: number) => string;
   /** "15:40 UTC+05:30". */
   readonly clock: (utc: string) => string;
   /** "15:40", without the zone, for dense rows. */
   readonly hourMinute: (utc: string) => string;
-  /** "15:34:40". */
-  readonly seconds: (utc: string) => string;
-  /** "15:34:40 UTC+05:30". */
-  readonly secondsClock: (utc: string) => string;
-  /** "19 Nov, 15:34:40 UTC+05:30". Logs and journeys carry the date; rows show `seconds`. */
+  /** "15:34:40" under a heading whose zone label is `headingLabel`, else "15:34:40 UTC+01:00",
+   * so a time on the other side of a clock change never borrows the heading's label. */
+  readonly secondsUnder: (utc: string, headingLabel: string) => string;
+  /** "15:40" under a heading whose zone label is `headingLabel`, else "15:40 UTC+01:00". */
+  readonly hourMinuteUnder: (utc: string, headingLabel: string) => string;
+  /** "19 Nov, 15:34:40 UTC+05:30". Logs and journeys carry the date; rows show `secondsUnder`. */
   readonly stamp: (utc: string) => string;
   /** "19 Nov 2026". */
   readonly date: (utc: string) => string;
@@ -56,8 +53,8 @@ type MomentWords = Pick<
   | "zoneLabel"
   | "clock"
   | "hourMinute"
-  | "seconds"
-  | "secondsClock"
+  | "secondsUnder"
+  | "hourMinuteUnder"
   | "stamp"
   | "date"
   | "dayClock"
@@ -78,20 +75,28 @@ function momentWords(timeZone: string): MomentWords {
   const dayMonthFormat = format(timeZone, { day: "numeric", month: "short" });
   const longDayFormat = format(timeZone, { weekday: "long", day: "numeric", month: "long" });
   const label = (atMs: number) => zoneLabel(timeZone, atMs);
-  const withZone = (text: string, moment: Date) => `${text} ${label(moment.getTime())}`;
+  // Each word builds the moment once and labels it with the zone's offset at that moment.
+  const labelled = (utc: string, words: (moment: Date) => string) => {
+    const moment = new Date(utc);
+    return `${words(moment)} ${label(moment.getTime())}`;
+  };
+  const under = (utc: string, headingLabel: string, shape: Intl.DateTimeFormat) => {
+    const moment = new Date(utc);
+    const own = label(moment.getTime());
+    const text = shape.format(moment);
+    return own === headingLabel ? text : `${text} ${own}`;
+  };
   return {
     zoneLabel: label,
-    clock: (utc) => withZone(clockFormat.format(new Date(utc)), new Date(utc)),
+    clock: (utc) => labelled(utc, (moment) => clockFormat.format(moment)),
     hourMinute: (utc) => clockFormat.format(new Date(utc)),
-    seconds: (utc) => secondsFormat.format(new Date(utc)),
-    secondsClock: (utc) => withZone(secondsFormat.format(new Date(utc)), new Date(utc)),
-    stamp: (utc) => withZone(stampFormat.format(new Date(utc)), new Date(utc)),
+    secondsUnder: (utc, headingLabel) => under(utc, headingLabel, secondsFormat),
+    hourMinuteUnder: (utc, headingLabel) => under(utc, headingLabel, clockFormat),
+    stamp: (utc) => labelled(utc, (moment) => stampFormat.format(moment)),
     date: (utc) => dateFormat.format(new Date(utc)),
     // Two formats joined by hand, since engines differ on the joiner ("," or "at").
-    dayClock: (utc) => {
-      const moment = new Date(utc);
-      return withZone(`${dayMonthFormat.format(moment)}, ${clockFormat.format(moment)}`, moment);
-    },
+    dayClock: (utc) =>
+      labelled(utc, (moment) => `${dayMonthFormat.format(moment)}, ${clockFormat.format(moment)}`),
     longDay: (atMs) => longDayFormat.format(atMs),
   };
 }
@@ -131,5 +136,5 @@ function dayWords(timeZone: string): DayWords {
 
 /** The formatters for `timeZone`, which the caller checked against this engine's zone database. */
 export function shownTimes(timeZone: string): ShownTimes {
-  return { timeZone, ...momentWords(timeZone), ...dayWords(timeZone) };
+  return { ...momentWords(timeZone), ...dayWords(timeZone) };
 }

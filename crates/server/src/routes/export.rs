@@ -8,7 +8,6 @@ use jiff::Timestamp;
 use lifefs_core::MeetingId;
 use lifefs_meetings::notes_folder;
 use lifefs_projector::{export_file_name, write_export};
-use lifefs_settings::ShownZone;
 use lifefs_store::{NewProjectionFile, ProjectionFile};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -73,8 +72,7 @@ pub async fn export_note(
         .settings()
         .await
         .map_err(|_| export_failure("settings"))?;
-    let zone = ShownZone::parse("time_zone", settings.time_zone_in_effect())
-        .map_err(|_| export_failure("time_zone"))?;
+    let zone = settings.time_zone_in_effect();
     let folder = notes_folder(&settings)
         .ok_or_else(|| export_failure("no_notes_folder"))?
         .join(EXPORT_FOLDER_NAME);

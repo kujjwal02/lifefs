@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::SettingsError;
 use crate::document::{
     DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
     TranscriptionProvider, TranscriptionSettings,
@@ -16,6 +15,7 @@ use crate::document::{
 use crate::media::MediaSettings;
 use crate::notes::NotesSettings;
 use crate::secret::{SecretSlot, SecretValue};
+use crate::{ServerZone, SettingsError};
 
 /// mc's settings, mapped.
 pub struct McSettings {
@@ -54,7 +54,7 @@ struct McFile {
     // Files from older mc versions have it; mc read and dropped it.
     #[serde(default, rename = "receiver_port")]
     _receiver_port: Option<serde::de::IgnoredAny>,
-    time_zone: Option<String>,
+    time_zone: Option<ServerZone>,
     #[serde(default)]
     google: McGoogle,
     #[serde(default)]

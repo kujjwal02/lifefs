@@ -5,7 +5,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::{Call, ClosedSet};
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 use lifefs_store::{NoteProgress, RecentCall};
 
 use super::meetings_library::MeetingsCommand;
@@ -37,7 +37,11 @@ impl RunCommand for Meetings {
     }
 }
 
-fn write_calls(calls: &[RecentCall], zone: &ShownZone, mut out: impl Write) -> std::io::Result<()> {
+fn write_calls(
+    calls: &[RecentCall],
+    zone: &ServerZone,
+    mut out: impl Write,
+) -> std::io::Result<()> {
     if calls.is_empty() {
         return writeln!(out, "no calls");
     }

@@ -448,7 +448,7 @@ export type DesktopPreferences = {
 	 *  The IANA zone the windows show times in: the server's, as the settings file caches it
 	 *  (decision 127). `TimeZoneChanged` tells the windows of a new one.
 	 */
-	time_zone: string,
+	time_zone: ZoneName,
 };
 
 /**
@@ -665,8 +665,7 @@ export type StemSide = "local" | "remote";
 
 /**  Tells every window the zone changed, so each formats times in it. */
 export type TimeZoneChanged = {
-	/**  An IANA zone name, checked against the app's zone database. */
-	time_zone: string,
+	time_zone: ZoneName,
 };
 
 /**  Whether the stored token files of a remote choice are there and usable. */
@@ -702,7 +701,20 @@ export type WebviewFailure =
  */
 "stream_stopped" | 
 /**  The server refused or did not answer a stream ticket's renewal; the player asks a new one. */
-"stream_renewal_failed";
+"stream_renewal_failed" | 
+/**
+ *  The webview's Intl lacks the zone the app sent, so the window shows UTC while the menu
+ *  shows the zone.
+ */
+"time_zone_unknown" | 
+/**  `desktop_preferences` failed, so the window shows UTC until the next `TimeZoneChanged`. */
+"time_zone_unread";
+
+/**
+ *  An IANA zone name this app's zone database knows. The webview checks it again against its
+ *  own Intl, which can lack a zone the app knows.
+ */
+export type ZoneName = string;
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

@@ -8,6 +8,7 @@
     "core:event:allow-unlisten",
     "allow-server-connection",
     "allow-desktop-preferences",
+    "allow-report-webview-failure",
     "allow-set-appearance",
     "allow-set-notify-note-ready",
     "allow-set-remind-calendar-events",

@@ -3,32 +3,20 @@
 
 use super::{ServerClient, ServerError};
 use crate::server_replies::{
-    AgentHealthView, AgentStatus, GoogleAccountView, GoogleAccountsView, LlmProviderName,
-    OwnerSettingsView,
+    AgentHealthView, AgentStatus, GoogleAccountView, GoogleAccountsView, OwnerSettingsView,
 };
 
 impl ServerClient {
-    /// `GET /settings`: the provider chosen for notes, `None` while the owner chose none.
+    /// `GET /settings`: the owner's settings. Setup reads the provider chosen for notes, and
+    /// each server poll reads `time_zone_in_effect`, the zone the Mac shows times in
+    /// (decision 127).
     ///
     /// # Errors
     ///
     /// `ServerError` when the server cannot answer.
-    pub async fn llm_provider(&self) -> Result<Option<LlmProviderName>, ServerError> {
+    pub async fn owner_settings(&self) -> Result<OwnerSettingsView, ServerError> {
         let response = Self::send(self.request(reqwest::Method::GET, "/settings")?).await?;
-        let reply: OwnerSettingsView = response.json().await.map_err(ServerError::Reply)?;
-        Ok(reply.llm.provider)
-    }
-
-    /// `GET /settings`: the IANA zone the server writes notes in, `time_zone` or its default.
-    /// The Mac shows times in it (decision 127).
-    ///
-    /// # Errors
-    ///
-    /// `ServerError` when the server cannot answer.
-    pub async fn time_zone_in_effect(&self) -> Result<String, ServerError> {
-        let response = Self::send(self.request(reqwest::Method::GET, "/settings")?).await?;
-        let reply: OwnerSettingsView = response.json().await.map_err(ServerError::Reply)?;
-        Ok(reply.time_zone_in_effect)
+        response.json().await.map_err(ServerError::Reply)
     }
 
     /// `GET /agents/health`: whether the runner that writes notes answers.

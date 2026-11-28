@@ -1,10 +1,11 @@
 // The popup's call facts (start, last caption, caption source, tab video) and the call's last
 // problems. Times and kinds only: no caption text reaches the popup.
 // Rows from meeting-capture `extension/popup/popup.html:9-46` and `popup.js:67-96` at 9ea7e3a.
+import { zoneLabel } from "@lifefs/ui";
 import type { CaptionProblem, TabStatus } from "../shared/tab-messages";
 import type { ErrorKind, ErrorRecord } from "../shared/worker-state";
 import type { TabVideo } from "./popup-state";
-import { clockLabel, sinceLabel } from "./time-labels";
+import { clockLabel, rowClockLabel, sinceLabel } from "./time-labels";
 
 type InCall = Extract<TabStatus, { kind: "in_call" }>;
 
@@ -127,17 +128,20 @@ interface ProblemsProps {
 
 export function LastProblems({ call, errors, timeZone }: ProblemsProps) {
   const problems = problemsOf(call, errors);
-  if (problems.length === 0) return null;
+  const newest = problems[0];
+  if (newest === undefined) return null;
+  // The zone once in the heading keeps each row's time short in the 360 px popup.
+  const zone = zoneLabel(timeZone, newest.atMs);
   return (
     <section className="flex flex-col gap-1.5" aria-labelledby="last-problems">
       <h2 id="last-problems" className="text-caption text-muted">
-        Last problems
+        Last problems <span className="font-mono tabular-nums">· {zone}</span>
       </h2>
       <ul className="flex flex-col gap-1 text-caption text-ink">
         {problems.map((problem) => (
           <li key={`${String(problem.atMs)}-${problem.text}`} className="flex gap-2">
             <span className="shrink-0 font-mono tabular-nums text-muted">
-              {clockLabel(problem.atMs, timeZone)}
+              {rowClockLabel(problem.atMs, timeZone, zone)}
             </span>
             <span>{problem.text}</span>
           </li>

@@ -298,7 +298,7 @@ fn setup(
     state::apply_appearance(&handle, state.settings().appearance);
     notifications::initialize(&handle);
     tray::install(&handle, menu_actions::run)?;
-    shown_zone::show_cached(&handle);
+    let zone_read = shown_zone::show_cached(&handle);
     match source {
         server_source::ServerSource::External(_) => {}
         server_source::ServerSource::Own(own) => server_keeper::start(&handle, own),
@@ -313,7 +313,7 @@ fn setup(
     meet_extension::start(&handle);
     notifications::clicks::route(&handle);
     notifications::reminders::start(&handle);
-    tauri::async_runtime::spawn(server_watch::run(handle.clone()));
+    tauri::async_runtime::spawn(server_watch::run(handle.clone(), zone_read));
     tauri::async_runtime::spawn(live_calls::run(handle.clone()));
     call_stop::owed_stops::start(&handle);
     call_stop::mac_sessions::start(&handle);

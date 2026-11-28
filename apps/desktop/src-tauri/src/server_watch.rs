@@ -15,6 +15,7 @@ use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
 use crate::permission_rows;
 use crate::server::{NoteProgress, RecentNote, ServerClient, ServerError};
+use crate::shown_zone::ZoneRead;
 use crate::tray::model::{Feed, NoteRow, ReadFailure};
 use crate::tray::{self, Rebuild};
 
@@ -95,8 +96,8 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
     }
 }
 
-/// Polls until the app quits.
-pub async fn run(app: AppHandle) {
+/// Polls until the app quits. `zone_read` is how the cached zone read at start.
+pub async fn run(app: AppHandle, mut zone_read: ZoneRead) {
     let mut watch = NoteWatch::Unprimed;
     let mut jobs = JobWatch::Unprimed;
     let mut polls_since_read: u32 = 0;
@@ -106,7 +107,7 @@ pub async fn run(app: AppHandle) {
         }
         polls_since_read = (polls_since_read + 1) % POLLS_PER_PERMISSION_READ;
         let server = app.state::<DesktopState>().server();
-        crate::shown_zone::refresh(&app, &server).await;
+        zone_read = crate::shown_zone::refresh(&app, &server, zone_read).await;
         let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
         watch = announce_notes(&app, &notes, watch).await;
         jobs = job_watch::announce_failed_jobs(&app, &server, jobs).await;

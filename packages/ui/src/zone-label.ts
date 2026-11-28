@@ -1,10 +1,27 @@
 // The one zone label every surface shows (decision 127): "UTC" at offset zero, else "UTC+05:30"
 // or "UTC-04:00", with ":SS" only for an offset with seconds. The menu bar and the CLI write the
-// same label in Rust (`ShownZone`). An abbreviation such as IST or BST comes from a zone
+// same label in Rust (`ServerZone`). An abbreviation such as IST or BST comes from a zone
 // database's names, which ICU and jiff write differently; the offset is the same number in every
 // engine, so it is computed here from the wall clock rather than read from Intl's zone names.
 
-// One formatter per zone: windows redraw each second, and the zone rarely changes.
+/** The zone before the app has read the server's settings, and the one shown for a zone this
+ * engine lacks. */
+export const UTC_ZONE = "UTC";
+
+/** Whether this engine's zone database knows `name`. The app's zone database (jiff) and an
+ * engine's ICU can differ, and Intl refuses a zone it lacks. */
+export function isKnownZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// One formatter per zone: windows redraw each second, and the zone rarely changes. Bound: one
+// entry per zone the page has shown since it loaded, a handful in practice and never more than
+// the zone database's few hundred names; nothing evicts them.
 const wallClocks = new Map<string, Intl.DateTimeFormat>();
 
 function wallClock(timeZone: string): Intl.DateTimeFormat {

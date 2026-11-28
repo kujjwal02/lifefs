@@ -4,7 +4,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::{ClosedSet, Job, JobKind, JobState, RetryCounts, UnknownVariant};
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 use lifefs_store::{JobFilter, JobSummary};
 
 use crate::registry::{Context, RunCommand};
@@ -55,7 +55,7 @@ impl RunCommand for Jobs {
 
 /// One head line per job, then indented lines for its wait, lease or failure, its tries and its
 /// last error.
-fn write_jobs(jobs: &[JobSummary], zone: &ShownZone, mut out: impl Write) -> std::io::Result<()> {
+fn write_jobs(jobs: &[JobSummary], zone: &ServerZone, mut out: impl Write) -> std::io::Result<()> {
     if jobs.is_empty() {
         return writeln!(out, "no jobs");
     }
@@ -89,7 +89,7 @@ fn write_jobs(jobs: &[JobSummary], zone: &ShownZone, mut out: impl Write) -> std
     writeln!(out, "{} jobs", jobs.len())
 }
 
-fn state_detail(state: &Job, zone: &ShownZone) -> Option<String> {
+fn state_detail(state: &Job, zone: &ServerZone) -> Option<String> {
     match state {
         Job::Leased {
             leased_at,

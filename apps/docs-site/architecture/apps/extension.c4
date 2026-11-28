@@ -30,7 +30,7 @@ model {
   lifefs.extension.content -> lifefs.extension.worker 'numbered events'
   lifefs.extension.popup -> lifefs.extension.worker 'stop and resume'
   lifefs.extension.popup -> lifefs.extension.content 'reads tab status'
-  lifefs.extension -> lifefs.ui 'uses tokens'
+  lifefs.extension -> lifefs.ui 'uses tokens, components, zoneLabel and isKnownZone'
   lifefs.extension.worker -> lifefs.meet 'sends Meet lines over native messaging' { #runtime }
   owner -> lifefs.extension.popup 'stops, resumes, copies a debug report' { #runtime }
   owner -> lifefs.extension.content 'turns captions on or hides the captions notice' { #runtime }

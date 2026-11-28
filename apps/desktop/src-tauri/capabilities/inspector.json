@@ -8,6 +8,7 @@
     "core:event:allow-unlisten",
     "allow-server-connection",
     "allow-desktop-preferences",
+    "allow-report-webview-failure",
     "allow-write-debug-bundle"
   ]
 }

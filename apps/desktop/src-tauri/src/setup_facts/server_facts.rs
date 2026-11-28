@@ -138,14 +138,14 @@ async fn google_fact(server: &ServerClient) -> Result<GoogleFact, ServerError> {
 }
 
 async fn read_facts(server: &ServerClient) -> Result<SetupServerFacts, ServerError> {
-    let (provider, status, google) = tokio::try_join!(
-        server.llm_provider(),
+    let (settings, status, google) = tokio::try_join!(
+        server.owner_settings(),
         server.agent_status(),
         google_fact(server)
     )?;
     Ok(SetupServerFacts::Read {
         notes_ai: NotesAiFact {
-            chosen: chosen_of(provider),
+            chosen: chosen_of(settings.llm.provider),
             runner: runner_of(status),
         },
         google,

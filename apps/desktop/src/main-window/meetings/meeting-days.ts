@@ -3,10 +3,13 @@
 import type { ShownTimes } from "../../shown-times";
 import type { MeetingSummary } from "../client/schema";
 
-/** "15:40 to 16:10 UTC+05:30", or "From 15:40 UTC+05:30" while the meeting has no end. */
+/** "15:40 to 16:10 UTC+05:30", or "From 15:40 UTC+05:30" while the meeting has no end. A
+ * meeting across a clock change labels both ends: "01:40 UTC+01:00 to 02:10 UTC". */
 export function meetingTimeRange(meeting: MeetingSummary, times: ShownTimes): string {
   if (meeting.ended_at === null) return `From ${times.clock(meeting.started_at)}`;
-  return `${times.hourMinute(meeting.started_at)} to ${times.clock(meeting.ended_at)}`;
+  const end = times.clock(meeting.ended_at);
+  const endLabel = times.zoneLabel(Date.parse(meeting.ended_at));
+  return `${times.hourMinuteUnder(meeting.started_at, endLabel)} to ${end}`;
 }
 
 interface MeetingDay {

@@ -213,6 +213,8 @@ caption source, the tab video state and the last 5 problems since the call began
 caption problems and the worker's faults, each with its time. No caption text reaches the popup.
 Times are in the server's `time_zone` setting, as the host sends it in `settings` (decision 127),
 with the zone label every surface shows, such as `15:40 UTC+05:30` (`zoneLabel` in `@lifefs/ui`).
+The problems heading states the zone once and each row shows `15:40`; a row on the other side of
+a clock change keeps its own label.
 Before the worker first hears from the app, the popup shows UTC. The debug report adds the UTC
 time to each and names the zone.
 
@@ -222,11 +224,17 @@ The host's `welcome` and `settings` frames carry `hide_captions` and `time_zone`
 stores them; each tab hides or shows Meet's caption box by `hide_captions`, and the popup shows
 times in `time_zone`. The worker checks the zone once, as it stores it: when Chrome does not know
 the zone, it stores `UTC`, logs a warning naming `settings.time_zone` and records the
-`time_zone_unknown` fault for the debug report. `welcome` also names the version of the extension
-folder on disk. When that differs from the running manifest's version, the worker reloads the
-extension once no call is open, and once per folder version. A `protocol_mismatch` carries the
-same version from protocol 9 on, so an extension older than the host reloads too; one from
-protocol 8 or older needs a reload by hand.
+`time_zone_unknown` fault for the debug report. It keeps the refused name in local storage, so it
+records the fault once per name, not at each `welcome`, and real faults keep their place in the
+20-entry list. The check is `isKnownZone` in `@lifefs/ui`, the one the desktop windows use.
+`welcome` also names the version of the extension folder on disk. When that differs from the
+running manifest's version, the worker reloads the extension once no call is open, and once per
+folder version. A `protocol_mismatch` carries the same version from protocol 9 on, so an extension
+older than the host reloads too; one from protocol 8 or older needs a reload by hand.
+
+Known limit: settings a protocol 9 worker stored have no `time_zone`. After an upgrade a tab finds
+them invalid and ignores the stored `hide_captions` until the first protocol 10 `welcome` rewrites
+them. The host refuses a protocol 9 extension, so the gap lasts only until both are installed.
 
 ## Theme and debug report
 

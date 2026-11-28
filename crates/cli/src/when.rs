@@ -3,7 +3,7 @@
 
 use jiff::civil::DateTime;
 use jiff::{SignedDuration, Timestamp};
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum When {
@@ -39,7 +39,7 @@ impl When {
     pub(crate) fn resolve(
         self,
         now: Timestamp,
-        zone: &ShownZone,
+        zone: &ServerZone,
         flag: &str,
     ) -> anyhow::Result<Timestamp> {
         match self {

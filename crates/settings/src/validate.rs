@@ -1,8 +1,6 @@
 //! The one entry check for a settings document. Serde rejects unknown fields and enum values with
 //! the valid options; `validate` checks what serde cannot express.
 
-use jiff::tz::TimeZone;
-
 use crate::SettingsError;
 use crate::document::{
     DriveSettings, GoogleSettings, LlmProvider, LlmSettings, Settings, TranscriptionSettings,
@@ -48,14 +46,6 @@ impl Settings {
     pub fn validate(&self) -> Result<(), SettingsError> {
         if is_blank(self.my_name.as_ref()) {
             return Err(invalid("my_name", "must not be blank; remove it instead"));
-        }
-        if let Some(name) = &self.time_zone
-            && TimeZone::get(name).is_err()
-        {
-            return Err(invalid(
-                "time_zone",
-                format!("{name:?} is not an IANA time zone such as \"Asia/Kolkata\""),
-            ));
         }
         self.notes.validate()?;
         self.google.validate()?;

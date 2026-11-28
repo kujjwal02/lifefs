@@ -1,7 +1,7 @@
 // The one `<video>` element that plays a recording, from this Mac or streamed from Drive, wired
 // to the page's playback so seeking and the transcript behave the same for both.
 import { type RefObject, useEffect, useRef } from "react";
-import { reportFailure } from "../app-log";
+import { reportFailure } from "../../shell/webview-failure";
 import type { MediaFile } from "../client/schema";
 import type { Playback } from "./playback";
 

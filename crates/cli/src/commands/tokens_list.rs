@@ -1,11 +1,11 @@
-//! `lifefs tokens list`: every API token with its scopes, device, creation time in IST and
-//! status. Never the hash.
+//! `lifefs tokens list`: every API token with its scopes, device, creation time in the server's
+//! `time_zone` and status. Never the hash.
 
 use std::io::Write;
 use std::process::ExitCode;
 
 use lifefs_core::ClosedSet;
-use lifefs_settings::ShownZone;
+use lifefs_settings::ServerZone;
 use lifefs_store::{TokenListing, TokenStatus};
 
 use crate::registry::{Context, RunCommand};
@@ -26,7 +26,7 @@ impl RunCommand for TokensList {
 
 fn write_tokens(
     tokens: &[TokenListing],
-    zone: &ShownZone,
+    zone: &ServerZone,
     mut out: impl Write,
 ) -> std::io::Result<()> {
     if tokens.is_empty() {
