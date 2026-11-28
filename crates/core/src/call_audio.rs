@@ -285,13 +285,13 @@ impl CallAudioLine {
     /// two calls one id. A line written twice has one id only when its time is the same both
     /// times: the writers of `TranscriptsComplete` and `LanguageCheckComplete` set `at` to the
     /// end of the capture's last sample, never to the time of writing, and every media line
-    /// carries that time as a [`CaptureEnd`]. The store also places a line in a call by this time, so a later time would
-    /// tie an archive or a purge of a recurring meeting to the wrong call. A `MediaPurgeKept`,
-    /// `MediaRestored`, `MediaErased` or `MediaPurged` line reports what happened at
-    /// `reported_at`, and a capture can have many such reports (a restore and a second purge),
-    /// so `n` is `<at>-<reported_at>` for those. Both times are needed: one purge pass can report
-    /// on two captures of one call key in one millisecond. A `MediaPurged` line written before it
-    /// carried `reported_at` keeps its old id.
+    /// carries that time as a [`CaptureEnd`]. The store also places a line in a call by this
+    /// time, so a later time would tie an archive or a purge of a recurring meeting to the wrong
+    /// call. A `MediaPurgeKept`, `MediaRestored`, `MediaErased` or `MediaPurged` line reports
+    /// what happened at `reported_at`, and a capture can have many such reports (a restore and
+    /// a second purge), so `n` is `<at>-<reported_at>` for those. Both times are needed: one
+    /// purge pass can report on two captures of one call key in one millisecond. A
+    /// `MediaPurged` line written before it carried `reported_at` keeps its old id.
     #[must_use]
     pub fn external_id(&self) -> String {
         match self {
