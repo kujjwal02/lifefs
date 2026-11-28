@@ -136,7 +136,8 @@ fragment, so the server has nothing to track.
 | `Held`, `Kept`, `GaveUp`, `Released` | `Purged { file_count, bytes }` | `Purged` |
 
 Every other move is refused. After 4 kept tries the pass stops and logs a warning once:
-`GaveUp` stays until a media purge deletes the fragments. Both purge scopes delete every
+`GaveUp` stays until a media purge deletes the fragments. It is log-only and shows nowhere in
+Settings (decision 123). Both purge scopes delete every
 `NNN-video` folder directly in the call folder through `purge_fragments`, under the folder's
 `archive.lock`, before the media files. It checks every segment folder first and deletes nothing
 when one holds a symlink or a folder: the record is kept as `unsafe_fragment_path`.
@@ -535,6 +536,9 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
 
 ## Known limits
 
+- A fragment release that gave up after its 4th kept try shows nowhere in Settings (decision
+  123). The owner learns that the fragments are still on disk only from the one warning with
+  `media.fragments_kept`. They stay until a media purge deletes them.
 - The archive sweep has no limit: a Drive that stays full or out of reach gives a failed run
   every hour for as long as it lasts.
 - A capture whose first sample came more than 2 minutes after its start command, such as after
