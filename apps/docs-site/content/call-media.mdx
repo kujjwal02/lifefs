@@ -644,6 +644,8 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
   from 2026-11-01.
 - A fragment release refusal shows only in `video-fragments.json` and a warning in the job host
   log. The meeting page and Settings do not list it.
+- The media purge's warning that it cannot tell which video fragments `call.mp4` holds is
+  log-only, as the warnings of decisions 123 and 125 are. No detector or journey stage reads it.
 - A call purged before fragment release existed has no `call.mp4` on the Mac, so its fragments
   stay, kept as `not_finalized` and then `GaveUp`. No pass deletes them.
 - A clock set forward can bring a fragment release early. Every content check still holds then.
