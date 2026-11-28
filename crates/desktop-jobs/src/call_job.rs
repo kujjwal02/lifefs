@@ -33,7 +33,7 @@ use crate::archive_step::archive_finalized_call;
 use crate::diarize_step::diarize_call;
 use crate::drive_grant::{DriveGrantClient, GrantFailure};
 use crate::error::DesktopJobError;
-use crate::failure::{ends_job, is_for_good};
+use crate::failure::{is_for_good, settles_language_check};
 use crate::finalize_step::{finalize_call, report_finalize_failed};
 use crate::job::{ArchiveRun, DesktopJobEvent, DesktopJobId, JobStep, Unfinished};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
@@ -240,8 +240,8 @@ fn spoken_language_if_pending(
 }
 
 /// The spoken-language step's outcome. The check is optional: a failure of the check itself
-/// that ends the job settles English, and the job is done (decision 125). Any other failure,
-/// the check's or one before it, is the run's.
+/// that ends the job, or that waits for a server Deepgram key, settles English, and the job is
+/// done (decision 125). Any other failure, the check's or one before it, is the run's.
 fn settled_check(
     job: &ClaimedJob,
     outbox: &Outbox,
@@ -251,12 +251,7 @@ fn settled_check(
     match rechecked {
         Ok(()) => Ok(()),
         Err(LanguageStepFailure::Check(error))
-            if ends_job(
-                &error,
-                job.run,
-                Timestamp::now(),
-                Unfinished::SpokenLanguageOnly,
-            ) =>
+            if settles_language_check(&error, job.run, Timestamp::now()) =>
         {
             settle_as_english(job, outbox, capture, &error)
         }

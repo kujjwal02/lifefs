@@ -335,7 +335,9 @@ the claimed run: the job logs one warning with `job.step`
 `spoken_language` and `error.kind`, sends the closing line, and ends `done`, so the media purge
 goes ahead. Windows the step heard in `multi` before the failure keep their lines; every other
 window keeps its English transcript. A wait for the owner, the server's budget or the server spends
-no run and settles nothing. A failure before the check, in the step's start or the folder repair,
+no run and settles nothing, except a wait for a server Deepgram key (`set_server_key`): the owner
+may run with no key, so that wait settles English too, and a key set later reruns nothing for the
+call. A failure before the check, in the step's start or the folder repair,
 is the run's own and settles nothing either. Deepgram hears
 both stems of each `not_english` window in `multi`, with silences over 1 s cut. Those lines carry
 `heard_as: not_english` and their own external id, ending in `:not_english`. The step ends with
@@ -352,7 +354,7 @@ the server refused the line and the owner sends refused rows again. The log carr
 | Network, timeout, 408, Deepgram's 429, 5xx | `WaitingRetry`: 30 s, doubling to 600 s. Fails as `RetriesSpent` after 12 runs; in the `spoken_language` step the 12th settles English and the job is done |
 | The server's 429 for a spent device limit | `WaitingRetry` until `Retry-After`. Counts no run |
 | No device token, a token the server refuses | `AwaitingOwner` with `pair_device` |
-| No Deepgram key at the server, or Deepgram refuses it | `AwaitingOwner` with `set_server_key` |
+| No Deepgram key at the server, or Deepgram refuses it | `AwaitingOwner` with `set_server_key`; in the `spoken_language` step it settles English and the job is done |
 | The desktop settings file does not read | `AwaitingOwner` with `fix_settings_file` |
 | The language needs Parakeet v3 and it is not loaded | `AwaitingOwner` with `install_multilingual_model` |
 | Deepgram's 402, or another 4xx | Fails as `Refused`; in the `spoken_language` step it settles English and the job is done |

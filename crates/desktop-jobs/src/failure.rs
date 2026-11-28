@@ -55,16 +55,26 @@ pub(crate) fn is_for_good(error: &DesktopJobError) -> bool {
     matches!(outcome_of(error), RunOutcome::ForGood(_))
 }
 
-/// Whether `error`, met at `at` in `run` with `unfinished` left, ends the job. `step` decides,
-/// from the event this module gives the error: a failure for good, or a passing failure in the
-/// job's last run, does; a wait does not.
-pub(crate) fn ends_job(
+/// Whether a failure of the optional spoken-language check, met at `at` in `run`, settles the
+/// check as English (decision 125). It does when it ends the job, as `step` decides from the
+/// event this module gives the error: a failure for good, or a passing failure in the job's last
+/// run. It does too when it waits for a server Deepgram key: the owner may run with none, and
+/// the media purge must not wait for a key that never comes. Every other wait settles nothing:
+/// `pair_device` holds every server step, the archive's too.
+pub(crate) fn settles_language_check(
     error: &DesktopJobError,
     run: ClaimedRun,
     at: Timestamp,
-    unfinished: Unfinished,
 ) -> bool {
-    is_ended_by(run, failure_event(error, at, unfinished))
+    let event = failure_event(error, at, Unfinished::SpokenLanguageOnly);
+    let is_server_key_missing = matches!(
+        event,
+        DesktopJobEvent::RunFailedAwaitingOwner {
+            action: OwnerAction::SetServerKey,
+            ..
+        }
+    );
+    is_server_key_missing || is_ended_by(run, event)
 }
 
 /// Whether `error` may pass by itself, with no owner and no change on this Mac.
