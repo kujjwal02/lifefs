@@ -47,6 +47,10 @@ pub enum Error {
     /// A stored row breaks an invariant the CHECK constraints should hold.
     #[error("stored {field} is invalid")]
     Corrupt { field: &'static str },
+    /// A stored call audio line has a `payload.type` this build does not read, as after a roll
+    /// back past the change that added it. Nothing is written; a roll forward reads it.
+    #[error("stored call-audio line: {0}")]
+    UnknownLineType(UnknownVariant),
     /// An argument outside its bounds.
     #[error("{field} is invalid: {reason}")]
     Invalid {

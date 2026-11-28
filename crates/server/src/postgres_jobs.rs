@@ -27,6 +27,7 @@ impl From<Error> for JobControlError {
             | Error::StoredVariant(_)
             | Error::StoredPipelineVersion(_)
             | Error::Corrupt { .. }
+            | Error::UnknownLineType(_)
             | Error::Json(_)
             | Error::TimeRange { .. }
             | Error::ImportedSecretConflict { .. }

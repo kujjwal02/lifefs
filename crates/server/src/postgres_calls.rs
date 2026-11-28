@@ -35,6 +35,7 @@ impl From<Error> for CallStoreError {
             | Error::StoredVariant(_)
             | Error::StoredPipelineVersion(_)
             | Error::Corrupt { .. }
+            | Error::UnknownLineType(_)
             | Error::Json(_)
             | Error::TimeRange { .. }
             | Error::ImportedSecretConflict { .. }

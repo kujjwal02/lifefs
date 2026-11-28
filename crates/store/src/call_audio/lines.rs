@@ -2,7 +2,9 @@
 //! parses only the lines the ownership rule can give the call.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallId, ClosedSet, HeardAs, MeetingId, SourceKind};
+use lifefs_core::{
+    CallAudioLine, CallId, ClosedSet, HeardAs, MeetingId, SourceKind, UnknownVariant,
+};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -305,9 +307,25 @@ pub(crate) const fn said_at(line: &CallAudioLine) -> Timestamp {
     }
 }
 
+/// The stored body as a line. A body whose `type` this build does not know names that type and
+/// the known ones, so a server rolled back past a new kind says why it cannot read the meeting.
 pub(crate) fn read_body(raw: &[u8]) -> Result<CallAudioLine> {
-    serde_json::from_slice(raw).map_err(|_| Error::Corrupt {
-        field: "call-audio observation body",
+    serde_json::from_slice(raw).map_err(|_| {
+        let found = serde_json::from_slice::<serde_json::Value>(raw)
+            .ok()
+            .and_then(|body| body.get("type")?.as_str().map(str::to_owned));
+        match found {
+            Some(found) if !CallAudioLine::TYPES.contains(&found.as_str()) => {
+                Error::UnknownLineType(UnknownVariant {
+                    field: "payload.type",
+                    found,
+                    expected: CallAudioLine::TYPES.to_vec(),
+                })
+            }
+            Some(_) | None => Error::Corrupt {
+                field: "call-audio observation body",
+            },
+        }
     })
 }
 

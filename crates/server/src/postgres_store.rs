@@ -33,6 +33,7 @@ impl From<Error> for StoreError {
             | Error::StoredVariant(_)
             | Error::StoredPipelineVersion(_)
             | Error::Corrupt { .. }
+            | Error::UnknownLineType(_)
             | Error::Invalid { .. }
             | Error::Json(_)
             | Error::TimeRange { .. }

@@ -6,7 +6,7 @@
 use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
-use strum::{Display, EnumString, IntoStaticStr, VariantArray};
+use strum::{Display, EnumString, IntoStaticStr, VariantArray, VariantNames};
 
 use crate::{
     CaptureEnd, ClosedSet, GoogleEmail, MediaManifest, PurgeKept, SpeakerTurn, UnknownVariant,
@@ -149,8 +149,9 @@ pub struct WindowAudio {
 
 /// One line the desktop writes to the outbox for source `call-audio`. It is not `Eq`: a
 /// `Diarization` line holds voice vectors of `f32`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, VariantNames)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum CallAudioLine {
     /// The capture helper started to record the call.
     CaptureStarted { call_key: CallKey, at: Timestamp },
@@ -256,6 +257,9 @@ pub enum CallAudioLine {
 }
 
 impl CallAudioLine {
+    /// Every `type` tag a line serializes, for an error that names the valid ones.
+    pub const TYPES: &'static [&'static str] = <Self as VariantNames>::VARIANTS;
+
     #[must_use]
     pub fn call_key(&self) -> &CallKey {
         match self {
