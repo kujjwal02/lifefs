@@ -476,6 +476,9 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - A spoken-language check that spends the job's runs, as in a Deepgram outage, settles English
   (decision 125). A stretch of that call in another language keeps its English transcript, and
   only the log's warning says so.
+- Three host crashes inside the `spoken_language` step, as from a native model fault, fail the job
+  as `Local` with `earlier_step` unfinished, and nothing settles English. The label does not name
+  the check, and the media purge waits until the owner requeues the job.
 - A desktop built before `language_check_complete` sends its `not_english` lines with no closing
   line, and the server reruns the transcript on none of them. A later rerun of that call, such as
   a speaker change, merges them.
