@@ -113,7 +113,8 @@ pub enum Unfinished {
     /// Every step through the archive left its record and the spoken-language check, which
     /// runs last, is not settled. A check whose own failure ends the job settles English
     /// instead (decision 125), so a job fails here only when that settling could not be
-    /// written. A run that follows only checks again.
+    /// written, or when the step's start or folder repair failed. A run that follows only checks
+    /// again.
     SpokenLanguageOnly,
 }
 

@@ -347,9 +347,9 @@ While the queue is idle the job host runs two archive passes (`archive_sweep`):
   reach or full, is queued for one run, and again each hour while that run fails. A `Local`
   failure is not swept: a checksum or file fault repeats until the owner looks. A missing Drive
   consent is not swept either: the copy check below queues it once a sign-in gives consent. A
-  spoken-language check whose failure would end the job settles English, and the job is done
+  spoken-language check whose own failure would end the job settles English, and the job is done
   (decision 125). A job fails with that check unfinished only when the settling could not be
-  written on this Mac; it is not swept.
+  written on this Mac, or the step's start or folder repair failed; it is not swept.
 - The copy check, every 5 minutes while a job waits for a Drive copy: a call done while the copy was
   off, or a job failed for Drive consent. The host asks the grant route for a `new_upload` token and
   drops the token. A `granted` reply means the copy is on and its keeper has Drive access, so each
