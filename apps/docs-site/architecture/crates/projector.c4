@@ -3,7 +3,7 @@ model {
     projector = module 'projector' {
       #crate
       technology 'Rust, minijinja'
-      description 'Renders a meeting into a markdown note in meeting-capture format and writes it without losing the user edits. It reads no store, clock or settings: the caller passes the notes folder, a note model, the stored ownership hashes and the time.'
+      description 'Renders a meeting into a markdown note in meeting-capture format and writes it without losing the user edits. It reads no store, clock or settings: the caller passes the notes folder, a note model, the stored ownership hashes and the time. Export file names carry the start date in the zone the caller passes, the server time_zone.'
       summary 'Meeting notes as markdown files'
       metadata { cargo 'lifefs-projector' }
 
