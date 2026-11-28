@@ -26,6 +26,7 @@ pub(crate) fn store_line(
         CallAudioLine::CaptureStarted { at, .. }
         | CallAudioLine::CaptureEnded { at, .. }
         | CallAudioLine::TranscriptsComplete { at, .. }
+        | CallAudioLine::LanguageCheckComplete { at, .. }
         | CallAudioLine::Diarization { at, .. } => *at,
         CallAudioLine::MediaFinalized { at, .. }
         | CallAudioLine::MediaFinalizeFailed { at, .. }

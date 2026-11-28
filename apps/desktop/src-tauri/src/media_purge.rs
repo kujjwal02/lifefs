@@ -38,9 +38,11 @@
 //!   archive, restore or erase run works in the folder meanwhile.
 //! - The file's name still names the file that was hashed, unchanged, just before the delete.
 //!
-//! Before the manifest's files, the purge of either scope deletes every `NNN-video` folder of
+//! Before the manifest's files, the purge of either scope deletes the `NNN-video` folders of
 //! the call through `purge_video_fragments`: a lifefs manifest lists no fragment, and a
-//! fragment is video whether `call.mp4` holds it or not. The fragments go first, so a fragment
+//! fragment is video. A folder `call.mp4` does not fully hold has frames no verified Drive copy
+//! holds, so it stays while the video purge switch is off (decision 126); the switch is read
+//! under the `archive.lock`. The fragments go first, so a fragment
 //! that stays leaves every manifest file too, and the record the server keeps is still true. A
 //! segment folder that holds a link or a folder stops the purge before its first delete
 //! (`unsafe_fragment_path`).
@@ -153,8 +155,10 @@ fn purge_record(
         }
     };
     // The pass may have run for minutes since the list was read; a switch turned off since
-    // then keeps the video, and the server's withdrawal ends the mark.
-    if scope == PurgeScope::VideoOnly && !video_purge_switch(&settings()).is_on() {
+    // then keeps the video, and the server's withdrawal ends the mark. The same read decides the
+    // fragments `call.mp4` does not hold.
+    let switch = video_purge_switch(&settings());
+    if scope == PurgeScope::VideoOnly && !switch.is_on() {
         crate::log::debug(
             "media_purge.video_purge_switched_off",
             "the video purge switch went off during the pass; the video stays",
@@ -169,7 +173,7 @@ fn purge_record(
     if !has_purge_record(&folder, record) {
         return;
     }
-    if let Err(reason) = delete_folder_media(&folder, media, scope) {
+    if let Err(reason) = delete_folder_media(&folder, media, scope, switch.unplaced_video()) {
         report_kept(outbox, record, reason);
         return;
     }

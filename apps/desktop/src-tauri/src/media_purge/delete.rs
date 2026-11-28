@@ -4,7 +4,9 @@
 use std::path::Path;
 
 use lifefs_core::PurgeKept;
-use lifefs_desktop_jobs::{FragmentPurgeError, delete_job_records, purge_video_fragments};
+use lifefs_desktop_jobs::{
+    FragmentPurgeError, UnplacedVideo, delete_job_records, purge_video_fragments,
+};
 
 use super::scope::PurgeScope;
 use crate::call_folder_file::{CallFolderFile, RemoveOutcome};
@@ -43,16 +45,18 @@ fn delete_error_kind(error: &std::io::Error) -> &'static str {
     }
 }
 
-/// Deletes every video fragment, then the media files, then, in a purge of every file, the job
-/// records. A fragment that stays gives its reason and leaves every media file. A failed media
+/// Deletes the video fragments, then the media files, then, in a purge of every file, the job
+/// records. `unplaced` says whether the segment folders `call.mp4` does not fully hold go too.
+/// A fragment delete that fails gives its reason and leaves every media file. A failed media
 /// delete gives `delete_failed`. A failed job record delete gives no reason: the media is gone,
 /// and the next pass finds the folder as report-only.
 pub(super) fn delete_folder_media(
     folder: &Path,
     media: Vec<CallFolderFile>,
     scope: PurgeScope,
+    unplaced: UnplacedVideo,
 ) -> Result<(), Option<PurgeKept>> {
-    if let Err(error) = purge_video_fragments(folder) {
+    if let Err(error) = purge_video_fragments(folder, unplaced) {
         crate::log::warn(
             error.kind(),
             "a video fragment could not be deleted; the call's media stays",

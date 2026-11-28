@@ -271,6 +271,7 @@ async fn captures_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec
             CallAudioLine::CaptureEnded { .. } => CaptureEdge::Ended,
             CallAudioLine::TranscriptWindow { .. }
             | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::LanguageCheckComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::Diarization { .. }
             | CallAudioLine::MediaArchived { .. }

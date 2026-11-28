@@ -104,6 +104,7 @@ pub(super) fn voices_of(line: &CallAudioLine) -> &[VoiceEmbedding] {
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. }
@@ -253,6 +254,7 @@ pub(super) fn without_voices(
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. }

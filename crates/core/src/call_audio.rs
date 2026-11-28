@@ -175,6 +175,10 @@ pub enum CallAudioLine {
     },
     /// Every window of both stems is written.
     TranscriptsComplete { call_key: CallKey, at: Timestamp },
+    /// The spoken-language check of a capture is settled (decision 120): every `not_english`
+    /// window line it sent was written before this one. `at` is the capture's end, as on
+    /// `TranscriptsComplete`. The server queues the call's transcript again once, on this line.
+    LanguageCheckComplete { call_key: CallKey, at: Timestamp },
     /// The finalize job wrote the mixed audio, the video and the manifest.
     MediaFinalized {
         call_key: CallKey,
@@ -259,6 +263,7 @@ impl CallAudioLine {
             | Self::CaptureEnded { call_key, .. }
             | Self::TranscriptWindow { call_key, .. }
             | Self::TranscriptsComplete { call_key, .. }
+            | Self::LanguageCheckComplete { call_key, .. }
             | Self::MediaFinalized { call_key, .. }
             | Self::MediaFinalizeFailed { call_key, .. }
             | Self::Diarization { call_key, .. }
@@ -274,9 +279,9 @@ impl CallAudioLine {
     /// UTC milliseconds: `window_started_at` of a transcript window and `at` of every other
     /// line. A Meet code names every call of a recurring meeting, so a window number would give
     /// two calls one id. A line written twice has one id only when its time is the same both
-    /// times: the writer of `TranscriptsComplete` sets `at` to the end of the capture's last
-    /// sample, never to the time of writing, and every media line carries that time as a
-    /// [`CaptureEnd`]. The store also places a line in a call by this time, so a later time would
+    /// times: the writers of `TranscriptsComplete` and `LanguageCheckComplete` set `at` to the
+    /// end of the capture's last sample, never to the time of writing, and every media line
+    /// carries that time as a [`CaptureEnd`]. The store also places a line in a call by this time, so a later time would
     /// tie an archive or a purge of a recurring meeting to the wrong call. A `MediaPurgeKept`,
     /// `MediaRestored`, `MediaErased` or `MediaPurged` line reports what happened at
     /// `reported_at`, and a capture can have many such reports (a restore and a second purge),
@@ -301,6 +306,12 @@ impl CallAudioLine {
             } => window_id(call_key, *stem, *window_started_at, *heard_as),
             Self::TranscriptsComplete { call_key, at } => {
                 format!("{call_key}:transcripts_complete:-:{}", at.as_millisecond())
+            }
+            Self::LanguageCheckComplete { call_key, at } => {
+                format!(
+                    "{call_key}:language_check_complete:-:{}",
+                    at.as_millisecond()
+                )
             }
             Self::MediaFinalized { call_key, at, .. } => media_id(call_key, "media_finalized", *at),
             Self::MediaFinalizeFailed { call_key, at, .. } => {

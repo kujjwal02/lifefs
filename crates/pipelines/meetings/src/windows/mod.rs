@@ -269,6 +269,7 @@ fn from_capture_start(captions: &Transcript, lines: &[CallAudioInput]) -> Transc
             | CallAudioLine::TranscriptWindow { .. }
             | CallAudioLine::Diarization { .. }
             | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::LanguageCheckComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::MediaArchived { .. }
             | CallAudioLine::MediaPurged { .. }

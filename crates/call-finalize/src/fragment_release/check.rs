@@ -61,18 +61,7 @@ pub(super) fn releasable(
         return Err(FragmentsKept::FragmentsInManifest);
     }
     let timeline = plan_folder(folder).map_err(|_| FragmentsKept::LocalFault)?;
-    let unplaced: BTreeSet<u32> = timeline
-        .skipped
-        .iter()
-        .filter(|skip| skip.track == InputTrack::Video && skip.reason != SkipReason::Empty)
-        .map(|skip| skip.segment)
-        .collect();
-    let released: BTreeSet<u32> = timeline
-        .parts
-        .iter()
-        .map(|part| part.segment)
-        .filter(|segment| !unplaced.contains(segment))
-        .collect();
+    let Placement { released, unplaced } = placement(&timeline);
     let unplaced_segments: Vec<u32> = unplaced.into_iter().collect();
     if released.is_empty() {
         return Ok(Releasable {
@@ -90,6 +79,43 @@ pub(super) fn releasable(
         segments,
         unplaced_segments,
     })
+}
+
+/// The segments of a plan, by whether `call.mp4` holds every fragment of them.
+struct Placement {
+    /// The plan places a part of the segment and skips none of its video but as empty.
+    released: BTreeSet<u32>,
+    /// The plan skips some of the segment's video as more than empty.
+    unplaced: BTreeSet<u32>,
+}
+
+fn placement(timeline: &CallTimeline) -> Placement {
+    let unplaced: BTreeSet<u32> = timeline
+        .skipped
+        .iter()
+        .filter(|skip| skip.track == InputTrack::Video && skip.reason != SkipReason::Empty)
+        .map(|skip| skip.segment)
+        .collect();
+    let released = timeline
+        .parts
+        .iter()
+        .map(|part| part.segment)
+        .filter(|segment| !unplaced.contains(segment))
+        .collect();
+    Placement { released, unplaced }
+}
+
+/// The segments whose every fragment `call.mp4` holds, by checks 1 and 5: the finalize record's
+/// last run wrote `call.mp4` from the manifests as they are now, and the plan places the segment
+/// with no skip but `Empty`. The media purge keeps every other segment folder while the video
+/// purge switch is off.
+///
+/// # Errors
+/// `NotFinalized` when the record does not match, `LocalFault` when the plan does not read.
+pub(super) fn segments_in_call_file(folder: &Path) -> Result<BTreeSet<u32>, FragmentsKept> {
+    crate::record::written_run(folder).ok_or(FragmentsKept::NotFinalized)?;
+    let timeline = plan_folder(folder).map_err(|_| FragmentsKept::LocalFault)?;
+    Ok(placement(&timeline).released)
 }
 
 fn check_call_file(

@@ -247,6 +247,7 @@ pub(super) fn without_content(line: CallAudioLine) -> Option<CallAudioLine> {
         CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. }

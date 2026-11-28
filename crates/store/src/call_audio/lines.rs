@@ -16,6 +16,7 @@ pub(crate) enum LineKind {
     CaptureEnded,
     TranscriptWindow,
     TranscriptsComplete,
+    LanguageCheckComplete,
     MediaFinalized,
     Diarization,
     MediaArchived,
@@ -27,11 +28,12 @@ pub(crate) enum LineKind {
 }
 
 impl LineKind {
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::CaptureStarted,
         Self::CaptureEnded,
         Self::TranscriptWindow,
         Self::TranscriptsComplete,
+        Self::LanguageCheckComplete,
         Self::MediaFinalized,
         Self::Diarization,
         Self::MediaArchived,
@@ -48,6 +50,7 @@ impl LineKind {
             CallAudioLine::CaptureEnded { .. } => Self::CaptureEnded,
             CallAudioLine::TranscriptWindow { .. } => Self::TranscriptWindow,
             CallAudioLine::TranscriptsComplete { .. } => Self::TranscriptsComplete,
+            CallAudioLine::LanguageCheckComplete { .. } => Self::LanguageCheckComplete,
             CallAudioLine::MediaFinalized { .. } => Self::MediaFinalized,
             CallAudioLine::Diarization { .. } => Self::Diarization,
             CallAudioLine::MediaArchived { .. } => Self::MediaArchived,
@@ -75,6 +78,7 @@ impl LineKind {
             Self::CaptureEnded => "capture_ended",
             Self::TranscriptWindow => "transcript_window",
             Self::TranscriptsComplete => "transcripts_complete",
+            Self::LanguageCheckComplete => "language_check_complete",
             Self::MediaFinalized => "media_finalized",
             Self::Diarization => "diarization",
             Self::MediaArchived => "media_archived",
@@ -229,6 +233,7 @@ pub(crate) const fn said_at(line: &CallAudioLine) -> Timestamp {
         CallAudioLine::CaptureStarted { at, .. }
         | CallAudioLine::CaptureEnded { at, .. }
         | CallAudioLine::TranscriptsComplete { at, .. }
+        | CallAudioLine::LanguageCheckComplete { at, .. }
         | CallAudioLine::Diarization { at, .. } => *at,
         CallAudioLine::MediaFinalized { at, .. }
         | CallAudioLine::MediaFinalizeFailed { at, .. }

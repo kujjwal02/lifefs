@@ -1,5 +1,6 @@
 //! One call folder's job: repair, speech-to-text, finalize, diarise, the archive when it is on,
-//! then the spoken-language check when the transcribe step left it pending. The archive waits
+//! then the spoken-language check when the transcribe step left it pending; a check whose failure
+//! would end the job settles English, and the job is done. The archive waits
 //! while a capture records a call on this Mac, so an upload never competes with a live call for
 //! the uplink.
 //!
@@ -31,14 +32,15 @@ use crate::archive_step::archive_finalized_call;
 use crate::diarize_step::diarize_call;
 use crate::drive_grant::{DriveGrantClient, GrantFailure};
 use crate::error::DesktopJobError;
-use crate::failure::is_for_good;
+use crate::failure::{ends_job, is_for_good};
 use crate::finalize_step::{finalize_call, report_finalize_failed};
 use crate::job::{ArchiveRun, DesktopJobEvent, DesktopJobId, JobStep, Unfinished};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
 use crate::stems::{CaptureSpan, capture_span};
 use crate::transcribe::{
-    CallEngines, LanguageCheck, check_spoken_language_again, language_check, transcribe_call,
+    CallEngines, LanguageCheck, check_spoken_language_again, language_check, settle_as_english,
+    transcribe_call,
 };
 
 /// What a job runs with: the host's engines and stores.
@@ -106,7 +108,9 @@ impl From<DesktopJobError> for FailedRun {
 /// every step that could run has run. `Speech` carries the provider's failure, which decides
 /// whether the job is tried again. A failure of the archive step is returned only when every
 /// earlier step succeeded, and says so, which lets the archive sweep queue the job again. A
-/// failure of the spoken-language check, which runs last, says so too; the sweep leaves it.
+/// failure of the spoken-language check, which runs last, says so too; the sweep leaves it. A
+/// check failure that would end the job settles the call as English instead, and the run
+/// succeeds.
 pub(crate) fn run_call_job(
     job: &ClaimedJob,
     context: &JobContext<'_>,
@@ -160,7 +164,7 @@ pub(crate) fn run_call_job(
         archived
     });
     // Last, so no earlier step waits on Deepgram.
-    let rechecked = spoken_language_if_pending(job, context, &held, &progress, &engines);
+    let rechecked = spoken_language_if_pending(job, context, &held, &progress, &engines, &capture);
     let window_count = transcribed?;
     let archived = archived?;
     let speaker_step = diarized?;
@@ -168,7 +172,7 @@ pub(crate) fn run_call_job(
         error,
         unfinished: Unfinished::ArchiveOnly,
     })?;
-    rechecked.map_err(|error| FailedRun {
+    settled_check(job, context.outbox, &capture, rechecked).map_err(|error| FailedRun {
         error,
         unfinished: Unfinished::SpokenLanguageOnly,
     })?;
@@ -208,6 +212,7 @@ fn spoken_language_if_pending(
     held: &HeldFolder,
     progress: &JobProgress<'_>,
     engines: &CallEngines<'_>,
+    capture: &CaptureSpan,
 ) -> Result<(), DesktopJobError> {
     match language_check(&job.folder)? {
         LanguageCheck::Settled => return Ok(()),
@@ -216,9 +221,26 @@ fn spoken_language_if_pending(
     let checked = progress
         .started(JobStep::SpokenLanguage)
         .and_then(|()| ready_to_read(job, context.queue, held))
-        .and_then(|()| check_spoken_language_again(job, engines, context.outbox));
+        .and_then(|()| check_spoken_language_again(job, engines, context.outbox, capture));
     log_failed_step(job.job_id, JobStep::SpokenLanguage.as_str(), &checked);
     checked
+}
+
+/// The spoken-language check's outcome. The check is optional: a failure that ends the job
+/// settles English, and the job is done (decision 125). Any other failure is the run's.
+fn settled_check(
+    job: &ClaimedJob,
+    outbox: &Outbox,
+    capture: &CaptureSpan,
+    rechecked: Result<(), DesktopJobError>,
+) -> Result<(), DesktopJobError> {
+    match rechecked {
+        Ok(()) => Ok(()),
+        Err(error) if ends_job(&error, job.run_budget) => {
+            settle_as_english(job, outbox, capture, &error)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Moves the Stops and resumes the app kept in the queue into the folder, then repairs it and

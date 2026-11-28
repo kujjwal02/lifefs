@@ -328,21 +328,29 @@ The transcribe step hears every window on the call's route and sends no check re
 Parakeet line of every window goes out and the closing line never waits on Deepgram. For a
 checked call the transcript record notes the check as pending. The job's last step,
 `spoken_language`, runs after the archive and sends the check. A failed check retries inside the
-job's 12 runs; after that the job stays `failed` until the owner queues it again. Deepgram hears
+job's 12 runs. A failure that would end the job, the 12th passing failure or a failure for good,
+settles the check as English instead (decision 125): the job logs one warning with `job.step`
+`spoken_language` and `error.kind`, sends the closing line, and ends `done`, so the media purge
+goes ahead. Windows the step heard in `multi` before the failure keep their lines; every other
+window keeps its English transcript. A wait for the owner, the server's budget or the server spends
+no run and settles nothing. Deepgram hears
 both stems of each `not_english` window in `multi`, with silences over 1 s cut. Those lines carry
-`heard_as: not_english` and their own external id, ending in `:not_english`. The step deletes the
-saved replies once the record is settled. A `not_english` line stored after the transcript closed
-queues `transcribe` again. The log carries `stt.not_english_windows` and `stt.clip_ms`.
+`heard_as: not_english` and their own external id, ending in `:not_english`. The step ends with
+one `language_check_complete` line, whose `at` is the capture's end, then settles the record and
+deletes the saved replies. The server queues `transcribe` again on that line alone, once, when the
+capture holds its `transcripts_complete` line and a `not_english` window, so the step costs one
+revision. A `not_english` line queues nothing, unless it reaches the server after both closing
+lines, as after an outbox retry. The log carries `stt.not_english_windows` and `stt.clip_ms`.
 
 | Failure | What the job does |
 |---|---|
-| Network, timeout, 408, Deepgram's 429, 5xx | `WaitingRetry`: 30 s, doubling to 600 s. Fails as `RetriesSpent` after 12 runs |
+| Network, timeout, 408, Deepgram's 429, 5xx | `WaitingRetry`: 30 s, doubling to 600 s. Fails as `RetriesSpent` after 12 runs; in the `spoken_language` step the 12th settles English and the job is done |
 | The server's 429 for a spent device limit | `WaitingRetry` until `Retry-After`. Counts no run |
 | No device token, a token the server refuses | `AwaitingOwner` with `pair_device` |
 | No Deepgram key at the server, or Deepgram refuses it | `AwaitingOwner` with `set_server_key` |
 | The desktop settings file does not read | `AwaitingOwner` with `fix_settings_file` |
 | The language needs Parakeet v3 and it is not loaded | `AwaitingOwner` with `install_multilingual_model` |
-| Deepgram's 402, or another 4xx | Fails as `Refused` |
+| Deepgram's 402, or another 4xx | Fails as `Refused`; in the `spoken_language` step it settles English and the job is done |
 
 An `AwaitingOwner` job counts no run. It looks again every 600 s, and a requeue runs it at once.
 The host loads the model again between jobs, so `install_multilingual_model` clears at the next
@@ -390,7 +398,7 @@ call at its start, and the intake stores every line it gets. `POST /sources/call
 |---|---|
 | Before its call exists | The server stores it. The rule finds it once Meet or the huddle reader opens the call |
 | While the call is open | The server stores it. The first transcribe job reads it when the call ends |
-| After the call ended | The server stores it. A `transcripts_complete` line, or a capture edge that moves lines, queues `transcribe` again |
+| After the call ended | The server stores it. A `transcripts_complete` line, a `language_check_complete` line after `not_english` windows, or a capture edge that moves lines, queues `transcribe` again |
 | Twice | The same bytes are unchanged, other bytes under the same id are a conflict. Neither queues a job |
 
 The transcribe step parses the captions, reads the call's audio lines and calls `merged_transcript`,
@@ -462,6 +470,12 @@ transcript changed: an equal transcript reuses the extraction and writes no note
   left without speakers stays so.
 - A job that fails as `RetriesSpent` or `Refused` writes no closing line, so the server does not
   queue `transcribe` again for that call.
+- A spoken-language check that spends the job's runs, as in a Deepgram outage, settles English
+  (decision 125). A stretch of that call in another language keeps its English transcript, and
+  only the log's warning says so.
+- A desktop built before `language_check_complete` sends its `not_english` lines with no closing
+  line, and the server reruns the transcript on none of them. A later rerun of that call, such as
+  a speaker change, merges them.
 - `Asleep` has no time limit. If the helper's wake report is lost, the call records nothing
   until it is paused, resumed or stopped. The log shows "capture process moved" to `asleep` with
   no move out.

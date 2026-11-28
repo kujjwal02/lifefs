@@ -25,9 +25,10 @@
 //! for the check, so the Parakeet line of every window goes out and `TranscriptsComplete` never
 //! waits on Deepgram. The record notes the check as pending. The job's last step,
 //! `SpokenLanguage` ([`check_spoken_language_again`]), runs after the archive: it runs the check,
-//! Deepgram hears each not-English window in `multi`, both stems, and those lines go out as
-//! `not_english`.
+//! Deepgram hears each not-English window in `multi`, both stems, those lines go out as
+//! `not_english`, and one `LanguageCheckComplete` line closes the step.
 
+mod language_step;
 mod spoken_language;
 mod window_run;
 
@@ -49,7 +50,7 @@ use crate::stems::{CaptureSpan, StemWindow, call_windows};
 use crate::step_record::{
     TRANSCRIPT_RECORD_FILE_NAME, delete_saved_replies, save_record, saved_record,
 };
-use spoken_language::{Detection, SpokenLanguages, WindowEngine, engine_for};
+pub(crate) use language_step::{check_spoken_language_again, language_check, settle_as_english};
 use window_run::{Heard, WindowRun};
 
 /// What a finished transcribe step wrote. No words: the lines are in the outbox.
@@ -130,88 +131,6 @@ pub(crate) fn transcribe_call(
     close_transcript(job, outbox, capture, window_count, language_check)
 }
 
-/// The `SpokenLanguage` step: runs the check the transcribe step left pending, and sends each
-/// window it finds not English as heard by Deepgram in `multi`. The server merges those lines
-/// over the window's local words. A call with no pending check is left as it is.
-///
-/// # Errors
-///
-/// `Speech` when the check or a window's request fails, which decides whether the job is tried
-/// again; a local error at once.
-pub(crate) fn check_spoken_language_again(
-    job: &ClaimedJob,
-    engines: &CallEngines<'_>,
-    outbox: &Outbox,
-) -> Result<(), DesktopJobError> {
-    let Some(mut record) =
-        saved_record::<TranscriptRecord>(&job.folder, TRANSCRIPT_RECORD_FILE_NAME)?
-    else {
-        return Ok(());
-    };
-    match record.spoken_language {
-        LanguageCheck::Settled => return Ok(()),
-        LanguageCheck::Pending => {}
-    }
-    let windows = call_windows(&job.folder)?;
-    let speech = pinned_speech(&job.folder, engines.desktop_settings, engines.parakeet)?;
-    let detection = spoken_language::detected(
-        &job.folder,
-        speech,
-        &windows,
-        engines.detector,
-        engines.deepgram,
-    )?;
-    match detection {
-        Detection::Heard(languages) => {
-            log_detected(job.job_id, &languages);
-            send_not_english_windows(job, engines, outbox, speech, &windows, &languages)?;
-        }
-        Detection::BudgetSpent { spent_clip_ms } => log_budget_spent(job.job_id, spent_clip_ms),
-        Detection::Failed(error) => return Err(DesktopJobError::Speech(error)),
-        // A record from a call the check does not run for: nothing is owed.
-        Detection::NotApplicable => {}
-    }
-    record.spoken_language = LanguageCheck::Settled;
-    save_record(&job.folder, TRANSCRIPT_RECORD_FILE_NAME, &record)?;
-    // The replies this step saved are read: the lines are in the outbox.
-    delete_saved_replies(&job.folder)
-}
-
-/// Sends the `multi` line of every window `languages` marks not English.
-fn send_not_english_windows(
-    job: &ClaimedJob,
-    engines: &CallEngines<'_>,
-    outbox: &Outbox,
-    speech: CallSpeech,
-    windows: &[StemWindow],
-    languages: &SpokenLanguages,
-) -> Result<(), DesktopJobError> {
-    let mut run = WindowRun::new(job, engines, speech);
-    for window in windows {
-        match engine_for(languages.of(window.window)) {
-            WindowEngine::DeepgramMulti => {
-                let heard = run.heard_in_multi(window, languages.speech_of(window))?;
-                send_window_line(job, outbox, window, heard, HeardAs::NotEnglish)?;
-            }
-            WindowEngine::CallRoute => {}
-        }
-    }
-    run.ended()
-}
-
-/// Whether the call's transcribe record holds a pending spoken-language check. `Settled` when
-/// the step has no record yet: its own failure ends the run first.
-///
-/// # Errors
-///
-/// A record that does not read.
-pub(crate) fn language_check(folder: &Path) -> Result<LanguageCheck, DesktopJobError> {
-    Ok(
-        saved_record::<TranscriptRecord>(folder, TRANSCRIPT_RECORD_FILE_NAME)?
-            .map_or(LanguageCheck::Settled, |record| record.spoken_language),
-    )
-}
-
 /// Puts the line of a heard window in the outbox. A window that waits for Deepgram has none.
 fn send_window_line(
     job: &ClaimedJob,
@@ -283,23 +202,6 @@ fn window_audio(sample_count: u64, speech: &[SpeechSpan]) -> WindowAudio {
             })
             .collect(),
     }
-}
-
-fn log_detected(job_id: DesktopJobId, languages: &SpokenLanguages) {
-    tracing::info!(
-        job.id = job_id.as_i64(),
-        stt.not_english_windows = languages.not_english_count(),
-        stt.clip_ms = languages.clip_ms,
-        "the spoken-language check heard the call"
-    );
-}
-
-fn log_budget_spent(job_id: DesktopJobId, spent_clip_ms: u64) {
-    tracing::warn!(
-        job.id = job_id.as_i64(),
-        stt.clip_ms = spent_clip_ms,
-        "the call's detection requests spent the clip budget; every window stays English"
-    );
 }
 
 fn log_route(job_id: DesktopJobId, speech: CallSpeech) {

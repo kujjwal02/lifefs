@@ -94,6 +94,7 @@ pub(super) const fn kind(line: &CallAudioLine) -> &'static str {
             stem: Stem::Remote, ..
         } => "transcript_window 1 remote",
         CallAudioLine::TranscriptsComplete { .. } => "transcripts_complete",
+        CallAudioLine::LanguageCheckComplete { .. } => "language_check_complete",
         CallAudioLine::MediaFinalized { .. } => "media_finalized",
         CallAudioLine::Diarization { .. } => "diarization",
         CallAudioLine::MediaArchived { .. } => "media_archived",
