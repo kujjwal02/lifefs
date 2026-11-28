@@ -136,8 +136,11 @@ fragment, so the server has nothing to track.
 | `Held`, `Kept`, `GaveUp`, `Released` | `Purged { file_count, bytes, kept_unplaced_segments }` | `Purged` |
 | `Purged` with kept unplaced segments | `Purged` | `Purged` |
 
-Every other move is refused. After 4 kept tries the pass stops and logs a warning once:
-`GaveUp` stays until a media purge deletes the fragments. It is log-only and shows nowhere in
+Every other move is refused. `is_purge_due`, beside `step`, decides before the purge reads a
+folder: a `Purged` that kept no folder gets no purge, and a `Purged` that kept folders gets one
+only with the switch on. A `Purged` record holds the last purge's `file_count`, `bytes` and
+`purged_at`: a later purge overwrites them. After 4 kept tries the pass stops and logs a warning
+once: `GaveUp` stays until a media purge deletes the fragments. It is log-only and shows nowhere in
 Settings (decision 123). Both purge scopes delete the `NNN-video` folders directly in the call
 folder through `purge_fragments`, under the folder's `archive.lock`, before the media files. A
 folder `call.mp4` does not fully hold has frames no verified Drive copy holds. The purge asks

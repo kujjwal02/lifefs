@@ -14,7 +14,7 @@ use lifefs_core::MediaManifest;
 use super::check::segments_in_call_file;
 use super::delete::Freed;
 use super::release_log::{log_step, log_unplaced_unknown};
-use super::{FragmentRelease, FragmentReleaseEvent, fragment_release, save_release};
+use super::{FragmentReleaseEvent, fragment_release, is_purge_due, save_release};
 
 /// What the media purge does with the segment folders `call.mp4` does not fully hold. The caller
 /// gives it from the video purge switch (`media_video_purge_without_drive_copy`).
@@ -79,7 +79,7 @@ pub fn purge_fragments(
     now: Timestamp,
 ) -> Result<(), FragmentPurgeError> {
     let current = fragment_release(folder);
-    if is_purged_already(&current, unplaced) {
+    if !is_purge_due(&current, unplaced) {
         return Ok(());
     }
     let segment_folders = segment_folders(folder)?;
@@ -113,24 +113,6 @@ pub fn purge_fragments(
     };
     log_step(&next);
     save_release(folder, &next).map_err(FragmentPurgeError::Record)
-}
-
-/// Whether the purge has nothing left to do: the record is `Purged` and kept no folder, or kept
-/// some and must keep them still.
-fn is_purged_already(current: &FragmentRelease, unplaced: UnplacedVideo) -> bool {
-    match current {
-        FragmentRelease::Purged {
-            kept_unplaced_segments,
-            ..
-        } => match unplaced {
-            UnplacedVideo::Keep => true,
-            UnplacedVideo::Delete => kept_unplaced_segments.is_empty(),
-        },
-        FragmentRelease::Held
-        | FragmentRelease::Kept { .. }
-        | FragmentRelease::GaveUp { .. }
-        | FragmentRelease::Released { .. } => false,
-    }
 }
 
 /// The segment folders on disk that the purge keeps. With `Keep`, each one `call.mp4` does not
