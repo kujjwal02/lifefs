@@ -6,7 +6,7 @@
 use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
-use strum::{Display, EnumString, IntoStaticStr, VariantArray};
+use strum::{Display, EnumString, IntoStaticStr, VariantArray, VariantNames};
 
 use crate::{
     CaptureEnd, ClosedSet, GoogleEmail, MediaManifest, PurgeKept, SpeakerTurn, UnknownVariant,
@@ -149,8 +149,9 @@ pub struct WindowAudio {
 
 /// One line the desktop writes to the outbox for source `call-audio`. It is not `Eq`: a
 /// `Diarization` line holds voice vectors of `f32`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, VariantNames)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum CallAudioLine {
     /// The capture helper started to record the call.
     CaptureStarted { call_key: CallKey, at: Timestamp },
@@ -256,6 +257,9 @@ pub enum CallAudioLine {
 }
 
 impl CallAudioLine {
+    /// Every `type` tag a line serializes, for an error that names the valid ones.
+    pub const TYPES: &'static [&'static str] = <Self as VariantNames>::VARIANTS;
+
     #[must_use]
     pub fn call_key(&self) -> &CallKey {
         match self {
@@ -281,13 +285,13 @@ impl CallAudioLine {
     /// two calls one id. A line written twice has one id only when its time is the same both
     /// times: the writers of `TranscriptsComplete` and `LanguageCheckComplete` set `at` to the
     /// end of the capture's last sample, never to the time of writing, and every media line
-    /// carries that time as a [`CaptureEnd`]. The store also places a line in a call by this time, so a later time would
-    /// tie an archive or a purge of a recurring meeting to the wrong call. A `MediaPurgeKept`,
-    /// `MediaRestored`, `MediaErased` or `MediaPurged` line reports what happened at
-    /// `reported_at`, and a capture can have many such reports (a restore and a second purge),
-    /// so `n` is `<at>-<reported_at>` for those. Both times are needed: one purge pass can report
-    /// on two captures of one call key in one millisecond. A `MediaPurged` line written before it
-    /// carried `reported_at` keeps its old id.
+    /// carries that time as a [`CaptureEnd`]. The store also places a line in a call by this
+    /// time, so a later time would tie an archive or a purge of a recurring meeting to the wrong
+    /// call. A `MediaPurgeKept`, `MediaRestored`, `MediaErased` or `MediaPurged` line reports
+    /// what happened at `reported_at`, and a capture can have many such reports (a restore and
+    /// a second purge), so `n` is `<at>-<reported_at>` for those. Both times are needed: one
+    /// purge pass can report on two captures of one call key in one millisecond. A
+    /// `MediaPurged` line written before it carried `reported_at` keeps its old id.
     #[must_use]
     pub fn external_id(&self) -> String {
         match self {

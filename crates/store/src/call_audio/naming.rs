@@ -274,7 +274,7 @@ pub(crate) async fn pin_confirmed_calls(pool: &PgPool) -> Result<Vec<UnreadableP
         .await
         {
             Ok(NamingCheck::Holds | NamingCheck::Changed) => transaction.commit().await?,
-            Err(Error::Corrupt { .. }) => {
+            Err(Error::Corrupt { .. } | Error::UnknownLineType(_)) => {
                 transaction.rollback().await?;
                 unreadable.push(UnreadablePinLine {
                     call,

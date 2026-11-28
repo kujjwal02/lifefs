@@ -10,9 +10,9 @@ use lifefs_core::CallKey;
 use rusqlite::{Connection, TransactionBehavior, params};
 
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId, JobFailure, RunBudget};
+use crate::job::{ClaimedRun, DesktopJob, DesktopJobEvent, DesktopJobId, JobFailure};
 use crate::job_history::{NewJob, store_new_job, store_step};
-use crate::job_transitions::run_budget;
+use crate::job_transitions::claimed_run;
 use crate::speaker_models::SpeakerStep;
 use crate::stems::has_stems;
 
@@ -65,8 +65,8 @@ pub(crate) struct ClaimedJob {
     pub job_id: DesktopJobId,
     pub call_key: CallKey,
     pub folder: PathBuf,
-    /// Whether a passing failure of this run is the job's last.
-    pub run_budget: RunBudget,
+    /// The run's counts, which say what a failure of it does to the job.
+    pub run: ClaimedRun,
 }
 
 /// The queue file. Safe to share between threads.
@@ -288,12 +288,14 @@ impl DesktopJobQueue {
                 continue;
             };
             let running = store_step(&transaction, row.job_id, &row.state, event)?;
+            // An error drops the transaction, which rolls the claim back.
+            let run = claimed_run(&row.state, event, &running)?;
             transaction.commit()?;
             return Ok(Some(ClaimedJob {
                 job_id: row.job_id,
                 call_key,
                 folder: PathBuf::from(row.folder),
-                run_budget: run_budget(&running),
+                run,
             }));
         }
         // Keeps the rows failed above.

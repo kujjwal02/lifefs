@@ -9,7 +9,8 @@ use lifefs_stt::{FailureClass, OwnerFix};
 
 use crate::drive_grant::GrantFailure;
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJobEvent, JobFailure, OwnerAction, RunBudget, Unfinished};
+use crate::job::{ClaimedRun, DesktopJobEvent, JobFailure, OwnerAction, Unfinished};
+use crate::job_transitions::is_ended_by;
 
 /// The class of a failure, before it becomes an event with a time.
 enum RunOutcome {
@@ -54,22 +55,26 @@ pub(crate) fn is_for_good(error: &DesktopJobError) -> bool {
     matches!(outcome_of(error), RunOutcome::ForGood(_))
 }
 
-/// Whether `error`, met in a run with `budget`, ends the job: a failure for good, or a passing
-/// failure in the job's last run. A wait for the owner, the budget, a live call or the server
-/// spends no run, so it ends nothing.
-pub(crate) fn ends_job(error: &DesktopJobError, budget: RunBudget) -> bool {
-    match (outcome_of(error), budget) {
-        (RunOutcome::ForGood(_), RunBudget::MoreRuns | RunBudget::LastRun)
-        | (RunOutcome::Passing, RunBudget::LastRun) => true,
-        (RunOutcome::Passing, RunBudget::MoreRuns)
-        | (
-            RunOutcome::OverBudget { .. }
-            | RunOutcome::AwaitingOwner(_)
-            | RunOutcome::LiveCall
-            | RunOutcome::ServerDown,
-            RunBudget::MoreRuns | RunBudget::LastRun,
-        ) => false,
-    }
+/// Whether a failure of the optional spoken-language check, met at `at` in `run`, settles the
+/// check as English (decision 125). It does when it ends the job, as `step` decides from the
+/// event this module gives the error: a failure for good, or a passing failure in the job's last
+/// run. It does too when it waits for a server Deepgram key: the owner may run with none, and
+/// the media purge must not wait for a key that never comes. Every other wait settles nothing:
+/// `pair_device` holds every server step, the archive's too.
+pub(crate) fn settles_language_check(
+    error: &DesktopJobError,
+    run: ClaimedRun,
+    at: Timestamp,
+) -> bool {
+    let event = failure_event(error, at, Unfinished::SpokenLanguageOnly);
+    let is_server_key_missing = matches!(
+        event,
+        DesktopJobEvent::RunFailedAwaitingOwner {
+            action: OwnerAction::SetServerKey,
+            ..
+        }
+    );
+    is_server_key_missing || is_ended_by(run, event)
 }
 
 /// Whether `error` may pass by itself, with no owner and no change on this Mac.

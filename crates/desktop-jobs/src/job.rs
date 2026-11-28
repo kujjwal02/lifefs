@@ -113,18 +113,17 @@ pub enum Unfinished {
     /// Every step through the archive left its record and the spoken-language check, which
     /// runs last, is not settled. A check whose own failure ends the job settles English
     /// instead (decision 125), so a job fails here only when that settling could not be
-    /// written. A run that follows only checks again.
+    /// written, or when the step's start or folder repair failed. A run that follows only checks
+    /// again.
     SpokenLanguageOnly,
 }
 
-/// Whether a run the host claimed may be followed by another after a passing failure.
-/// `job_transitions::run_budget` gives it from the running state.
+/// The counts of the `Running` state a claim gave, which `job_transitions` reads to tell what a
+/// failure of this run does to the job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RunBudget {
-    /// A passing failure of this run waits for a retry.
-    MoreRuns,
-    /// A passing failure of this run fails the job as `RetriesSpent`.
-    LastRun,
+pub(crate) struct ClaimedRun {
+    pub(crate) attempt: u32,
+    pub(crate) interrupted_runs: u32,
 }
 
 /// What the archive step of a done job did.

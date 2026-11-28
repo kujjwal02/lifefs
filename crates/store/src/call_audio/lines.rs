@@ -2,12 +2,26 @@
 //! parses only the lines the ownership rule can give the call.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallId, ClosedSet, MeetingId, SourceKind};
+use lifefs_core::{
+    CallAudioLine, CallId, ClosedSet, HeardAs, MeetingId, SourceKind, UnknownVariant,
+};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::ownership::key_book;
 use crate::{Error, Result, Store, clock};
+
+/// Where in its capture a line's said time falls, which breaks a tie between two captures that
+/// both hold the time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaptureMoment {
+    /// Inside the capture, from its start: a capture start or a transcript window. Of two
+    /// captures the newest start wins.
+    Inside,
+    /// At the capture's end: every other line, which the desktop says at the end of the
+    /// capture's last sample. The capture whose end is nearest wins.
+    End,
+}
 
 /// The kinds of call audio line, as the `type` tag of a stored body names them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +73,24 @@ impl LineKind {
             CallAudioLine::MediaPurgeKept { .. } => Self::MediaPurgeKept,
             CallAudioLine::MediaRestored { .. } => Self::MediaRestored,
             CallAudioLine::MediaErased { .. } => Self::MediaErased,
+        }
+    }
+
+    /// Where in its capture a line of this kind is said.
+    pub(crate) const fn moment(self) -> CaptureMoment {
+        match self {
+            Self::CaptureStarted | Self::TranscriptWindow => CaptureMoment::Inside,
+            Self::CaptureEnded
+            | Self::TranscriptsComplete
+            | Self::LanguageCheckComplete
+            | Self::MediaFinalized
+            | Self::Diarization
+            | Self::MediaArchived
+            | Self::MediaPurged
+            | Self::MediaFinalizeFailed
+            | Self::MediaPurgeKept
+            | Self::MediaRestored
+            | Self::MediaErased => CaptureMoment::End,
         }
     }
 
@@ -156,7 +188,8 @@ pub(crate) async fn lines_of_call(
             lines.push(OwnedLine {
                 observation: row.id,
                 received_at: clock::from_db(row.received_at, "received_at")?,
-                capture_started_at: book.capture_started_near(line_said_at),
+                capture_started_at: book
+                    .capture_started_near(line_said_at, LineKind::of(&line).moment()),
                 line,
             });
         }
@@ -206,6 +239,32 @@ pub(crate) async fn line_times_of_key(
         .collect()
 }
 
+/// When each `not_english` transcript window of `key` started, in no promised order. The bodies
+/// are not parsed: a window body holds its words, and a rerun asks only where such windows are.
+pub(crate) async fn not_english_window_starts(
+    connection: &mut PgConnection,
+    key: &str,
+) -> Result<Vec<Timestamp>> {
+    // As in `lines_of_call`, the cast sits in a CASE that only reaches the rows the filter keeps.
+    let rows = sqlx::query_scalar!(
+        r#"SELECT CASE WHEN source_id = $1 AND body ->> 'type' = $3 AND body ->> 'heard_as' = $4
+                    THEN (body ->> 'window_started_at')::timestamptz
+                  END AS "window_started_at!"
+           FROM observations
+           WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = $3
+             AND body ->> 'heard_as' = $4"#,
+        SourceKind::CallAudio.as_str(),
+        key,
+        LineKind::TranscriptWindow.tag(),
+        <&'static str>::from(HeardAs::NotEnglish),
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    rows.into_iter()
+        .map(|started_at| clock::from_db(started_at, "window_started_at"))
+        .collect()
+}
+
 /// The call's transcript windows, every stem, ordered by window start and then line id. The
 /// windows count whether or not the call has its `transcripts_complete` line yet. Empty when the
 /// desktop sent none.
@@ -248,9 +307,25 @@ pub(crate) const fn said_at(line: &CallAudioLine) -> Timestamp {
     }
 }
 
+/// The stored body as a line. A body whose `type` this build does not know names that type and
+/// the known ones, so a server rolled back past a new kind says why it cannot read the meeting.
 pub(crate) fn read_body(raw: &[u8]) -> Result<CallAudioLine> {
-    serde_json::from_slice(raw).map_err(|_| Error::Corrupt {
-        field: "call-audio observation body",
+    serde_json::from_slice(raw).map_err(|_| {
+        let found = serde_json::from_slice::<serde_json::Value>(raw)
+            .ok()
+            .and_then(|body| body.get("type")?.as_str().map(str::to_owned));
+        match found {
+            Some(found) if !CallAudioLine::TYPES.contains(&found.as_str()) => {
+                Error::UnknownLineType(UnknownVariant {
+                    field: "payload.type",
+                    found,
+                    expected: CallAudioLine::TYPES.to_vec(),
+                })
+            }
+            Some(_) | None => Error::Corrupt {
+                field: "call-audio observation body",
+            },
+        }
     })
 }
 

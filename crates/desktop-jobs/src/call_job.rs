@@ -23,6 +23,7 @@
 use std::path::Path;
 
 use call_finalize::HeldFolder;
+use jiff::Timestamp;
 use lifefs_core::MediaManifest;
 use lifefs_outbox::Outbox;
 use lifefs_stt::DeepgramProxy;
@@ -32,7 +33,7 @@ use crate::archive_step::archive_finalized_call;
 use crate::diarize_step::diarize_call;
 use crate::drive_grant::{DriveGrantClient, GrantFailure};
 use crate::error::DesktopJobError;
-use crate::failure::{ends_job, is_for_good};
+use crate::failure::{is_for_good, settles_language_check};
 use crate::finalize_step::{finalize_call, report_finalize_failed};
 use crate::job::{ArchiveRun, DesktopJobEvent, DesktopJobId, JobStep, Unfinished};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
@@ -205,6 +206,13 @@ fn archive_finalized(
     )
 }
 
+/// Where the `SpokenLanguage` step failed: before the check, in the record read, the step start
+/// or the folder repair, or in the check itself.
+enum LanguageStepFailure {
+    BeforeCheck(DesktopJobError),
+    Check(DesktopJobError),
+}
+
 /// The `SpokenLanguage` step of a call whose transcribe step left the check pending.
 fn spoken_language_if_pending(
     job: &ClaimedJob,
@@ -213,33 +221,43 @@ fn spoken_language_if_pending(
     progress: &JobProgress<'_>,
     engines: &CallEngines<'_>,
     capture: &CaptureSpan,
-) -> Result<(), DesktopJobError> {
-    match language_check(&job.folder)? {
+) -> Result<(), LanguageStepFailure> {
+    let ready = language_check(&job.folder).and_then(|check| match check {
+        LanguageCheck::Settled => Ok(LanguageCheck::Settled),
+        LanguageCheck::Pending => progress
+            .started(JobStep::SpokenLanguage)
+            .and_then(|()| ready_to_read(job, context.queue, held))
+            .map(|()| LanguageCheck::Pending),
+    });
+    log_failed_step(job.job_id, JobStep::SpokenLanguage.as_str(), &ready);
+    match ready.map_err(LanguageStepFailure::BeforeCheck)? {
         LanguageCheck::Settled => return Ok(()),
         LanguageCheck::Pending => {}
     }
-    let checked = progress
-        .started(JobStep::SpokenLanguage)
-        .and_then(|()| ready_to_read(job, context.queue, held))
-        .and_then(|()| check_spoken_language_again(job, engines, context.outbox, capture));
+    let checked = check_spoken_language_again(job, engines, context.outbox, capture);
     log_failed_step(job.job_id, JobStep::SpokenLanguage.as_str(), &checked);
-    checked
+    checked.map_err(LanguageStepFailure::Check)
 }
 
-/// The spoken-language check's outcome. The check is optional: a failure that ends the job
-/// settles English, and the job is done (decision 125). Any other failure is the run's.
+/// The spoken-language step's outcome. The check is optional: a failure of the check itself
+/// that ends the job, or that waits for a server Deepgram key, settles English, and the job is
+/// done (decision 125). Any other failure, the check's or one before it, is the run's.
 fn settled_check(
     job: &ClaimedJob,
     outbox: &Outbox,
     capture: &CaptureSpan,
-    rechecked: Result<(), DesktopJobError>,
+    rechecked: Result<(), LanguageStepFailure>,
 ) -> Result<(), DesktopJobError> {
     match rechecked {
         Ok(()) => Ok(()),
-        Err(error) if ends_job(&error, job.run_budget) => {
+        Err(LanguageStepFailure::Check(error))
+            if settles_language_check(&error, job.run, Timestamp::now()) =>
+        {
             settle_as_english(job, outbox, capture, &error)
         }
-        Err(error) => Err(error),
+        Err(LanguageStepFailure::Check(error) | LanguageStepFailure::BeforeCheck(error)) => {
+            Err(error)
+        }
     }
 }
 

@@ -108,10 +108,9 @@ pub struct AudioLineWrite {
 /// its capture holds `not_english` window lines. A new capture edge queues the step of every
 /// call it moved a merged line to or from. Every line takes the lock, since each reads the rule
 /// to change what it stores: a call that opens or ends at the same moment must not change the
-/// answer. A new
-/// diarization line loses the vectors of the speakers whose voice was forgotten in its call. A
-/// transcript window is stored without the words said after the user stopped the call that
-/// recorded them (decision 104).
+/// answer. A new diarization line loses the vectors of the speakers whose voice was forgotten in
+/// its call. A transcript window is stored without the words said after the user stopped the
+/// call that recorded them (decision 104).
 ///
 /// # Errors
 /// As [`Store::put_observation`], and [`Error::Database`] when the queue write fails.

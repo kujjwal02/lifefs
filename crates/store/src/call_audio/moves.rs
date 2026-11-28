@@ -114,7 +114,7 @@ async fn settle_moves(
         let place = |book: &KeyBook| {
             (
                 book.owning_call(line.said_at),
-                book.capture_started_near(line.said_at),
+                book.capture_started_near(line.said_at, line.kind.moment()),
             )
         };
         let (owner_before, capture_before) = place(before);

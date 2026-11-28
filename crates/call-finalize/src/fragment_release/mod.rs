@@ -21,9 +21,11 @@
 
 mod check;
 mod delete;
+mod kept;
 mod purge;
 mod release_log;
 
+pub(crate) use kept::FragmentsKept;
 pub use purge::{FragmentPurgeError, UnplacedVideo, purge_fragments};
 use release_log::log_step;
 
@@ -90,7 +92,8 @@ pub(crate) enum FragmentRelease {
     /// The media purge deleted the call's `NNN-video` folders. With the video purge switch off
     /// it kept each folder `call.mp4` does not fully hold, listed in `kept_unplaced_segments`
     /// (decision 126); a later purge of the call, after a restore, deletes them when the switch
-    /// is on. A record written before the field existed kept none.
+    /// is on. A record written before the field existed kept none. The counts and `purged_at`
+    /// are the last purge's: a later purge overwrites them.
     Purged {
         file_count: u64,
         bytes: u64,
@@ -125,51 +128,6 @@ enum FragmentReleaseEvent {
     },
 }
 
-/// Why a pass kept every fragment of a folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum FragmentsKept {
-    /// The finalize record's last run did not write `call.mp4` from the manifests as they are
-    /// now, or `call.mp4` is gone.
-    NotFinalized,
-    /// `call.mp4` is no regular file, or is empty.
-    CallFileNotRegular,
-    /// `call.mp4` differs in size from the finalize record, or in size or SHA-256 from the
-    /// media manifest.
-    CallFileChanged,
-    /// The media manifest says `call.mp4` holds no video, yet the plan places video parts.
-    NoVideoInCallFile,
-    /// A placed video part ends after the length finalize recorded for `call.mp4`.
-    CallFileShort,
-    /// The media manifest lists fragments, as for a call imported from mc: the archive and the
-    /// retention purge own them.
-    FragmentsInManifest,
-    /// A segment folder or a fragment is a symlink, no regular file, or outside its segment
-    /// folder.
-    UnsafePath,
-    /// A file could not be deleted. Others may be gone; each is in `call.mp4`.
-    DeleteFailed,
-    /// A manifest or a file's metadata could not be read.
-    LocalFault,
-}
-
-impl FragmentsKept {
-    /// The reason's name, for the `media.fragments_kept` log field.
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotFinalized => "not_finalized",
-            Self::CallFileNotRegular => "call_file_not_regular",
-            Self::CallFileChanged => "call_file_changed",
-            Self::NoVideoInCallFile => "no_video_in_call_file",
-            Self::CallFileShort => "call_file_short",
-            Self::FragmentsInManifest => "fragments_in_manifest",
-            Self::UnsafePath => "unsafe_path",
-            Self::DeleteFailed => "delete_failed",
-            Self::LocalFault => "local_fault",
-        }
-    }
-}
-
 impl FragmentRelease {
     /// The state's name, for the `lifecycle.to` log field.
     const fn as_str(&self) -> &'static str {
@@ -195,7 +153,8 @@ impl FragmentRelease {
 /// | `Purged` that kept unplaced segments | `Purged` | `Purged` |
 ///
 /// `GaveUp` and `Released` take nothing else. `Purged` takes nothing else, and a `Purged` that
-/// kept no folder takes nothing at all: no file is left to decide on.
+/// kept no folder takes nothing at all: no file is left to decide on. [`is_purge_due`] says when
+/// a purge runs to give the `Purged` event.
 fn step(current: &FragmentRelease, event: FragmentReleaseEvent) -> Option<FragmentRelease> {
     match (current, event) {
         (FragmentRelease::Held, FragmentReleaseEvent::Kept { reason, at }) => {
@@ -249,6 +208,30 @@ fn step(current: &FragmentRelease, event: FragmentReleaseEvent) -> Option<Fragme
             | FragmentRelease::Purged { .. },
             FragmentReleaseEvent::Kept { .. } | FragmentReleaseEvent::Released { .. },
         ) => None,
+    }
+}
+
+/// Whether a media purge with `unplaced` has folders to decide on, before it reads any:
+///
+/// | State | `unplaced` | Due |
+/// |---|---|---|
+/// | `Held`, `Kept`, `GaveUp`, `Released` | either | yes |
+/// | `Purged` that kept no folder | either | no |
+/// | `Purged` that kept unplaced segments | `Keep` | no: they must stay |
+/// | `Purged` that kept unplaced segments | `Delete` | yes |
+const fn is_purge_due(current: &FragmentRelease, unplaced: UnplacedVideo) -> bool {
+    match current {
+        FragmentRelease::Held
+        | FragmentRelease::Kept { .. }
+        | FragmentRelease::GaveUp { .. }
+        | FragmentRelease::Released { .. } => true,
+        FragmentRelease::Purged {
+            kept_unplaced_segments,
+            ..
+        } => match unplaced {
+            UnplacedVideo::Keep => false,
+            UnplacedVideo::Delete => !kept_unplaced_segments.is_empty(),
+        },
     }
 }
 

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN source_id = $1 AND body ->> 'type' = $3 AND body ->> 'heard_as' = $4\n                    THEN (body ->> 'window_started_at')::timestamptz\n                  END AS \"window_started_at!\"\n           FROM observations\n           WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = $3\n             AND body ->> 'heard_as' = $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "window_started_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f5553753f3b8f9a01a68c51c94f407e508357422ee0dc087756b07371cd9ec34"
+}

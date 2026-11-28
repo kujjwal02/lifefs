@@ -20,6 +20,7 @@ impl StepFault {
             lifefs_store::Error::StoredVariant(_)
                 | lifefs_store::Error::StoredPipelineVersion(_)
                 | lifefs_store::Error::Corrupt { .. }
+                | lifefs_store::Error::UnknownLineType(_)
         ) {
             return Self::needs_code_fix(format!("store: {error}"));
         }

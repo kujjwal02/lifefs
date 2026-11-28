@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallId, CallKey, HeardAs, MeetingId};
 use sqlx::PgConnection;
 
-use super::lines::{LineKind, lines_of_call};
+use super::lines::{CaptureMoment, LineKind, lines_of_call, not_english_window_starts};
 use super::moves::after_capture_edge;
 use super::ownership::KeyBook;
 use super::{key_book, owning_call_in, said_at};
@@ -131,24 +131,24 @@ async fn rerun_after_language_check(
     let Some(call) = book.owning_call(capture_ended_at) else {
         return Ok(TranscriptRerun::NoCall);
     };
-    let Some(capture) = book.capture_started_near(capture_ended_at) else {
+    let Some(capture) = book.capture_started_near(capture_ended_at, CaptureMoment::End) else {
         return Ok(TranscriptRerun::NotDue);
     };
-    let kinds = [LineKind::TranscriptsComplete, LineKind::TranscriptWindow];
-    let lines = lines_of_capture(connection, call, capture, &kinds).await?;
-    let is_closed = lines
-        .iter()
-        .any(|line| matches!(line, CallAudioLine::TranscriptsComplete { .. }));
-    let has_not_english = lines.iter().any(|line| {
-        matches!(
-            line,
-            CallAudioLine::TranscriptWindow {
-                heard_as: HeardAs::NotEnglish,
-                ..
-            }
-        )
-    });
-    if is_closed && has_not_english {
+    let has_not_english = not_english_window_starts(connection, key.as_str())
+        .await?
+        .into_iter()
+        .any(|started_at| {
+            book.owning_call(started_at) == Some(call)
+                && book.capture_started_near(started_at, CaptureMoment::Inside) == Some(capture)
+        });
+    if !has_not_english {
+        return Ok(TranscriptRerun::NotDue);
+    }
+    let kinds = [LineKind::TranscriptsComplete];
+    let is_closed = !lines_of_capture(connection, call, capture, &kinds)
+        .await?
+        .is_empty();
+    if is_closed {
         rerun_transcript_in(connection, call).await
     } else {
         Ok(TranscriptRerun::NotDue)
@@ -156,10 +156,12 @@ async fn rerun_after_language_check(
 }
 
 /// Queues `transcribe` again for a new `not_english` window line only when it reaches the server
-/// after both its capture's `transcripts_complete` and `language_check_complete` lines, as after
-/// an outbox retry. In the order the Mac sends them, the later of those lines reruns the step and
-/// reads the window, so the window line queues nothing. The merge prefers these lines over the
-/// window's local words.
+/// after both its capture's `transcripts_complete` and `language_check_complete` lines. The
+/// outbox keeps a session's rows in order through its retries, so that happens only when the
+/// server refused the line and the owner sends refused rows again (`requeue_rejected`); each such
+/// line then opens its own revision. In the order the Mac sends them, the later of the closing
+/// lines reruns the step and reads the window, so the window line queues nothing. The merge
+/// prefers these lines over the window's local words.
 async fn rerun_after_late_not_english(
     connection: &mut PgConnection,
     key: &CallKey,
@@ -169,7 +171,7 @@ async fn rerun_after_late_not_english(
     // The closing line reports a call that is missing; each window line would repeat it.
     let (Some(call), Some(capture)) = (
         book.owning_call(window_started_at),
-        book.capture_started_near(window_started_at),
+        book.capture_started_near(window_started_at, CaptureMoment::Inside),
     ) else {
         return Ok(TranscriptRerun::NotDue);
     };

@@ -136,14 +136,22 @@ fragment, so the server has nothing to track.
 | `Held`, `Kept`, `GaveUp`, `Released` | `Purged { file_count, bytes, kept_unplaced_segments }` | `Purged` |
 | `Purged` with kept unplaced segments | `Purged` | `Purged` |
 
-Every other move is refused. After 4 kept tries the pass stops and logs a warning once:
-`GaveUp` stays until a media purge deletes the fragments. It is log-only and shows nowhere in
+Every other move is refused. `is_purge_due`, beside `step`, decides before the purge reads a
+folder: a `Purged` that kept no folder gets no purge, and a `Purged` that kept folders gets one
+only with the switch on. A `Purged` record holds the last purge's `file_count`, `bytes` and
+`purged_at`: a later purge overwrites them. After 4 kept tries the pass stops and logs a warning
+once: `GaveUp` stays until a media purge deletes the fragments. It is log-only and shows nowhere in
 Settings (decision 123). Both purge scopes delete the `NNN-video` folders directly in the call
 folder through `purge_fragments`, under the folder's `archive.lock`, before the media files. A
-folder `call.mp4` does not fully hold, as a release pass reads it (checks 1 and 5 below), has
-frames no verified Drive copy holds. While the switch `media_video_purge_without_drive_copy` is
-off, the purge keeps each such folder and lists it in `kept_unplaced_segments` (decision 126). It
-keeps every folder when the finalize record or plan cannot say which those are. With the switch
+folder `call.mp4` does not fully hold has frames no verified Drive copy holds. The purge asks
+which those are of the function the release pass asks, with the record's manifest the gate
+verified: checks 1, 4 and 5 below, and the record half of check 3. The gate's Drive check already
+hashed `call.mp4` against that manifest. While the switch `media_video_purge_without_drive_copy`
+is off, the purge keeps each such folder and lists it in `kept_unplaced_segments` (decision 126).
+It keeps every folder when a check fails: the finalize record or plan does not read or match, the
+manifest says `call.mp4` has no video, or `call.mp4` is shorter than its placed parts. A segment
+the plan skips only as empty holds no frame, so its folder goes. A folder `video.json` does not
+list stays, and counts as unplaced. With the switch
 on, every folder goes. The desktop reads the switch under the `archive.lock`. A later purge of the
 call, after a restore, deletes the kept folders if the switch is on by then. The purge checks every
 folder it deletes first and deletes nothing when one holds a symlink or a folder: the record is
@@ -339,9 +347,11 @@ While the queue is idle the job host runs two archive passes (`archive_sweep`):
   reach or full, is queued for one run, and again each hour while that run fails. A `Local`
   failure is not swept: a checksum or file fault repeats until the owner looks. A missing Drive
   consent is not swept either: the copy check below queues it once a sign-in gives consent. A
-  spoken-language check whose failure would end the job settles English, and the job is done
-  (decision 125). A job fails with that check unfinished only when the settling could not be
-  written on this Mac; it is not swept.
+  spoken-language check whose own failure would end the job, or that waits for a server Deepgram
+  key, settles English, and the job is done (decision 125). A key set later reruns nothing for that
+  call. A check that waits for `pair_device` keeps the job waiting, and the purge with it. A job
+  fails with that check unfinished only when the settling could not be written on this Mac, or the
+  step's start or folder repair failed; it is not swept.
 - The copy check, every 5 minutes while a job waits for a Drive copy: a call done while the copy was
   off, or a job failed for Drive consent. The host asks the grant route for a `new_upload` token and
   drops the token. A `granted` reply means the copy is on and its keeper has Drive access, so each
@@ -636,8 +646,10 @@ The index is frozen at import. Nothing moves an imported recording, so it has no
   from 2026-11-01.
 - A fragment release refusal shows only in `video-fragments.json` and a warning in the job host
   log. The meeting page and Settings do not list it.
+- The media purge's warning that it cannot tell which video fragments `call.mp4` holds is
+  log-only, as the warnings of decisions 123 and 125 are. No detector or journey stage reads it.
 - A call purged before fragment release existed has no `call.mp4` on the Mac, so its fragments
-  stay, kept as `not_finalized`.
+  stay, kept as `not_finalized` and then `GaveUp`. No pass deletes them.
 - A clock set forward can bring a fragment release early. Every content check still holds then.
 - A video purge of a call whose job waits for speaker models waits too, with `job_open`, until the
   models run.

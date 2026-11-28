@@ -69,6 +69,7 @@ impl From<lifefs_store::Error> for SpeakersError {
             | lifefs_store::Error::StoredVariant(_)
             | lifefs_store::Error::StoredPipelineVersion(_)
             | lifefs_store::Error::Corrupt { .. }
+            | lifefs_store::Error::UnknownLineType(_)
             | lifefs_store::Error::Invalid { .. }
             | lifefs_store::Error::Json(_)
             | lifefs_store::Error::ImportedSecretConflict { .. }

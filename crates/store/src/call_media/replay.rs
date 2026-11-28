@@ -144,7 +144,9 @@ fn decoded(
     for (id, raw) in rows {
         match read_body(&raw) {
             Ok(line) => lines.push(line),
-            Err(Error::Corrupt { .. }) => replay.unreadable.push(ObservationId::from_uuid(id)),
+            Err(Error::Corrupt { .. } | Error::UnknownLineType(_)) => {
+                replay.unreadable.push(ObservationId::from_uuid(id));
+            }
             Err(error) => return Err(error),
         }
     }

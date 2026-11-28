@@ -4,9 +4,11 @@
 //! call's transcript again on that line alone, so the step costs one revision however many
 //! windows it sent.
 //!
-//! The check is optional. When its failure ends the job, as a Deepgram outage that spends the
-//! job's runs does, [`settle_as_english`] settles it as English and the job ends `Done`, so the
-//! media purge goes ahead (decision 125).
+//! The check is optional. When a failure of the check itself ends the job, as a Deepgram outage
+//! that spends the job's runs does, [`settle_as_english`] settles it as English and the job ends
+//! `Done`, so the media purge goes ahead (decision 125). A wait for a server Deepgram key
+//! settles it too: the owner may run with none. A failure before the check, in the step
+//! start or the folder repair, settles nothing.
 
 use std::path::Path;
 
