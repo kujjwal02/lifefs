@@ -48,7 +48,7 @@ impl MacRecording {
 }
 
 /// Reads the sessions every `READ_EVERY` and shows them in the menu when they changed, until the
-/// app quits. A new session wakes the live calls read, so the server's call row does not wait
+/// app quits. A new session wakes the tray poll, so the server's call row does not wait
 /// for the idle pace. Call after the capture and the huddle reader started.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
@@ -59,7 +59,7 @@ pub fn start(app: &AppHandle) {
             let sessions = recording_sessions(&app);
             if sessions != shown {
                 if has_new_session(&shown, &sessions) {
-                    crate::live_calls::read_soon(&app);
+                    crate::server_watch::read_soon(&app);
                 }
                 shown.clone_from(&sessions);
                 tray::update(&app, Rebuild::WhenChanged, |state| {

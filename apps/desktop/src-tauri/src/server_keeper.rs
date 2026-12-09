@@ -148,7 +148,7 @@ async fn keep(app: AppHandle, launch: Result<Launch, StartRefusal>) {
             {
                 // The server wrote the token files before it answered; the menu, the drainer
                 // and the windows read them now.
-                crate::server_watch::reconnect(&app).await;
+                crate::server_watch::reconnect(&app);
             }
         }
         tokio::time::sleep(CHECK_EVERY).await;

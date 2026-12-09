@@ -78,7 +78,7 @@ pub fn server_connection(
     let server = if is_reread {
         let reread = crate::server_watch::reconnect_now(&app);
         // The menu and the drainer read the same client, so the menu shows the fix too.
-        tauri::async_runtime::spawn(async move { crate::server_watch::refresh(&app).await });
+        crate::server_watch::read_soon(&app);
         reread.unwrap_or(server)
     } else {
         server

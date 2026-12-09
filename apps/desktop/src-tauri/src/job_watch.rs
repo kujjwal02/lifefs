@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
 use crate::notifications::{self, NoteAlert};
-use crate::server::{FailedJob, NoteProgress, RecentCalls, RecentNote, ServerClient, ServerError};
+use crate::server::{FailedJob, NoteProgress, RecentNote};
 
 /// Which failed jobs have been announced. `Unprimed` until the first answer, so a start does not
 /// announce every job that failed before it.
@@ -74,28 +74,18 @@ fn alert(job: &FailedJob) -> NoteAlert {
     }
 }
 
-/// One poll: announces the new failures and returns the next watch. `recent` is the same poll's
-/// read of the recent notes.
+/// One poll: announces the new failures and returns the next watch. `failed` and `notes` come
+/// from one tray summary, which the server reads in one snapshot. So a render the owner's edits
+/// refused shows as `EditsBlockNote` in the same answer that lists its failed job, and is never
+/// announced as a failure.
 pub async fn announce_failed_jobs(
     app: &AppHandle,
-    server: &ServerClient,
-    recent: &Result<RecentCalls, ServerError>,
+    failed: &[FailedJob],
+    notes: &[RecentNote],
     watch: JobWatch,
 ) -> JobWatch {
-    let failed = match server.failed_jobs().await {
-        Ok(failed) => failed,
-        Err(error) => {
-            crate::log::debug(error.kind(), "failed jobs did not load");
-            return watch;
-        }
-    };
-    crate::job_retry::show_count(app, &failed);
-    // Without the notes a refused render reads as a failure, so the announcements wait for the
-    // next poll.
-    let Ok(RecentCalls { notes, .. }) = recent else {
-        return watch;
-    };
-    let (next, fresh) = watch.step(&failed, &edits_blocked(notes));
+    crate::job_retry::show_count(app, failed);
+    let (next, fresh) = watch.step(failed, &edits_blocked(notes));
     if app.state::<DesktopState>().notifies_note_ready() {
         for job in &fresh {
             notifications::send(app, alert(job)).await.ok();

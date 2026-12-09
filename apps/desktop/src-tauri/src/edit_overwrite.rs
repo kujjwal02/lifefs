@@ -90,5 +90,5 @@ async fn overwrite(app: AppHandle, meeting_id: MeetingId) {
         Err(error) => crate::log::warn(error.kind(), "the note's edits were not overwritten"),
     }
     job_retry::show_failed(&app, &server).await;
-    server_watch::refresh(&app).await;
+    server_watch::read_soon(&app);
 }

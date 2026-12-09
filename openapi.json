@@ -6652,6 +6652,60 @@
           }
         ]
       }
+    },
+    "/tray/summary": {
+      "get": {
+        "tags": ["tray"],
+        "summary": "Everything the tray reads on a poll, from one database snapshot.",
+        "operationId": "tray_summary",
+        "responses": {
+          "200": {
+            "description": "The tray's poll",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraySummaryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -10770,6 +10824,63 @@
             "format": "int32",
             "description": "Lines in the whole transcript.",
             "minimum": 0
+          }
+        }
+      },
+      "TraySummaryView": {
+        "type": "object",
+        "required": [
+          "settings",
+          "recent_calls",
+          "live_calls",
+          "failed_jobs",
+          "waiting_retry_jobs",
+          "sources",
+          "google"
+        ],
+        "properties": {
+          "failed_jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            },
+            "description": "As `GET /jobs?state=failed&limit=200`."
+          },
+          "google": {
+            "$ref": "#/components/schemas/GoogleAccountsView",
+            "description": "As `GET /google/accounts`."
+          },
+          "live_calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallView"
+            },
+            "description": "As `GET /calls/live`."
+          },
+          "recent_calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentCallView"
+            },
+            "description": "As `GET /calls/recent?limit=20`. The tray's notes and call meetings come from this list."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/OwnerSettingsView",
+            "description": "As `GET /settings`."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceHealthView"
+            },
+            "description": "As `GET /sources/health`."
+          },
+          "waiting_retry_jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            },
+            "description": "As `GET /jobs?state=waiting_retry&limit=200`."
           }
         }
       },

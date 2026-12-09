@@ -2,7 +2,7 @@
 //! updater's live-call check, the note watcher, the tray menu and the outbox drainer). The
 //! webview has its own client from `@lifefs/api-client`.
 //!
-//! Last notes come from `GET /calls/recent`.
+//! The tray's poll reads every server row it shows from `GET /tray/summary`, one snapshot.
 
 use std::path::Path;
 use std::time::Duration;
@@ -15,14 +15,15 @@ use url::Url;
 use lifefs_device_token::{DeviceToken, DeviceTokenProblem};
 use lifefs_outbox::RowFault;
 
-use crate::server_replies::{ApiError, CallView, ErrorCode, RecentCallView, SourceHealthView};
+use crate::server_replies::{
+    ApiError, CallView, ErrorCode, GoogleAccountsView, JobView, SourceHealthView, TraySummaryView,
+};
 
 mod notes_settings;
 mod recent_calls;
 mod remote_tokens;
 mod setup_reads;
 mod token_file;
-use recent_calls::RECENT_CALL_WINDOW;
 pub use remote_tokens::{forget_remote_tokens, holds_both_remote_tokens, store_remote_tokens};
 use token_file::{ReadToken, TokenPlace};
 pub use token_file::{TokenFile, TokenStore, external_token_dir};
@@ -63,8 +64,28 @@ impl ServerError {
     }
 }
 
-/// One read of `GET /calls/recent`: the last notes for Recent notes, and each listed call's
-/// meeting for Recent calls.
+/// One read of `GET /tray/summary`. The live calls go to `live_calls`, which hands them to the
+/// capture as well; the menu rows go to the menu.
+#[derive(Debug)]
+pub struct TraySummary {
+    pub live_calls: Vec<CallView>,
+    pub menu: ServerMenuRows,
+}
+
+/// The server rows the menu shows beside the live calls, all from the same snapshot.
+#[derive(Debug)]
+pub struct ServerMenuRows {
+    /// The server's `time_zone_in_effect`, unchecked: `shown_zone` checks it.
+    pub time_zone_in_effect: String,
+    pub recent: RecentCalls,
+    pub failed_jobs: Vec<FailedJob>,
+    pub waiting_retry_jobs: Vec<JobView>,
+    pub sources: Vec<SourceHealthView>,
+    pub google: GoogleAccountsView,
+}
+
+/// The server's recent calls: the last notes for Recent notes, and each listed call's meeting
+/// for Recent calls.
 #[derive(Debug, Clone)]
 pub struct RecentCalls {
     pub notes: Vec<RecentNote>,
@@ -255,26 +276,29 @@ impl ServerClient {
         response.json().await.map_err(ServerError::Reply)
     }
 
+    /// `GET /tray/summary`, with the last `note_limit` notes kept.
+    ///
     /// # Errors
     ///
     /// `ServerError` when the server cannot answer.
-    pub async fn recent_calls(&self, note_limit: u8) -> Result<RecentCalls, ServerError> {
-        let request = self.request(
-            reqwest::Method::GET,
-            &format!("/calls/recent?limit={RECENT_CALL_WINDOW}"),
-        )?;
-        let calls: Vec<RecentCallView> = Self::send(request)
+    pub async fn tray_summary(&self, note_limit: u8) -> Result<TraySummary, ServerError> {
+        let request = self.request(reqwest::Method::GET, "/tray/summary")?;
+        let summary: TraySummaryView = Self::send(request)
             .await?
             .json()
             .await
             .map_err(ServerError::Reply)?;
-        let meetings = calls.iter().filter_map(recent_calls::meeting_of).collect();
-        let notes = calls
-            .into_iter()
-            .filter_map(recent_calls::note_of)
-            .take(usize::from(note_limit))
-            .collect();
-        Ok(RecentCalls { notes, meetings })
+        Ok(TraySummary {
+            live_calls: summary.live_calls,
+            menu: ServerMenuRows {
+                time_zone_in_effect: summary.settings.time_zone_in_effect,
+                recent: recent_calls::recent_of(summary.recent_calls, note_limit),
+                failed_jobs: summary.failed_jobs,
+                waiting_retry_jobs: summary.waiting_retry_jobs,
+                sources: summary.sources,
+                google: summary.google,
+            },
+        })
     }
 
     /// Failed jobs, up to 200, the most recently changed first.
@@ -289,14 +313,6 @@ impl ServerClient {
             .json()
             .await
             .map_err(ServerError::Reply)
-    }
-
-    /// # Errors
-    ///
-    /// `ServerError` when the server cannot answer.
-    pub async fn sources_health(&self) -> Result<Vec<SourceHealthView>, ServerError> {
-        let response = Self::send(self.request(reqwest::Method::GET, "/sources/health")?).await?;
-        response.json().await.map_err(ServerError::Reply)
     }
 
     /// `PUT /observations/{source}/{external_id}`. The body is sent byte for byte.

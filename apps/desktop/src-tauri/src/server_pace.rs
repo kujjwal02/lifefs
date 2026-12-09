@@ -1,7 +1,7 @@
-//! How often the menu's server reads run. The owner keeps the app open all day, mostly with no
+//! How often the tray poll reads the server. The owner keeps the app open all day, mostly with no
 //! call, so an idle app reads the server a third as often as one in a call. User actions do not
-//! wait for the pace: Stop, Reconnect and Retry read at once (`server_watch::refresh`,
-//! `live_calls::read_soon`), and a new capture session on this Mac wakes the live calls read.
+//! wait for the pace: Stop, Reconnect and Retry wake the poll (`server_watch::read_soon`), and so
+//! does a new capture session on this Mac.
 
 use std::time::{Duration, Instant};
 
