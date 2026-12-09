@@ -1,5 +1,10 @@
 // Caption channel telemetry in the page: counters per channel, lifecycle events and, in debug
 // mode, raw frames. The frame path does integer increments only. Posted once a second.
+import {
+  MAX_RAW_FRAME_BASE64_CHARS,
+  MAX_TELEMETRY_EVENTS,
+  MAX_TELEMETRY_FRAMES,
+} from "../shared/message-bounds";
 import type {
   ChannelCounts,
   RawFrame,
@@ -9,9 +14,9 @@ import type {
 import type { FrameOutcome } from "./frame-accounting";
 import { bytesToBase64 } from "./wire-format";
 
-// Bounds on what one post carries, so a burst cannot grow the page's memory.
-const MAX_TELEMETRY_EVENTS = 200;
-const MAX_TELEMETRY_FRAMES = 1000;
+// The message bounds cap what one post carries, so a burst cannot grow the page's memory, and
+// a debug frame copy stays small enough that the post still parses.
+const MAX_RAW_FRAME_BYTES = (MAX_RAW_FRAME_BASE64_CHARS / 4) * 3;
 // RTCErrorEvent.error.errorDetail values in the WebRTC spec. Anything else reads "unknown".
 const CHANNEL_ERROR_DETAILS = new Set([
   "data-channel-failure",
@@ -128,7 +133,7 @@ export class CaptionTelemetry {
       stats.isFirstFrameSeen = true;
       this.noteEvent("meet.caption.first_frame", this.#ageAttributes(stats));
     }
-    if (bytes === undefined) return;
+    if (bytes === undefined || bytes.length > MAX_RAW_FRAME_BYTES) return;
     const isCopying = Date.now() < this.debugModeUntilMs;
     if (!isCopying || this.#frames.length >= MAX_TELEMETRY_FRAMES) return;
     this.#frames.push({

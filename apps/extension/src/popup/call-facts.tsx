@@ -70,6 +70,8 @@ function faultLabel(kind: ErrorKind): string {
       return "The extension could not store a line.";
     case "seq_gap":
       return "Lines were lost before the extension stored them.";
+    case "event_oversized":
+      return "The extension dropped a line too large to send.";
     case "time_zone_unknown":
       return "Chrome does not know the app's time zone, so times show in UTC.";
   }

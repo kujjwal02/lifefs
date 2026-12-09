@@ -9,7 +9,7 @@ use lifefs_outbox::{Outbox, OutboxError};
 
 use crate::click_request::follow_capture_state;
 use crate::event::decode_event;
-use crate::frame_reader::{self, QueuedFrame, ReadFrame, log_queue_drops};
+use crate::frame_reader::{self, PortFrame, QueuedFrame, ReadFrame, log_queue_drops};
 use crate::frames::{FrameFlow, write_frame};
 use crate::gate::{Admission, Refusal, admit};
 use crate::message::{ExtensionMessage, HostMessage, RejectionReason};
@@ -37,7 +37,8 @@ pub enum HostError {
 
 /// Reads frames from `from_extension` until it ends and answers each on `to_extension`. An event is
 /// acked only after `enqueue` returned `Ok`. A frame that is not JSON ends the port: the extension
-/// never writes one. A known frame that does not decode is skipped, and an event is answered
+/// never writes one. A frame over the 8 MB limit is read, dropped and logged, and the port goes
+/// on. A known frame that does not decode is skipped, and an event is answered
 /// `rejected`, so it cannot block the frames behind it. Once the extension has said hello, the host
 /// also sends a `stop_session` or `resume_session` for each desktop request of a session it holds
 /// (kept until the worker confirms its id), checked on a 1 s timer. A session whose `call_started`
@@ -93,20 +94,23 @@ fn serve_port<W: Write>(
             .last_relay
             .map_or(STOP_POLL, |at| STOP_POLL.saturating_sub(at.elapsed()));
         match incoming.recv_timeout(wait) {
-            Ok(frame) => {
-                let Some(frame) = frame? else {
+            Ok(frame) => match frame? {
+                None => {
                     port.tab_videos.close_all();
                     return Ok(());
-                };
-                if let Some(reply) = answer(frame, outbox, data_dir, port)? {
-                    send(to_extension, &reply)?;
-                    // Frames from a peer on another version mean something else, so none is
-                    // stored or answered after the refusal.
-                    if matches!(reply, HostMessage::ProtocolMismatch { .. }) {
-                        return Ok(());
+                }
+                Some(PortFrame::Oversized { length_bytes }) => log_oversized(length_bytes),
+                Some(PortFrame::Message(frame)) => {
+                    if let Some(reply) = answer(frame, outbox, data_dir, port)? {
+                        send(to_extension, &reply)?;
+                        // Frames from a peer on another version mean something else, so none is
+                        // stored or answered after the refusal.
+                        if matches!(reply, HostMessage::ProtocolMismatch { .. }) {
+                            return Ok(());
+                        }
                     }
                 }
-            }
+            },
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
@@ -312,6 +316,16 @@ fn take_event(
         seq,
         reason,
     })
+}
+
+/// The extension bounds what it queues far below the frame limit, so an oversized frame is a page
+/// that got past those bounds or a fault. The size is the only field: the bytes are gone.
+fn log_oversized(length_bytes: u64) {
+    tracing::warn!(
+        error.kind = "native_host.frame_oversized",
+        native_message.frame_bytes = length_bytes,
+        "dropped a native message frame over the size limit"
+    );
 }
 
 /// The version gate is the hello. An event before it is not answered, so the extension keeps it

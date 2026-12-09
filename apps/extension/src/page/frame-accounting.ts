@@ -1,5 +1,8 @@
 // Per-channel frame counters of one call, and the failure notices they trigger: the first 20
 // failed frames with their bytes, and a parse-gap report after 10 failures in a row.
+// A frame over MAX_REPORTED_FRAME_BYTES is reported without its bytes: a native message to the
+// app stays under 1 MB.
+import { MAX_REPORTED_FRAME_BYTES } from "../shared/message-bounds";
 import type { Notice, ReadLabel } from "../shared/page-messages";
 import type { Decoded } from "./meet-decoders";
 import { bytesToBase64, skeleton } from "./wire-format";
@@ -8,8 +11,6 @@ const PARSE_GAP_FIRST = 10;
 const PARSE_GAP_REPEAT = 100;
 // Failed frames reported with their bytes, per channel and call.
 const FAILED_FRAMES_REPORTED = 20;
-// A larger frame is reported without its bytes: a native message to the app stays under 1 MB.
-const MAX_REPORTED_FRAME_BYTES = 256 * 1024;
 
 export type FrameOutcome = "parsed" | "control" | "rejected";
 

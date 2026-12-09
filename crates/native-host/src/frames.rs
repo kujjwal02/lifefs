@@ -25,13 +25,23 @@ impl FrameFlow {
     }
 }
 
+/// One frame as `read_frame` found it.
+#[derive(Debug)]
+pub enum Frame {
+    Read(Vec<u8>),
+    /// A frame over the flow's limit. Its bytes were read and dropped, so the next frame starts
+    /// where it ended and one bad frame does not end the port.
+    Oversized {
+        length_bytes: u64,
+    },
+}
+
 /// Reads one frame. Returns `None` when the stream ends between frames.
 ///
 /// # Errors
 ///
-/// Returns the read error, `UnexpectedEof` for a stream that ends inside a frame, and
-/// `InvalidData` for a frame over `flow`'s limit.
-pub fn read_frame<R: Read>(reader: &mut R, flow: FrameFlow) -> io::Result<Option<Vec<u8>>> {
+/// Returns the read error, and `UnexpectedEof` for a stream that ends inside a frame.
+pub fn read_frame<R: Read>(reader: &mut R, flow: FrameFlow) -> io::Result<Option<Frame>> {
     let mut length_bytes = [0u8; 4];
     let mut filled = 0;
     while filled < length_bytes.len() {
@@ -45,17 +55,19 @@ pub fn read_frame<R: Read>(reader: &mut R, flow: FrameFlow) -> io::Result<Option
         }
         filled += read;
     }
-    let length = usize::try_from(u32::from_ne_bytes(length_bytes)).map_err(io::Error::other)?;
-    let max_bytes = flow.max_bytes();
-    if length > max_bytes {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("frame of {length} bytes is over the {max_bytes} byte limit"),
-        ));
+    let length_wire = u32::from_ne_bytes(length_bytes);
+    let length = usize::try_from(length_wire).map_err(io::Error::other)?;
+    if length > flow.max_bytes() {
+        let length_bytes = u64::from(length_wire);
+        let dropped = io::copy(&mut reader.by_ref().take(length_bytes), &mut io::sink())?;
+        if dropped < length_bytes {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        return Ok(Some(Frame::Oversized { length_bytes }));
     }
     let mut frame = vec![0u8; length];
     reader.read_exact(&mut frame)?;
-    Ok(Some(frame))
+    Ok(Some(Frame::Read(frame)))
 }
 
 /// Writes one frame and flushes it.

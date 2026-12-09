@@ -10,8 +10,11 @@ argument before Tauri starts and calls `run()`.
 
 ## Frames
 
-A frame is a 32-bit length in the machine's byte order, then UTF-8 JSON. The host refuses a frame
-over 8 MiB from the extension and sends none over 1 MiB. A frame that is not JSON ends the port.
+A frame is a 32-bit length in the machine's byte order, then UTF-8 JSON. The host sends no frame
+over 1 MiB. It reads a frame over 8 MiB from the extension to its end, drops it, logs
+`native_host.frame_oversized` with `native_message.frame_bytes`, and keeps serving. Nothing answers
+that frame, so one oversized event cannot end the port at every replay. The extension bounds what
+reaches the port well below that limit (see Extension). A frame that is not JSON ends the port.
 A frame of a known type whose fields do not decode is skipped; an `event` that still names its
 `session_id` and `seq` is answered `rejected`, so it never blocks the frames behind it.
 

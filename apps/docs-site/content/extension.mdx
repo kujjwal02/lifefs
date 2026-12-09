@@ -112,6 +112,14 @@ only when the app acks it. A dropped port, a stopped worker or a closed desktop 
 on the next welcome the worker sends every unacked entry again. The host stores each
 `<session_id>:<seq>` once.
 
+A Meet page script can dispatch the page hook's events itself, so every schema on the path bounds
+its fields (`message-bounds.ts`): 16 KiB for a caption, chat line or other text, 256 characters
+for a name, id or time, 2,000 roster entries, and fixed counts and sizes for telemetry frames. A
+message over a bound does not parse and goes nowhere. The worker also refuses to queue an event
+whose message is over 1 MiB of JSON. It records an `event_oversized` fault with the seq, which
+stays used, so the queue never holds a message the host cannot take. The host drops an oversized
+frame and keeps the port (see Native messaging host).
+
 The native link is its own union, `closed`, `connecting`, `welcomed` or `retry_wait`, with a
 pure step. Retries back off from 1 s to 60 s.
 

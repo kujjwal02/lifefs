@@ -2,6 +2,17 @@
 // JSON strings in CustomEvents, which any script on the page can also dispatch, so each side
 // parses what it receives with these schemas.
 import { z } from "zod";
+import {
+  boundedName,
+  boundedText,
+  MAX_RAW_FRAME_BASE64_CHARS,
+  MAX_REPORTED_FRAME_BASE64_CHARS,
+  MAX_ROSTER_ENTRIES,
+  MAX_TELEMETRY_ATTRIBUTES,
+  MAX_TELEMETRY_CHANNELS,
+  MAX_TELEMETRY_EVENTS,
+  MAX_TELEMETRY_FRAMES,
+} from "./message-bounds";
 import { CONTENT_EVENT, PAGE_EVENT } from "./names";
 
 const lineSource = z.enum(["channel", "dom"]);
@@ -9,28 +20,30 @@ const lineSource = z.enum(["channel", "dom"]);
 const captionReadingSchema = z.object({
   kind: z.literal("caption"),
   atMs: z.number(),
-  deviceId: z.string(),
-  utteranceId: z.string(),
+  deviceId: boundedName,
+  utteranceId: boundedName,
   version: z.number(),
-  speaker: z.string(),
-  text: z.string(),
+  speaker: boundedName,
+  text: boundedText,
   source: lineSource,
 });
 
 const chatReadingSchema = z.object({
   kind: z.literal("chat"),
   atMs: z.number(),
-  messageId: z.string(),
-  deviceId: z.string(),
-  sender: z.string(),
-  text: z.string(),
+  messageId: boundedName,
+  deviceId: boundedName,
+  sender: boundedName,
+  text: boundedText,
   source: lineSource,
 });
 
 const rosterReadingSchema = z.object({
   kind: z.literal("roster"),
   atMs: z.number(),
-  participants: z.array(z.object({ deviceId: z.string(), name: z.string(), isSelf: z.boolean() })),
+  participants: z
+    .array(z.object({ deviceId: boundedName, name: boundedName, isSelf: z.boolean() }))
+    .max(MAX_ROSTER_ENTRIES),
 });
 
 const readingSchema = z.discriminatedUnion("kind", [
@@ -48,33 +61,37 @@ const noticeSchema = z.discriminatedUnion("kind", [
     kind: z.literal("frame_failed"),
     channel: readLabel,
     at_ms: z.number(),
-    reason: z.string(),
-    skeleton: z.string(),
+    reason: boundedName,
+    skeleton: boundedText,
     byte_length: z.number(),
-    bytes_base64: z.string().nullable(),
+    bytes_base64: z.string().max(MAX_REPORTED_FRAME_BASE64_CHARS).nullable(),
   }),
   z.object({
     kind: z.literal("parse_gap"),
     channel: readLabel,
     consecutive: z.number(),
     parse_failures: z.number(),
-    detail: z.string(),
+    detail: boundedText,
   }),
-  z.object({ kind: z.literal("self_removed"), at: z.string() }),
+  z.object({ kind: z.literal("self_removed"), at: boundedName }),
 ]);
 export type Notice = z.infer<typeof noticeSchema>;
 
-const attributeValue = z.union([z.string(), z.number(), z.boolean()]);
+const attributeValue = z.union([boundedName, z.number(), z.boolean()]);
 export const telemetryEventSchema = z.object({
   at_ms: z.number(),
-  name: z.string(),
-  attributes: z.record(z.string(), attributeValue),
+  name: boundedName,
+  attributes: z
+    .record(boundedName, attributeValue)
+    .refine((attributes) => Object.keys(attributes).length <= MAX_TELEMETRY_ATTRIBUTES, {
+      error: "attributes holds too many keys",
+    }),
 });
 export type TelemetryEvent = z.infer<typeof telemetryEventSchema>;
 export type TelemetryAttributes = TelemetryEvent["attributes"];
 
 export const channelCountsSchema = z.object({
-  label: z.string(),
+  label: boundedName,
   id: z.number(),
   serial: z.number(),
   is_own: z.boolean(),
@@ -88,21 +105,21 @@ export const channelCountsSchema = z.object({
 export type ChannelCounts = z.infer<typeof channelCountsSchema>;
 
 export const rawFrameSchema = z.object({
-  channel: z.string(),
+  channel: boundedName,
   channel_id: z.number().nullable(),
   is_own: z.boolean(),
   at_ms: z.number(),
   byte_length: z.number(),
-  bytes_base64: z.string(),
+  bytes_base64: z.string().max(MAX_RAW_FRAME_BASE64_CHARS),
 });
 export type RawFrame = z.infer<typeof rawFrameSchema>;
 
 const pageTelemetrySchema = z.object({
   t: z.literal("telemetry"),
   at_ms: z.number(),
-  channels: z.array(channelCountsSchema),
-  events: z.array(telemetryEventSchema),
-  frames: z.array(rawFrameSchema),
+  channels: z.array(channelCountsSchema).max(MAX_TELEMETRY_CHANNELS),
+  events: z.array(telemetryEventSchema).max(MAX_TELEMETRY_EVENTS),
+  frames: z.array(rawFrameSchema).max(MAX_TELEMETRY_FRAMES),
 });
 export type PageTelemetry = z.infer<typeof pageTelemetrySchema>;
 
@@ -126,7 +143,7 @@ export const pageMessageSchema = z.discriminatedUnion("t", [
   // Channel states and frame counters, no frame content. The app stores it as it is.
   z.object({ t: z.literal("page_snapshot"), page: z.record(z.string(), z.unknown()) }),
   pageTelemetrySchema,
-  z.object({ t: z.literal("caption_channel_failed"), label: z.string(), error: z.string() }),
+  z.object({ t: z.literal("caption_channel_failed"), label: boundedName, error: boundedText }),
 ]);
 export type PageMessage = z.infer<typeof pageMessageSchema>;
 

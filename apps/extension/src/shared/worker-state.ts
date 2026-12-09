@@ -26,6 +26,8 @@ const errorKindSchema = z.enum([
   // An event came with a number past the next one: the events between are lost (seq is the
   // first missing number).
   "seq_gap",
+  // An event message was over 1 MB, so the worker did not queue it (seq is its number).
+  "event_oversized",
   // The app sent a time zone this browser does not know; the popup shows UTC.
   "time_zone_unknown",
 ]);

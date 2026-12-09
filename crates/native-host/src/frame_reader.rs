@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TrySendError};
 
-use crate::frames::{FrameFlow, read_frame};
+use crate::frames::{Frame, FrameFlow, read_frame};
 
 /// Frames that may wait between the reading thread and the serving loop: about 96 s of video, as
 /// mc's tab video sink. A fuller queue means the disk or the outbox stalls. The reading thread
@@ -28,7 +28,17 @@ pub(crate) struct ReadFrame {
     pub(crate) envelope: Result<Envelope, serde_json::Error>,
 }
 
-pub(crate) type QueuedFrame = io::Result<Option<ReadFrame>>;
+/// One frame of the port as the serving loop takes it.
+pub(crate) enum PortFrame {
+    Message(ReadFrame),
+    /// A frame over the size limit, already read and dropped. The serving loop logs it; nothing
+    /// answers it, so the worker's copy times out and the frames behind it still go.
+    Oversized {
+        length_bytes: u64,
+    },
+}
+
+pub(crate) type QueuedFrame = io::Result<Option<PortFrame>>;
 
 /// Starts the reading thread. It ends with the process, which is the host's whole life. Returns
 /// the queue and the count of fragments the full queue dropped.
@@ -42,9 +52,12 @@ pub(crate) fn spawn<R: Read + Send + 'static>(
         let mut from_extension = from_extension;
         loop {
             let frame = read_frame(&mut from_extension, FrameFlow::FromExtension).map(|read| {
-                read.map(|bytes| ReadFrame {
-                    envelope: serde_json::from_slice(&bytes),
-                    bytes,
+                read.map(|frame| match frame {
+                    Frame::Read(bytes) => PortFrame::Message(ReadFrame {
+                        envelope: serde_json::from_slice(&bytes),
+                        bytes,
+                    }),
+                    Frame::Oversized { length_bytes } => PortFrame::Oversized { length_bytes },
                 })
             });
             let is_last = !matches!(frame, Ok(Some(_)));
@@ -72,7 +85,7 @@ pub(crate) fn spawn<R: Read + Send + 'static>(
 /// Whether the frame is a video fragment: the host sends no answer for one, and a lost one costs
 /// two seconds of video.
 fn is_droppable_video(frame: &QueuedFrame) -> bool {
-    let Ok(Some(read)) = frame else {
+    let Ok(Some(PortFrame::Message(read))) = frame else {
         return false;
     };
     read.envelope

@@ -4,7 +4,7 @@
 
 use std::io::{BufRead as _, stdin, stdout};
 
-use lifefs_native_host::frames::{FrameFlow, read_frame, write_frame};
+use lifefs_native_host::frames::{Frame, FrameFlow, read_frame, write_frame};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
@@ -18,7 +18,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("decode") => {
             let mut input = stdin().lock();
             while let Some(frame) = read_frame(&mut input, FrameFlow::ToExtension)? {
-                println!("{}", String::from_utf8(frame)?);
+                match frame {
+                    Frame::Read(bytes) => println!("{}", String::from_utf8(bytes)?),
+                    Frame::Oversized { length_bytes } => {
+                        return Err(format!("a {length_bytes} byte frame is over the limit").into());
+                    }
+                }
             }
             Ok(())
         }
