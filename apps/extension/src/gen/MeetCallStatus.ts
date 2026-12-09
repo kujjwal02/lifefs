@@ -6,7 +6,12 @@ import type { StatusWord } from "./StatusWord";
 /**
  * One call as the extension reads it: the published call and the tabs' sessions writing to it.
  */
-export type MeetCallStatus = { session_ids: Array<string>, call_id: string, title: string | null, state: StatusWord, reason: string | null, reason_text: string | null, 
+export type MeetCallStatus = { session_ids: Array<string>, call_id: string, title: string | null, state: StatusWord, reason: string | null, 
+/**
+ * Text for the state: the problem's text while `state` is `problem`, else a
+ * phrase for the state.
+ */
+reason_text: string, 
 /**
  * RFC 3339 UTC.
  */
