@@ -50,19 +50,11 @@ pub enum CallPermission {
     Microphone,
     SystemAudio,
     ScreenRecording,
-    /// The huddle reader reads Slack captions through Accessibility (`huddle-captions` `mac/ax.rs`),
-    /// and the Meet tab video press posts its key with it (`click_press`).
+    /// `PermissionUse` names what reads through it, per source.
     Accessibility,
 }
 
 impl CallPermission {
-    pub const ALL: [Self; 4] = [
-        Self::Microphone,
-        Self::SystemAudio,
-        Self::ScreenRecording,
-        Self::Accessibility,
-    ];
-
     /// The permission whose refusal a capture problem reports. The menu leaves such a problem
     /// out while the permission's own row shows, so one refusal reads as one row.
     #[must_use]
@@ -91,31 +83,106 @@ impl CallPermission {
         }
     }
 
-    /// Whether the next call on this Mac asks for the permission. A refusal the next call never
-    /// meets is no problem, as in meeting-capture, where the huddle reader and the capture
+    /// The uses of the permission that the next call on this Mac makes. A refusal the next call
+    /// never meets is no problem, as in meeting-capture, where the huddle reader and the capture
     /// helpers report a refusal only while they run.
+    pub fn uses_on(
+        self,
+        paused_here: &BTreeSet<SourceKind>,
+        call_audio: CallAudioHere,
+    ) -> impl Iterator<Item = PermissionUse> + '_ {
+        PermissionUse::ALL
+            .into_iter()
+            .filter(move |used| used.permission() == self && used.is_on(paused_here, call_audio))
+    }
+
+    /// Whether a use the next call makes requires the permission. An optional use alone, such
+    /// as Meet tab video's press, leaves a refusal as no problem.
     #[must_use]
-    pub fn is_used(self, paused_here: &BTreeSet<SourceKind>, call_audio: CallAudioHere) -> bool {
+    pub fn is_required(
+        self,
+        paused_here: &BTreeSet<SourceKind>,
+        call_audio: CallAudioHere,
+    ) -> bool {
+        self.uses_on(paused_here, call_audio)
+            .any(|used| used.need() == PermissionNeed::Required)
+    }
+}
+
+/// Whether a call loses its record without the permission, or only an extra.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionNeed {
+    Required,
+    /// The call still records; the user does by hand what the permission did.
+    Optional,
+}
+
+/// A part of a call that asks for one permission, named by the source that runs it. One
+/// permission can have uses of both needs: Accessibility is required for huddles and optional
+/// for Meet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionUse {
+    /// Call audio records your voice for every device source.
+    CallAudioMicrophone,
+    /// Call audio records the other people for every device source.
+    CallAudioSystemAudio,
+    /// Huddle video records the Slack call window. Meet video comes from the tab.
+    HuddleVideo,
+    /// The huddle reader reads Slack captions (`huddle-captions` `mac/ax.rs`).
+    HuddleCaptions,
+    /// Meet tab video's key press (decision 91, `click_press`). Without it the user clicks once.
+    MeetTabVideoPress,
+}
+
+impl PermissionUse {
+    pub const ALL: [Self; 5] = [
+        Self::CallAudioMicrophone,
+        Self::CallAudioSystemAudio,
+        Self::HuddleVideo,
+        Self::HuddleCaptions,
+        Self::MeetTabVideoPress,
+    ];
+
+    #[must_use]
+    pub const fn permission(self) -> CallPermission {
+        match self {
+            Self::CallAudioMicrophone => CallPermission::Microphone,
+            Self::CallAudioSystemAudio => CallPermission::SystemAudio,
+            Self::HuddleVideo => CallPermission::ScreenRecording,
+            Self::HuddleCaptions | Self::MeetTabVideoPress => CallPermission::Accessibility,
+        }
+    }
+
+    #[must_use]
+    pub const fn need(self) -> PermissionNeed {
+        match self {
+            Self::CallAudioMicrophone
+            | Self::CallAudioSystemAudio
+            | Self::HuddleVideo
+            | Self::HuddleCaptions => PermissionNeed::Required,
+            Self::MeetTabVideoPress => PermissionNeed::Optional,
+        }
+    }
+
+    /// Whether the next call on this Mac makes this use.
+    #[must_use]
+    pub fn is_on(self, paused_here: &BTreeSet<SourceKind>, call_audio: CallAudioHere) -> bool {
+        let runs = |source: DeviceSource| !paused_here.contains(&source.kind());
         match self {
             // Call audio follows the pause of its source (decision 72), so with every device
             // source paused no next call records audio either.
-            Self::Microphone | Self::SystemAudio => match call_audio {
-                CallAudioHere::Records => DeviceSource::ALL
-                    .into_iter()
-                    .any(|source| !paused_here.contains(&source.kind())),
+            Self::CallAudioMicrophone | Self::CallAudioSystemAudio => match call_audio {
+                CallAudioHere::Records => DeviceSource::ALL.into_iter().any(runs),
                 CallAudioHere::Off => false,
             },
-            // Only huddle video asks for Screen Recording, and only beside recording call audio.
-            // Meet video comes from the tab.
-            Self::ScreenRecording => match call_audio {
-                CallAudioHere::Records => !paused_here.contains(&DeviceSource::SlackHuddle.kind()),
+            // Huddle video records only beside call audio.
+            Self::HuddleVideo => match call_audio {
+                CallAudioHere::Records => runs(DeviceSource::SlackHuddle),
                 CallAudioHere::Off => false,
             },
-            // The huddle reader reads Slack captions through it, and Meet tab video's press posts
-            // its key with it (decision 91). Neither waits on call audio.
-            Self::Accessibility => DeviceSource::ALL
-                .into_iter()
-                .any(|source| !paused_here.contains(&source.kind())),
+            // The caption reader and the tab video press run without call audio.
+            Self::HuddleCaptions => runs(DeviceSource::SlackHuddle),
+            Self::MeetTabVideoPress => runs(DeviceSource::Meet),
         }
     }
 }

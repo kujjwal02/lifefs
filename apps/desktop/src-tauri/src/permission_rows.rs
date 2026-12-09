@@ -27,13 +27,14 @@ pub enum PermissionKind {
     Notifications,
 }
 
-/// Whether the next call on this Mac asks for a permission, so Settings marks a refusal as
-/// needing the user by the same rule as the menu's refusal rows.
+/// Whether the next call on this Mac requires a permission, so Settings marks a refusal as
+/// needing the user by the same rule as the menu's amber.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum NextCall {
     Asks,
-    /// The permission is no call permission, or the source that needs it is paused here.
+    /// The permission is no call permission, the source that requires it is paused here, or
+    /// only an optional use runs.
     Skips,
 }
 
@@ -86,7 +87,7 @@ fn next_call_of(
     call_audio: CallAudioHere,
 ) -> NextCall {
     match call_permission_of(kind) {
-        Some(permission) if permission.is_used(paused_here, call_audio) => NextCall::Asks,
+        Some(permission) if permission.is_required(paused_here, call_audio) => NextCall::Asks,
         Some(_) | None => NextCall::Skips,
     }
 }

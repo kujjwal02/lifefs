@@ -3,7 +3,7 @@
 //! `Pending`, a server outage backs the drainer off, and a row that fails on a working server
 //! waits with the rest of its session while other sessions drain. The outbox keeps the order.
 //! A server that stays out of reach gets one notification per wait (`network_notice`), and a
-//! Meet or huddle stream the server refuses gets one "not recorded" (`refused_streams`).
+//! Meet or huddle stream the server refuses gets one "not saved" (`refused_streams`).
 
 mod network_notice;
 mod refused_streams;

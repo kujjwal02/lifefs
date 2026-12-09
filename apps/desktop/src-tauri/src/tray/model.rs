@@ -37,7 +37,7 @@ pub use self::pause_label::PauseLabel;
 pub use self::source_rows::CalendarAccount;
 pub use self::text::step_name;
 pub use crate::call_permissions::CallAudioHere;
-use crate::call_permissions::CallPermission;
+use crate::call_permissions::{CallPermission, PermissionUse};
 use crate::call_stop::StopKey;
 use crate::call_stop::mac_sessions::MacSession;
 use crate::call_stop::owed_stops::MenuStop;
@@ -260,7 +260,9 @@ pub fn tooltip(state: &TrayState) -> String {
 /// names: a refused microphone reads as one row, not two.
 fn status_entries(state: &TrayState) -> Vec<MenuEntry> {
     let refusals_shown: Vec<CallPermission> =
-        mac_rows::refused_in_use(state.permissions, &state.paused_here, state.call_audio).collect();
+        mac_rows::refused_in_use(state.permissions, &state.paused_here, state.call_audio)
+            .map(PermissionUse::permission)
+            .collect();
     call_rows::status_entries(
         &state.call,
         state.own_server,
@@ -274,10 +276,10 @@ fn refusal_entries(state: &TrayState) -> Vec<MenuEntry> {
 }
 
 impl TrayState {
-    /// Whether a permission the next call asks for is refused and turns the icon amber.
+    /// Whether a permission use the next call makes is refused and turns the icon amber.
     pub(in crate::tray) fn has_amber_refusal(&self) -> bool {
         mac_rows::refused_in_use(self.permissions, &self.paused_here, self.call_audio)
-            .any(CallPermission::is_amber)
+            .any(PermissionUse::is_amber)
     }
 }
 

@@ -8,7 +8,7 @@ use lifefs_core::SourceKind;
 use lifefs_permissions::PermissionState;
 
 use super::{MenuEntry, TrayAction, action, text};
-use crate::call_permissions::{CallAudioHere, CallPermission};
+use crate::call_permissions::{CallAudioHere, CallPermission, PermissionNeed, PermissionUse};
 use crate::setup_facts::extension_status::ExtensionStatus;
 use crate::windows::{SettingsPlace, SettingsRow};
 
@@ -82,7 +82,6 @@ pub(super) const fn is_extension_problem(shown: ExtensionShown) -> bool {
     }
 }
 
-/// The tray's view of a permission a call needs: its answer, icon colour, row words and fix.
 impl CallPermission {
     const fn answer(self, answers: PermissionAnswers) -> PermissionState {
         match self {
@@ -92,61 +91,67 @@ impl CallPermission {
             Self::Accessibility => answers.accessibility,
         }
     }
+}
 
-    /// Whether a refusal turns the icon amber. Decision 138 names Screen Recording, the
-    /// microphone and Accessibility, so a system audio refusal shows only as a row.
+/// The tray's view of a refused permission use: icon colour, row words and fix.
+impl PermissionUse {
+    /// Whether a refusal turns the icon amber. Only a required use does (decision 145), and
+    /// decision 138 leaves system audio out, so its refusal shows only as a row.
     pub(super) const fn is_amber(self) -> bool {
-        match self {
-            Self::Microphone | Self::ScreenRecording | Self::Accessibility => true,
-            Self::SystemAudio => false,
+        match self.need() {
+            PermissionNeed::Optional => false,
+            PermissionNeed::Required => match self {
+                Self::CallAudioMicrophone | Self::HuddleVideo | Self::HuddleCaptions => true,
+                Self::CallAudioSystemAudio | Self::MeetTabVideoPress => false,
+            },
         }
     }
 
     const fn refusal_words(self) -> &'static str {
         match self {
-            Self::Microphone => text::MICROPHONE_REFUSED,
-            Self::SystemAudio => text::SYSTEM_AUDIO_REFUSED,
-            Self::ScreenRecording => text::SCREEN_RECORDING_REFUSED,
-            Self::Accessibility => text::ACCESSIBILITY_REFUSED,
+            Self::CallAudioMicrophone => text::MICROPHONE_REFUSED,
+            Self::CallAudioSystemAudio => text::SYSTEM_AUDIO_REFUSED,
+            Self::HuddleVideo => text::SCREEN_RECORDING_REFUSED,
+            Self::HuddleCaptions => text::HUDDLE_ACCESSIBILITY_REFUSED,
+            Self::MeetTabVideoPress => text::MEET_ACCESSIBILITY_REFUSED,
         }
     }
 
-    /// The Settings row that holds the permission's Grant button.
+    /// The Settings row that lists the permission under the source that uses it.
     const fn settings_row(self) -> SettingsRow {
         match self {
-            Self::Microphone | Self::SystemAudio | Self::ScreenRecording => SettingsRow::CallAudio,
-            Self::Accessibility => SettingsRow::SlackHuddle,
+            Self::CallAudioMicrophone | Self::CallAudioSystemAudio | Self::HuddleVideo => {
+                SettingsRow::CallAudio
+            }
+            Self::HuddleCaptions => SettingsRow::SlackHuddle,
+            Self::MeetTabVideoPress => SettingsRow::Meet,
         }
     }
 }
 
-/// The refused permissions the next call on this Mac asks for. An answer other than a refusal
+/// The refused permission uses the next call on this Mac makes. An answer other than a refusal
 /// is no problem: macOS asks at the first call, and an unreadable answer is not a refusal.
 pub(super) fn refused_in_use(
     answers: PermissionAnswers,
     paused_here: &BTreeSet<SourceKind>,
     call_audio: CallAudioHere,
-) -> impl Iterator<Item = CallPermission> {
-    CallPermission::ALL.into_iter().filter(move |permission| {
-        permission.is_used(paused_here, call_audio) && is_refused(permission.answer(answers))
+) -> impl Iterator<Item = PermissionUse> {
+    PermissionUse::ALL.into_iter().filter(move |used| {
+        used.is_on(paused_here, call_audio) && is_refused(used.permission().answer(answers))
     })
 }
 
-/// A row for each refused permission the next call asks for, opening the Settings row that holds
-/// its Grant button.
+/// A row for each refused permission use the next call makes, opening the Settings row that
+/// lists the permission under its source.
 pub(super) fn refusal_entries(
     answers: PermissionAnswers,
     paused_here: &BTreeSet<SourceKind>,
     call_audio: CallAudioHere,
 ) -> Vec<MenuEntry> {
     refused_in_use(answers, paused_here, call_audio)
-        .map(|permission| {
-            let fix = SettingsPlace::Row(permission.settings_row());
-            action(
-                permission.refusal_words(),
-                TrayAction::OpenSettingsAt(fix),
-                None,
-            )
+        .map(|used| {
+            let fix = SettingsPlace::Row(used.settings_row());
+            action(used.refusal_words(), TrayAction::OpenSettingsAt(fix), None)
         })
         .collect()
 }

@@ -43,17 +43,6 @@ export function msUntilAppSilent(
   return status.at_ms + APP_SILENCE_LIMIT_MS + 1 - nowMs;
 }
 
-/** The code the app's detectors give a lost extension link (`Problem::code`). */
-const LOST_EXTENSION_LINK = "extension_disconnected";
-
-/** The app's current caption problem of `call` as text, or none. The app's lost-link problem is
- * left out: the extension that would show it holds the link, so the text names the wrong side.
- * The popup's Last problems keeps it with its time. */
-export function currentProblemText(call: CallStatus | undefined): string | undefined {
-  if (call?.state !== "problem" || call.reason === LOST_EXTENSION_LINK) return undefined;
-  return call.reason_text;
-}
-
 /** The calls of the app's last status, or none while the app is silent: a quit or crashed app
  * leaves its last status in storage, and its problems no longer hold. */
 export function liveAppCalls(
