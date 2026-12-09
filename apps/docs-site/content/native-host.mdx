@@ -72,7 +72,8 @@ gets no reply and is not stored, so the extension keeps it unacked and sends it 
 hello.
 
 After `hello`, the host checks the outbox every second for stop requests of the sessions it holds
-(those in `hello` and in events) and sends `stop_session` with the request's id for each, once per
+(those in `hello` and in events, until the tab's `call_ended` is stored; a session whose call the
+host ended as abandoned stays held) and sends `stop_session` with the request's id for each, once per
 host. The request stays in the outbox until the worker answers `stop_applied` with that id, so a
 host that starts after a closed port sends it again. The worker applies each id once and confirms a
 repeat without acting, so a repeat never stops a session the user resumed in the popup since.
@@ -200,8 +201,10 @@ version. `welcome` also carries `settings` with `hide_captions`, read from `meet
 `settings.json` through `lifefs-settings`, the desktop's own reader, and `true` when the file or the
 key is missing. `settings` also carries `time_zone`, the server's zone the desktop cached in the
 same file, and `UTC` when the file or the key is missing (decision 127). `get_appearance` reads the
-same file. While a welcomed port is open the host reads the keys once a second and sends a
-`settings` frame when they changed. The read is all or nothing: a
+same file. While a welcomed port is open the host stats the file once a second and parses it only
+when its stamp (modified time, size, inode, status change time) changed, then sends a `settings`
+frame when the keys changed. A file that does not parse is cached until it changes; a failed read is
+not, so the next second tries again. The read is all or nothing: a
 value that does not parse, or a key this build does not know, gives the defaults for every key. A
 cached `time_zone` this Mac's zone database refuses is not such a value: the host sends `UTC` for
 it and every other key as read, and the desktop logs the refusal. The
