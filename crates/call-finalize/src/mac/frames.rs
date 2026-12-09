@@ -10,12 +10,11 @@
 use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
-use std::time::Duration;
 
 use cidre::{arc, av, cf, cm, ns, os};
 
 use super::exception_reason;
+use super::reader_start::{load_video_track, reader_error, start_reader};
 use super::transcode::{TrackFormat, Transcoder, decoded_frame_settings};
 use crate::outcome::{PartEncoding, WrittenVideoPart};
 use crate::plan::PlacedPart;
@@ -23,7 +22,6 @@ use crate::{FinalizeError, JOINED_PART_PREFIX};
 
 /// Fine enough that moving a frame by any nanosecond offset rounds by under 12 µs.
 const VIDEO_TICKS_PER_SECOND: i32 = 90_000;
-const TRACK_LOAD_LIMIT: Duration = Duration::from_secs(10);
 /// The capture's frame period, for a frame whose duration the file does not state.
 const FALLBACK_FRAME_NS: u64 = 1_000_000_000 / 15;
 
@@ -154,12 +152,6 @@ struct PartReader {
     transcoder: Option<Transcoder>,
     _asset: arc::R<av::UrlAsset>,
 }
-
-/// A track the asset handed over on its loading queue.
-struct LoadedTrack(arc::R<av::AssetTrack>);
-
-// SAFETY: the loading queue only hands the track over; this thread alone uses it after.
-unsafe impl Send for LoadedTrack {}
 
 impl PartReader {
     /// Opens the part to copy its frames as they are, or, when its codec or size differs from
@@ -348,42 +340,6 @@ fn join_part(joined: &Path, part: &PlacedPart) -> Result<(), FinalizeError> {
     out.flush().map_err(io_error(joined))
 }
 
-/// A reader over the track, started. `None` settings hand frames over compressed.
-fn start_reader(
-    asset: &av::UrlAsset,
-    track: &av::AssetTrack,
-    settings: Option<&ns::Dictionary<ns::String, ns::Id>>,
-) -> Result<(arc::R<av::AssetReaderTrackOutput>, arc::R<av::AssetReader>), String> {
-    let output =
-        av::AssetReaderTrackOutput::with_track(track, settings).map_err(exception_reason)?;
-    let mut reader =
-        av::AssetReader::with_asset(asset).map_err(|error| error.localized_desc().to_string())?;
-    reader.add_output(&output).map_err(exception_reason)?;
-    match reader.start_reading() {
-        Ok(true) => Ok((output, reader)),
-        Ok(false) => Err(reader_error(&reader)),
-        Err(exception) => Err(exception_reason(exception)),
-    }
-}
-
-fn load_video_track(asset: &av::UrlAsset) -> Result<LoadedTrack, String> {
-    let (done, loaded) = mpsc::sync_channel(1);
-    asset.load_tracks_with_media_type_block(av::MediaType::video(), move |tracks, error| {
-        let outcome = match (tracks, error) {
-            (Some(tracks), _) if !tracks.is_empty() => {
-                tracks.get(0).map(LoadedTrack).map_err(exception_reason)
-            }
-            (_, Some(error)) => Err(error.localized_desc().to_string()),
-            _ => Err("the file has no video track".to_owned()),
-        };
-        // The receiver is gone only once its wait timed out.
-        let _unheard = done.try_send(outcome);
-    });
-    loaded
-        .recv_timeout(TRACK_LOAD_LIMIT)
-        .map_err(|_| "the video track did not load".to_owned())?
-}
-
 fn scaled_time(ns: u64) -> cm::Time {
     let value = i128::from(ns) * i128::from(VIDEO_TICKS_PER_SECOND) / 1_000_000_000;
     cm::Time::new(
@@ -397,13 +353,6 @@ fn time_ns(time: cm::Time) -> i128 {
         return 0;
     }
     i128::from(time.value) * 1_000_000_000 / i128::from(time.scale)
-}
-
-fn reader_error(reader: &av::AssetReader) -> String {
-    reader.error().map_or_else(
-        || format!("status {:?}", reader.status()),
-        |error| error.localized_desc().to_string(),
-    )
 }
 
 #[link(name = "CoreMedia", kind = "framework")]
