@@ -2,12 +2,16 @@
 //! a malformed row goes `Rejected`, a misconfigured server pauses the drainer with every row
 //! `Pending`, a server outage backs the drainer off, and a row that fails on a working server
 //! waits with the rest of its session while other sessions drain. The outbox keeps the order.
+//! A server that stays out of reach gets one notification per wait (`network_notice`).
+
+mod network_notice;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_outbox::{ClaimedUpload, Outbox, OutboxError, OutboxId, RowFault};
+use tauri::AppHandle;
 
 use crate::log;
 use crate::server::{ServerClient, UploadOutcome};
@@ -43,14 +47,23 @@ pub enum Drain {
     Draining,
     /// No row was due.
     Idle,
-    /// The server could not be reached or its database was down, or the outbox file failed, this
-    /// many times in a row.
+    /// A batch failed this many times in a row, the last one for `cause`.
     BackingOff {
         failures: u32,
+        cause: BackoffCause,
     },
     Paused {
         cause: PauseCause,
     },
+}
+
+/// Why a batch failed and the drainer backs off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackoffCause {
+    /// The server could not be reached, or it or its database was down.
+    ServerDown,
+    /// The outbox file failed on this Mac.
+    OutboxFailed,
 }
 
 /// How one batch ended.
@@ -60,22 +73,29 @@ pub enum BatchEnd {
     Partial,
     Empty,
     ServerDown,
+    OutboxFailed,
     Misconfigured(PauseCause),
 }
 
 impl Drain {
     #[must_use]
     pub const fn step(self, batch: BatchEnd) -> Self {
-        match (self, batch) {
-            (_, BatchEnd::Full) => Self::Draining,
-            (_, BatchEnd::Partial | BatchEnd::Empty) => Self::Idle,
-            (_, BatchEnd::Misconfigured(cause)) => Self::Paused { cause },
-            (Self::BackingOff { failures }, BatchEnd::ServerDown) => Self::BackingOff {
+        let cause = match batch {
+            BatchEnd::Full => return Self::Draining,
+            BatchEnd::Partial | BatchEnd::Empty => return Self::Idle,
+            BatchEnd::Misconfigured(cause) => return Self::Paused { cause },
+            BatchEnd::ServerDown => BackoffCause::ServerDown,
+            BatchEnd::OutboxFailed => BackoffCause::OutboxFailed,
+        };
+        match self {
+            Self::BackingOff { failures, .. } => Self::BackingOff {
                 failures: failures.saturating_add(1),
+                cause,
             },
-            (Self::Draining | Self::Idle | Self::Paused { .. }, BatchEnd::ServerDown) => {
-                Self::BackingOff { failures: 1 }
-            }
+            Self::Draining | Self::Idle | Self::Paused { .. } => Self::BackingOff {
+                failures: 1,
+                cause,
+            },
         }
     }
 
@@ -84,7 +104,7 @@ impl Drain {
         match self {
             Self::Draining => Duration::ZERO,
             Self::Idle => IDLE_WAIT,
-            Self::BackingOff { failures } => {
+            Self::BackingOff { failures, .. } => {
                 let doublings = failures.saturating_sub(1).min(6);
                 FIRST_BACKOFF
                     .saturating_mul(1 << doublings)
@@ -137,6 +157,7 @@ impl DrainControl {
 
 /// Drains until the app quits. `server` is read per batch, so a token added later is used.
 pub async fn run(
+    app: AppHandle,
     outbox: Arc<Outbox>,
     control: Arc<DrainControl>,
     server: impl Fn() -> ServerClient + Send + 'static,
@@ -164,6 +185,7 @@ pub async fn run(
         if next.name() != drain.name() {
             log_transition(drain, next);
         }
+        network_notice::follow(&app, next);
         control.set(next);
         tokio::select! {
             () = tokio::time::sleep(next.wait()) => {}
@@ -210,7 +232,7 @@ async fn drain_batch(outbox: &Arc<Outbox>, server: &ServerClient) -> BatchEnd {
     let Some(claimed) = on_outbox(outbox, move |outbox| outbox.claim_batch(BATCH_SIZE)).await
     else {
         log::warn("outbox.claim_failed", "could not claim outbox rows");
-        return BatchEnd::ServerDown;
+        return BatchEnd::OutboxFailed;
     };
     if claimed.is_empty() {
         return BatchEnd::Empty;
@@ -260,7 +282,7 @@ async fn upload(
                             }
                             // The outbox file failed, so the order of the session's rows behind
                             // this one is unknown: the batch ends and backs off.
-                            None => BatchEnd::ServerDown,
+                            None => BatchEnd::OutboxFailed,
                         },
                         Err(end) => end,
                     },
