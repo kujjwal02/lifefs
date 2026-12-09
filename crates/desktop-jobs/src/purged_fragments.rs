@@ -22,7 +22,9 @@
 //! copy since. So [`delete_planned_fragments`] asks Drive, under the folder's locks, that it
 //! holds the manifest's `call.mp4` now, before it deletes exactly the plan. A folder that no
 //! longer qualifies, whose `call.mp4` Drive no longer holds, or that holds other fragments than
-//! the plan measured, keeps every file.
+//! the plan measured, keeps every file. The plan is a file anyone with the owner's rights can
+//! edit, so the delete run takes the calls folder from its caller, not from the plan, and acts
+//! only on a real folder directly in it.
 
 mod mc_drive_record;
 
@@ -33,7 +35,7 @@ use call_finalize::{
     is_purged_already, purge_purged_call_fragments,
 };
 use jiff::Timestamp;
-use lifefs_core::{FragmentsKept, MediaManifest};
+use lifefs_core::{CallFolderName, FragmentsKept, MediaManifest};
 use lifefs_media_archive::{
     ArchiveError, ArchiveLock, ArchiveReceipt, DriveError, DriveForm, PurgeRecord,
 };
@@ -80,15 +82,15 @@ pub enum FragmentsStay {
 /// One call folder the delete run empties of fragments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannedCall {
-    /// The call folder's name, the call's id on this Mac.
-    pub call_folder: String,
+    /// The call folder's name, the call's id on this Mac. One path component, by its type.
+    pub call_folder: CallFolderName,
     pub fragments: HeldFragments,
 }
 
 /// A call folder with fragments that the plan leaves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StayingCall {
-    pub call_folder: String,
+    pub call_folder: CallFolderName,
     pub reason: FragmentsStay,
 }
 
@@ -109,6 +111,8 @@ pub enum PlannedDelete {
     Deleted { freed: HeldFragments },
     /// The folder no longer qualifies; nothing went.
     NoLongerQualifies { reason: FragmentsStay },
+    /// The name is no real folder directly in the calls folder, as a symlink; nothing went.
+    OutsideCallsFolder,
     /// The folder's job, the app or a capture holds it; nothing went.
     Busy,
     /// The folder changed since the plan, a delete failed, or Drive could not be asked. `kind`
@@ -185,13 +189,28 @@ fn verified_call_file(folder: &Path) -> Result<ReceiptCopy, FragmentsStay> {
 /// manifest's `call.mp4` now (`drive` asks it), and the folder must hold the segment folders,
 /// files and bytes the plan measured, with the same folders to keep.
 ///
+/// `calls_dir` is the app's calls folder, as the caller knows it; it must be the folder the plan
+/// was made in.
+///
 /// # Errors
 ///
-/// `UnreadableRecord` for a plan of another version.
+/// `UnreadableRecord` for a plan of another version or of another calls folder; `ReadFile` when
+/// `calls_dir` does not resolve.
 pub async fn delete_planned_fragments(
     plan: &FragmentsPlan,
+    calls_dir: &Path,
     drive: &ArchiveCheck,
-) -> Result<Vec<(String, PlannedDelete)>, DesktopJobError> {
+) -> Result<Vec<(CallFolderName, PlannedDelete)>, DesktopJobError> {
+    let calls_dir = resolved_calls_dir(calls_dir)?;
+    if resolved_calls_dir(&plan.calls_dir).ok().as_ref() != Some(&calls_dir) {
+        return Err(DesktopJobError::UnreadableRecord {
+            path: plan.calls_dir.clone(),
+            detail: format!(
+                "the fragment plan is of another calls folder than {}",
+                calls_dir.display()
+            ),
+        });
+    }
     if plan.schema_version != PLAN_SCHEMA_VERSION {
         return Err(DesktopJobError::UnreadableRecord {
             path: plan.calls_dir.clone(),
@@ -203,10 +222,30 @@ pub async fn delete_planned_fragments(
     }
     let mut outcomes = Vec::with_capacity(plan.calls.len());
     for call in &plan.calls {
-        let folder = plan.calls_dir.join(&call.call_folder);
-        outcomes.push((call.call_folder.clone(), delete_call(&folder, call, drive).await));
+        let outcome = match call_folder_in(&calls_dir, &call.call_folder) {
+            Some(folder) => delete_call(&folder, call, drive).await,
+            None => PlannedDelete::OutsideCallsFolder,
+        };
+        outcomes.push((call.call_folder.clone(), outcome));
     }
     Ok(outcomes)
+}
+
+/// `calls_dir` with every link and `..` resolved.
+fn resolved_calls_dir(calls_dir: &Path) -> Result<PathBuf, DesktopJobError> {
+    std::fs::canonicalize(calls_dir).map_err(|source| DesktopJobError::ReadFile {
+        path: calls_dir.to_path_buf(),
+        source,
+    })
+}
+
+/// The call folder `name` in the resolved `calls_dir`, when it is a real folder there, not a
+/// link: its resolved path's parent is `calls_dir`.
+fn call_folder_in(calls_dir: &Path, name: &CallFolderName) -> Option<PathBuf> {
+    let folder = calls_dir.join(name.as_str());
+    let is_inside = std::fs::canonicalize(&folder)
+        .is_ok_and(|resolved| resolved.parent() == Some(calls_dir) && resolved == folder);
+    (is_inside && is_real_folder(&folder)).then_some(folder)
 }
 
 async fn delete_call(folder: &Path, call: &PlannedCall, drive: &ArchiveCheck) -> PlannedDelete {
@@ -315,9 +354,9 @@ fn drive_refusal_outcome(refusal: &PurgeRefusal) -> PlannedDelete {
     }
 }
 
-/// The real folders directly in `calls_dir`, by name. A link, a file or a name that is not
-/// UTF-8 is no call folder.
-fn call_folders(calls_dir: &Path) -> Result<Vec<(String, PathBuf)>, DesktopJobError> {
+/// The real folders directly in `calls_dir`, by name. A link, a file, or a name that is not
+/// UTF-8 or not one valid folder name, is no call folder.
+fn call_folders(calls_dir: &Path) -> Result<Vec<(CallFolderName, PathBuf)>, DesktopJobError> {
     let read_error = |source| DesktopJobError::ReadFile {
         path: calls_dir.to_path_buf(),
         source,
@@ -326,11 +365,16 @@ fn call_folders(calls_dir: &Path) -> Result<Vec<(String, PathBuf)>, DesktopJobEr
     for entry in std::fs::read_dir(calls_dir).map_err(read_error)? {
         let entry = entry.map_err(read_error)?;
         let is_folder = entry.file_type().map_err(read_error)?.is_dir();
-        if let (true, Ok(name)) = (is_folder, entry.file_name().into_string()) {
+        let name = entry
+            .file_name()
+            .into_string()
+            .ok()
+            .and_then(|name| CallFolderName::parse(&name).ok());
+        if let (true, Some(name)) = (is_folder, name) {
             folders.push((name, entry.path()));
         }
     }
-    folders.sort();
+    folders.sort_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()));
     Ok(folders)
 }
 

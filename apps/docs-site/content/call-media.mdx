@@ -209,8 +209,12 @@ Any failed check keeps every fragment and steps to `Kept` with one reason: `not_
 A call purged before the release pass existed can still hold its `NNN-video` folders. `lifefs-jobs
 purged-fragments plan --calls-dir <calls> --plan <file>` lists each such folder with its bytes, file
 count and what verified it, plus the folders that stay, and writes the plan. The plan reads local
-records only. `lifefs-jobs purged-fragments delete --plan <file> --server <url>
---device-token-file <file>` deletes exactly that list (decision 119). A folder qualifies when
+records only. `lifefs-jobs purged-fragments delete --calls-dir <calls> --plan <file> --server
+<url> --device-token-file <file>` deletes exactly that list (decision 119). The plan is a file the
+owner's account can edit, so `delete` trusts none of its paths: `--calls-dir` must resolve to the
+plan's `calls_dir`, each `call_folder` parses as one path component (`CallFolderName`), and a name
+that does not resolve to a real folder directly in the calls folder keeps its files as
+`outside_calls_folder`. A folder qualifies when
 `media-purge.json` and an archive receipt name `call.mp4` in its original form with the manifest's
 size and SHA-256 (`plan_purged_fragments`). An mc folder whose `drive.json` records the video
 deleted with an equal hash (`mc_drive_record`) stays: no media manifest says which segments its
