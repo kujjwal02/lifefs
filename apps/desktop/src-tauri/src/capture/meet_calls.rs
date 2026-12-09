@@ -182,6 +182,11 @@ impl MeetCalls {
             .collect()
     }
 
+    /// Whether any Meet session is live or still kept.
+    pub(super) fn has_sessions(&self) -> bool {
+        !self.sessions.is_empty()
+    }
+
     /// The call key the tab of `session_id` captures, while the driver follows it.
     pub(super) fn call_key_of(&self, session_id: &str) -> Option<&CallKey> {
         self.sessions
