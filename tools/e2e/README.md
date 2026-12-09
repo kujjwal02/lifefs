@@ -97,3 +97,13 @@ stays in the call, so a solo run does not cover a participant who leaves and rej
 - The desktop frontend needs `bun install` at the repo root first (vite).
 - Disk: a debug build and its caches need about 20 GB free. Free space with
   `rm -rf <target>/debug/incremental`, `bun pm cache rm` and the sccache folder.
+- Slack's huddle uses the microphone picked in Slack ("(Preferred)" in its Audio settings menu),
+  not the system input, so `say` into BlackHole reached nothing and Slack made no captions. The
+  huddle pass picks BlackHole in that menu for the test huddle; the owner's saved pick is kept.
+  The open menu is Slack's focused window: `lifefs-ax` finds its items with `--root
+  focused-window` and reads none of them with `any-window`.
+- `just live-slack` checks the dev services directly (Postgres, the server's `/health`, the
+  desktop process), so it runs whether the stack came from `just dev` or `scripts/dev-stack.sh`.
+- The huddle reader ends a huddle about 20 s after Slack's huddle window closes. A huddle started
+  sooner joins the old one with no `started` line, so `just live-slack` waits for the reader's
+  `ended` line before it starts its huddle.

@@ -4,7 +4,7 @@
 import { isAppRunning, isInHuddle, isTerminalTrusted } from "./ax";
 import { BLACKHOLE, DEV, MIN_FREE_DISK_GB, SLACK_BUNDLE_ID, SWITCH_AUDIO_SOURCE } from "./config";
 import { freeDiskGb, hasAudioDevice } from "./mac";
-import { stackStatus } from "./stack";
+import { downServices } from "./stack";
 import { run } from "./shell";
 import { PRIVACY_RECORDS_MS } from "./timers";
 
@@ -39,19 +39,11 @@ async function diskProblem(repoRoot: string): Promise<string | undefined> {
     : `${freeGb.toFixed(1)} GB free, the pass needs ${String(MIN_FREE_DISK_GB)} GB: clear target dirs or caches`;
 }
 
-const STACK_PROCESSES = ["postgres", "server", "desktop"] as const;
-
-async function stackProblem(): Promise<string | undefined> {
-  let status: Map<string, string>;
-  try {
-    status = await stackStatus();
-  } catch {
-    return "process-compose does not answer on its socket: start the stack with `just dev`";
-  }
-  const down = STACK_PROCESSES.filter((name) => status.get(name) !== "Running");
+async function stackProblem(desktopBinary: string): Promise<string | undefined> {
+  const down = await downServices(desktopBinary);
   return down.length === 0
     ? undefined
-    : `${down.join(", ")} not running under process-compose: run \`just dev\` and wait for it`;
+    : `${down.join(", ")} not up: start the stack with \`just dev\`, or the steps of scripts/dev-stack.sh`;
 }
 
 export function preflightChecks(repoRoot: string, desktopBinary: string): readonly Check[] {
@@ -102,7 +94,7 @@ export function preflightChecks(repoRoot: string, desktopBinary: string): readon
       problem: async () =>
         (await isInHuddle()) ? "Slack is in a huddle: leave it before the pass" : undefined,
     },
-    { name: "dev stack up", problem: stackProblem },
+    { name: "dev stack up", problem: () => stackProblem(desktopBinary) },
     {
       name: "dev token",
       problem: async () =>

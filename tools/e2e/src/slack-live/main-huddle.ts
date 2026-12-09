@@ -3,7 +3,7 @@
 import * as ax from "./ax";
 import type { LocalConfig } from "./config";
 import type { DevStores } from "./dev-stores";
-import { leaveHuddle, startHuddle } from "./huddle";
+import { leaveHuddle, startHuddle, useBlackHoleInSlack } from "./huddle";
 import type { Ledger } from "./ledger";
 import type { Restorer } from "./restore";
 import { speak } from "./mac";
@@ -65,6 +65,8 @@ async function captions(stores: DevStores, huddleId: string, evidence: string[])
   evidence.push(
     `captions on (outbox row ${String(language.id)}) ${String(Date.now() - waitStartedAt)} ms into the step`,
   );
+  // After the reader's press of the Captions tab, which would close Slack's open audio menu.
+  await useBlackHoleInSlack(evidence);
   for (const [index, sentence] of SENTENCES.slice(0, MIN_CAPTION_SEGMENTS).entries()) {
     const delayMs = await speakAndSee(stores, huddleId, sentence);
     evidence.push(`caption row ${String(index + 1)} seen ${String(delayMs)} ms after speech began`);

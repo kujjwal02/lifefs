@@ -1,7 +1,7 @@
 // The pass's one test huddle: start it in Slack, find the reader's `started` line, and leave it.
 
 import * as ax from "./ax";
-import type { LocalConfig } from "./config";
+import { BLACKHOLE, type LocalConfig } from "./config";
 import { openChannel } from "./mac";
 import type { Restorer } from "./restore";
 import type { OutboxLine } from "./outbox";
@@ -11,7 +11,9 @@ import {
   HUDDLE_END_SEEN_MS,
   HUDDLE_SEEN_MS,
   JOINED_MS,
+  MIC_LISTED_MS,
   PREVIEW_MS,
+  READER_IDLE_MS,
   START_PRESS_MS,
   UPLOAD_MS,
 } from "./timers";
@@ -31,6 +33,11 @@ export async function startHuddle(
   restorer: Restorer,
   evidence: string[],
 ): Promise<StartedHuddle> {
+  // A huddle left moments ago reads to the reader as a closed window for about 20 s, and a new
+  // huddle then joins that one with no `started` line of its own.
+  await waitFor("the reader to end the last huddle", READER_IDLE_MS, () =>
+    Promise.resolve(stores.outbox.isReaderInHuddle() ? undefined : true),
+  );
   const afterRowId = stores.outbox.newestRowId();
   await openChannel(config);
   await ax.waitHuddleButton(config.slackChannelName, CHANNEL_SHOWN_MS);
@@ -60,6 +67,20 @@ export async function startHuddle(
   );
   evidence.push(`server call ${call.id} state ${call.state}`);
   return { huddleId: started.stream_key, started, callId: call.id, seenMs };
+}
+
+/**
+ * Slack hears BlackHole only when it is Slack's huddle microphone. A microphone the owner picked in
+ * Slack ("(Preferred)" in its Audio settings menu) overrides the system input, and Slack then
+ * captions a silent room. So the pass picks BlackHole in Slack, once the reader has pressed the
+ * Captions tab: that press closes an open menu. The pick lasts for this huddle
+ * only: the owner's "(Preferred)" microphone stays as it was (seen in Slack 4.52.182).
+ */
+export async function useBlackHoleInSlack(evidence: string[]): Promise<void> {
+  await waitFor(`BlackHole picked in Slack's audio menu`, MIC_LISTED_MS, async () =>
+    (await ax.pickSlackMic(BLACKHOLE)) ? true : undefined,
+  );
+  evidence.push(`picked "${BLACKHOLE}" as Slack's microphone for this huddle`);
 }
 
 /** Leaves the huddle in Slack and waits for Slack to show it left. */

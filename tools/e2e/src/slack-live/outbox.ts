@@ -44,6 +44,17 @@ export class Outbox {
     return row === null ? undefined : lineRow.parse(row);
   }
 
+  /** Whether the reader's newest huddle line is anything but `ended`: it still holds a huddle. */
+  isReaderInHuddle(): boolean {
+    const row = this.database
+      .query(
+        `SELECT json_extract(body, '$.event') AS event FROM outbox
+         WHERE source = 'slack-huddle' ORDER BY id DESC LIMIT 1`,
+      )
+      .get();
+    return row !== null && z.object({ event: z.string() }).parse(row).event !== "ended";
+  }
+
   /** Every `event` line of `huddleId`, oldest first. */
   linesOf(huddleId: string, event: string): OutboxLine[] {
     const rows = this.database

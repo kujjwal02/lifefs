@@ -38,7 +38,6 @@ const appDataDir = join(homedir(), "Library/Application Support/app.lifefs.dev.d
 export const DEV = {
   dir: devDir,
   deviceToken: join(devDir, "device.token"),
-  processComposeSocket: join(devDir, "process-compose.sock"),
   databaseUrl: "postgres://lifefs@127.0.0.1:54329/lifefs",
   appDataDir,
   outbox: join(appDataDir, "outbox.sqlite"),

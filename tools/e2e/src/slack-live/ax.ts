@@ -9,6 +9,7 @@ import {
   AX_ONE_READ_MS,
   LEAVE_PRESS_MS,
   MENU_CANCEL_MS,
+  MIC_MENU_MS,
   TRAY_OPEN_MS,
 } from "./timers";
 
@@ -132,4 +133,33 @@ export async function pressTrayStop(timeoutMs: number): Promise<AxOutcome> {
     throw new Error('the lifefs tray menu has no "Stop recording" item');
   }
   return stopped;
+}
+
+const AUDIO_SETTINGS = ["--description", "Audio settings"] as const;
+
+/**
+ * Picks `device` as Slack's huddle microphone in the "Audio settings" menu. The menu lists
+ * microphones before speakers, so the first item titled with the device's name is its microphone.
+ * Slack fills the menu a moment after joining: false while the item is not there yet.
+ */
+export async function pickSlackMic(device: string): Promise<boolean> {
+  const opened = await axWithin(["press", ...slackAnyWindow, ...AUDIO_SETTINGS], MIC_MENU_MS);
+  if (!opened.isFound) return false;
+  // The open menu is the focused window; a walk of `any-window` reads none of it.
+  const picked = await axWithin(
+    [
+      "press",
+      ...SLACK_APP,
+      "--root",
+      "focused-window",
+      "--role",
+      "AXMenuItem",
+      "--title-prefix",
+      device,
+    ],
+    MIC_MENU_MS,
+  );
+  if (!picked.isFound)
+    await axWithin(["press", ...slackAnyWindow, ...AUDIO_SETTINGS], MENU_CANCEL_MS);
+  return picked.isFound;
 }

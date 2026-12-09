@@ -45,6 +45,13 @@ export const LEAVE_PRESS_MS = 2_000;
 export const TRAY_OPEN_MS = 2_000;
 /** Chosen: the open menu is on screen; closing it must not hold up the next try of the outer wait. */
 export const MENU_CANCEL_MS = 500;
+/** Chosen: Slack's audio menu opens at once; one walk of a Slack window reads it in under 1 s. */
+export const MIC_MENU_MS = 3_000;
+/** Chosen: Slack listed BlackHole 0.85 s after joining in one run and not yet in another; a few
+ * menu reads cover it. */
+export const MIC_LISTED_MS = 10_000;
+/** Seen: the reader ended a left huddle 21 s after its window closed (3 missed discoveries). */
+export const READER_IDLE_MS = 40_000;
 /** Chosen: one press of the tray item; the outer wait gives the item time to show. */
 export const TRAY_PRESS_MS = 1_000;
 /** Chosen: the reader opens the Captions tab on its next poll after the huddle, and Slack then
@@ -61,8 +68,8 @@ export const MAC_TOOL_MS = 5_000;
 export const SPEECH_MS = 20_000;
 /** Chosen: room for lifefs-ax to start, finish the read under way at its own deadline, and print. */
 export const AX_EXIT_MARGIN_MS = 2_000;
-/** Chosen: process-compose answers on its local socket in well under a second. */
-export const PROCESS_COMPOSE_MS = 5_000;
+/** Chosen: pg_isready and the server's /health answer locally in well under a second. */
+export const STACK_PROBE_MS = 5_000;
 /** Chosen: a debug build starts, reads three privacy records and exits; room for a cold start. */
 export const PRIVACY_RECORDS_MS = 10_000;
 /** Chosen: pgrep reads the process table once and answers in milliseconds. */
