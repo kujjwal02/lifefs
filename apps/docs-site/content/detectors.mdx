@@ -53,7 +53,9 @@ Every line the rules read has an emitter. The capture driver logs `call.started`
 `call.resumed`, `call.recording_stopped`, `call.recording_resumed` and `call.ended` from the orders
 it sends, and only when the call's state changed. A Meet code names every meeting of a series, so a
 rejoin reads as `call.resumed`. A call whose start was refused and that then ends logs no
-`call.ended`. The native host logs the extension connection, Meet page health and caption counts.
+`call.ended`. The native host logs the extension connection, Meet page health and caption counts,
+and `call.started` and `call.ended` for each Meet call. It cannot tell a new meeting of a series
+from a first one, so a start on an ended call reopens it.
 The huddle reader logs `call.captions` and `huddle.health`. The desktop reads the host's lines from
 `native-host-<date>.jsonl` every 500 ms, from the end of the current UTC day's file.
 
@@ -77,22 +79,19 @@ before any line names the platform still count.
 ## Call lifecycle
 
 `CallPhase::step(phase, moment, at)` is pure. It returns the next phase and the effects the call
-runs, or a refusal that names the phase and the moment.
+runs. Every moment has a next phase.
 
 | From | Moment | To | Effects |
 |---|---|---|---|
 | `Open` | `call.started`, `call.resumed`, `call.recording_stopped`, `call.recording_resumed` | `Open` | |
 | `Open` | `call.ended` | `Ended` | close every problem, tell of a call with no transcript |
-| `Ended` | `call.resumed` | `Open` | forget which problems the user heard of |
+| `Ended` | `call.resumed`, `call.started` | `Open` | forget which problems the user heard of |
 | `Ended` | `call.ended`, `call.recording_stopped`, `call.recording_resumed` | `Ended` | |
-| `Ended` | `call.started` | refused | |
 
 The host opens a call's slot only on `call.started`, `call.resumed` or `call.recording_stopped`. It
 drops any other line of a call with no slot: the native host logs caption lines of a Meet call
 whether or not the capture driver runs, and a slot made from them would never end. After an app
 restart mid-call the detectors ignore the call until one of those lines arrives.
-
-The call logs a refusal with `call.id` and the `lifecycle.*` fields, and the phase stays as it is.
 The smaller states, such as the helper run, tap, mic stream, video stream, stem samples and caption
 flow, each have one event type and one pure `step`.
 

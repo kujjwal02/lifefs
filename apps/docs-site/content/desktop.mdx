@@ -54,7 +54,9 @@ they work while the menu is open.
 The icon shows a red record dot while a call is live, and keeps it while the server does not answer.
 It turns amber for a live call's problem, and for a refused Screen Recording, microphone or
 Accessibility, also with no call live (decision 138). A permission no next call asks for, because
-its sources are paused, does not turn it amber.
+its sources are paused, does not turn it amber. Screen Recording counts as asked for only while
+Slack huddles record, since Meet tab video needs none. The tray and Settings read one rule
+(`call_permissions.rs`), so they never disagree on whether a refusal matters.
 The idle icon is a template image that macOS colours to the menu bar. The live icon is not, so the
 dot stays red: its lines are black on a light menu bar and white on a dark one. The menu bar's shade
 follows the wallpaper as well as the light or dark setting, so the app reads it from the status
@@ -390,7 +392,7 @@ the record of told video outages (`ToldVideoOutages`) and posts the capture noti
 (`notify_capture`).
 
 The app rewrites `extension-call-status.json` when the published calls differ from the last write.
-While any call is published it also writes every 5 s, since the host reads a file older than 15 s
+While any call is published it also writes 5 s after the last write, since the host reads a file older than 15 s
 as no calls and a stopped call would leave the popup. With no open Meet call it does not write. A
 failed write makes the next pass write again.
 
