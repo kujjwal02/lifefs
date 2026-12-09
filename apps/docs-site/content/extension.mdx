@@ -228,7 +228,7 @@ with the session it was read in, so a new call in the same tab never shows the l
 
 The app's `call_status` names each call's caption state. Its `problem` covers captions only:
 audio and tab video keep recording. So the toolbar keeps the live icon with `!` or `REC!`, and the
-popup shows a "Captions problem" badge with the app's reason. The worker and the popup drop the
+popup shows a "Captions problem" badge with the app's reason and the call's age, in place of the tab's own captions badge, as the toolbar ranks the app's problem first. The worker and the popup drop the
 app's calls once the app has been silent for 10 s, so a quit app leaves no stale problem.
 
 The popup shows the call's start as a clock time, the age of the last caption line, the

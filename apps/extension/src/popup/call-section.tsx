@@ -10,7 +10,13 @@ import { sinceLabel } from "./time-labels";
 
 type InCall = Extract<TabStatus, { kind: "in_call" }>;
 
-function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: number }) {
+interface CaptureLineProps {
+  readonly call: InCall;
+  readonly appProblem: string | undefined;
+  readonly nowMs: number;
+}
+
+function CaptureLine({ call, appProblem, nowMs }: CaptureLineProps) {
   switch (call.capture) {
     case "stopped":
       return <LiveBadge tone="neutral">Capture stopped</LiveBadge>;
@@ -36,6 +42,8 @@ function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: n
   const captions = call.captions;
   switch (captions.kind) {
     case "capturing":
+      // The app sees what a tab cannot, so its problem replaces this badge.
+      if (appProblem !== undefined) return null;
       return (
         <p className="flex items-center gap-2 text-body text-muted">
           <LiveBadge tone="recording">Capturing captions</LiveBadge>
@@ -75,13 +83,23 @@ function Count({ label, value }: { readonly label: string; readonly value: numbe
 
 // What the app's caption detector says is wrong: it sees the extension link and the Meet page,
 // which a tab cannot. Its state covers captions only, and audio and tab video keep recording, so
-// the badge names the captions.
-function AppProblem({ appCall }: { readonly appCall: CallStatus | undefined }) {
-  const problemText = currentProblemText(appCall);
+// the badge names the captions. It takes the place of the recording badge, so it keeps its time.
+function AppProblem({
+  problemText,
+  call,
+  nowMs,
+}: {
+  readonly problemText: string | undefined;
+  readonly call: InCall;
+  readonly nowMs: number;
+}) {
   if (problemText === undefined) return null;
   return (
     <div className="flex flex-col gap-1.5">
-      <LiveBadge tone="warning">Captions problem</LiveBadge>
+      <p className="flex items-center gap-2 text-body text-muted">
+        <LiveBadge tone="warning">Captions problem</LiveBadge>
+        <span>{sinceLabel(call.started_ms, nowMs)}</span>
+      </p>
       <p className="text-caption text-muted">{sentenceOf(problemText)}.</p>
     </div>
   );
@@ -97,13 +115,14 @@ interface DetailsProps {
 }
 
 function CallDetails({ call, appCall, video, errors, nowMs, timeZone }: DetailsProps) {
+  const appProblem = currentProblemText(appCall);
   return (
     <>
       <section className="flex flex-col gap-2" aria-label="Call">
         <h2 className="truncate text-title text-ink">{call.title || "Untitled call"}</h2>
         <p className="font-mono text-caption text-muted">meet.google.com/{call.meeting_code}</p>
-        <CaptureLine call={call} nowMs={nowMs} />
-        <AppProblem appCall={appCall} />
+        <CaptureLine call={call} appProblem={appProblem} nowMs={nowMs} />
+        <AppProblem problemText={appProblem} call={call} nowMs={nowMs} />
       </section>
       {!isRefused(call.capture) && (
         <>
