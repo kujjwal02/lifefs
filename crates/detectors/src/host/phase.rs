@@ -11,13 +11,14 @@ use crate::signal::CallMoment;
 /// | `Open` | `call.started`, `call.resumed` | `Open` | |
 /// | `Open` | `call.recording_stopped`, `call.recording_resumed` | `Open` | |
 /// | `Open` | `call.ended` at `t` | `Ended { at: t }` | `CloseWatches`, `AnnounceEnd` |
-/// | `Ended` | `call.resumed` | `Open` | `ForgetOutages` |
+/// | `Ended` | `call.resumed`, `call.started` | `Open` | `ForgetOutages` |
 /// | `Ended` | `call.ended` | `Ended`, `at` kept | |
 /// | `Ended` | `call.recording_stopped`, `call.recording_resumed` | `Ended` | |
-/// | `Ended` | `call.started` | refused | |
 ///
 /// A call that opens again logs its stop just before `call.resumed`, so the stop lands on an
-/// ended call. A refused pair leaves the phase as it is.
+/// ended call. The native host logs `call.started` for a new meeting of a series whose code an
+/// earlier meeting used, and it cannot tell that from a first meeting, so a start reopens an
+/// ended call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallPhase {
     Open,
@@ -38,31 +39,9 @@ pub(crate) enum PhaseEffect {
     ForgetOutages,
 }
 
-/// A phase has no rule for the moment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PhaseRefusal {
-    pub(crate) from: &'static str,
-    pub(crate) moment: &'static str,
-}
-
 impl CallPhase {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Open => "open",
-            Self::Ended { .. } => "ended",
-        }
-    }
-
     /// The phase after `moment` at `at`, and what the slot does about it. Pure.
-    ///
-    /// # Errors
-    ///
-    /// [`PhaseRefusal`] for the pair the table refuses.
-    pub(crate) fn step(
-        self,
-        moment: CallMoment,
-        at: Timestamp,
-    ) -> Result<(Self, Vec<PhaseEffect>), PhaseRefusal> {
+    pub(crate) fn step(self, moment: CallMoment, at: Timestamp) -> (Self, Vec<PhaseEffect>) {
         match (self, moment) {
             (
                 Self::Open,
@@ -74,18 +53,14 @@ impl CallPhase {
             | (
                 Self::Ended { .. },
                 CallMoment::Ended | CallMoment::RecordingStopped | CallMoment::RecordingResumed,
-            ) => Ok((self, Vec::new())),
-            (Self::Open, CallMoment::Ended) => Ok((
+            ) => (self, Vec::new()),
+            (Self::Open, CallMoment::Ended) => (
                 Self::Ended { at },
                 vec![PhaseEffect::CloseWatches, PhaseEffect::AnnounceEnd],
-            )),
-            (Self::Ended { .. }, CallMoment::Resumed) => {
-                Ok((Self::Open, vec![PhaseEffect::ForgetOutages]))
+            ),
+            (Self::Ended { .. }, CallMoment::Resumed | CallMoment::Started) => {
+                (Self::Open, vec![PhaseEffect::ForgetOutages])
             }
-            (Self::Ended { .. }, CallMoment::Started) => Err(PhaseRefusal {
-                from: self.name(),
-                moment: moment.name(),
-            }),
         }
     }
 }

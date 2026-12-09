@@ -9,7 +9,6 @@ use jiff::{SignedDuration, Timestamp};
 use crate::captions::{CaptionFrames, CaptionSource, HuddleHealth, MeetCaptionsShown};
 use crate::context::{CallPlatform, ExtensionLink};
 use crate::ids::{CallLogId, TraceKey};
-use crate::line_names as names;
 
 pub(crate) use read::read;
 pub(crate) use stem_timing::{PermissionService, PermissionState, Stem};
@@ -97,18 +96,6 @@ pub(crate) enum CallMoment {
     /// The user chose to stop recording the call.
     RecordingStopped,
     RecordingResumed,
-}
-
-impl CallMoment {
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Started => names::CALL_STARTED,
-            Self::Resumed => names::CALL_RESUMED,
-            Self::Ended => names::CALL_ENDED,
-            Self::RecordingStopped => names::CALL_RECORDING_STOPPED,
-            Self::RecordingResumed => names::CALL_RECORDING_RESUMED,
-        }
-    }
 }
 
 /// A `call.captions` line: the call's caption count so far, and whether captions arrive now.

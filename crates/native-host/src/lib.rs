@@ -18,6 +18,7 @@ mod frame_reader;
 pub mod frames;
 mod gate;
 mod last_logged;
+mod meet_call;
 mod meet_lines;
 pub mod message;
 mod port;
@@ -35,7 +36,7 @@ use directories::BaseDirs;
 use lifefs_outbox::Outbox;
 
 pub use call_status::{
-    CaptionSourceWord, MeetCallStatus, ProblemStatus, PublishedCall, PublishedCalls, StatusWord,
+    CaptionSourceWord, ProblemStatus, PublishedCall, PublishedCalls, StatusWord,
     publish as publish_call_status,
 };
 pub use event::carries_content;

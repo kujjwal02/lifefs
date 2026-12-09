@@ -243,7 +243,7 @@ fn take_unanswered(
         ExtensionMessage::Telemetry(telemetry) => port.take_telemetry(&telemetry),
         ExtensionMessage::PagesAway { session_ids } => {
             if port.is_welcomed() {
-                port.lines.note_pages_away(&session_ids);
+                port.lines.note_pages_away(&session_ids, Instant::now());
             }
         }
         // `answer` answers these.

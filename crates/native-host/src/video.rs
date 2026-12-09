@@ -9,21 +9,19 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use jiff::Timestamp;
 use lifefs_core::CallAdmission;
 use lifefs_outbox::{Outbox, OutboxError};
 use serde::Deserialize;
 use ts_rs::TS;
-use video_capture::{
-    AudioPairing, TabFragment, TabFragmentOutcome, TabSegmentEnd, TabVideoWriter, VideoCodec,
-};
+use video_capture::{TabFragment, TabVideoWriter, VideoCodec};
 
 mod call_folder;
+mod fragment_io;
 mod stop_gate;
 
 use call_folder::{FolderWanted, PairedAudio, open_writer};
+use fragment_io::{close, decode, log_lost_fragment, write_logged};
 
 /// The folder under the data folder that holds one folder per call, as the desktop names it.
 const CALLS_FOLDER: &str = "calls";
@@ -38,7 +36,10 @@ const MAX_HELD_FRAGMENTS: usize = 30;
 const VIDEO_STATUS_HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Whether the heartbeat owes a `call_status`, `since_last` after the last one.
-pub(crate) fn is_video_heartbeat_due(is_video_wanted: bool, since_last: std::time::Duration) -> bool {
+pub(crate) fn is_video_heartbeat_due(
+    is_video_wanted: bool,
+    since_last: std::time::Duration,
+) -> bool {
     is_video_wanted && since_last >= VIDEO_STATUS_HEARTBEAT
 }
 
@@ -344,67 +345,4 @@ fn note_drop(drops: HeldDrops, error: &TabVideoError) -> HeldDrops {
         }
         HeldDrops::Logged => HeldDrops::Logged,
     }
-}
-
-fn write_logged(writer: &mut TabVideoWriter, audio: AudioPairing, fragment: &TabFragment) {
-    match writer.write(fragment, audio) {
-        Ok(TabFragmentOutcome::Written { .. }) => {}
-        // A repeat, a fragment of an ended capture or one from before the audio started.
-        Ok(
-            TabFragmentOutcome::Repeat
-            | TabFragmentOutcome::FromEndedCapture
-            | TabFragmentOutcome::StaleClock { .. }
-            | TabFragmentOutcome::BeforeSegment,
-        ) => tracing::debug!("the writer skipped a tab video fragment"),
-        Err(error) => log_lost_fragment(&TabVideoError::Writer(error)),
-    }
-}
-
-fn log_lost_fragment(error: &TabVideoError) {
-    tracing::warn!(
-        error.kind = "native_host.tab_video_fragment_lost",
-        exception.message = %error,
-        "a tab video fragment was not written"
-    );
-}
-
-fn close(session: SessionVideo) {
-    let mut writer = match session {
-        SessionVideo::Writing { writer, .. } => writer,
-        SessionVideo::AwaitingFolder { held, .. } => {
-            // The capture ended before the folder or its audio was ready, so these have no home.
-            if !held.is_empty() {
-                log_lost_fragment(&TabVideoError::EndedWaiting);
-            }
-            return;
-        }
-    };
-    if let Err(error) = writer.close_segment(TabSegmentEnd::Stopped) {
-        tracing::warn!(
-            error.kind = "native_host.tab_video_close_failed",
-            exception.message = %error,
-            "a tab video segment did not close; launch repair ends it"
-        );
-    }
-}
-
-fn decode(frame: &VideoFragmentFrame) -> Result<TabFragment, TabVideoError> {
-    let first_frame_at = stop_gate::first_frame_at(frame)?;
-    Ok(TabFragment {
-        capture_id: frame.capture_id.clone(),
-        part: frame.part,
-        codec: frame.codec.video_codec(),
-        width_px: frame.width_px,
-        height_px: frame.height_px,
-        init_segment: STANDARD.decode(&frame.init_base64)?,
-        index: frame.index,
-        first_frame_at,
-        part_clock_offset_ms: frame.part_clock_offset_ms,
-        clock_offset_ms: frame.clock_offset_ms,
-        duration_ms: frame.duration_ms,
-        frame_count: frame.frame_count,
-        playback_latency_ms: frame.playback_latency_ms,
-        playback_base_latency_ms: frame.playback_base_latency_ms,
-        bytes: STANDARD.decode(&frame.bytes_base64)?,
-    })
 }
