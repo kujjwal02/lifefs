@@ -43,19 +43,19 @@ enum EndedCallMeeting {
 pub enum CallOutcome {
     Recorded,
     RecordedWithProblems,
-    NoTranscript,
+    NoCaptions,
 }
 
 impl CallOutcome {
-    /// A call-audio call has no captions, so its transcript comes from the audio and a zero count
-    /// says nothing about it.
+    /// A call-audio call has no captions, so a zero count says nothing about it. The row says
+    /// "no captions", not "no transcript": call audio may still give the meeting a transcript.
     const fn of(source: SourceKind, tally: CallTally) -> Self {
         let has_captions = match source {
             SourceKind::Meet | SourceKind::SlackHuddle => true,
             SourceKind::CallAudio | SourceKind::GoogleCalendar | SourceKind::McLegacy => false,
         };
         match (has_captions, tally.caption_count, tally.problems) {
-            (true, 0, _) => Self::NoTranscript,
+            (true, 0, _) => Self::NoCaptions,
             (_, _, ProblemHistory::NoneRaised) => Self::Recorded,
             (_, _, ProblemHistory::SomeRaised) => Self::RecordedWithProblems,
         }

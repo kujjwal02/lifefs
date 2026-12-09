@@ -40,7 +40,7 @@ pub(in crate::tray::model) fn recent_call(words: &RecentCallWords<'_>) -> String
     let outcome = match words.outcome {
         CallOutcome::Recorded => "recorded",
         CallOutcome::RecordedWithProblems => "recorded with problems",
-        CallOutcome::NoTranscript => "no transcript",
+        CallOutcome::NoCaptions => "no captions",
     };
     format!(
         "{} · {}, {} min · {outcome}",
