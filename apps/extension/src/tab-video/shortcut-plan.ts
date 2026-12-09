@@ -1,8 +1,8 @@
-// What a press of the extension's shortcut does (decision 131). Pure. The press still arms a tab
-// video that waits for a click, since Chrome counts it as an invocation of the extension. On any
-// other tab it is the user's stop and resume key, as it was in meeting-capture: it stops a
-// recording call, resumes a stopped one, and, pressed away from a Meet call, stops every live
-// call.
+// What a press of the extension's shortcut does (decisions 131 and 133). Pure. While any capture
+// waits for a press, the press only arms tab video, since Chrome counts it as an invocation of the
+// extension. At other times it is the user's stop and resume key, as it was in meeting-capture:
+// it stops a recording call, resumes a stopped one, and, pressed away from a Meet call, stops
+// every live call.
 // Behaviour from meeting-capture `extension/tab-video.js:453-491` at 9ea7e3a.
 
 /** What the worker's session book says about the pressed tab. */
@@ -16,8 +16,8 @@ export type PressedTab =
   | { readonly kind: "no_call"; readonly liveCallCount: number };
 
 export interface ShortcutFacts {
-  /** The tab's video waits for the user's click. */
-  readonly isVideoWaitingForClick: boolean;
+  /** Some capture waits for the user's press, on any tab. */
+  readonly isPressExpected: boolean;
   readonly pressedTab: PressedTab;
 }
 
@@ -28,7 +28,7 @@ export type ShortcutPlan =
   | { readonly kind: "stop_every_call" };
 
 export function planShortcut(facts: ShortcutFacts): ShortcutPlan {
-  if (facts.isVideoWaitingForClick) return { kind: "arm_video" };
+  if (facts.isPressExpected) return { kind: "arm_video" };
   switch (facts.pressedTab.kind) {
     case "records":
       return { kind: "stop_tab" };

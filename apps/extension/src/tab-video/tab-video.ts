@@ -179,7 +179,7 @@ export function createTabVideo(host: TabVideoHost): TabVideo {
   function onShortcut(tabId: number): void {
     driver.serially(async () => {
       const plan = planShortcut({
-        isVideoWaitingForClick: (await needsClickTabId()) === tabId,
+        isPressExpected: (await needsClickTabId()) !== undefined,
         pressedTab: await host.pressedTab(tabId),
       });
       switch (plan.kind) {
