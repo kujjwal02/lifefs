@@ -26,5 +26,5 @@ pub fn run() -> ExitCode {
     }) {
         eprintln!("lifefs: host logging did not start: {error}");
     }
-    lifefs_native_host::run_in(dirs.data_dir())
+    lifefs_native_host::run_in(dirs.data_dir(), &dirs.crash_dumps())
 }
