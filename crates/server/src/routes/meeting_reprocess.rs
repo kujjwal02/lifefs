@@ -41,7 +41,7 @@ pub struct MeetingReprocess {
     responses(
         (status = 204, description = "The note is written"),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token lacks the scope", body = ApiError),
+        (status = 403, description = "The token has no device scope", body = ApiError),
         (status = 404, description = "No such meeting, or it is deleted", body = ApiError),
         (status = 409, description = "A job or another reprocess of the meeting runs, the input changed, there is no \
             transcript or notes folder, the owner's edits refused the write, or `discard_edits` \
