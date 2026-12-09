@@ -263,7 +263,7 @@ impl Outbox {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
         self.connection
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

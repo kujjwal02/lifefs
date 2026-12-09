@@ -18,6 +18,7 @@ mod stop_requests;
 mod store;
 mod stream_rows;
 mod tail;
+mod write_mark;
 
 pub use click_requests::{ClickPresses, ClickRequest};
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RowFault};
@@ -30,6 +31,7 @@ pub use stop_requests::StopRequest;
 pub use store::{ClaimedUpload, Outbox, PendingUpload};
 pub use stream_rows::{MarkKinds, StoredRow};
 pub use tail::{TailFrom, TailRow};
+pub use write_mark::WriteMark;
 
 /// A row's id. Rows keep their order: a lower id was enqueued first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
