@@ -7,6 +7,7 @@ use super::huddle::Huddle;
 use super::waiting::WaitingHuddle;
 use super::watcher::Watcher;
 use crate::emitter::Emitter;
+use crate::lifecycle::HuddlePhase;
 use crate::line::{HuddleEndCause, HuddleLine};
 use crate::outbox::LineOutbox;
 use crate::{Notice, Resume};
@@ -44,18 +45,14 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         None
     }
 
-    /// An emitter for the waiting huddle. A held one keeps its emitter and its waiting lines. A
-    /// stored cursor numbers after the outbox's highest seq. With an unreadable outbox the
-    /// emitter numbers nothing until a read works, and the reader keeps its lines meanwhile. A
-    /// declined huddle stays declined and reads nothing.
+    /// An emitter for the waiting huddle. It numbers after the outbox's highest seq. With an
+    /// unreadable outbox the emitter numbers nothing until a read works, and the reader keeps its
+    /// lines meanwhile. A declined huddle stays declined and reads nothing.
     fn continue_huddle(&self, pending: WaitingHuddle) -> Emitter {
         let Resume {
             reader: state,
             admission,
-        } = match pending {
-            WaitingHuddle::Held(emitter) => return emitter,
-            WaitingHuddle::Stored(resume) => resume,
-        };
+        } = pending.resume;
         match admission {
             CallAdmission::Record => {}
             CallAdmission::Decline => return Emitter::new(state, admission),
@@ -69,8 +66,21 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         }
     }
 
-    /// The waiting huddle did not show again in a window list Slack gave. Sends its `ended`
-    /// line as a loss, at the time the reader last saw it.
+    /// Slack runs and listed its windows without the waiting huddle's.
+    pub(super) fn miss_resume(&mut self) {
+        let Some(waiting) = &mut self.resume else {
+            return;
+        };
+        match waiting.miss() {
+            HuddlePhase::Ended => self.discard_resume(),
+            HuddlePhase::WindowShown
+            | HuddlePhase::WindowMissed { .. }
+            | HuddlePhase::WindowClosed => {}
+        }
+    }
+
+    /// The waiting huddle is over: its window did not show again, or another huddle's did. Sends
+    /// its `ended` line as a loss, at the time the reader last saw it.
     pub(super) fn discard_resume(&mut self) {
         let Some(pending) = self.resume.take() else {
             return;
@@ -82,37 +92,6 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             cause: HuddleEndCause::Lost,
         }]);
         self.finish_emitter(emitter);
-    }
-
-    /// The reader lost sight of the huddle without the person leaving it: Slack is gone or the
-    /// permission is. The huddle waits to resume like one from an earlier run, so its window
-    /// coming back keeps its id, its call and its pause decision. Lines the outbox has not taken
-    /// wait in the held emitter, which a restart loses.
-    pub(super) fn lose_huddle(&mut self) {
-        let Some(huddle) = &mut self.huddle else {
-            return;
-        };
-        huddle.emitter.push(huddle.tracker.take_lines());
-        Self::flush(
-            &mut huddle.emitter,
-            &self.outbox,
-            &mut self.notify,
-            &mut self.has_reported_refusal,
-        );
-        let Some(Huddle { emitter, .. }) = self.huddle.take() else {
-            return;
-        };
-        let waiting = if emitter.has_waiting() {
-            WaitingHuddle::Held(emitter)
-        } else {
-            WaitingHuddle::Stored(Resume {
-                reader: emitter.state().clone(),
-                admission: emitter.admission(),
-            })
-        };
-        // One huddle waits at a time; an older waiting one is over.
-        self.discard_resume();
-        self.resume = Some(waiting);
     }
 
     pub(super) fn send_lines(&mut self) {

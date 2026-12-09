@@ -35,10 +35,9 @@ pub(super) struct Watcher<O, N> {
     discovered_at: Option<Instant>,
     /// A person is in one huddle at a time, so the watcher follows one.
     pub(super) huddle: Option<Huddle>,
-    /// A huddle from an earlier run, or one the reader lost, waiting for its window to show
-    /// again. It waits until Slack runs and gives a window list without it, never for a fixed
-    /// time: after a reboot Slack can take minutes to start. A window shown past the gap limit
-    /// is a new huddle.
+    /// A huddle from an earlier run, waiting for its window to show again. It waits until Slack
+    /// runs and gives three window lists without it, never for a fixed time: after a reboot Slack
+    /// can take minutes to start. A window shown past the gap limit is a new huddle.
     pub(super) resume: Option<WaitingHuddle>,
     /// Ended huddles whose last lines the outbox has not taken yet.
     pub(super) draining: Vec<Emitter>,
@@ -58,7 +57,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             permission_checked_at: None,
             discovered_at: None,
             huddle: None,
-            resume: resume.map(WaitingHuddle::Stored),
+            resume: resume.map(WaitingHuddle::new),
             draining: Vec::new(),
             has_reported_refusal: false,
         };
@@ -117,8 +116,8 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         tracing::warn!("the Accessibility permission is missing");
         ax::ask_for_trust();
         (self.notify)(Notice::PermissionMissing);
-        // Nothing can be read until the grant. The huddle waits for its window after it.
-        self.lose_huddle();
+        // Nothing can be read until the grant, so the huddle ends with what was read.
+        self.end_huddle(HuddleEndCause::Lost);
     }
 
     fn on_permission_granted(&mut self) {
@@ -129,8 +128,9 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     fn discover(&mut self, settings: &WatchSettings) {
         let (slack, windows) = match ax::slack_now() {
             SlackNow::NotRunning => {
-                // The huddle waits for Slack and its window.
-                self.lose_huddle();
+                // A quit or crashed Slack has left the huddle. The waiting huddle from an earlier
+                // run keeps waiting: after a reboot Slack can take minutes to start.
+                self.end_huddle(HuddleEndCause::Lost);
                 return;
             }
             SlackNow::Unread(failure) => {
@@ -143,8 +143,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             .iter()
             .any(|window| self.discover_window(&slack, &windows, window, settings));
         if !is_seen {
-            // Slack runs and listed its windows without the waiting huddle's: it is over.
-            self.discard_resume();
+            self.miss_resume();
             self.handle_missing_window(&windows);
         }
     }

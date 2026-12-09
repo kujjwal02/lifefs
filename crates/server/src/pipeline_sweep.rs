@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_core::{PullFault, SourceConnectionEvent};
-use lifefs_google_accounts::{GoogleAccounts, GrantLookup};
+use lifefs_google_accounts::{GoogleAccounts, GrantLookup, OAuthClientState};
 use lifefs_google_oauth::OAuthClient;
 use lifefs_google_oauth::scopes::CALENDAR_EVENTS_READONLY;
 use lifefs_meetings::{MeetingPipeline, generate_title};
@@ -108,8 +108,20 @@ impl PipelineSweep {
             Ok(accounts) => accounts,
             Err(error) => return log_failed(error.kind()),
         };
-        let Ok(client) = self.google.oauth_client().await else {
-            return log_failed("google_client_missing");
+        match self.google.oauth_client_state().await {
+            Ok(OAuthClientState::Set { .. }) => {}
+            // No client is the client form's prompt in Settings; nothing can pull until it is set.
+            Ok(OAuthClientState::NotSet) => return,
+            // The accounts' use health shows the missing secret, so the owner sees why no pull
+            // runs.
+            Ok(OAuthClientState::SecretMissing { .. }) => {
+                return log_failed("google_accounts.client_secret_missing");
+            }
+            Err(error) => return log_failed(error.kind()),
+        }
+        let client = match self.google.oauth_client().await {
+            Ok(client) => client,
+            Err(error) => return log_failed(error.kind()),
         };
         let now = Timestamp::now();
         for account in accounts {

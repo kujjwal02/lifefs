@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    DriveCopy, GoogleEmail, GoogleUse, GrantToken, SourceConnectionEvent, SourceKind, UseSwitch,
+    AuthProblem, DriveCopy, GoogleEmail, GoogleUse, GrantToken, SourceConnectionEvent, SourceKind,
+    UseSwitch,
 };
 use lifefs_google_oauth::{OAuthClient, RevokeEndpoint};
 use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
@@ -50,7 +51,7 @@ pub enum DriveCopyHealth {
 pub enum GrantLookup {
     Token(SecretValue),
     /// `NotSignedIn` or `MissingScope`: only a sign-in fixes it.
-    Missing(lifefs_core::AuthProblem),
+    Missing(AuthProblem),
 }
 
 /// Whether the OAuth client is stored.
@@ -93,11 +94,14 @@ impl GoogleAccounts {
         self.client_changes.subscribe()
     }
 
-    /// Every account in match order, with each use's health, and the Drive copy.
+    /// Every account in match order, with each use's health, and the Drive copy. A client id
+    /// stored without its secret refuses every use that is on, so a calendar pull that cannot
+    /// run shows on each account.
     ///
     /// # Errors
-    /// [`AccountsError::Store`].
+    /// [`AccountsError::Store`] or [`AccountsError::Settings`].
     pub async fn accounts(&self) -> Result<(Vec<AccountHealth>, DriveCopyHealth), AccountsError> {
+        let client = self.oauth_client_state().await?;
         let accounts = self.store.google_accounts().await?;
         let calendar_connections = self.store.connections().await?;
         let drive_connections = self.store.google_drive_connections().await?;
@@ -113,9 +117,12 @@ impl GoogleAccounts {
             DriveCopy::On { keeper } => {
                 let stored = accounts.iter().find(|account| account.email == keeper);
                 DriveCopyHealth::On {
-                    health: stored.map_or(
-                        UseHealth::NeedsSignIn(lifefs_core::AuthProblem::NotSignedIn),
-                        |account| keeper_health(account, drive_of(account)),
+                    health: under_client(
+                        &client,
+                        stored.map_or(
+                            UseHealth::NeedsSignIn(AuthProblem::NotSignedIn),
+                            |account| keeper_health(account, drive_of(account)),
+                        ),
                     ),
                     keeper,
                 }
@@ -129,12 +136,18 @@ impl GoogleAccounts {
                 });
                 let drive = drive_of(account);
                 AccountHealth {
-                    calendar: use_health(
-                        account,
-                        GoogleUse::Calendar,
-                        calendar.map(|(_, stored)| stored.state),
+                    calendar: under_client(
+                        &client,
+                        use_health(
+                            account,
+                            GoogleUse::Calendar,
+                            calendar.map(|(_, stored)| stored.state),
+                        ),
                     ),
-                    drive_playback: use_health(account, GoogleUse::DrivePlayback, drive),
+                    drive_playback: under_client(
+                        &client,
+                        use_health(account, GoogleUse::DrivePlayback, drive),
+                    ),
                     calendar_synced_at: calendar.and_then(|(_, stored)| stored.last_success_at),
                     can_keep_recordings: holds_scope(account, KEEPER_SCOPE),
                     shares_grant_with_meeting_capture: match account.sharing {
@@ -187,7 +200,7 @@ impl GoogleAccounts {
         scope: &str,
     ) -> Result<GrantLookup, AccountsError> {
         let Some(account) = self.store.google_account(email).await? else {
-            return Ok(GrantLookup::Missing(lifefs_core::AuthProblem::NotSignedIn));
+            return Ok(GrantLookup::Missing(AuthProblem::NotSignedIn));
         };
         let holding = account
             .grants
@@ -195,16 +208,16 @@ impl GoogleAccounts {
             .find(|grant| grant.scopes.iter().any(|held| held == scope));
         let Some(grant) = holding else {
             let problem = if account.grants.is_empty() {
-                lifefs_core::AuthProblem::NotSignedIn
+                AuthProblem::NotSignedIn
             } else {
-                lifefs_core::AuthProblem::MissingScope
+                AuthProblem::MissingScope
             };
             return Ok(GrantLookup::Missing(problem));
         };
         let slot = token_slot(grant.token, account.email.as_str().to_owned());
         Ok(match self.settings.secret(&slot).await? {
             Some(token) => GrantLookup::Token(token),
-            None => GrantLookup::Missing(lifefs_core::AuthProblem::NotSignedIn),
+            None => GrantLookup::Missing(AuthProblem::NotSignedIn),
         })
     }
 
@@ -261,6 +274,20 @@ impl GoogleAccounts {
             client_id,
             client_secret.expose().to_owned(),
         )?)
+    }
+}
+
+/// `health` as the stored OAuth client allows it. Without the client secret no token refresh
+/// or sign-in can work, so every use that is on needs the client fixed first. A client id that
+/// is not set at all is the client form's prompt, not an account's problem.
+fn under_client(client: &OAuthClientState, health: UseHealth) -> UseHealth {
+    match (client, health) {
+        (
+            OAuthClientState::SecretMissing { .. },
+            UseHealth::NeedsSignIn(_) | UseHealth::NotChecked | UseHealth::Connection(_),
+        ) => UseHealth::NeedsSignIn(AuthProblem::ClientRefused),
+        (OAuthClientState::SecretMissing { .. }, UseHealth::Off)
+        | (OAuthClientState::Set { .. } | OAuthClientState::NotSet, _) => health,
     }
 }
 
