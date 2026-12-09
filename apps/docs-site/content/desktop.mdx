@@ -43,13 +43,15 @@ once, before the menu starts tracking.
 | Quit lifefs ⌘Q | Quits |
 
 The menu is a pure function of one `TrayState` (`tray/model.rs`): the server's live call, recent
-notes and source health and the outbox state from the server poll, the Meet and huddle pauses on
-the Mac, the Screen Recording, Microphone, System Audio and Accessibility answers, the Drive copy and extension status, and the jobs waiting to retry. Every word the menu shows is in `tray/model/text.rs`.
-A click hands its `TrayAction` to `menu_actions.rs`, which runs it in a span named for the action,
-such as `tray.stop_call`, so its log lines say which item started them. Stop, Reconnect and
-Retry read the server and the outbox again at once. The app rebuilds the menu only when that
-model changes. Titles are cut to keep the menu narrow. A Meet call whose title is blank or looks like the meeting code shows the code. The shortcuts are shown for each row;
-they work while the menu is open.
+notes and source health and the outbox state from the server poll, the Meet and huddle pauses on the
+Mac, the Screen Recording, Microphone, System Audio and Accessibility answers, the Drive copy and
+extension status, and the jobs waiting to retry. Every word the menu shows is in
+`tray/model/text.rs`. A click hands its `TrayAction` to `menu_actions.rs`, which runs it in a span
+named for the action, such as `tray.stop_call`, so its log lines say which item started them. Stop,
+Reconnect and Retry read the server and the outbox again at once. The app rebuilds the menu only
+when that model changes. Titles are cut to keep the menu narrow. A Meet call whose title is blank or
+looks like the meeting code shows the code. The shortcuts are shown for each row; they work while
+the menu is open.
 
 The icon shows a red record dot while a call is live, and keeps it while the server does not answer.
 It turns amber for a live call's problem, and for a refused Screen Recording, microphone or
@@ -402,9 +404,9 @@ the record of told video outages (`ToldVideoOutages`) and posts the capture noti
 (`notify_capture`).
 
 The app rewrites `extension-call-status.json` when the published calls differ from the last write.
-While any call is published it also writes 5 s after the last write, since the host reads a file older than 15 s
-as no calls and a stopped call would leave the popup. With no open Meet call it does not write. A
-failed write makes the next pass write again.
+While any call is published it also writes 5 s after the last write, since the host reads a file
+older than 15 s as no calls and a stopped call would leave the popup. With no open Meet call it does
+not write. A failed write makes the next pass write again.
 
 ### Calendar reminders
 
@@ -451,11 +453,12 @@ is fetched again only when its row changes.
 | Dump bundle | Writes the server's `GET /debug/bundle` reply as `state.json` and the desktop log tail as `desktop.log` to `bundles/<UTC time>/` in the data folder, then opens it |
 
 A notification for a failed job opens the inspector on that job. Its text points to Retry failed
-jobs in the menu, which retries every failed job at once. Extraction failures keep the
-summary alert, which opens the main window on the meeting. A render the owner's edits refused keeps
-only the `Note not updated` alert: the old note is intact, so it is no failure. The bundle holds no titles, caption text,
-session ids or accounts. Dump bundle makes one server request and writes nothing if it fails. The
-sidebar lists calls with their start time and state, and scrolls that list inside its own pane.
+jobs in the menu, which retries every failed job at once. Extraction failures keep the summary
+alert, which opens the main window on the meeting. A render the owner's edits refused keeps only the
+`Note not updated` alert: the old note is intact, so it is no failure. The bundle holds no titles,
+caption text, session ids or accounts. Dump bundle makes one server request and writes nothing if it
+fails. The sidebar lists calls with their start time and state, and scrolls that list inside its own
+pane.
 
 ## Bundle
 
@@ -774,8 +777,8 @@ by hand to remove every note.
   its ICU together, so in practice only the popup differs, until Chrome ships the rule.
 - A Settings change of the time zone reaches the menu, the windows and the popup at the next server
   poll (30 s idle, 10 s in a call), not at once. The popup takes up to a second more.
-- Retry failed jobs (N) retries each failed job once. A job another client retried meanwhile answers 409
-  and stays out of the count.
+- Retry failed jobs (N) retries each failed job once. A job another client retried meanwhile answers
+  409 and stays out of the count.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
 - When the outbox cannot be read at start, the huddle reader waits for its cursor and the menu
   shows "Huddle captions are off: the outbox file cannot be read". When the pauses cannot be read
