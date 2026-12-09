@@ -4,7 +4,6 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use lifefs_permissions::PermissionState;
 use tauri::image::Image;
 use tauri::tray::TrayIcon;
 use tauri::{AppHandle, Wry};
@@ -32,11 +31,11 @@ pub enum CallIndicator {
 
 impl CallIndicator {
     /// The menu bar dot for `state`. `None` keeps the dot as it was: a server that goes down
-    /// mid-call does not stop Meet capturing into the outbox. A refused permission shows amber
-    /// with no call live too, as meeting-capture did, since the next call may not record
-    /// (decision 138).
+    /// mid-call does not stop Meet capturing into the outbox. A refused permission the next call
+    /// asks for shows amber with no call live too, as meeting-capture did, since the next call
+    /// may not record (decision 138).
     pub(super) fn of(state: &TrayState) -> Option<Self> {
-        if has_refused_permission(state) {
+        if state.has_amber_refusal() {
             return Some(Self::Problem);
         }
         match &state.call {
@@ -46,18 +45,6 @@ impl CallIndicator {
             Feed::Failed(_) => None,
         }
     }
-}
-
-/// Whether Screen Recording, the microphone or Accessibility reads as refused. Without them a
-/// call records no video, no voice or no huddle captions.
-fn has_refused_permission(state: &TrayState) -> bool {
-    let answers = state.permissions;
-    [
-        answers.screen_recording,
-        answers.microphone,
-        answers.accessibility,
-    ]
-    .contains(&PermissionState::Denied)
 }
 
 /// The picture in the menu bar. `Idle` is a template image; the others are not.

@@ -30,7 +30,7 @@ pub use self::call_rows::{AudioRow, CallNow, CallPhase, LiveCallRow};
 pub use self::call_watch::CallWatch;
 pub use self::drive_row::{ArchiveTally, DriveCopy, DriveRow, KeeperGrant};
 pub use self::feed::{Feed, ReadFailure};
-pub use self::mac_rows::{ExtensionShown, PermissionAnswers};
+pub use self::mac_rows::{CallAudioHere, ExtensionShown, PermissionAnswers};
 pub use self::note_rows::WaitingJobRow;
 pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;
@@ -98,6 +98,8 @@ pub struct TrayState {
     pub pause: PauseLabel,
     /// This Mac's answers for the permissions a call needs.
     pub permissions: PermissionAnswers,
+    /// Read with the permissions: a refusal of call audio that is off gets no row.
+    pub call_audio: CallAudioHere,
     pub extension: ExtensionShown,
     /// Each Google account's calendar, from the server.
     pub calendar_accounts: Feed<Vec<CalendarAccount>>,
@@ -126,6 +128,7 @@ impl Default for TrayState {
             paused_here: BTreeSet::new(),
             pause: PauseLabel::PauseAll,
             permissions: PermissionAnswers::UNREAD,
+            call_audio: CallAudioHere::Records,
             extension: ExtensionShown::Unread,
             calendar_accounts: Feed::Loading,
             drive: DriveRow::Hidden,
@@ -173,7 +176,7 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     entries.extend(call_rows::stopped_entries(state));
     entries.extend(call_rows::call_entries(state));
     entries.extend(mac_rows::extension_entry(state.extension));
-    entries.extend(mac_rows::refusal_entries(state.permissions));
+    entries.extend(refusal_entries(state));
     entries.extend(recent_calls::recent_calls_entry(state));
     entries.push(MenuEntry::Separator);
     let mut attention_entries = upload_rows::upload_entries(&state.uploads);
@@ -229,7 +232,7 @@ pub fn tooltip(state: &TrayState) -> String {
     let extension_row = mac_rows::is_extension_problem(state.extension)
         .then(|| mac_rows::extension_entry(state.extension))
         .flatten();
-    let refusal_rows = mac_rows::refusal_entries(state.permissions).into_iter();
+    let refusal_rows = refusal_entries(state).into_iter();
     let drive_row = drive_row::drive_entry(&state.drive);
     std::iter::once(text::TOOLTIP_HEADING.to_owned())
         .chain(
@@ -246,6 +249,18 @@ pub fn tooltip(state: &TrayState) -> String {
         )
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn refusal_entries(state: &TrayState) -> Vec<MenuEntry> {
+    mac_rows::refusal_entries(state.permissions, &state.paused_here, state.call_audio)
+}
+
+impl TrayState {
+    /// Whether a permission the next call asks for is refused and turns the icon amber.
+    pub(in crate::tray) fn has_amber_refusal(&self) -> bool {
+        mac_rows::refused_in_use(self.permissions, &self.paused_here, self.call_audio)
+            .any(mac_rows::CallPermission::is_amber)
+    }
 }
 
 fn update_entry(offer: &UpdateOffer) -> MenuEntry {
