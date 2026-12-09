@@ -57,12 +57,11 @@ pub use language::{NextCallRoute, SpeechRoute, next_call_route};
 pub use owner_alerts::{AnnouncedAlert, OwnerAlert};
 pub use purge_gate::{ArchiveCheck, DriveRefusal, PurgeLeaves, PurgeRefusal, refuse_landed_copy};
 pub use purged_fragments::{
-    FragmentsPlan, FragmentsStay, PlannedCall, PlannedDelete, StayingCall,
-    delete_planned_fragments, plan_purged_fragments,
+    FragmentsPlan, FragmentsStay, PlannedDelete, delete_planned_fragments, plan_purged_fragments,
 };
 pub use queue::DesktopJobQueue;
 pub use queue_read::{ListedJob, ListedState};
 pub use restore_gate::RestoreRefusal;
 pub use speaker_models::{SpeakerStep, SpeakerStepSkip};
-pub use step_record::{MANIFEST_FILE_NAME, RECEIPT_FILE_NAME, delete_job_records};
+pub use step_record::delete_job_records;
 pub use stop_marks::MarkKeeping;
