@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use lifefs_agents::{ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile};
-use lifefs_core::{MeetingId, Transcript};
+use lifefs_core::{InputRevision, MeetingId, Transcript};
 use lifefs_extraction::{CallContext, ExtractionOutcome, Prompt};
 use lifefs_settings::{Settings, SettingsRepository as _};
-use lifefs_store::{CalendarMatchRecord, StepTarget, TranscriptVerdict};
+use lifefs_store::{CalendarMatchRecord, StepTarget, Store, TranscriptVerdict};
 
 use crate::registry::{Context, RunCommand};
 
@@ -39,28 +39,7 @@ impl RunCommand for Extract {
             Some(row) => Settings::parse(row.document)?,
             None => Settings::default(),
         };
-        let revision = match store.step_target(self.meeting).await? {
-            StepTarget::Current(revision) => revision,
-            StepTarget::Deleted => anyhow::bail!("meeting {} is deleted", self.meeting),
-        };
-        let stored = store
-            .transcript(self.meeting, revision)
-            .await?
-            .with_context(|| {
-                format!(
-                    "meeting {} has no stored transcript at input revision {}",
-                    self.meeting,
-                    revision.as_i64()
-                )
-            })?;
-        match stored.verdict {
-            TranscriptVerdict::Kept => {}
-            TranscriptVerdict::TooShort => {
-                anyhow::bail!("meeting {} is too short for a note", self.meeting)
-            }
-        }
-        let transcript: Transcript = serde_json::from_value(stored.transcript)
-            .context("the stored transcript is not readable by this build")?;
+        let (transcript, revision) = kept_transcript(&store, self.meeting).await?;
         let invitees = match store.calendar_match(self.meeting, revision).await? {
             Some(CalendarMatchRecord::Matched { invited_names, .. }) => invited_names,
             Some(CalendarMatchRecord::Unmatched(_)) | None => Vec::new(),
@@ -99,6 +78,36 @@ impl RunCommand for Extract {
             }
         }
     }
+}
+
+/// The meeting's transcript at its current input revision, when the pipeline would write a note
+/// from it.
+async fn kept_transcript(
+    store: &Store,
+    meeting: MeetingId,
+) -> anyhow::Result<(Transcript, InputRevision)> {
+    let revision = match store.step_target(meeting).await? {
+        StepTarget::Current(revision) => revision,
+        StepTarget::Deleted => anyhow::bail!("meeting {meeting} is deleted"),
+    };
+    let stored = store
+        .transcript(meeting, revision)
+        .await?
+        .with_context(|| {
+            format!(
+                "meeting {meeting} has no stored transcript at input revision {}",
+                revision.as_i64()
+            )
+        })?;
+    match stored.verdict {
+        TranscriptVerdict::Kept => {}
+        TranscriptVerdict::TooShort => {
+            anyhow::bail!("meeting {meeting} is too short for a note")
+        }
+    }
+    let transcript: Transcript = serde_json::from_value(stored.transcript)
+        .context("the stored transcript is not readable by this build")?;
+    Ok((transcript, revision))
 }
 
 /// The claude-code runner as the pipeline builds it, with `model` in place of `llm.model`.
