@@ -214,9 +214,10 @@ pub(crate) async fn cancel_active_jobs(
 /// revision takes `ManualRetry`, so no cancelled job is left to hold the meeting. Any other
 /// stopped job takes `ManualRetry` on its own revision.
 ///
-/// The release queues a step and its successor together. That is safe because a meeting runs one
-/// job at a time (`Store::lease_next`), leased by `run_after, id`, and job ids follow chain
-/// order, so the successor never runs before the step, whatever the number of workers.
+/// The release queues a step and its successor together. A meeting runs one job at a time
+/// (`Store::lease_next`), leased by `run_after, id`, and job ids follow chain order, so the
+/// successor runs after the step while the step succeeds at its first try, whatever the number
+/// of workers.
 pub(super) async fn retry(connection: &mut PgConnection, job: JobId) -> Result<RetryChange> {
     let meeting = meeting_of(connection, job).await?;
     let current = lock_meeting(connection, meeting).await?;

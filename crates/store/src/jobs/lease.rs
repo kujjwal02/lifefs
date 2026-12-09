@@ -1,9 +1,9 @@
 //! Leases. A worker takes the oldest due job with `FOR UPDATE SKIP LOCKED`, so two workers never
 //! take the same row. A meeting runs one job at a time, as with one worker: a job is not due
 //! while another job of its meeting holds a lease, and the lease is taken under the meeting's
-//! row lock, so two workers never lease two jobs of one meeting at once. The chain relies on
-//! this: a step and its successor may be queued together, and the successor must run after. Every later write is fenced by job id, lease token and an unexpired lease:
-//! a row that no longer matches means [`Error::LeaseLost`]. Lease length and renewal come from
+//! row lock, so two workers never lease two jobs of one meeting at once, and a step's successor
+//! never runs beside it. Every later write is fenced by job id, lease token and an unexpired
+//! lease: a row that no longer matches means [`Error::LeaseLost`]. Lease length and renewal come from
 //! core (`LEASE_DURATION` 2 min, `LEASE_RENEW_INTERVAL` 30 s, decision 25).
 
 use jiff::Timestamp;
