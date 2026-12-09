@@ -19,21 +19,26 @@ use tauri::{AppHandle, Manager as _};
 
 use self::icon::{CallIndicator, IDLE_ICON, MenuBarPicture};
 use self::model::{CallNow, Feed, MenuEntry, TrayAction, TrayState};
+use self::native::BuiltItem;
 use crate::windows;
 
 const TRAY_ID: &str = "lifefs";
 
-/// What the menu shows now, and the action behind each item of the menu built from it.
+/// What the menu and the tooltip show now, the items of the menu built from it, and the action
+/// behind each of its items.
 struct Shown {
     state: TrayState,
     entries: Vec<MenuEntry>,
+    items: Vec<BuiltItem>,
     actions: HashMap<String, TrayAction>,
+    tooltip: String,
 }
 
-/// When `update` rebuilds the menu.
+/// When `update` redraws the menu's rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rebuild {
-    /// Only when the model changed. The 10 s poll mostly changes nothing.
+    /// Only when the model changed. The live call rows change every second during a call; the
+    /// other reads mostly change nothing.
     WhenChanged,
     /// Always. A click flips a check item's mark by itself, so after a source switch the menu
     /// is drawn again from the model even when the model did not change.
@@ -57,11 +62,12 @@ pub struct TrayMenu {
 pub fn install(app: &AppHandle, on_action: OnAction) -> tauri::Result<()> {
     let state = TrayState::default();
     let entries = model::menu(&state);
+    let tooltip = model::tooltip(&state);
     let built = native::build(app, &entries)?;
     let icon = TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(IDLE_ICON)?)
         .icon_as_template(true)
-        .tooltip("lifefs")
+        .tooltip(&tooltip)
         .menu(&built.menu)
         // A left click opens the menu from `on_icon_event`, so an Option-click can open the
         // inspector instead.
@@ -76,7 +82,9 @@ pub fn install(app: &AppHandle, on_action: OnAction) -> tauri::Result<()> {
         shown: Mutex::new(Shown {
             state,
             entries,
+            items: built.items,
             actions: built.actions,
+            tooltip,
         }),
         rebuilding: Mutex::new(()),
     });
@@ -90,11 +98,20 @@ pub fn state(app: &AppHandle) -> Option<TrayState> {
     Some(shown.state.clone())
 }
 
-/// Changes the menu's state, then redraws the icon and rebuilds the menu as `rebuild` says.
+/// The rows `update` draws: the model's new rows, and the rows and items shown now.
+struct RowsDue {
+    entries: Vec<MenuEntry>,
+    shown_entries: Vec<MenuEntry>,
+    shown_items: Vec<BuiltItem>,
+}
+
+/// Changes the menu's state, then redraws the icon, the tooltip and the menu's rows as `rebuild`
+/// says. Rows that keep their places change their text in place, so an open menu stays open; a
+/// change of rows builds a new menu.
 ///
-/// Building items waits for the main thread, and the main thread locks `shown` to route a click,
-/// so `shown` is never held while items are built. `rebuilding` keeps two rebuilds in order.
-/// Never call this on the main thread: a rebuild there would wait for itself.
+/// Building or changing items waits for the main thread, and the main thread locks `shown` to
+/// route a click, so `shown` is never held while items are built or changed. `rebuilding` keeps
+/// two redraws in order. Never call this on the main thread: a redraw there would wait for itself.
 pub fn update(app: &AppHandle, rebuild: Rebuild, change: impl FnOnce(&mut TrayState)) {
     let Some(menu) = app.try_state::<TrayMenu>() else {
         return;
@@ -103,29 +120,75 @@ pub fn update(app: &AppHandle, rebuild: Rebuild, change: impl FnOnce(&mut TraySt
         .rebuilding
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let (call, entries) = {
+    let (call, tooltip, rows) = {
         let mut shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
         change(&mut shown.state);
         let entries = model::menu(&shown.state);
         let is_changed = entries != shown.entries;
-        // A failed read keeps the dot as it was: a server that goes down mid-call does not stop
-        // Meet capturing into the outbox.
-        let call = match &shown.state.call {
-            Feed::Read(CallNow::Live { .. }) => Some(CallIndicator::Live),
-            Feed::Loading | Feed::Read(CallNow::Idle) => Some(CallIndicator::Idle),
-            Feed::Failed(_) => None,
+        let tooltip = model::tooltip(&shown.state);
+        let tooltip = (tooltip != shown.tooltip).then(|| {
+            shown.tooltip.clone_from(&tooltip);
+            tooltip
+        });
+        let rows = match rebuild {
+            Rebuild::WhenChanged if !is_changed => None,
+            Rebuild::WhenChanged | Rebuild::Always => Some(RowsDue {
+                entries,
+                shown_entries: shown.entries.clone(),
+                shown_items: shown.items.clone(),
+            }),
         };
-        match rebuild {
-            Rebuild::WhenChanged if !is_changed => (call, None),
-            Rebuild::WhenChanged | Rebuild::Always => (call, Some(entries)),
-        }
+        (call_indicator(&shown.state), tooltip, rows)
     };
     if let Some(call) = call {
         menu.picture.show_call(call);
     }
-    let Some(entries) = entries else {
+    if let Some(tooltip) = tooltip
+        && menu.picture.icon.set_tooltip(Some(tooltip)).is_err()
+    {
+        crate::log::debug("tray.tooltip_update_failed", "could not change the tooltip");
+    }
+    let Some(rows) = rows else {
         return;
     };
+    if native::is_same_shape(&rows.shown_entries, &rows.entries) {
+        match native::retext(
+            &rows.shown_items,
+            &rows.shown_entries,
+            &rows.entries,
+            rebuild,
+        ) {
+            Ok(()) => {
+                let mut shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
+                shown.actions = native::actions_of(&rows.entries);
+                shown.entries = rows.entries;
+                return;
+            }
+            // Items changed so far show the new text; a new menu replaces them all.
+            Err(error) => crate::log::warn(
+                "tray.menu_update_failed",
+                &format!("could not change the menu's rows in place, so it is rebuilt: {error}"),
+            ),
+        }
+    }
+    rebuild_menu(app, &menu, rows.entries);
+}
+
+/// The menu bar dot for `state`. `None` keeps the dot as it was: a server that goes down
+/// mid-call does not stop Meet capturing into the outbox.
+fn call_indicator(state: &TrayState) -> Option<CallIndicator> {
+    match &state.call {
+        Feed::Read(CallNow::Live { .. }) if state.has_call_problem() => {
+            Some(CallIndicator::Problem)
+        }
+        Feed::Read(CallNow::Live { .. }) => Some(CallIndicator::Live),
+        Feed::Loading | Feed::Read(CallNow::Idle) => Some(CallIndicator::Idle),
+        Feed::Failed(_) => None,
+    }
+}
+
+/// Builds a new menu for `entries` and shows it in place of the old one.
+fn rebuild_menu(app: &AppHandle, menu: &TrayMenu, entries: Vec<MenuEntry>) {
     let built = match native::build(app, &entries) {
         Ok(built) => built,
         Err(error) => {
@@ -152,6 +215,7 @@ pub fn update(app: &AppHandle, rebuild: Rebuild, change: impl FnOnce(&mut TraySt
     }
     let mut shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
     shown.entries = entries;
+    shown.items = built.items;
     shown.actions = built.actions;
 }
 

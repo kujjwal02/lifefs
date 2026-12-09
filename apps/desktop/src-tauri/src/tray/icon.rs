@@ -1,5 +1,5 @@
-//! The picture in the menu bar: a template image while no call is live, and the record dot in the
-//! menu bar's text colour while one is.
+//! The picture in the menu bar: a template image while no call is live, the record dot in the
+//! menu bar's text colour while one is, and an amber dot while a live call has a problem.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -13,19 +13,26 @@ pub const IDLE_ICON: &[u8] = include_bytes!("../../icons/tray-idle.png");
 // shade comes from the status item's own appearance, so it follows the wallpaper too.
 const LIVE_ON_LIGHT_ICON: &[u8] = include_bytes!("../../icons/tray-live-on-light.png");
 const LIVE_ON_DARK_ICON: &[u8] = include_bytes!("../../icons/tray-live-on-dark.png");
+// The problem icons are the live ones with an amber dot, so the bar shows a problem at a glance.
+const PROBLEM_ON_LIGHT_ICON: &[u8] = include_bytes!("../../icons/tray-problem-on-light.png");
+const PROBLEM_ON_DARK_ICON: &[u8] = include_bytes!("../../icons/tray-problem-on-dark.png");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallIndicator {
     Idle,
     Live,
+    /// A live call has a caption or capture problem in view.
+    Problem,
 }
 
-/// The picture in the menu bar. `Idle` is a template image; the live ones are not.
+/// The picture in the menu bar. `Idle` is a template image; the others are not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MenuBarIcon {
     Idle,
     LiveOnLight,
     LiveOnDark,
+    ProblemOnLight,
+    ProblemOnDark,
 }
 
 /// The shade of the menu bar behind the icon, as the status item last reported it.
@@ -58,6 +65,8 @@ impl MenuBarIcon {
             (CallIndicator::Idle, _) => Self::Idle,
             (CallIndicator::Live, MenuBarShade::Light) => Self::LiveOnLight,
             (CallIndicator::Live, MenuBarShade::Dark) => Self::LiveOnDark,
+            (CallIndicator::Problem, MenuBarShade::Light) => Self::ProblemOnLight,
+            (CallIndicator::Problem, MenuBarShade::Dark) => Self::ProblemOnDark,
         }
     }
 
@@ -66,6 +75,8 @@ impl MenuBarIcon {
             Self::Idle => IDLE_ICON,
             Self::LiveOnLight => LIVE_ON_LIGHT_ICON,
             Self::LiveOnDark => LIVE_ON_DARK_ICON,
+            Self::ProblemOnLight => PROBLEM_ON_LIGHT_ICON,
+            Self::ProblemOnDark => PROBLEM_ON_DARK_ICON,
         }
     }
 
@@ -113,7 +124,8 @@ impl MenuBarPicture {
         })
     }
 
-    /// Draws the record dot while a call is live. Nothing is drawn when the call did not change.
+    /// Draws the record dot while a call is live, amber at a problem. Nothing is drawn when the
+    /// call did not change.
     pub fn show_call(&self, call: CallIndicator) {
         let previous = std::mem::replace(
             &mut *self.call.lock().unwrap_or_else(PoisonError::into_inner),

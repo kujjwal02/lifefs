@@ -3,6 +3,7 @@
 
 mod action;
 mod call_rows;
+mod call_watch;
 mod feed;
 mod own_server;
 mod pause_label;
@@ -24,6 +25,7 @@ use crate::windows::{SettingsPlace, SettingsRow};
 
 pub use self::action::{SwitchTo, TrayAction};
 pub use self::call_rows::{AudioRow, CallNow, CallPhase, LiveCallRow};
+pub use self::call_watch::CallWatch;
 pub use self::feed::{Feed, ReadFailure};
 pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;
@@ -192,6 +194,28 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     entries.push(MenuEntry::Separator);
     entries.push(action(text::QUIT, TrayAction::Quit, Some("Cmd+Q")));
     entries
+}
+
+/// The menu bar item's tooltip: the menu's status rows, so a hover shows the call without a
+/// click.
+#[must_use]
+pub fn tooltip(state: &TrayState) -> String {
+    let status_rows =
+        call_rows::status_entries(&state.call, state.own_server, &state.time_zone).into_iter();
+    let refusal_rows = screen_recording_entry(state.screen_recording).into_iter();
+    std::iter::once(text::TOOLTIP_HEADING.to_owned())
+        .chain(
+            status_rows
+                .chain(refusal_rows)
+                .filter_map(|entry| match entry {
+                    MenuEntry::Status(text) | MenuEntry::Action { text, .. } => Some(text),
+                    MenuEntry::Separator | MenuEntry::Check { .. } | MenuEntry::Submenu { .. } => {
+                        None
+                    }
+                }),
+        )
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn update_entry(offer: &UpdateOffer) -> MenuEntry {

@@ -3,24 +3,32 @@
 //! from the menu's other reads in `server_watch`, which run in sequence, so a slow notes read
 //! never delays the capture's view of a call the server ended. One task does every read, so reads
 //! never overlap and an older read can never land after a newer one.
+//!
+//! A second task reads the detector feed's snapshot of each live call every second, with no
+//! server read, so the menu's caption and problem rows stay current while it is open.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
+use lifefs_detectors::TraceKey;
 use tauri::{AppHandle, Manager as _};
 use tokio::sync::{Notify, watch};
+use tokio::time::MissedTickBehavior;
 
 use crate::DesktopState;
 use crate::call_stop::StopTarget;
 use crate::capture::CaptureDriver;
+use crate::detectors::DetectorFeed;
 use crate::server::ServerError;
 use crate::server_replies::{CallStatus, CallView};
-use crate::tray::model::{AudioRow, CallNow, CallPhase, Feed, LiveCallRow, ReadFailure};
+use crate::tray::model::{AudioRow, CallNow, CallPhase, CallWatch, Feed, LiveCallRow, ReadFailure};
 use crate::tray::{self, Rebuild};
 
 /// A server end reaches the capture and the menu this long after it, at most.
 const READ_EVERY: Duration = Duration::from_secs(10);
+/// The caption row says the last caption's age in seconds, so it is read again each second.
+const WATCH_EVERY: Duration = Duration::from_secs(1);
 
 /// The newest read of the live calls.
 #[derive(Debug)]
@@ -59,8 +67,10 @@ impl LiveCalls {
     }
 }
 
-/// Reads every 10 s, or at once when woken, until the app quits.
+/// Reads every 10 s, or at once when woken, until the app quits. Reads the detector feed every
+/// second beside it.
 pub async fn run(app: AppHandle) {
+    tauri::async_runtime::spawn(watch_calls(app.clone()));
     loop {
         read(&app).await;
         let live_calls = app.state::<LiveCalls>();
@@ -77,26 +87,50 @@ pub fn read_soon(app: &AppHandle) {
     app.state::<LiveCalls>().wake.notify_one();
 }
 
+/// Reads each live call's detector snapshot every second until the app quits. A call with no
+/// problem and no caption changes nothing, so the menu is redrawn only when a row changed.
+async fn watch_calls(app: AppHandle) {
+    let mut ticks = tokio::time::interval(WATCH_EVERY);
+    // After a sleep one read catches up; a burst of reads would show the same rows.
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        ticks.tick().await;
+        let now = Timestamp::now();
+        let feed = app.try_state::<DetectorFeed>();
+        tray::update(&app, Rebuild::WhenChanged, |state| {
+            state.show_watches(|traces| watch_of(feed.as_deref(), traces, now));
+        });
+    }
+}
+
+/// What the detectors see of the call with `traces` at `now`. Unwatched before the feed runs.
+fn watch_of(feed: Option<&DetectorFeed>, traces: &[TraceKey], now: Timestamp) -> CallWatch {
+    let Some(feed) = feed else {
+        return CallWatch::Unwatched;
+    };
+    CallWatch::of(traces.iter().filter_map(|trace| feed.snapshot(trace)), now)
+}
+
 /// Reads the live calls once, hands the read to every follower and redraws the menu's call row.
 async fn read(app: &AppHandle) {
     let at = Timestamp::now();
     let calls = app.state::<DesktopState>().server().live_calls().await;
-    // With call audio off there is no driver, and no audio row.
+    // With call audio off there is no driver: no audio row, and no detector trace of the call.
     let capture = app.try_state::<Arc<CaptureDriver>>();
-    let audio_of = |call: &CallView| {
-        AudioRow::of(
-            capture
-                .as_ref()
-                .and_then(|driver| driver.call_audio_state(call.source, &call.session_ids)),
-        )
+    let feed = app.try_state::<DetectorFeed>();
+    let row_of = |call: &CallView| {
+        let driver = capture.as_ref();
+        let audio = AudioRow::of(
+            driver.and_then(|driver| driver.call_audio_state(call.source, &call.session_ids)),
+        );
+        let traces = driver.map_or_else(Vec::new, |driver| {
+            driver.call_traces(call.source, &call.session_ids)
+        });
+        let watch = watch_of(feed.as_deref(), &traces, at);
+        live_call_row(call.clone(), audio, traces, watch)
     };
     let menu_call = match &calls {
-        Ok(calls) => Feed::Read(CallNow::of(
-            calls
-                .iter()
-                .filter_map(|call| live_call_row(call.clone(), audio_of(call)))
-                .collect(),
-        )),
+        Ok(calls) => Feed::Read(CallNow::of(calls.iter().filter_map(row_of).collect())),
         Err(error) => Feed::Failed(ReadFailure::of(error)),
     };
     app.state::<LiveCalls>()
@@ -108,7 +142,12 @@ async fn read(app: &AppHandle) {
 }
 
 /// `None` for an ended call: the live list holds none, so one there is a server fault.
-fn live_call_row(call: CallView, audio: AudioRow) -> Option<LiveCallRow> {
+fn live_call_row(
+    call: CallView,
+    audio: AudioRow,
+    traces: Vec<TraceKey>,
+    watch: CallWatch,
+) -> Option<LiveCallRow> {
     let phase = match call.status {
         CallStatus::Detected { .. } => CallPhase::Detected,
         CallStatus::Recording { .. } => CallPhase::Recording,
@@ -131,5 +170,7 @@ fn live_call_row(call: CallView, audio: AudioRow) -> Option<LiveCallRow> {
             session_ids: call.session_ids,
         },
         audio,
+        traces,
+        watch,
     })
 }
