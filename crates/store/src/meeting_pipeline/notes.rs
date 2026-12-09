@@ -58,13 +58,28 @@ pub struct NewNoteWrite {
     pub meeting: MeetingId,
     pub input_revision: InputRevision,
     pub note_path: String,
-    /// The written note's hash, joined to the known ones, and its sections' hashes.
-    pub note_sha256: String,
-    pub section_sha256s: BTreeMap<String, String>,
+    pub hashes: NoteHashes,
     pub status: NoteStatus,
     pub outcome: NoteWriteOutcome,
     pub bytes_written: u64,
     pub pipeline_version: PipelineVersion,
+}
+
+/// The hashes a finished write leaves to store.
+#[derive(Debug, Clone)]
+pub enum NoteHashes {
+    /// The whole note was written: its hash joins the known ones, and its sections' hashes
+    /// replace the stored ones.
+    WholeNote {
+        note_sha256: String,
+        section_sha256s: BTreeMap<String, String>,
+    },
+    /// One section was spliced into a note the owner edited. Only that section's hash changes:
+    /// the note still counts as edited, so a later whole-note write still refuses the edits.
+    OneSection {
+        name: String,
+        section_sha256: String,
+    },
 }
 
 /// The note state the tray shows for a call, on the meeting's current input revision.
@@ -211,7 +226,25 @@ impl Store {
 
 /// The note's path and its hashes after a write.
 async fn save_projection(connection: &mut PgConnection, write: &NewNoteWrite) -> Result<()> {
-    let sections = serde_json::to_value(&write.section_sha256s)?;
+    match &write.hashes {
+        NoteHashes::WholeNote {
+            note_sha256,
+            section_sha256s,
+        } => save_whole_note(connection, write, note_sha256, section_sha256s).await,
+        NoteHashes::OneSection {
+            name,
+            section_sha256,
+        } => save_one_section(connection, write.meeting, name, section_sha256).await,
+    }
+}
+
+async fn save_whole_note(
+    connection: &mut PgConnection,
+    write: &NewNoteWrite,
+    note_sha256: &str,
+    section_sha256s: &BTreeMap<String, String>,
+) -> Result<()> {
+    let sections = serde_json::to_value(section_sha256s)?;
     sqlx::query!(
         "INSERT INTO note_projections (meeting_id, note_path, known_note_sha256s,
                                        section_sha256s)
@@ -226,10 +259,37 @@ async fn save_projection(connection: &mut PgConnection, write: &NewNoteWrite) ->
            updated_at = now()",
         write.meeting.as_uuid(),
         write.note_path,
-        write.note_sha256,
+        note_sha256,
         sections,
     )
     .execute(connection)
     .await?;
+    Ok(())
+}
+
+/// A one-section write goes to a note a whole-note write made, so the row exists; a row that
+/// does not is a write the store never recorded, and nothing is stored for it.
+async fn save_one_section(
+    connection: &mut PgConnection,
+    meeting: MeetingId,
+    name: &str,
+    section_sha256: &str,
+) -> Result<()> {
+    let saved = sqlx::query!(
+        "UPDATE note_projections
+         SET section_sha256s = jsonb_set(section_sha256s, ARRAY[$2], to_jsonb($3::text)),
+             updated_at = now()
+         WHERE meeting_id = $1",
+        meeting.as_uuid(),
+        name,
+        section_sha256,
+    )
+    .execute(connection)
+    .await?;
+    if saved.rows_affected() == 0 {
+        return Err(Error::Corrupt {
+            field: "note_projections",
+        });
+    }
     Ok(())
 }
