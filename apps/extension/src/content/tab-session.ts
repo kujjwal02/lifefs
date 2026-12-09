@@ -36,7 +36,8 @@ function meetingTitle(code: string): string {
     ?.getAttribute("data-meeting-title")
     ?.trim();
   const fromDocument = document.title.replace(/^(Google )?Meet\s*[-–:]\s*/, "").trim();
-  const title = fromAttribute || fromDocument;
+  // A blank attribute names nothing, so the document title stands in for it as for a missing one.
+  const title = fromAttribute === undefined || fromAttribute === "" ? fromDocument : fromAttribute;
   if (!title || (code !== "" && title.includes(code)) || /^(Google )?Meet$/.test(title)) return "";
   return title;
 }
