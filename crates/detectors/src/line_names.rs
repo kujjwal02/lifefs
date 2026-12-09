@@ -1,7 +1,8 @@
 //! Every line name and field key the detectors read, spelled once.
 //!
 //! A line is named by its `event.name`. `EMITTED` lines are logged by lifefs code today;
-//! `AWAITED` lines have no emitter yet, and their rules stay quiet until one logs them. Every
+//! `AWAITED` lines have no emitter yet (the call lifecycle lines and `huddle.health`), and their
+//! rules stay quiet until one logs them. Every
 //! line of a call carries `call.id`, the keyed-hash log id.
 
 pub(crate) const CALL_ID: &str = "call.id";

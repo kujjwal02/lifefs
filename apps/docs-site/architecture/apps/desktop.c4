@@ -142,6 +142,11 @@ model {
         description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. The popup Stop and the menu Stop end in Supervisor::pause; a source pause never reaches a call that records. Before that pause, a user Stop hands the supervisor its instant (Supervisor::cut), which does not wait for the call thread, so no media after the Stop leaves the Mac; a popup Stop is cut at the time of the tab line, the menu Stop at the press, and a Stop from another client at the stop time of the server. When a call ends, it enqueues the call folder as a desktop job. call_audio_state hands the menu the supervisor\'s CallAudioState of a call\'s capture.'
         summary 'Call wishes to supervisor orders'
       }
+      extension-call-status = module 'Extension call status' {
+        technology 'Rust, tokio'
+        description 'Writes extension-call-status.json in the data folder from DetectorFeed::snapshot: at each feed change and every 5 s, which is the heartbeat that keeps the extension\'s tab video running. It keeps no call state. The native host reads the file and sends the extension call_status (protocol 11).'
+        summary 'Open Meet calls for the extension'
+      }
       job-host = module 'Job host keeper' {
         technology 'Rust, tokio'
         description 'Spawns lifefs-jobs with the desktop settings file and the device token file, starts it again when it exits, and at quit closes its stdin and kills it after 6 s if it has not exited. A host left by a crashed app sees its stdin close and exits; the new host waits for the queue lock. A notification names a server job that failed, and its click opens the inspector on the job. Every 10 s it reads the call job queue; a job that starts to wait for the owner, or ends with its speakers skipped because the speaker models did not read, sends one notification per alert, and its click opens Settings on Recording.'
@@ -240,6 +245,7 @@ model {
   lifefs.desktop.click-presser -> lifefs.desktop-macos 'posts the key event to the browser pid' { #runtime }
   lifefs.desktop.meet-extension -> lifefs.native-host 'reads the extension folder\'s version' { #runtime }
   lifefs.desktop.settings-window.recording-pane -> lifefs.desktop.meet-extension 'Show in Finder copies the extension again' { #runtime }
+  lifefs.desktop.extension-call-status -> lifefs.native-host.host-call-status 'writes extension-call-status.json' { #runtime }
   lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin, the extension folder\'s version'
   lifefs.desktop -> lifefs.projector 'the owner template\'s path and check for the Note template row'
   lifefs.desktop -> lifefs.outbox 'drains rows, writes stop requests and source pauses, reads click requests and counts presses'
