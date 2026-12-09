@@ -14,7 +14,7 @@ model {
       }
       jobs = module 'Meetings, jobs and leases' {
         technology 'SQL, core::step'
-        description 'Meetings keyed by source and stream. One job row per (meeting, step). A worker leases the oldest due job with FOR UPDATE SKIP LOCKED. Every write is fenced by job id, lease token and an unexpired lease, and goes through core::step with one job_transitions row. mark_transcript_only_notes_due records in extraction_reruns_due each meeting whose current transcript has no complete extraction and whose extract job succeeded with no model.'
+        description 'Meetings keyed by source and stream. One job row per (meeting, step). A worker leases the oldest due job with FOR UPDATE SKIP LOCKED, and only while no other job of its meeting holds a live lease. Every write is fenced by job id, lease token and an unexpired lease, and goes through core::step with one job_transitions row. queue_transcript_only_notes queues the extract job of each meeting whose current transcript has no complete extraction and whose extract job succeeded with no model. A held meeting, or one whose extract job runs, stays in extraction_reruns_due.'
         summary 'Fenced leases, transitions'
       }
       calls = module 'Call book' {

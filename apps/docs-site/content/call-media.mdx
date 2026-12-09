@@ -81,6 +81,9 @@ to disk. A record that exists and does not read stops the job as `Local`, so no 
 uploads twice. Finalize also stops when the archive receipt exists and the manifest does not. The
 queue row names the step that runs now.
 
+Before it reads the folder, the job waits up to 60 s for the capture to release `audio.lock`.
+If the writer still holds it, the repair reports `Recording` and the job retries as before.
+
 The upload waits while a capture records a call on this Mac, so it never competes with a live
 call for the uplink. When an upload is due, the job checks every call folder beside its own for a
 held audio lock. When it finds one, the job waits 5 minutes in `waiting_retry` and spends no

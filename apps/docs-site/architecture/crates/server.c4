@@ -19,7 +19,7 @@ model {
       }
       worker = module 'Job worker' {
         technology 'tokio'
-        description 'Holds one step handler per JobKind and leases only those kinds. Runs the step while renewing the lease every 30 s, then records success or the failure kind. Stops the step the moment a renewal is refused or the lease runs out, and fires its cancellation token. A run past the 15 min maximum is recorded as out_of_run_time. It registers the four meeting steps from lifefs-meetings.'
+        description 'Holds one step handler per JobKind and leases only those kinds. The server runs two workers (PIPELINE_WORKERS), one job each. Runs the step while renewing the lease every 30 s, then records success or the failure kind. Stops the step the moment a renewal is refused or the lease runs out, and fires its cancellation token. A run past the 15 min maximum is recorded as out_of_run_time. It registers the four meeting steps from lifefs-meetings.'
         summary 'Lease, run, renew, report'
       }
       lease-sweeper = module 'Lease sweeper' {

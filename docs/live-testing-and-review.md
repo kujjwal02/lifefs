@@ -153,6 +153,9 @@ never depend on it. The concept page is `apps/docs-site/content/live-slack.mdx`.
 
 - `LIFEFS_CAPTURE_INJECT` runs meeting-capture's fault timetable (device loss, tap failure, helper
   hang) in debug builds.
+- `LIFEFS_RETRY_DELAY_S` (whole seconds, debug builds only) replaces the wait of a new
+  `waiting_retry` job with now plus that delay. A bad value fails the next write with an error
+  that names the variable. Release builds ignore it.
 - `kill -9` of the helper, the desktop or the server mid-call must leave playable stems and a
   resumable job. The inspector shows the recovery.
 

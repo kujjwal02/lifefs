@@ -68,7 +68,10 @@ journey check.
 - Port meeting-capture's `detectors` and `capture-check` (fault injection) unchanged.
 - The desktop runs the detectors live. The telemetry tap copies each detector line into a
   bounded channel of 2048 lines; a full channel drops the line and counts it in
-  `telemetry.dropped.tap_lines`. A 1 s tick feeds the host and logs `host.suspended` after a wake.
+  `telemetry.dropped.tap_lines`. A 1 s tick feeds the host and logs `host.suspended` after a wake. The tap also carries the native
+  host's detector lines: a thread polls `native-host-<date>.jsonl` every 500 ms from the end of the
+  current UTC day's file and offers each new line to the tap. Lines written before the app started
+  are not replayed.
 - Add layers: `native_host`, `outbox`, `server_ingest`, `pipeline`, `projector`, `ui`.
 - The server runs a call journey check for each ended call. A stage past its deadline raises
   `meeting_note_missing` with the last stage reached.
@@ -91,7 +94,7 @@ journey check.
 | Phase | Work |
 |---|---|
 | 0 | Field registry type, unknown-key `debug_assert`, telemetry lint script in `just check` |
-| 1 | Port the `telemetry` crate with the registry, server spans for HTTP and jobs, panic hook, `lifefs debug timeline`, `journey`. `replay` comes in phase 3 with the detectors |
+| 1 | Port the `telemetry` crate with the registry, server spans for HTTP and jobs, panic hook, `lifefs debug timeline`, `journey`. `debug replay` and `debug timeline --by-minute` come with the detectors in phase 3 |
 | 2 | Webview events, error boundaries, UI heartbeat, crash sidecars, consent setting, bundle v1. Upload, relay and a backend wait for the decision after phase 2 |
 | 3 | Extension ring, native host logs, caption detectors, journey check, note bundle |
 | 4 | Helper recorder and crash sidecar, `.ips` collection, `capture-check` with its 13 inject cases |

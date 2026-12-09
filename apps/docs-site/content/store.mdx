@@ -44,7 +44,8 @@ Rows are never deleted.
 - `lease_next` takes the oldest due job of the kinds the caller can run, with
   `FOR UPDATE SKIP LOCKED`, so two workers never take the same row. An empty set of kinds
   leases nothing. A due job is a queued job, a waiting job whose retry time has come, or a leased
-  job whose lease ran out. The store does not know the pipeline order. Orchestration adds the
+  job whose lease ran out. It skips a job while another job of the same meeting holds a live
+  lease, so a meeting runs one job at a time. The store does not know the pipeline order. Orchestration adds the
   next step's job after a success.
 - A lease lasts 2 minutes. The worker renews it every 30 seconds, for at most 15 minutes.
 - `renew`, `succeed` and `fail` first lock the row by job id, lease token and an unexpired lease.

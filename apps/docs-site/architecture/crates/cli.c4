@@ -12,6 +12,10 @@ model {
   lifefs.cli -> lifefs.agents 'agents check'
   lifefs.cli -> lifefs.core 'job, meeting and search types'
   lifefs.cli -> lifefs.telemetry 'logs as cli, reads the timeline'
+  lifefs.cli -> lifefs.detectors 'debug replay: detectors over a saved bundle'
+  lifefs.cli -> lifefs.media-archive 'archive and restore a call folder to Drive'
+  lifefs.cli -> lifefs.meet.meet-parser 'ingest: reads a Meet body'
+  lifefs.cli -> lifefs.slack-huddle.huddle-parser 'ingest: reads a huddle body'
   lifefs.cli -> lifefs.store 'jobs, retry, search, journey, tokens, media replay'
   lifefs.cli -> lifefs.device-token 'tokens issue --write-to writes an owner-only token file'
   lifefs.cli -> lifefs.settings 'creates the secrets key file, stores the Google client and API keys'
@@ -29,7 +33,7 @@ views {
   view cli of lifefs.cli {
     title 'CLI'
     description 'The lifefs command line and the crates its commands call.'
-    include lifefs.cli, owner, lifefs.agents, lifefs.core, lifefs.store, lifefs.settings, lifefs.google-accounts, lifefs.import-mc, lifefs.store-import-mc, lifefs.telemetry, lifefs.telemetry.timeline, lifefs.projector, lifefs.backup, lifefs.server
+    include lifefs.cli, owner, lifefs.detectors, lifefs.agents, lifefs.core, lifefs.store, lifefs.settings, lifefs.google-accounts, lifefs.import-mc, lifefs.store-import-mc, lifefs.telemetry, lifefs.telemetry.timeline, lifefs.projector, lifefs.backup, lifefs.server
     autoLayout LeftRight
   }
 }

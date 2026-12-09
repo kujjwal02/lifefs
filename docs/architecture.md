@@ -67,7 +67,7 @@ crates/
   server/          axum routes, auth, OpenAPI, scheduler
   server-config/   the server config file, read by the server and written by the desktop app
   capture/         lifefs-capture helper
-  cli/
+  cli/             the lifefs command; `debug replay` runs lifefs-detectors over a saved bundle
   accessibility/   macOS accessibility adapter: every unsafe AX call, trust, reads, presses
   telemetry/       field registry, JSON lines, flight recorder, crash sidecar, upload
   detectors/       problem rules per layer, failing-layer verdict, replay

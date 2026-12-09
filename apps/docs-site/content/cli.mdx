@@ -16,6 +16,7 @@ command tree.
 | `lifefs retry --failed [--kind <k>]` | Queues every failed job again, or those of one step, and prints each state change |
 | `lifefs search <words>` | Searches imported observations and meeting titles. `"a phrase"` keeps word order; `road*` matches a prefix. Matches print in `[ ]` |
 | `lifefs debug journey <meeting id or call id>` | Prints a call's meetings, its observations per source, and every job's transitions |
+| `lifefs debug replay <bundle> [--call <id>] [--json]` | Runs the call detectors over a saved bundle folder, a folder of `.jsonl` files or one file. Prints one block per call: its time span, each firing (`raised`, `notice`, `cleared`) marked `logged` or `not logged`, then the failing layer. `--call` takes a trace id or a `call.id`. `--json` prints one object per firing, then one verdict. Lines it cannot read are counted on stderr |
 | `lifefs debug timeline` | Prints log lines of every service on one clock |
 | `lifefs tokens issue --scope <s>... --name <n> [--write-to <file>]` | Issues an API token and prints it once. `--write-to` writes it to a new 0600 file in a 0700 folder instead, and refuses a file that exists. The store keeps only the SHA-256 of its secret. The `device` scope also adds a device with that name |
 | `lifefs mcp` | Relays MCP JSON-RPC from stdin to the server's `POST /mcp` and prints each reply on stdout. 30 s per request |
@@ -53,6 +54,7 @@ run without the database: they print one stderr line saying why and show UTC.
 - `--since` and `--until`: a span back from now (`90m`), a time in the server zone
   (`2026-11-18 16:00`), or an RFC 3339 time with its offset. Default: the last hour.
 - `--trace <32 hex digits>` or `--call <call id>`: only the lines of one trace.
+- `--by-minute`: one row per minute: lines logged, speech, mean mic and remote peak in dBFS, `call.captions` lines with the newest `call.caption_count`, and `call.problem` codes. Speech and levels show only when the log files hold DEBUG lines.
 
 ## Settings
 
