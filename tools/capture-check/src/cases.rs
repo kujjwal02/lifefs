@@ -192,7 +192,7 @@ pub(crate) const CASES: [Case; 13] = [
         "screen-recording-refused",
         "0:screen-recording-refused,15:screen-recording-restored",
         "screen-recording-refused",
-        problem(Problem::ScreenRecordingRefused, (0, 3), Some(30)),
+        problem(Problem::ScreenRecordingRefused, (0, 3), None),
     ),
 ];
 

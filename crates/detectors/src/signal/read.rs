@@ -56,10 +56,7 @@ pub(crate) fn read(line: &Line) -> Result<Option<DetectorLine>, LineError> {
 }
 
 fn known_name(name: &str) -> Option<&'static str> {
-    names::EMITTED
-        .into_iter()
-        .chain(names::AWAITED)
-        .find(|known| *known == name)
+    names::EMITTED.into_iter().find(|known| *known == name)
 }
 
 fn call_ref(fields: &Fields<'_>, trace: &str, signal: &CallSignal) -> Result<CallRef, LineError> {

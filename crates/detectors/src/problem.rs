@@ -30,6 +30,23 @@ pub enum Layer {
 }
 
 impl Layer {
+    /// The layer's code, as the verdict names it.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::AudioHelper => "audio_helper",
+            Self::Video => "video",
+            Self::AudioRemote => "audio_remote",
+            Self::AudioMic => "audio_mic",
+            Self::Extension => "extension",
+            Self::MeetPage => "meet_page",
+            Self::MeetCaptions => "meet_captions",
+            Self::CaptionDecoder => "caption_decoder",
+            Self::HuddleReader => "huddle_reader",
+            Self::Captions => "captions",
+        }
+    }
+
     /// Whether the layer records media rather than captions.
     #[must_use]
     pub fn is_capture(self) -> bool {

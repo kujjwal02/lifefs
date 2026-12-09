@@ -3255,6 +3255,7 @@ dependencies = [
  "clap",
  "jiff",
  "lifefs-capture-protocol",
+ "lifefs-capture-supervisor",
  "lifefs-detectors",
  "lifefs-telemetry",
  "lifefs-video-capture",

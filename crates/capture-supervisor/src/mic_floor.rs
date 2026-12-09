@@ -15,18 +15,19 @@ const FLOOR_RISE_DB_PER_HEARTBEAT: f64 = 0.05;
 
 /// The floor, tracked as a minimum that rises slowly.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) enum MicFloor {
+pub enum MicFloor {
     /// No mic level that is not digital silence since the mic stream opened.
     #[default]
     Unknown,
     At {
+        /// The floor's level.
         dbfs: f64,
     },
 }
 
 impl MicFloor {
     /// Takes one heartbeat's mic level and says whether the user spoke in it.
-    pub(crate) fn speech(&mut self, mic_level: StemLevel) -> MicSpeech {
+    pub fn speech(&mut self, mic_level: StemLevel) -> MicSpeech {
         let rms_dbfs = match mic_level {
             StemLevel::Measured { rms_dbfs, .. } => rms_dbfs,
             StemLevel::NoFile | StemLevel::Unmeasured => return MicSpeech::Unmeasured,
@@ -48,7 +49,7 @@ impl MicFloor {
     }
 
     /// Forgets the floor: another mic or segment has a background of its own.
-    pub(crate) fn reset(&mut self) {
+    pub fn reset(&mut self) {
         *self = Self::Unknown;
     }
 }

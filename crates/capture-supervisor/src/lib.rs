@@ -51,6 +51,7 @@ pub use capture_report::CaptureReport;
 pub use error::CaptureError;
 pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
+pub use mic_floor::MicFloor;
 pub use restart_backoff::AUDIO_LATE_DELAY;
 pub use stem_writer::StopMark;
 pub use stop_cut::{KeptMarks, StopCutError};

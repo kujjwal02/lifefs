@@ -1,7 +1,7 @@
 //! What a replay says each call raised, and what the saved lines say the app logged live.
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_detectors::{CallNotice, Change, Edge, Layer, Notice, Problem, TraceKey};
+use lifefs_detectors::{CallNotice, Change, Edge, Notice, Problem, TraceKey};
 use serde_json::Value;
 use telemetry::parsed::{Entry, Line};
 
@@ -142,20 +142,4 @@ pub(super) fn firings_of(
         }
     }
     firings
-}
-
-/// The layer's code, as the verdict names it.
-pub(super) fn layer_code(layer: Layer) -> &'static str {
-    match layer {
-        Layer::AudioHelper => "audio_helper",
-        Layer::Video => "video",
-        Layer::AudioRemote => "audio_remote",
-        Layer::AudioMic => "audio_mic",
-        Layer::Extension => "extension",
-        Layer::MeetPage => "meet_page",
-        Layer::MeetCaptions => "meet_captions",
-        Layer::CaptionDecoder => "caption_decoder",
-        Layer::HuddleReader => "huddle_reader",
-        Layer::Captions => "captions",
-    }
 }
