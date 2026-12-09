@@ -109,7 +109,9 @@ async fn take_hold(
 
 /// Takes the meeting hold and lets it go at once: the meeting has no pending job and still
 /// has `revision` as its input. A step runs for minutes, so no row lock spans it; the check runs
-/// before each step and again after the last, and a job leased in between fails the run.
+/// before each step and again after the last. It sees only the state at those edges: a job that
+/// is queued and finishes between two checks goes unseen, and no store read yet names a
+/// meeting's newest job transition to compare across a step.
 async fn confirm_meeting_idle(
     store: &Store,
     meeting: MeetingId,

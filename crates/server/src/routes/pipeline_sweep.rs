@@ -41,7 +41,8 @@ pub async fn pipeline_sweep(State(app): State<AppState>) -> Result<Json<SweepVie
     let sweep = Arc::clone(&app.pipeline_sweep);
     let counts = tokio::spawn(async move { sweep.sweep_once().await })
         .await
-        .map_err(|_join_error| {
+        .map_err(|join_error| {
+            log_sweep_task_failed(&join_error);
             ApiError::new(
                 ErrorCode::Internal,
                 "The sweep stopped. The server log has the kind.",
@@ -53,4 +54,14 @@ pub async fn pipeline_sweep(State(app): State<AppState>) -> Result<Json<SweepVie
         titles_retried: counts.titles_retried,
         calendar_accounts_pulled: counts.calendar_accounts_pulled,
     }))
+}
+
+// One macro per function: with tracing's `log` feature each macro adds enough branches to push
+// a function holding two over the cognitive complexity cap.
+fn log_sweep_task_failed(join_error: &tokio::task::JoinError) {
+    tracing::error!(
+        error.kind = "pipeline_sweep.task_failed",
+        is_panic = join_error.is_panic(),
+        "pipeline sweep task did not finish"
+    );
 }
