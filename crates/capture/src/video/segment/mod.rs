@@ -310,6 +310,8 @@ impl<'a> Segment<'a> {
                 }
             }
             self.tick()?;
+            #[cfg(debug_assertions)]
+            crate::inject::apply_due_video_events();
             if let Some(stop) = self.follow_input(inputs.try_recv())? {
                 return Ok(stop);
             }

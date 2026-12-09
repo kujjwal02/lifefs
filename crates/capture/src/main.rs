@@ -11,6 +11,8 @@ mod app_requests;
 mod audio;
 #[cfg(target_os = "macos")]
 mod devices;
+#[cfg(all(target_os = "macos", debug_assertions))]
+mod inject;
 #[cfg(target_os = "macos")]
 mod probe;
 #[cfg(target_os = "macos")]
