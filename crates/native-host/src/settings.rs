@@ -7,6 +7,7 @@
 //! The port's reader warns once when the file stops reading, and again after it read once more.
 
 use std::fs;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -43,11 +44,15 @@ enum LastRead {
 }
 
 /// What the file looked like when it was parsed. A write changes the modified time or the size,
-/// so an unchanged stamp means the parsed settings are still current.
+/// and a replacement changes the inode and the status change time even when a copy or restore
+/// kept the modified time and size, so an unchanged stamp means the parsed settings are current.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileStamp {
     modified: SystemTime,
     size_bytes: u64,
+    inode: u64,
+    status_changed_s: i64,
+    status_changed_ns: i64,
 }
 
 /// The settings a parse of the file gave, with the stamp the file had before that parse. The stamp
@@ -112,21 +117,22 @@ impl SettingsReader {
         {
             return parsed.settings.clone();
         }
-        let settings = match DesktopSettings::load(&self.file) {
+        let (settings, is_content_read) = match DesktopSettings::load(&self.file) {
             Ok(settings) => {
                 self.last_read = LastRead::Read;
-                settings
+                (settings, true)
             }
             Err(error) => {
                 if self.last_read == LastRead::Read {
                     log_unreadable(&error);
                 }
                 self.last_read = LastRead::Unreadable;
-                DesktopSettings::default()
+                (DesktopSettings::default(), is_content_error(&error))
             }
         };
-        // A broken file is cached too, so it is not parsed again each second until it changes.
-        self.parsed = stamp.map(|stamp| ParsedFile {
+        // A broken file is cached too, so it is not parsed again each second until it changes. A
+        // failed read (EACCES, EIO) is not: it may pass, and the next read must try again.
+        self.parsed = stamp.filter(|_| is_content_read).map(|stamp| ParsedFile {
             stamp,
             settings: settings.clone(),
         });
@@ -139,6 +145,9 @@ fn stamp_of(file: &Path) -> Option<FileStamp> {
     Some(FileStamp {
         modified: metadata.modified().ok()?,
         size_bytes: metadata.len(),
+        inode: metadata.ino(),
+        status_changed_s: metadata.ctime(),
+        status_changed_ns: metadata.ctime_nsec(),
     })
 }
 
@@ -149,6 +158,22 @@ fn log_unreadable(error: &SettingsError) {
         error.type = error_code(error),
         "the desktop settings file did not read, so the host sends the default settings"
     );
+}
+
+/// Whether the read reached the file's content and found it broken, which holds until the file
+/// changes. A failed open or read does not.
+const fn is_content_error(error: &SettingsError) -> bool {
+    match error {
+        SettingsError::Invalid { .. } => true,
+        SettingsError::DesktopFile { .. }
+        | SettingsError::KeyFile { .. }
+        | SettingsError::KeyFileMode { .. }
+        | SettingsError::Seal { .. }
+        | SettingsError::Open { .. }
+        | SettingsError::StaleWrite
+        | SettingsError::McFile { .. }
+        | SettingsError::Repository(_) => false,
+    }
 }
 
 const fn error_code(error: &SettingsError) -> &'static str {
