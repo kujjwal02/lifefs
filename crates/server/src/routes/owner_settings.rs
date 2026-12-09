@@ -79,6 +79,8 @@ pub struct OwnerSettingsView {
     /// Lets the Mac delete a call's local media after its retention, once Drive holds a copy.
     /// Applies only while the Drive copy is on; off, no file is deleted whatever this says.
     pub media_purge_enabled: bool,
+    /// The folder in My Drive new recordings go to.
+    pub drive_root_folder: String,
 }
 
 /// The model that writes notes. Claude Code is the only provider with a runner, so it is the
@@ -110,6 +112,7 @@ pub enum SettingChange {
     MyName(Option<String>),
     TimeZone(Option<String>),
     MediaPurgeEnabled(bool),
+    DriveRootFolder(String),
 }
 
 /// The closed inputs of a [`SettingChange`]. serde reports a wrong `model` at `value`, since it
@@ -145,6 +148,7 @@ fn owner_view(settings: &Settings) -> OwnerSettingsView {
         time_zone_in_effect: settings.time_zone_in_effect().name().to_owned(),
         default_time_zone: DEFAULT_TIME_ZONE.to_owned(),
         media_purge_enabled: settings.media.purge_enabled,
+        drive_root_folder: settings.drive.root_folder.clone(),
     }
 }
 
@@ -177,6 +181,9 @@ fn command(change: SettingChange) -> Result<SettingsCommand, SettingsError> {
                 .transpose()?,
         ),
         SettingChange::MediaPurgeEnabled(is_enabled) => FieldChange::MediaPurgeEnabled(is_enabled),
+        SettingChange::DriveRootFolder(folder) => {
+            FieldChange::DriveRootFolder(folder.trim().to_owned())
+        }
     };
     Ok(SettingsCommand::SetField(field))
 }
