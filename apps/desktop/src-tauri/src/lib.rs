@@ -18,6 +18,7 @@ mod commands;
 mod detectors;
 mod device_pauses;
 mod drive_copy;
+mod extension_call_status;
 mod google_links;
 pub mod host_mode;
 mod huddle;
