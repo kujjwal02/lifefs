@@ -239,10 +239,14 @@ impl Host {
         calls.into_iter().map(|(_, key)| key.clone()).collect()
     }
 
-    /// How many calls are open, read without building their snapshots.
+    /// The calls open now, in key order, read without building their snapshots.
     #[must_use]
-    pub fn open_call_count(&self) -> usize {
-        self.calls.values().filter(|slot| slot.is_open()).count()
+    pub fn open_calls(&self) -> Vec<TraceKey> {
+        self.calls
+            .iter()
+            .filter(|(_, slot)| slot.is_open())
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     /// The host's clock: the last line or step.
