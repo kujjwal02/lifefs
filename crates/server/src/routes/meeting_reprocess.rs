@@ -7,8 +7,8 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use lifefs_core::StepFailure;
-use lifefs_meetings::{EditPolicy, ReprocessError, ReprocessScope, StepFault};
+use lifefs_core::{MeetingId, StepFailure};
+use lifefs_meetings::{EditPolicy, ReprocessError, ReprocessRun, ReprocessScope, StepFault};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -122,24 +122,42 @@ pub async fn reprocess_meeting(
     // Its own task: a caller that hangs up must not cancel the run between the meeting hold and
     // the note record.
     let pipeline = app.pipeline.clone();
-    let report = tokio::spawn(async move {
+    let run = ReprocessRun::start();
+    let task = tokio::spawn(async move {
         pipeline
-            .reprocess(meeting, settings, edit_policy, ReprocessScope::FromExtract)
+            .reprocess(meeting, run, settings, edit_policy, ReprocessScope::FromExtract)
             .await
     })
-    .await
-    .map_err(|_join_error| {
-        ApiError::new(
-            ErrorCode::Internal,
-            "The reprocess stopped. The server log has the kind.",
-        )
-    })?
-    .map_err(reprocess_failure)?;
+    .await;
+    let report = match task {
+        Ok(outcome) => outcome.map_err(reprocess_failure)?,
+        Err(join_error) => return Err(reprocess_stopped(&app, meeting, run, &join_error).await.into()),
+    };
     tracing::info!(
         pipeline.outcome = report.outcome.as_str(),
         "meeting reprocessed"
     );
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Logs a reprocess task that did not finish and ends its claim. The task ends its claim on a
+/// panic; a cancelled task never reached that end.
+async fn reprocess_stopped(
+    app: &AppState,
+    meeting: MeetingId,
+    run: ReprocessRun,
+    join_error: &tokio::task::JoinError,
+) -> ApiError {
+    tracing::error!(
+        error.kind = "reprocess.task_failed",
+        is_panic = join_error.is_panic(),
+        "reprocess task did not finish"
+    );
+    app.pipeline.end_reprocess_claim(meeting, run).await;
+    ApiError::new(
+        ErrorCode::Internal,
+        "The reprocess stopped. The server log has the kind.",
+    )
 }
 
 fn reprocess_failure(error: ReprocessError) -> ReprocessFailure {

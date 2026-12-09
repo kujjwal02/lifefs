@@ -3,7 +3,10 @@
 //! the caller's process and outside the job rows. A complete extraction of an equal
 //! transcript is reused and an equal note is not written, so a second run writes 0 bytes (E8).
 
+use std::panic::AssertUnwindSafe;
 use std::time::Duration;
+
+use futures::FutureExt as _;
 
 use lifefs_core::{InputRevision, MeetingId};
 use lifefs_settings::Settings;
@@ -213,21 +216,42 @@ impl MeetingPipeline {
     pub async fn reprocess(
         &self,
         meeting: MeetingId,
+        run: ReprocessRun,
         settings: Settings,
         edit_policy: EditPolicy,
         scope: ReprocessScope,
     ) -> Result<ReprocessReport, ReprocessError> {
-        let claim = RunClaim {
-            run: ReprocessRun::start(),
-            edit_policy,
-        };
-        let outcome = self.run_claimed(meeting, settings, claim, scope).await;
+        let claim = RunClaim { run, edit_policy };
+        // A panic must still end the claim: else the meeting answers `AlreadyRunning` until
+        // `REPROCESS_LEASE` lapses.
+        let outcome = AssertUnwindSafe(self.run_claimed(meeting, settings, claim, scope))
+            .catch_unwind()
+            .await;
         // A failed delete leaves the claim to lapse after `REPROCESS_LEASE`; the run's own
         // outcome is the answer either way.
         let ended = self.store.end_reprocess(meeting, claim.run).await;
-        let report = outcome?;
-        ended?;
-        Ok(report)
+        match outcome {
+            Ok(outcome) => {
+                let report = outcome?;
+                ended?;
+                Ok(report)
+            }
+            Err(panic) => {
+                if ended.is_err() {
+                    log_claim_not_ended();
+                }
+                std::panic::resume_unwind(panic)
+            }
+        }
+    }
+
+    /// Ends `run`'s claim on `meeting`, for a caller whose run stopped before [`Self::reprocess`]
+    /// could end it, as when its task was cancelled. A claim already ended deletes nothing. A
+    /// failed delete is logged, and the claim then lapses after `REPROCESS_LEASE`.
+    pub async fn end_reprocess_claim(&self, meeting: MeetingId, run: ReprocessRun) {
+        if self.store.end_reprocess(meeting, run).await.is_err() {
+            log_claim_not_ended();
+        }
     }
 
     async fn run_claimed(
@@ -280,4 +304,11 @@ impl MeetingPipeline {
             bytes_written: report.bytes_written,
         })
     }
+}
+
+fn log_claim_not_ended() {
+    tracing::warn!(
+        error.kind = "reprocess.claim_end_failed",
+        "reprocess claim not ended after its run stopped; it lapses with its lease"
+    );
 }
