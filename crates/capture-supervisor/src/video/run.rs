@@ -150,6 +150,7 @@ impl CallRun {
             HelperRole::Video,
             &self.shared.helper_log_folders,
             &self.shared.stderr_log,
+            &self.shared.host_gauges,
             move |output| {
                 // The call thread is gone when the call ended.
                 inputs.send(Input::Video { generation, output }).ok();

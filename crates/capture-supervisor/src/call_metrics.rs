@@ -6,36 +6,27 @@
 //! Behaviour from meeting-capture `crates/app/src/call_metrics.rs:24-395` at 9ea7e3a.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::Arc;
 
 use capture_protocol::report_lines::MicSpeech;
 use capture_protocol::{MicRoute, Stem, StemLevel};
 use jiff::Timestamp;
 use serde_json::Value;
 use telemetry::env::{AudioDevice, ChosenMic, EnvReason, EnvSnapshot};
-use telemetry::metrics::{Counter, GaugeSample, GaugeSet, MetricsScope, RowPoints};
+use telemetry::metrics::{Counter, MetricsScope, RowPoints};
 
 use lifefs_core::CallKey;
 
+use crate::host_gauges::ListedCall;
 use crate::run::Shared;
 
 const CALL_INTERVAL_MS: u32 = 1_000;
 
-/// The scopes of the calls that record now, for the host gauges the app samples.
-static OPEN_CALLS: Mutex<Vec<HostRows>> = Mutex::new(Vec::new());
-/// Wakes the host sampler when a call starts or stops recording, so its interval follows at once.
-static OPEN_CALLS_CHANGED: Condvar = Condvar::new();
-
-struct HostRows {
-    log_id: String,
-    scope: Arc<MetricsScope>,
-    gauges: GaugeSet,
-}
-
 /// One call's rows, from its capture start to the end of its thread.
 pub(crate) struct CallMetrics {
-    log_id: String,
+    /// First, so it drops before `scope`: the call leaves the host sampler's book before its
+    /// last row, and the sampler never writes after it.
+    _listed: ListedCall,
     dump_folder: PathBuf,
     log_dir: PathBuf,
     scope: Arc<MetricsScope>,
@@ -94,14 +85,8 @@ impl CallMetrics {
             log_id,
             CALL_INTERVAL_MS,
         ));
-        lock_open_calls().push(HostRows {
-            log_id: log_id.to_owned(),
-            scope: Arc::clone(&scope),
-            gauges: GaugeSet::default(),
-        });
-        OPEN_CALLS_CHANGED.notify_all();
         Self {
-            log_id: log_id.to_owned(),
+            _listed: shared.host_gauges.list_call(Arc::clone(&scope)),
             dump_folder,
             log_dir: folders.log.clone(),
             scope,
@@ -217,40 +202,5 @@ impl CallMetrics {
                 "could not write the environment row"
             );
         }
-    }
-}
-
-impl Drop for CallMetrics {
-    fn drop(&mut self) {
-        // Out of the list before the last row, so the host sampler never writes after it.
-        lock_open_calls().retain(|open| open.log_id != self.log_id);
-        OPEN_CALLS_CHANGED.notify_all();
-    }
-}
-
-fn lock_open_calls() -> std::sync::MutexGuard<'static, Vec<HostRows>> {
-    OPEN_CALLS.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Sets the app's host gauges in every recording call's rows.
-pub fn set_host_samples(samples: &[GaugeSample]) {
-    for open in lock_open_calls().iter_mut() {
-        open.gauges.set_all(&open.scope, samples);
-    }
-}
-
-/// Waits until `until`, or until the number of recording calls differs from `seen`, and returns
-/// the number then.
-pub fn wait_recording_calls(seen: usize, until: Instant) -> usize {
-    let mut open = lock_open_calls();
-    loop {
-        let wait = until.saturating_duration_since(Instant::now());
-        if open.len() != seen || wait.is_zero() {
-            return open.len();
-        }
-        open = match OPEN_CALLS_CHANGED.wait_timeout(open, wait) {
-            Ok((open, _)) => open,
-            Err(poisoned) => poisoned.into_inner().0,
-        };
     }
 }

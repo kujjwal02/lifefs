@@ -15,9 +15,9 @@ mod error;
 mod folder_name;
 mod helper;
 mod helper_slot;
+mod host_gauges;
 mod lifecycle;
 mod lines;
-mod live_helpers;
 mod liveness;
 mod mic_floor;
 mod notices;
@@ -46,14 +46,13 @@ use telemetry::CallLogKey;
 use tokio::sync::broadcast;
 
 pub use audio_state::CallAudioState;
-pub use call_metrics::{set_host_samples, wait_recording_calls};
 pub use capture_protocol::{PermissionService, WindowHint};
 pub use capture_report::CaptureReport;
 pub use error::CaptureError;
 pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
 pub use helper_slot::HelperRole;
-pub use live_helpers::{LiveHelper, live_helpers};
+pub use host_gauges::{HostGauges, LiveHelper};
 pub use mic_floor::MicFloor;
 pub use restart_backoff::AUDIO_LATE_DELAY;
 pub use stem_writer::StopMark;
@@ -146,6 +145,7 @@ impl Supervisor {
                 call_log_key,
                 kept_marks,
                 unkept_marks: Mutex::new(Vec::new()),
+                host_gauges: HostGauges::default(),
             }),
             media_root: media_root.to_owned(),
             calls: Mutex::new(HashMap::new()),

@@ -49,6 +49,7 @@ pub(crate) struct Shared {
     pub(crate) kept_marks: Arc<dyn crate::KeptMarks>,
     /// Stops and resumes neither their folder nor `kept_marks` took, until the app takes them.
     pub(crate) unkept_marks: std::sync::Mutex<Vec<(CallKey, stem_writer::StopMark)>>,
+    pub(crate) host_gauges: crate::HostGauges,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -222,6 +223,7 @@ impl CallRun {
                 HelperRole::Audio,
                 &self.shared.helper_log_folders,
                 &self.shared.stderr_log,
+                &self.shared.host_gauges,
                 move |output| {
                     // The call thread is gone when the call ended.
                     inputs.send(Input::Helper { generation, output }).ok();

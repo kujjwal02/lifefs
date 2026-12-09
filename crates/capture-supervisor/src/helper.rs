@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::helper_slot::HelperRole;
-use crate::live_helpers::ListedHelper;
+use crate::host_gauges::{HostGauges, ListedHelper};
 
 /// The helper's stderr goes to this file beside the segments database. The helper logs to its
 /// log folder, so this file has only a panic message or the log of a folder that did not open.
@@ -99,6 +99,7 @@ impl Helper {
         role: HelperRole,
         log_folders: &HelperLogFolders,
         stderr_log: &Path,
+        host_gauges: &HostGauges,
         on_output: impl Fn(HelperOutput) + Send + 'static,
     ) -> std::io::Result<Self> {
         let mut child = Command::new(helper)
@@ -127,7 +128,7 @@ impl Helper {
             kill(&mut child);
             return Err(error);
         }
-        let listed = ListedHelper::list(child.id(), role);
+        let listed = host_gauges.list_helper(child.id(), role);
         Ok(Self {
             process: HelperProcess(Arc::new(Mutex::new(child))),
             stdin,
