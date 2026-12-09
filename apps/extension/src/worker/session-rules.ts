@@ -142,6 +142,7 @@ function onResume(outcome: Outcome, tabId: number, sessionId: string, nowMs: num
     outcome.effects.push({ kind: "session_ended", tabId, sessionId });
     return;
   }
+  const wasAway = known?.phase === "away";
   attachTab(outcome, tabId, sessionId, nowMs);
   schedulePendingEnds(outcome, nowMs);
   const attached = outcome.book.sessions[sessionId];
@@ -156,8 +157,18 @@ function onResume(outcome: Outcome, tabId: number, sessionId: string, nowMs: num
       });
       outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
       return;
-    case "capturing":
+    // A Stop that came while the page was away wrote no line: the fresh tab starts as capturing,
+    // so it says the stop as it hears it, and the host stops the call's audio. A tab that stayed
+    // attached already said it.
     case "stopped":
+      outcome.effects.push({
+        kind: wasAway ? "recording_changed" : "recording_state",
+        tabId,
+        sessionId,
+        capture: "stopped",
+      });
+      return;
+    case "capturing":
     case "declined":
     case "unjudged":
       outcome.effects.push({ kind: "recording_state", tabId, sessionId, capture: recording.kind });
