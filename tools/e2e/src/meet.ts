@@ -15,6 +15,9 @@ export interface MeetOptions {
   // The host speaks the script itself through the fake mic and stays in the call: for when no
   // second account can join, as Meet refuses an unsigned-in guest from an automated browser.
   readonly isSolo?: boolean;
+  // Solo on this Mac's dev app: the host also sends a chat line, checks the video shortcut, and
+  // stops and resumes from the popup, as `meet-app` does.
+  readonly soloAppChecks?: { readonly chatText: string };
   // Set for a run on the run's own dev app: the id of the loaded lifefs extension, and the text
   // the bot sends as chat.
   readonly ownApp?: { readonly extensionId: string; readonly chatText: string };
@@ -115,6 +118,7 @@ export async function driveMeet(options: MeetOptions): Promise<MeetCall> {
   const bot = new Browser("bot", options.botProfile, `e2e-bot-${options.runId}`);
   // Held open for the run: the bot's fake mic lasts only as long as this connection.
   let botDevTools: BrowserDevTools | undefined;
+  let hostDevTools: BrowserDevTools | undefined;
   let botTab: TabDevTools | undefined;
   try {
     const callCode = await openAsHost(host);
@@ -131,12 +135,15 @@ export async function driveMeet(options: MeetOptions): Promise<MeetCall> {
     for (const partIndex of SCRIPT_PARTS.keys()) {
       await joinCall(bot, host, url);
       if (options.ownApp && partIndex === 0) {
-        chat = await sendChat(bot, options.ownApp.chatText);
+        chat = await sendChat(bot, botTab, options.ownApp.chatText);
         // The host's Meet tab is the active tab, so the app presses the video shortcut now. The
         // press is in the app's log, which the checks read; this wait lets it land first.
         await sleep(SHORTCUT_WAIT_MS);
-        hasTypedText = await hasPressTypedText(host);
-        await stopThenResume(host, options.ownApp.extensionId);
+        hostDevTools = await BrowserDevTools.connect(options.hostProfile);
+        const hostMeetTab = await TabDevTools.attachFirst(hostDevTools, "page", url);
+        if (!hostMeetTab) throw new Error(`the host has no tab at ${url}`);
+        hasTypedText = await hasPressTypedText(hostMeetTab);
+        await stopThenResume(hostDevTools, hostMeetTab, options.ownApp.extensionId);
       }
       await speakPart(botTab, partIndex);
       await leaveCall(bot);
@@ -152,6 +159,7 @@ export async function driveMeet(options: MeetOptions): Promise<MeetCall> {
     };
   } finally {
     botDevTools?.close();
+    hostDevTools?.close();
     await Promise.all([host.close(), bot.close()]);
   }
 }
@@ -194,6 +202,17 @@ async function driveSoloMeet(options: MeetOptions, micScript: string): Promise<M
     const callCode = await openAsHost(host, "goto");
     step(`call ${callCode}, host is in alone and speaks the script`);
     await waitForCaptionsOn(host);
+    let chat: ChatSend | undefined;
+    let hasTypedText: boolean | undefined;
+    if (options.soloAppChecks) {
+      chat = await sendChat(host, hostTab, options.soloAppChecks.chatText);
+      // The Meet tab is active, so the app presses the video shortcut now; the press is in the
+      // app's log, which the checks read.
+      await sleep(SHORTCUT_WAIT_MS);
+      hasTypedText = await hasPressTypedText(hostTab);
+      await stopThenResume(devtools, hostTab, extensionId);
+      await waitForCaptionsOn(host);
+    }
     // Each leave and rejoin of the only person ends the call, and a call that short gets no
     // note; so the solo host stays in for both parts.
     for (const partIndex of SCRIPT_PARTS.keys()) await speakPart(hostTab, partIndex);
@@ -204,6 +223,8 @@ async function driveSoloMeet(options: MeetOptions, micScript: string): Promise<M
       callEndedAtUtc: new Date().toISOString(),
       rejoinCount: 0,
       isSolo: true,
+      ...(chat ? { chat } : {}),
+      ...(hasTypedText === undefined ? {} : { hasPressTypedText: hasTypedText }),
     };
   } finally {
     devtools.close();

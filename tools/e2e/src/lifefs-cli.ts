@@ -1,3 +1,4 @@
+import { until } from "./log";
 import { z } from "zod";
 
 const checkQuotesReply = z.object({ checked: z.number().int(), failed: z.number().int() });
@@ -77,3 +78,24 @@ export const observationStats = (source: "meet" | "huddle", sinceUtc: string) =>
     ["observations", "stats", "--source", source, "--since", sinceUtc],
     observationStatsReply,
   );
+
+const openJobCount = z.object({ open: z.coerce.number().int() });
+
+// Waits until no job of the meeting is queued, leased or waiting. A note is written before the
+// call's audio is transcribed and extracted again, and `reprocess` refuses a meeting with open
+// jobs. The jobs table has no CLI filter by meeting, so this reads it.
+export async function waitForMeetingJobs(meetingId: string, timeoutMs: number): Promise<void> {
+  const databaseUrl = process.env["DATABASE_URL"];
+  if (!databaseUrl) throw new Error("DATABASE_URL is not set; the jobs wait reads the database");
+  const database = new Bun.SQL(databaseUrl);
+  try {
+    await until("the meeting's jobs to finish", timeoutMs, async () => {
+      const rows: unknown = await database`SELECT count(*) AS open FROM jobs
+        WHERE meeting_id = ${meetingId} AND state IN ('queued', 'leased', 'waiting')`;
+      const [row] = z.array(openJobCount).length(1).parse(rows);
+      return row?.open === 0;
+    });
+  } finally {
+    await database.close();
+  }
+}

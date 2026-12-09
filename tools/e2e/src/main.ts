@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   evaluateRun,
+  MEETING_JOBS_MS,
   NOTE_DEADLINE_MS,
   runEvidence,
   type CheckOutcome,
@@ -12,6 +13,7 @@ import { driveHuddle, runSpike, type HuddleOptions } from "./huddle";
 import {
   checkQuotes,
   meetingIdOfNote,
+  waitForMeetingJobs,
   observationStats,
   reprocess,
   requireSubcommands,
@@ -44,7 +46,9 @@ options
   --notes-dir <path>      notes folder (default ~/Documents/lifefs/Meetings, or $LIFEFS_NOTES_DIR)
   --owner-url <url>       Slack conversation URL for the owner (huddle)
   --bot-url <url>         Slack conversation URL for the bot (huddle)
-  --solo                  meet: the host speaks the script alone (no bot account)`;
+  --solo                  meet: the host speaks the script alone (no bot account)
+  --app-data-dir <path>   meet --solo: the running app's data folder; adds the meet-app checks
+                          (chat, popup Stop and Resume, video shortcut and fragments)`;
 
 const COMMANDS = ["meet", "meet-app", "huddle", "huddle-spike", "audio", "assert"] as const;
 type Command = (typeof COMMANDS)[number];
@@ -67,6 +71,7 @@ const { values, positionals } = parseArgs({
     "owner-url": { type: "string" },
     "bot-url": { type: "string" },
     solo: { type: "boolean", default: false },
+    "app-data-dir": { type: "string" },
     help: { type: "boolean", default: false },
   },
 });
@@ -105,10 +110,19 @@ async function finishRun(
   extraOutcomes: () => CheckOutcome[] = () => [],
 ): Promise<boolean> {
   step("waiting for the note");
-  const notes = await waitForNote(notesDir, startedAt.getTime(), NOTE_DEADLINE_MS);
+  const firstNotes = await waitForNote(notesDir, startedAt.getTime(), NOTE_DEADLINE_MS);
+  const firstNote = firstNotes[0];
+  const meetingId = firstNote ? meetingIdOfNote(firstNote.text) : undefined;
+  if (meetingId) {
+    step("waiting for the meeting's jobs");
+    await waitForMeetingJobs(meetingId, MEETING_JOBS_MS);
+  }
+  // The audio's extraction can write the note again, so the checks read it after the jobs.
+  const notes = meetingId
+    ? await waitForNote(notesDir, startedAt.getTime(), NOTE_DEADLINE_MS)
+    : firstNotes;
   const note = notes[0];
   const stats = await observationStats(kind, startedAt.toISOString());
-  const meetingId = note ? meetingIdOfNote(note.text) : undefined;
   const quotes = meetingId ? await checkQuotes(meetingId) : { checked: 0, failed: 0 };
   const rewrite = meetingId ? await reprocess(meetingId) : { bytes_written: -1 };
   const evidence: RunEvidence = {
@@ -170,6 +184,35 @@ async function runMeetOnOwnApp(): Promise<boolean> {
   }
 }
 
+async function runMeet(): Promise<boolean> {
+  const appDataDir = values["app-data-dir"];
+  if (appDataDir !== undefined && !values.solo)
+    throw new Error("--app-data-dir needs --solo; a bot run checks its own app with meet-app");
+  const chatText = `e2e chat ${runId}`;
+  const call = await driveMeet({
+    runId,
+    hostProfile: values["host-profile"],
+    botProfile: values["bot-profile"],
+    workFolder,
+    isSolo: values.solo,
+    ...(appDataDir === undefined ? {} : { soloAppChecks: { chatText } }),
+  });
+  const { chat, hasPressTypedText, ...callFacts } = call;
+  if (appDataDir === undefined) return finishRun("meet", callFacts);
+  if (!chat || hasPressTypedText === undefined) {
+    throw new Error("the driver did not record the chat send and the shortcut check");
+  }
+  return finishRun("meet", callFacts, () =>
+    evaluateAppRun({
+      chat,
+      events: readCallEvents(appDataDir, startedAt.toISOString()),
+      desktopLog: readDesktopLog(appDataDir, startedAt.toISOString()),
+      videoFragmentCount: videoFragmentCount(join(appDataDir, "calls")),
+      hasPressTypedText,
+    }),
+  );
+}
+
 async function run(command: Command): Promise<boolean> {
   switch (command) {
     case "audio":
@@ -185,16 +228,7 @@ async function run(command: Command): Promise<boolean> {
       return true;
     case "meet":
       await requireSubcommands();
-      return finishRun(
-        "meet",
-        await driveMeet({
-          runId,
-          hostProfile: values["host-profile"],
-          botProfile: values["bot-profile"],
-          workFolder,
-          isSolo: values.solo,
-        }),
-      );
+      return runMeet();
     case "meet-app":
       await requireSubcommands();
       return runMeetOnOwnApp();

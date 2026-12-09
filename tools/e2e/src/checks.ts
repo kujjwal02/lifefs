@@ -2,6 +2,8 @@ import { z } from "zod";
 import { missingSentences } from "./script";
 
 export const NOTE_DEADLINE_MS = 5 * 60 * 1000;
+/** Seen: transcribe and extract of a 2 min call's audio end about 1 min after the note. */
+export const MEETING_JOBS_MS = 5 * 60 * 1000;
 
 export const runEvidence = z.object({
   kind: z.enum(["meet", "huddle"]),

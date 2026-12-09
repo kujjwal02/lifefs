@@ -115,15 +115,29 @@ export class TabDevTools {
 
   // Attaches to the tab at `markerUrl`, a URL no other tab has.
   static async attach(devtools: BrowserDevTools, markerUrl: string): Promise<TabDevTools> {
+    const target = await TabDevTools.attachFirst(devtools, "page", markerUrl);
+    if (!target) throw new Error(`no tab is at ${markerUrl}`);
+    return target;
+  }
+
+  // Attaches to the first target of `type` whose URL starts with `urlPrefix`, if one is open:
+  // an extension's worker, or its toolbar popup, which has no tab for patchrome to reach.
+  static async attachFirst(
+    devtools: BrowserDevTools,
+    type: "page" | "service_worker",
+    urlPrefix: string,
+  ): Promise<TabDevTools | undefined> {
     const { targetInfos } = await devtools.send("Target.getTargets", targetList);
-    const tab = targetInfos.find((target) => target.type === "page" && target.url === markerUrl);
-    if (!tab) throw new Error(`no tab is at ${markerUrl}`);
+    const found = targetInfos.find(
+      (target) => target.type === type && target.url.startsWith(urlPrefix),
+    );
+    if (!found) return undefined;
     const { sessionId } = await devtools.send(
       "Target.attachToTarget",
       z.object({ sessionId: z.string() }),
-      { targetId: tab.targetId, flatten: true },
+      { targetId: found.targetId, flatten: true },
     );
-    await devtools.send("Page.enable", noReply, {}, sessionId);
+    if (type === "page") await devtools.send("Page.enable", noReply, {}, sessionId);
     return new TabDevTools(devtools, sessionId);
   }
 
@@ -133,6 +147,34 @@ export class TabDevTools {
       "Page.addScriptToEvaluateOnNewDocument",
       z.object({ identifier: z.string() }),
       { source },
+      this.sessionId,
+    );
+  }
+
+  // Raises the tab and its window. A toolbar popup over a window in the background closes at
+  // once, and Patchrome's Chrome is not the focused app.
+  async bringToFront(): Promise<void> {
+    await this.devtools.send("Page.bringToFront", noReply, {}, this.sessionId);
+  }
+
+  // Types `text` into the focused field as one input event, as an IME commit does.
+  async insertText(text: string): Promise<void> {
+    await this.devtools.send("Input.insertText", noReply, { text }, this.sessionId);
+  }
+
+  // Presses and releases Enter as trusted key events.
+  async pressEnter(): Promise<void> {
+    const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await this.devtools.send(
+      "Input.dispatchKeyEvent",
+      noReply,
+      { type: "keyDown", text: "\r", ...key },
+      this.sessionId,
+    );
+    await this.devtools.send(
+      "Input.dispatchKeyEvent",
+      noReply,
+      { type: "keyUp", ...key },
       this.sessionId,
     );
   }

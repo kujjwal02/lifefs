@@ -107,3 +107,22 @@ stays in the call, so a solo run does not cover a participant who leaves and rej
 - The huddle reader ends a huddle about 20 s after Slack's huddle window closes. A huddle started
   sooner joins the old one with no `started` line, so `just live-slack` waits for the reader's
   `ended` line before it starts its huddle.
+- `cargo tauri dev` rebuilds and restarts the dev app on any Rust edit. A restart ends a model
+  install or a capture in progress. Make Rust edits before a live run, not during it.
+- The extension's worker takes Stop and Resume only from the toolbar popup. A popup page opened
+  in a tab has a sender tab, and the worker drops it with no log line. The driver opens the real
+  popup with `chrome.action.openPopup()` from the worker over DevTools and clicks its buttons.
+- The desktop app logs "pressed the arm tab video shortcut into the browser". The shortcut check
+  matches that text.
+- A dev data folder with no speech set holds every call media job ("the voice detector is not
+  installed"). Install speech recognition in Settings, Recording, before a run that checks
+  `call.mp4`.
+- A toolbar popup opened over a window in the background closes at once. The driver raises the
+  Meet tab with `Page.bringToFront`, then calls `chrome.action.openPopup()` from the worker.
+- A note is written before the call's audio is transcribed and extracted again. The driver waits
+  until the meeting has no queued, leased or waiting job, then reads the note, checks quotes and
+  reprocesses.
+- Known gap, 2026-12-09: the chat check fails. Meet shows the sent line, but neither `fetch`,
+  XHR nor `sendBeacon` in the page carries it after load, so the extension's
+  `CreateMeetingMessage` hook never sees it. meeting-capture has the same hook. A Network trace
+  of the send is the next step.

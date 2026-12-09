@@ -5,8 +5,8 @@ import type { CallEventRow, DesktopLogLine } from "./app-evidence";
 // shortcut press, and Meet's caption box staying hidden.
 
 const CHAT_DEADLINE_MS = 15_000;
-const SHORTCUT_PRESS_MESSAGE = "pressed the record tab video shortcut into the browser";
-const SHORTCUT_SKIP_MESSAGE = "the record tab video shortcut was not pressed";
+const SHORTCUT_PRESS_MESSAGE = "pressed the arm tab video shortcut into the browser";
+const SHORTCUT_SKIP_MESSAGE = "the arm tab video shortcut was not pressed";
 const MIN_CAPTIONS_AFTER_RESUME = 3;
 
 export interface ChatSend {
