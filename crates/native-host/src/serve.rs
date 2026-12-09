@@ -1,5 +1,7 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, TrySendError};
 use std::time::{Duration, Instant};
 
@@ -72,6 +74,8 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
     data_dir: &Path,
 ) -> Result<(), HostError> {
     let (frames, incoming) = mpsc::sync_channel(FRAME_QUEUE_DEPTH);
+    let queue_drops = Arc::new(AtomicU64::new(0));
+    let reader_drops = Arc::clone(&queue_drops);
     std::thread::spawn(move || {
         let mut from_extension = from_extension;
         loop {
@@ -79,7 +83,14 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
             let is_last = !matches!(frame, Ok(Some(_)));
             let is_sent = if is_droppable_video(&frame) {
                 // A full queue drops the fragment; only a closed one ends the thread.
-                !matches!(frames.try_send(frame), Err(TrySendError::Disconnected(_)))
+                match frames.try_send(frame) {
+                    Err(TrySendError::Full(_)) => {
+                        reader_drops.fetch_add(1, Ordering::Relaxed);
+                        true
+                    }
+                    Err(TrySendError::Disconnected(_)) => false,
+                    Ok(()) => true,
+                }
             } else {
                 frames.send(frame).is_ok()
             };
@@ -89,7 +100,15 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         }
     });
     let mut port = Port::new(data_dir);
-    let ended = serve_port(&incoming, to_extension, outbox, data_dir, &mut port);
+    let ended = serve_port(
+        &incoming,
+        to_extension,
+        outbox,
+        data_dir,
+        &mut port,
+        &queue_drops,
+    );
+    log_queue_drops(&queue_drops);
     // The detectors read the close as the extension and every call's port going away.
     port.lines.note_closed(Instant::now());
     ended
@@ -105,14 +124,29 @@ fn is_droppable_video(frame: &io::Result<Option<Vec<u8>>>) -> bool {
         .is_ok_and(|envelope| envelope.kind == "video_fragment")
 }
 
+/// Logs and clears the fragments the full queue dropped since the last call, so one burst gives
+/// one line. The reading thread cannot log: it runs while the serving loop may be stalled.
+fn log_queue_drops(queue_drops: &AtomicU64) {
+    let fragments_dropped = queue_drops.swap(0, Ordering::Relaxed);
+    if fragments_dropped > 0 {
+        tracing::warn!(
+            error.kind = "native_host.video_fragments_dropped",
+            video.fragments_dropped = fragments_dropped,
+            "the frame queue was full and dropped tab video fragments"
+        );
+    }
+}
+
 fn serve_port<W: Write>(
     incoming: &mpsc::Receiver<io::Result<Option<Vec<u8>>>>,
     to_extension: &mut W,
     outbox: &Outbox,
     data_dir: &Path,
     port: &mut Port,
+    queue_drops: &AtomicU64,
 ) -> Result<(), HostError> {
     loop {
+        log_queue_drops(queue_drops);
         let wait = port
             .last_relay
             .map_or(STOP_POLL, |at| STOP_POLL.saturating_sub(at.elapsed()));
@@ -307,7 +341,8 @@ fn take_event(
             if let Some(meeting_code) = meeting_code {
                 port.lines.note_call_started(&session_id, &meeting_code);
             }
-            port.lines.note_stored(&session_id, &reading, Instant::now());
+            port.lines
+                .note_stored(&session_id, &reading, Instant::now());
             return Ok(HostMessage::Ack { session_id, seq });
         }
         Admission::Refused(Refusal::Stopped) => RejectionReason::Stopped,
