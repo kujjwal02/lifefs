@@ -193,7 +193,7 @@ impl PipelineSweep {
         retried
     }
 
-    /// Returns how many accounts were pulled; an account not yet due or with no token is not.
+    /// Returns how many accounts pulled without failing.
     async fn pull_calendars(&self) -> u64 {
         let accounts = match self.google.calendar_accounts().await {
             Ok(accounts) if accounts.is_empty() => return 0,
@@ -269,7 +269,8 @@ impl PipelineSweep {
         }
     }
 
-    /// Whether a pull was tried: the account was due and had a token for the calendar scope.
+    /// Whether the account's pull succeeded. An account not yet due, with no token, skipped or
+    /// failed is not counted.
     async fn pull_account(&self, client: &OAuthClient, account: String, now: Timestamp) -> bool {
         let key = ConnectionKey {
             kind: GoogleCalendar::KIND,
@@ -293,31 +294,34 @@ impl PipelineSweep {
             account.clone(),
             refresh_token.expose().to_owned(),
         );
+        let mut is_pulled = false;
         for _ in 0..MAX_PULLS_PER_ACCOUNT {
             match pull_once(&source, &account, &self.store, Timestamp::now()).await {
                 Ok(PullReport::Pulled {
                     backlog: Backlog::More,
                     ..
-                }) => {}
-                Ok(
-                    PullReport::Pulled {
-                        backlog: Backlog::CaughtUp,
-                        ..
-                    }
-                    | PullReport::Skipped { .. }
-                    | PullReport::CursorDropped { .. },
-                ) => break,
+                }) => is_pulled = true,
+                Ok(PullReport::Pulled {
+                    backlog: Backlog::CaughtUp,
+                    ..
+                }) => {
+                    is_pulled = true;
+                    break;
+                }
+                Ok(PullReport::Skipped { .. } | PullReport::CursorDropped { .. }) => break,
                 Ok(PullReport::Failed { error, .. }) => {
                     log_failed(error.kind());
+                    is_pulled = false;
                     break;
                 }
                 Err(_error) => {
                     log_failed("store_failed");
+                    is_pulled = false;
                     break;
                 }
             }
         }
-        true
+        is_pulled
     }
 }
 

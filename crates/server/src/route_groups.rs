@@ -8,7 +8,7 @@ use axum::{Extension, middleware};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::access::{ApiRoute, DriveRoute, NotesRoute, SettingsRoute};
+use crate::access::{ApiRoute, DriveRoute, JobRoute, NotesRoute, SettingsRoute};
 use crate::app::{AppState, guarded};
 use crate::guard::guard;
 use crate::routes::drive_token;
@@ -46,14 +46,14 @@ fn intake_routes() -> OpenApiRouter<AppState> {
 
 fn job_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .merge(guarded(ApiRoute::ListJobs, routes!(jobs::list_jobs)))
+        .merge(guarded(ApiRoute::Jobs(JobRoute::List), routes!(jobs::list_jobs)))
         .merge(guarded(
-            ApiRoute::JobTransitions,
+            ApiRoute::Jobs(JobRoute::Transitions),
             routes!(jobs::job_transitions),
         ))
-        .merge(guarded(ApiRoute::RetryJob, routes!(jobs::retry_job)))
+        .merge(guarded(ApiRoute::Jobs(JobRoute::Retry), routes!(jobs::retry_job)))
         .merge(guarded(
-            ApiRoute::PipelineSweep,
+            ApiRoute::Jobs(JobRoute::Sweep),
             routes!(pipeline_sweep::pipeline_sweep),
         ))
         .merge(guarded(ApiRoute::Journey, routes!(journey::journey)))

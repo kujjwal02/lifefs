@@ -107,6 +107,21 @@ async fn take_hold(
     Ok(hold)
 }
 
+/// Takes the meeting hold and lets it go at once: the meeting has no pending job and still
+/// has `revision` as its input. A step runs for minutes, so no row lock spans it; the check runs
+/// before each step and again after the last, and a job leased in between fails the run.
+async fn confirm_meeting_idle(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+) -> Result<(), ReprocessError> {
+    take_hold(store, meeting, revision)
+        .await?
+        .release()
+        .await?;
+    Ok(())
+}
+
 impl MeetingPipeline {
     /// Runs the transcribe step and the calendar match in this process. Neither queues a
     /// successor: `JobsPending` would fail the same run, and the caller runs the later steps.
@@ -116,6 +131,7 @@ impl MeetingPipeline {
         revision: InputRevision,
         step_settings: &StepSettings,
     ) -> Result<(), ReprocessError> {
+        confirm_meeting_idle(&self.store, meeting, revision).await?;
         transcribe::run(
             &self.store,
             &self.pipeline_version,
@@ -125,9 +141,11 @@ impl MeetingPipeline {
         )
         .await
         .map_err(ReprocessError::Step)?;
+        confirm_meeting_idle(&self.store, meeting, revision).await?;
         calendar::run(&self.store, meeting, revision)
             .await
-            .map_err(ReprocessError::Step)
+            .map_err(ReprocessError::Step)?;
+        confirm_meeting_idle(&self.store, meeting, revision).await
     }
 
     /// Runs `scope`'s steps, then extraction and render again for `meeting`, with the notes

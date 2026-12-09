@@ -12,11 +12,13 @@ use lifefs_core::TokenScope;
 
 mod drive;
 mod google;
+mod jobs;
 mod notes;
 mod settings;
 
 pub use drive::DriveRoute;
 pub use google::GoogleRoute;
+pub use jobs::JobRoute;
 pub use notes::NotesRoute;
 pub use settings::SettingsRoute;
 
@@ -26,11 +28,8 @@ pub enum ApiRoute {
     Health,
     PutObservation,
     Search,
-    ListJobs,
-    JobTransitions,
-    RetryJob,
-    /// Runs the sweep the timer runs, and reports what it did.
-    PipelineSweep,
+    /// The job list, a job's transitions, a retry, and the pipeline sweep.
+    Jobs(JobRoute),
     Journey,
     DebugBundle,
     SourceHealth,
@@ -132,16 +131,10 @@ const EVERY_SCOPE: &[TokenScope] = &[
 impl ApiRoute {
     /// The HTTP method, for the request span.
     #[must_use]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one arm list over every route; the sub-enums hold the groups that have their own"
-    )]
     pub const fn method(self) -> &'static str {
         match self {
             Self::Health
             | Self::Search
-            | Self::ListJobs
-            | Self::JobTransitions
             | Self::Journey
             | Self::DebugBundle
             | Self::SourceHealth
@@ -168,10 +161,9 @@ impl ApiRoute {
             Self::Settings(route) => route.method(),
             Self::PutObservation | Self::PutReaderState => "PUT",
             Self::Drive(route) => route.method(),
+            Self::Jobs(route) => route.method(),
             Self::Google(route) => route.method(),
-            Self::RetryJob
-            | Self::PipelineSweep
-            | Self::StopCall
+            Self::StopCall
             | Self::StopSession
             | Self::PauseSource
             | Self::ResumeSource
@@ -208,10 +200,7 @@ impl ApiRoute {
             Self::Health => "/health",
             Self::PutObservation => "/observations/{source}/{external_id}",
             Self::Search => "/search",
-            Self::ListJobs => "/jobs",
-            Self::JobTransitions => "/jobs/{job_id}/transitions",
-            Self::RetryJob => "/jobs/{job_id}/retry",
-            Self::PipelineSweep => "/pipeline/sweep",
+            Self::Jobs(route) => route.template(),
             Self::Journey => "/debug/journey/{subject}",
             Self::DebugBundle => "/debug/bundle",
             Self::SourceHealth => "/sources/health",
@@ -271,9 +260,6 @@ impl ApiRoute {
         match self {
             Self::Health => EVERY_SCOPE,
             Self::PutObservation
-            | Self::RetryJob
-            // A sweep pulls calendars and calls the title model: the owner's device and admin.
-            | Self::PipelineSweep
             | Self::StopCall
             | Self::StopSession
             | Self::PutReaderState
@@ -335,9 +321,8 @@ impl ApiRoute {
             Self::MediaPurgeKept => DEVICE_OR_MAIN_WINDOW,
             Self::Drive(route) => route.accepts(),
             Self::Google(route) => route.accepts(),
-            Self::ListJobs
-            | Self::JobTransitions
-            | Self::Journey
+            Self::Jobs(route) => route.accepts(),
+            Self::Journey
             | Self::SourceHealth
             | Self::RecentCalls
             | Self::CallTransitions

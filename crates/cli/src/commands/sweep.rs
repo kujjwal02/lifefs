@@ -21,7 +21,9 @@ const SWEEP_TIMEOUT: Duration = Duration::from_mins(5);
 pub(crate) struct Sweep {}
 
 /// What one sweep did, as `POST /pipeline/sweep` reports it.
+// Unknown fields fail loudly so a server newer than this build is not read as a partial report.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SweepReport {
     repaired_chains: u64,
     extraction_reruns_queued: u64,
