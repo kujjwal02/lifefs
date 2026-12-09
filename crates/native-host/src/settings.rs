@@ -6,7 +6,9 @@
 //! the host sends UTC for it and every other key as read. The desktop logs that refusal.
 //! The port's reader warns once when the file stops reading, and again after it read once more.
 
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use lifefs_settings::{DesktopSettings, SettingsError};
 use serde::Serialize;
@@ -40,10 +42,26 @@ enum LastRead {
     Unreadable,
 }
 
+/// What the file looked like when it was parsed. A write changes the modified time or the size,
+/// so an unchanged stamp means the parsed settings are still current.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    modified: SystemTime,
+    size_bytes: u64,
+}
+
+/// The settings a parse of the file gave, with the stamp the file had before that parse. The stamp
+/// comes first so a write during the parse shows as a change at the next read.
+struct ParsedFile {
+    stamp: FileStamp,
+    settings: DesktopSettings,
+}
+
 /// One port's reads of the desktop settings.
 pub struct SettingsReader {
     file: PathBuf,
     last_read: LastRead,
+    parsed: Option<ParsedFile>,
 }
 
 impl SettingsReader {
@@ -52,6 +70,7 @@ impl SettingsReader {
         Self {
             file: DesktopSettings::file_in(data_dir),
             last_read: LastRead::Read,
+            parsed: None,
         }
     }
 
@@ -83,8 +102,17 @@ impl SettingsReader {
         (*sent != on_disk).then_some(on_disk)
     }
 
+    // The host reads once a second for the life of the Chrome profile, so a stat replaces the
+    // read and parse while the file is unchanged. A file that cannot be stamped (missing) is read
+    // each time: the open fails fast and the defaults need no cache.
     fn read(&mut self) -> DesktopSettings {
-        match DesktopSettings::load(&self.file) {
+        let stamp = stamp_of(&self.file);
+        if let (Some(stamp), Some(parsed)) = (stamp, &self.parsed)
+            && parsed.stamp == stamp
+        {
+            return parsed.settings.clone();
+        }
+        let settings = match DesktopSettings::load(&self.file) {
             Ok(settings) => {
                 self.last_read = LastRead::Read;
                 settings
@@ -96,8 +124,22 @@ impl SettingsReader {
                 self.last_read = LastRead::Unreadable;
                 DesktopSettings::default()
             }
-        }
+        };
+        // A broken file is cached too, so it is not parsed again each second until it changes.
+        self.parsed = stamp.map(|stamp| ParsedFile {
+            stamp,
+            settings: settings.clone(),
+        });
+        settings
     }
+}
+
+fn stamp_of(file: &Path) -> Option<FileStamp> {
+    let metadata = fs::metadata(file).ok()?;
+    Some(FileStamp {
+        modified: metadata.modified().ok()?,
+        size_bytes: metadata.len(),
+    })
 }
 
 /// The error's text can quote a value from the file, so only its kind is logged.
