@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO note_writes (meeting_id, input_revision, note_status, outcome,\n                                      bytes_written, pipeline_version)\n             VALUES ($1, $2, $3, 'refused_for_edits', 0, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fff2923b0c6125f61fd4f4432cfdd3ecd9aeb7982adf62e3942d46566c64ee7d"
+}
