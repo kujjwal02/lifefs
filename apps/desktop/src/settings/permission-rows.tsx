@@ -59,7 +59,7 @@ function actionWords(answer: PermissionState): string | null {
  * How much a refusal matters to a feature: always, never, or while the next call on this Mac
  * asks for the permission, which the app decides by the same rule as the menu's refusal rows.
  */
-export type NeedImportance = PermissionImportance | "while_next_call_asks";
+type NeedImportance = PermissionImportance | "while_next_call_asks";
 
 function importanceOf(importance: NeedImportance, row: PermissionRow): PermissionImportance {
   switch (importance) {
