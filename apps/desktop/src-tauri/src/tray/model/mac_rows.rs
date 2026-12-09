@@ -2,9 +2,13 @@
 //! call needs, with the Settings row that fixes it (meeting-capture `crates/app/src/tray.rs:462-477`
 //! and `:555-567` at 9ea7e3a).
 
+use std::collections::BTreeSet;
+
+use lifefs_core::SourceKind;
 use lifefs_permissions::PermissionState;
 
 use super::{MenuEntry, TrayAction, action, text};
+use crate::device_pauses::DeviceSource;
 use crate::setup_facts::extension_status::ExtensionStatus;
 use crate::windows::{SettingsPlace, SettingsRow};
 
@@ -78,8 +82,9 @@ pub(super) const fn is_extension_problem(shown: ExtensionShown) -> bool {
     }
 }
 
-/// Whether this Mac records call audio. Decision 72 gives call audio no switch of its own, so it
-/// is off only when the capture helper or its supervisor did not start.
+/// Whether call audio capture started in this run. Decision 72 gives call audio no switch of its
+/// own: it is off when the capture helper or its supervisor did not start, and `is_used` adds the
+/// pause of every device source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallAudioHere {
     Records,
@@ -115,13 +120,17 @@ impl CallPermission {
     /// Whether the next call on this Mac asks for the permission. A refusal the next call never
     /// meets is no problem, so it gets no row and no amber icon, as in meeting-capture, where the
     /// huddle reader and the capture helpers report a refusal only while they run.
-    const fn is_used(self, is_huddle_paused: bool, call_audio: CallAudioHere) -> bool {
+    fn is_used(self, paused_here: &BTreeSet<SourceKind>, call_audio: CallAudioHere) -> bool {
         match self {
+            // Call audio follows the pause of its source (decision 72), so with every device
+            // source paused no next call records audio either.
             Self::Microphone | Self::SystemAudio | Self::ScreenRecording => match call_audio {
-                CallAudioHere::Records => true,
+                CallAudioHere::Records => DeviceSource::ALL
+                    .into_iter()
+                    .any(|source| !paused_here.contains(&source.kind())),
                 CallAudioHere::Off => false,
             },
-            Self::Accessibility => !is_huddle_paused,
+            Self::Accessibility => !paused_here.contains(&SourceKind::SlackHuddle),
         }
     }
 
@@ -156,11 +165,11 @@ impl CallPermission {
 /// is no problem: macOS asks at the first call, and an unreadable answer is not a refusal.
 pub(super) fn refused_in_use(
     answers: PermissionAnswers,
-    is_huddle_paused: bool,
+    paused_here: &BTreeSet<SourceKind>,
     call_audio: CallAudioHere,
 ) -> impl Iterator<Item = CallPermission> {
     CallPermission::ALL.into_iter().filter(move |permission| {
-        permission.is_used(is_huddle_paused, call_audio) && is_refused(permission.answer(answers))
+        permission.is_used(paused_here, call_audio) && is_refused(permission.answer(answers))
     })
 }
 
@@ -168,10 +177,10 @@ pub(super) fn refused_in_use(
 /// its Grant button.
 pub(super) fn refusal_entries(
     answers: PermissionAnswers,
-    is_huddle_paused: bool,
+    paused_here: &BTreeSet<SourceKind>,
     call_audio: CallAudioHere,
 ) -> Vec<MenuEntry> {
-    refused_in_use(answers, is_huddle_paused, call_audio)
+    refused_in_use(answers, paused_here, call_audio)
         .map(|permission| {
             let fix = SettingsPlace::Row(permission.settings_row());
             action(permission.refusal_words(), TrayAction::OpenSettingsAt(fix), None)

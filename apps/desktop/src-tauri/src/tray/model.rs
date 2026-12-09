@@ -252,26 +252,14 @@ pub fn tooltip(state: &TrayState) -> String {
 }
 
 fn refusal_entries(state: &TrayState) -> Vec<MenuEntry> {
-    mac_rows::refusal_entries(
-        state.permissions,
-        state.is_huddle_paused_here(),
-        state.call_audio,
-    )
+    mac_rows::refusal_entries(state.permissions, &state.paused_here, state.call_audio)
 }
 
 impl TrayState {
-    fn is_huddle_paused_here(&self) -> bool {
-        self.paused_here.contains(&SourceKind::SlackHuddle)
-    }
-
     /// Whether a permission the next call asks for is refused and turns the icon amber.
     pub(in crate::tray) fn has_amber_refusal(&self) -> bool {
-        mac_rows::refused_in_use(
-            self.permissions,
-            self.is_huddle_paused_here(),
-            self.call_audio,
-        )
-        .any(mac_rows::CallPermission::is_amber)
+        mac_rows::refused_in_use(self.permissions, &self.paused_here, self.call_audio)
+            .any(mac_rows::CallPermission::is_amber)
     }
 }
 
