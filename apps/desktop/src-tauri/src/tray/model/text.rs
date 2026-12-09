@@ -113,7 +113,7 @@ pub(super) fn captions(row: CaptionRow, clock: impl Fn(Timestamp) -> String) -> 
         }
         CaptionRow::Problem { problem, tally } => format!(
             "Captions: problem, {}; {}",
-            problem_words(problem),
+            problem.describe(),
             caption_tally(tally)
         ),
         CaptionRow::StoppedByUser { tally } => {
@@ -167,33 +167,8 @@ pub(super) fn capture_problem(problem: Problem, since: &str) -> String {
     };
     format!(
         "{medium} problem: {}, since {since}",
-        problem_words(problem)
+        problem.describe()
     )
-}
-
-/// What a detector's problem means, in the user's words.
-const fn problem_words(problem: Problem) -> &'static str {
-    match problem {
-        Problem::MeetCaptionsOff | Problem::HuddleCaptionsOff => "captions are off",
-        Problem::MeetCaptionsUnavailable => "Meet captions unavailable (Google)",
-        Problem::CaptionParseFailures => "captions arrive but cannot be read",
-        Problem::CaptionsSilent => "no caption for 2 min while captions are on",
-        Problem::NoCaptions => "no caption for 2 min",
-        Problem::ExtensionDisconnected => "the Meet extension disconnected",
-        Problem::MeetPageAway => "the Meet tab closed or reloaded",
-        Problem::HuddleCaptionsUnreadable => "the huddle window cannot be read",
-        Problem::MicPermissionRefused => "the Microphone permission is off",
-        Problem::MicLost => "your mic is lost",
-        Problem::MicDigitalSilence => "your mic records only silence",
-        Problem::AudioCapturePermissionRefused => "the System Audio Recording permission is off",
-        Problem::RemoteLost => "the call's sound is lost",
-        Problem::RemoteDigitalSilence => "the call's sound records only silence",
-        Problem::AudioHelperDown => "the audio recorder stopped",
-        Problem::AudioNotResumed => "audio did not restart after sleep",
-        Problem::ScreenRecordingRefused => "the Screen Recording permission is off",
-        Problem::VideoHelperDown => "the video recorder stopped",
-        Problem::VideoStreamLost => "the window video stopped",
-    }
 }
 
 pub(super) fn stop_recording_of(title: &str) -> String {

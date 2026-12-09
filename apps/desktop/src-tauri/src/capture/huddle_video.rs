@@ -95,6 +95,7 @@ impl CaptureDriver {
         match state {
             CallAudio::Recording => {}
             CallAudio::Absent
+            | CallAudio::HeldUnstarted
             | CallAudio::Held
             | CallAudio::StartDue { .. }
             | CallAudio::ResumeDue { .. } => return Err(VideoSkip::AudioNotRecording),

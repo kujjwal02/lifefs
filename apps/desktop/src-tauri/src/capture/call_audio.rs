@@ -19,6 +19,9 @@ pub enum CaptureWish {
 pub(super) enum CallAudio {
     /// The supervisor holds nothing for the call.
     Absent,
+    /// The call's source held it from the first sight, so nothing was ever started for it. The
+    /// supervisor holds nothing. Kept apart from `Absent` so the call's opening is told once.
+    HeldUnstarted,
     Recording,
     /// Paused: the helper is stopped and the next `Record` wish starts a new segment.
     Held,
@@ -51,12 +54,16 @@ const RETRY_AFTER_S: [i64; 3] = [5, 30, 120];
 
 impl CallAudio {
     /// The next state and the order that reaches it. A call that starts held gets no capture
-    /// until it is first allowed to record. A held wish always sends a pause to a call the
-    /// supervisor may hold, so a resume it took late never records a held call.
+    /// until it is first allowed to record, and waits in `HeldUnstarted` until then. A held wish
+    /// always sends a pause to a call the supervisor may hold, so a resume it took late never
+    /// records a held call.
     #[must_use]
     pub(super) fn step(self, wish: CaptureWish, now: Timestamp) -> (Self, Option<CaptureOrder>) {
         match (self, wish) {
-            (Self::Absent, CaptureWish::Record) => (Self::Recording, Some(CaptureOrder::Start)),
+            (Self::Absent | Self::HeldUnstarted, CaptureWish::Record) => {
+                (Self::Recording, Some(CaptureOrder::Start))
+            }
+            (Self::Absent, CaptureWish::Hold) => (Self::HeldUnstarted, None),
             (Self::StartDue { retry_at, .. }, CaptureWish::Record) if now >= retry_at => {
                 (Self::Recording, Some(CaptureOrder::Start))
             }
@@ -70,10 +77,12 @@ impl CallAudio {
             (Self::Recording | Self::Held | Self::ResumeDue { .. }, CaptureWish::Ended) => {
                 (Self::Absent, Some(CaptureOrder::Stop))
             }
-            (Self::StartDue { .. }, CaptureWish::Ended) => (Self::Absent, None),
-            (Self::Absent, CaptureWish::Hold | CaptureWish::Ended)
+            (Self::StartDue { .. } | Self::HeldUnstarted, CaptureWish::Ended) => {
+                (Self::Absent, None)
+            }
+            (Self::Absent, CaptureWish::Ended)
             | (Self::Recording | Self::ResumeDue { .. }, CaptureWish::Record)
-            | (Self::Held, CaptureWish::Hold)
+            | (Self::Held | Self::HeldUnstarted, CaptureWish::Hold)
             | (Self::StartDue { .. }, CaptureWish::Record | CaptureWish::Hold) => (self, None),
         }
     }
@@ -84,7 +93,11 @@ impl CallAudio {
     pub(super) fn start_refused(self, now: Timestamp) -> Self {
         let refusals = match self {
             Self::StartDue { refusals, .. } => refusals.saturating_add(1),
-            Self::Absent | Self::Recording | Self::Held | Self::ResumeDue { .. } => 1,
+            Self::Absent
+            | Self::HeldUnstarted
+            | Self::Recording
+            | Self::Held
+            | Self::ResumeDue { .. } => 1,
         };
         Self::StartDue {
             retry_at: retry_at(now, refusals),
@@ -98,7 +111,11 @@ impl CallAudio {
     pub(super) fn resume_refused(self, now: Timestamp) -> Self {
         let refusals = match self {
             Self::ResumeDue { refusals, .. } => refusals.saturating_add(1),
-            Self::Absent | Self::Recording | Self::Held | Self::StartDue { .. } => 1,
+            Self::Absent
+            | Self::HeldUnstarted
+            | Self::Recording
+            | Self::Held
+            | Self::StartDue { .. } => 1,
         };
         Self::ResumeDue {
             retry_at: retry_at(now, refusals),
@@ -111,7 +128,7 @@ impl CallAudio {
     pub(super) const fn holds_capture(self) -> bool {
         match self {
             Self::Recording | Self::Held | Self::ResumeDue { .. } => true,
-            Self::Absent | Self::StartDue { .. } => false,
+            Self::Absent | Self::HeldUnstarted | Self::StartDue { .. } => false,
         }
     }
 
@@ -119,6 +136,7 @@ impl CallAudio {
     pub(super) const fn name(self) -> &'static str {
         match self {
             Self::Absent => "absent",
+            Self::HeldUnstarted => "held_unstarted",
             Self::Recording => "recording",
             Self::Held => "held",
             Self::StartDue { .. } => "start_due",

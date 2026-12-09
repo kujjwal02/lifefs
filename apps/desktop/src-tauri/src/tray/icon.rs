@@ -1,11 +1,15 @@
 //! The picture in the menu bar: a template image while no call is live, the record dot in the
-//! menu bar's text colour while one is, and an amber dot while a live call has a problem.
+//! menu bar's text colour while one is, and an amber dot while a live call has a problem or a
+//! permission a call needs is refused.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use lifefs_permissions::PermissionState;
 use tauri::image::Image;
 use tauri::tray::TrayIcon;
 use tauri::{AppHandle, Wry};
+
+use super::model::{CallNow, Feed, TrayState};
 
 pub const IDLE_ICON: &[u8] = include_bytes!("../../icons/tray-idle.png");
 // The live icon is not a template, so macOS keeps the dot red and does not recolour the lines.
@@ -21,8 +25,39 @@ const PROBLEM_ON_DARK_ICON: &[u8] = include_bytes!("../../icons/tray-problem-on-
 pub enum CallIndicator {
     Idle,
     Live,
-    /// A live call has a caption or capture problem in view.
+    /// A live call has a caption or capture problem in view, or a permission a call needs is
+    /// refused.
     Problem,
+}
+
+impl CallIndicator {
+    /// The menu bar dot for `state`. `None` keeps the dot as it was: a server that goes down
+    /// mid-call does not stop Meet capturing into the outbox. A refused permission shows amber
+    /// with no call live too, as meeting-capture did, since the next call may not record
+    /// (decision 138).
+    pub(super) fn of(state: &TrayState) -> Option<Self> {
+        if has_refused_permission(state) {
+            return Some(Self::Problem);
+        }
+        match &state.call {
+            Feed::Read(CallNow::Live { .. }) if state.has_call_problem() => Some(Self::Problem),
+            Feed::Read(CallNow::Live { .. }) => Some(Self::Live),
+            Feed::Loading | Feed::Read(CallNow::Idle) => Some(Self::Idle),
+            Feed::Failed(_) => None,
+        }
+    }
+}
+
+/// Whether Screen Recording, the microphone or Accessibility reads as refused. Without them a
+/// call records no video, no voice or no huddle captions.
+fn has_refused_permission(state: &TrayState) -> bool {
+    let answers = state.permissions;
+    [
+        answers.screen_recording,
+        answers.microphone,
+        answers.accessibility,
+    ]
+    .contains(&PermissionState::Denied)
 }
 
 /// The picture in the menu bar. `Idle` is a template image; the others are not.

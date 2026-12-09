@@ -3327,6 +3327,7 @@ dependencies = [
  "lifefs-agents",
  "lifefs-backup",
  "lifefs-core",
+ "lifefs-detectors",
  "lifefs-device-token",
  "lifefs-extraction",
  "lifefs-google-accounts",

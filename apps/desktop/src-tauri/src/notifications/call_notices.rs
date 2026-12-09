@@ -83,7 +83,7 @@ impl CaptionAlert {
                 format!("No captions from {name}"),
                 format!(
                     "{}. Audio and video have their own notices.",
-                    capitalised(described(problem))
+                    capitalised(problem.describe())
                 ),
             ),
             Self::RecordingAgain => (
@@ -194,32 +194,6 @@ fn capitalised(text: &str) -> String {
     characters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(characters).collect()
     })
-}
-
-/// What the user reads about a problem. The feed raises `CaptionTrouble` for caption problems
-/// only; the capture problems keep meeting-capture's words so the match covers the closed list.
-const fn described(problem: Problem) -> &'static str {
-    match problem {
-        Problem::MeetCaptionsOff | Problem::HuddleCaptionsOff => "captions are off",
-        Problem::MeetCaptionsUnavailable => "Meet captions unavailable (Google)",
-        Problem::CaptionParseFailures => "captions arrive but cannot be read",
-        Problem::CaptionsSilent => "no caption for 2 min while captions are on",
-        Problem::NoCaptions => "no caption for 2 min",
-        Problem::ExtensionDisconnected => "the lifefs extension disconnected",
-        Problem::MeetPageAway => "the Meet tab closed or reloaded",
-        Problem::HuddleCaptionsUnreadable => "the huddle window cannot be read",
-        Problem::MicPermissionRefused => "the Microphone permission is off",
-        Problem::MicLost => "your mic is lost",
-        Problem::MicDigitalSilence => "your mic records only silence",
-        Problem::AudioCapturePermissionRefused => "the System Audio Recording permission is off",
-        Problem::RemoteLost => "the call's sound is lost",
-        Problem::RemoteDigitalSilence => "the call's sound records only silence",
-        Problem::AudioHelperDown => "the audio recorder stopped",
-        Problem::AudioNotResumed => "audio did not restart after sleep",
-        Problem::ScreenRecordingRefused => "the Screen Recording permission is off",
-        Problem::VideoHelperDown => "the video recorder stopped",
-        Problem::VideoStreamLost => "the window video stopped",
-    }
 }
 
 // Never the title: titles are meeting names.

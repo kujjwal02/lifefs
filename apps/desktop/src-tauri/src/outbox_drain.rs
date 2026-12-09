@@ -2,9 +2,11 @@
 //! a malformed row goes `Rejected`, a misconfigured server pauses the drainer with every row
 //! `Pending`, a server outage backs the drainer off, and a row that fails on a working server
 //! waits with the rest of its session while other sessions drain. The outbox keeps the order.
-//! A server that stays out of reach gets one notification per wait (`network_notice`).
+//! A server that stays out of reach gets one notification per wait (`network_notice`), and a
+//! Meet or huddle stream the server refuses gets one "not recorded" (`refused_streams`).
 
 mod network_notice;
+mod refused_streams;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -13,6 +15,7 @@ use jiff::Timestamp;
 use lifefs_outbox::{ClaimedUpload, Outbox, OutboxError, OutboxId, RowFault};
 use tauri::AppHandle;
 
+use self::refused_streams::RefusedStreams;
 use crate::log;
 use crate::server::{ServerClient, UploadOutcome};
 use crate::upload_policy::{RowFailure, row_failure, row_retry_delay, server_check};
@@ -92,10 +95,9 @@ impl Drain {
                 failures: failures.saturating_add(1),
                 cause,
             },
-            Self::Draining | Self::Idle | Self::Paused { .. } => Self::BackingOff {
-                failures: 1,
-                cause,
-            },
+            Self::Draining | Self::Idle | Self::Paused { .. } => {
+                Self::BackingOff { failures: 1, cause }
+            }
         }
     }
 
@@ -173,13 +175,14 @@ pub async fn run(
         );
     }
     let mut pruned_at: Option<std::time::Instant> = None;
+    let mut refused_streams = RefusedStreams::new(app.clone());
     loop {
         if pruned_at.is_none_or(|at| at.elapsed() >= PRUNE_EVERY) {
             prune_sent(&outbox).await;
             pruned_at = Some(std::time::Instant::now());
         }
         let drain = control.drain();
-        let end = drain_batch(&outbox, &server()).await;
+        let end = drain_batch(&outbox, &server(), &mut refused_streams).await;
         let next = drain.step(end);
         // A backoff that grows stays one state in the log.
         if next.name() != drain.name() {
@@ -228,7 +231,11 @@ pub(crate) async fn on_outbox<T: Send + 'static>(
 
 /// Every due row uploads, a paused source's too: a pause only keeps new calls out of the outbox,
 /// so a call that started before it uploads to its end (decision 72).
-async fn drain_batch(outbox: &Arc<Outbox>, server: &ServerClient) -> BatchEnd {
+async fn drain_batch(
+    outbox: &Arc<Outbox>,
+    server: &ServerClient,
+    refused_streams: &mut RefusedStreams,
+) -> BatchEnd {
     let Some(claimed) = on_outbox(outbox, move |outbox| outbox.claim_batch(BATCH_SIZE)).await
     else {
         log::warn("outbox.claim_failed", "could not claim outbox rows");
@@ -237,7 +244,7 @@ async fn drain_batch(outbox: &Arc<Outbox>, server: &ServerClient) -> BatchEnd {
     if claimed.is_empty() {
         return BatchEnd::Empty;
     }
-    let (sent, stop) = upload(outbox, server, &claimed).await;
+    let (sent, stop) = upload(outbox, server, &claimed, refused_streams).await;
     mark_sent(outbox, sent).await;
     match stop {
         Some(end) => end,
@@ -253,6 +260,7 @@ async fn upload(
     outbox: &Arc<Outbox>,
     server: &ServerClient,
     claimed: &[ClaimedUpload],
+    refused_streams: &mut RefusedStreams,
 ) -> (Vec<OutboxId>, Option<BatchEnd>) {
     let mut sent = Vec::with_capacity(claimed.len());
     let mut taken_back: Vec<OutboxId> = Vec::new();
@@ -267,6 +275,7 @@ async fn upload(
             }
             Ok(UploadOutcome::Refused(fault)) => {
                 reject(outbox, row, fault).await;
+                refused_streams.follow(&row.upload, fault);
                 continue;
             }
             Err(error) => {
