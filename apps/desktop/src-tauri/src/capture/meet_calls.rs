@@ -290,7 +290,12 @@ impl MeetCalls {
                 meeting_code,
                 title,
                 ..
-            } => self.started(row.stream_key, meeting_code, title.as_deref(), line.received_at),
+            } => self.started(
+                row.stream_key,
+                meeting_code,
+                title.as_deref(),
+                line.received_at,
+            ),
             CallEvent::CallEnded { .. } => {
                 self.sessions.remove(&row.stream_key);
             }
@@ -345,9 +350,7 @@ impl MeetCalls {
                     session_id,
                     MeetSession {
                         call_key,
-                        title: title
-                            .and_then(clean_title)
-                            .unwrap_or(meeting_code),
+                        title: title.and_then(clean_title).unwrap_or(meeting_code),
                         tab: TabRecording::Recording,
                         started_at: at,
                         last_line_at: at,

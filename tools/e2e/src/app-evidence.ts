@@ -36,7 +36,9 @@ export function readCallEvents(dataFolder: string, sinceUtc: string): CallEventR
           atUtc,
           text: typeof event["text"] === "string" ? event["text"] : undefined,
           isCaptionBoxShown:
-            typeof event["caption_box_shown"] === "boolean" ? event["caption_box_shown"] : undefined,
+            typeof event["caption_box_shown"] === "boolean"
+              ? event["caption_box_shown"]
+              : undefined,
         },
       ];
     });
@@ -80,6 +82,7 @@ export function readDesktopLog(dataFolder: string, sinceUtc: string): DesktopLog
 export function videoFragmentCount(callsFolder: string): number {
   if (!existsSync(callsFolder)) return 0;
   return readdirSync(callsFolder, { recursive: true, withFileTypes: true }).filter(
-    (entry) => entry.isFile() && entry.name.endsWith(".m4s") && /\d{3}-video/.test(entry.parentPath),
+    (entry) =>
+      entry.isFile() && entry.name.endsWith(".m4s") && /\d{3}-video/.test(entry.parentPath),
   ).length;
 }

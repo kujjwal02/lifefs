@@ -79,7 +79,9 @@ function AppProblem({ appCall }: { readonly appCall: CallStatus | undefined }) {
   return (
     <div className="flex flex-col gap-1.5">
       <LiveBadge tone="warning">Not recording</LiveBadge>
-      <p className="text-caption text-muted">{appCall.reason_text ?? "The app reports a problem."}</p>
+      <p className="text-caption text-muted">
+        {appCall.reason_text ?? "The app reports a problem."}
+      </p>
     </div>
   );
 }

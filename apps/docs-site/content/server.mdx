@@ -236,11 +236,11 @@ outbox and the server's lines share one trace id.
 
 ## The job worker
 
-The worker holds one step handler per `JobKind`. It leases only jobs of kinds that have a
-handler, runs the step, and renews the lease every 30 s while the step runs. It then records
-success or the failure kind. A job whose step is not built stays queued. Phase 1 registers no
-handlers, so the worker idles.
-The server starts two workers. Each runs one job at a time, and the store never leases two jobs of one meeting at once.
+The worker holds one step handler per `JobKind`. It leases only jobs of kinds that have a handler,
+runs the step, and renews the lease every 30 s while the step runs. It then records success or the
+failure kind. A job whose step is not built stays queued. Phase 1 registers no handlers, so the
+worker idles. The server starts two workers. Each runs one job at a time, and the store never leases
+two jobs of one meeting at once.
 
 A step stops the moment the worker loses its lease. Two things end a lease: the store refuses a
 renewal because the lease expired or another event took the job, or the lease reaches its

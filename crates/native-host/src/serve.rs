@@ -285,7 +285,8 @@ fn take_event(
             if let Some(meeting_code) = meeting_code {
                 port.lines.note_call_started(&session_id, &meeting_code);
             }
-            port.lines.note_stored(&session_id, &reading, Instant::now());
+            port.lines
+                .note_stored(&session_id, &reading, Instant::now());
             return Ok(HostMessage::Ack { session_id, seq });
         }
         Admission::Refused(Refusal::Stopped) => RejectionReason::Stopped,

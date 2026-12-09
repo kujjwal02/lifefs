@@ -302,8 +302,8 @@ impl MeetLines {
             .calls
             .keys()
             .map(|log_id| {
-                let is_away =
-                    away_calls.contains(log_id.as_str()) && !present_calls.contains(log_id.as_str());
+                let is_away = away_calls.contains(log_id.as_str())
+                    && !present_calls.contains(log_id.as_str());
                 (log_id.clone(), is_away)
             })
             .collect();

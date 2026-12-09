@@ -26,7 +26,9 @@ async function runChecked(command: string, args: readonly string[], cwd: string)
     child.exited,
   ]);
   if (exitCode !== 0) {
-    throw new Error(`${command} ${args.slice(0, 2).join(" ")} exited ${String(exitCode)}: ${stderr.trim()}`);
+    throw new Error(
+      `${command} ${args.slice(0, 2).join(" ")} exited ${String(exitCode)}: ${stderr.trim()}`,
+    );
   }
   return stdout;
 }
@@ -36,7 +38,11 @@ async function runChecked(command: string, args: readonly string[], cwd: string)
 async function signingIdentity(repoRoot: string): Promise<string> {
   const named = process.env["LIFEFS_DEV_SIGNING_IDENTITY"];
   if (named) return named;
-  const listed = await runChecked("security", ["find-identity", "-v", "-p", "codesigning"], repoRoot);
+  const listed = await runChecked(
+    "security",
+    ["find-identity", "-v", "-p", "codesigning"],
+    repoRoot,
+  );
   const hash = new RegExp(`(\\w{40})\\s+"${SIGNING_IDENTITY_NAME}"`).exec(listed)?.[1];
   if (!hash) {
     throw new Error(
@@ -50,7 +56,16 @@ async function buildBundle(repoRoot: string, identity: string): Promise<string> 
   step("building the dev app bundle (first build takes minutes)");
   const desktopFolder = join(repoRoot, "apps", "desktop");
   const build = Bun.spawn(
-    ["cargo", "tauri", "build", "--debug", "--bundles", "app", "--config", "src-tauri/tauri.dev.conf.json"],
+    [
+      "cargo",
+      "tauri",
+      "build",
+      "--debug",
+      "--bundles",
+      "app",
+      "--config",
+      "src-tauri/tauri.dev.conf.json",
+    ],
     {
       cwd: desktopFolder,
       env: { ...process.env, APPLE_SIGNING_IDENTITY: identity },
@@ -68,7 +83,11 @@ async function buildBundle(repoRoot: string, identity: string): Promise<string> 
 
 // The host runs as a separate process that Chrome starts from the manifest. Only a wrapper can
 // give it the run's data folder, so the manifest in the browser's data folder names the wrapper.
-async function writeHostWrapper(workFolder: string, binary: string, dataFolder: string): Promise<string> {
+async function writeHostWrapper(
+  workFolder: string,
+  binary: string,
+  dataFolder: string,
+): Promise<string> {
   const wrapperPath = join(workFolder, "host.sh");
   const script = `#!/bin/sh\nLIFEFS_DATA_DIR=${JSON.stringify(dataFolder)} exec ${JSON.stringify(binary)} "$@" 2>> ${JSON.stringify(join(workFolder, "host.log"))}\n`;
   await writeFile(wrapperPath, script);

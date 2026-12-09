@@ -10,12 +10,7 @@ import { CALL_STATUS_KEY, DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/
 import { closeIfIdle, onAppMessage, reloadForMismatch } from "./app-messages";
 import { isAppSilent, readCallStatus, videoWantedSessionIds } from "./call-status";
 import { NativeConnection } from "./native-port";
-import {
-  capturingSessions,
-  isCapturing,
-  type Session,
-  sessionOfTab,
-} from "./session-book";
+import { capturingSessions, isCapturing, type Session, sessionOfTab } from "./session-book";
 import { apply, PENDING_END_ALARM } from "./session-runner";
 import { forgetCaptionLook, noteCaptionLook } from "./caption-looks";
 import { relayTelemetry, tellDebugMode } from "./telemetry-relay";

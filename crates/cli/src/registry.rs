@@ -7,10 +7,10 @@ use anyhow::Context as _;
 use lifefs_store::Store;
 
 use crate::commands::{
-    agents_check, archive, check_quotes, debug_journey, debug_replay, debug_timeline, extract, import_mc, ingest,
-    jobs, mcp, media_replay, meetings, note_export, observations_stats, reprocess, restore, retry,
-    search, secrets_init_key, secrets_set, sources, sweep, tokens_issue, tokens_list,
-    tokens_revoke, transcribe,
+    agents_check, archive, check_quotes, debug_journey, debug_replay, debug_timeline, extract,
+    import_mc, ingest, jobs, mcp, media_replay, meetings, note_export, observations_stats,
+    reprocess, restore, retry, search, secrets_init_key, secrets_set, sources, sweep, tokens_issue,
+    tokens_list, tokens_revoke, transcribe,
 };
 use crate::config::CliConfig;
 

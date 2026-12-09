@@ -171,11 +171,8 @@ fn state_columns(job: &Job, run_after: OffsetDateTime, now: Timestamp) -> Result
         }
         Job::WaitingRetry { wait, due_at } => {
             columns.wait_kind = Some(*wait);
-            columns.run_after = retry_schedule::run_after(
-                clock::to_db(*due_at, "run_after")?,
-                run_after,
-                now,
-            )?;
+            columns.run_after =
+                retry_schedule::run_after(clock::to_db(*due_at, "run_after")?, run_after, now)?;
         }
         Job::Failed {
             kind,

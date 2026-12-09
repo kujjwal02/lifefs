@@ -54,7 +54,9 @@ run without the database: they print one stderr line saying why and show UTC.
 - `--since` and `--until`: a span back from now (`90m`), a time in the server zone
   (`2026-11-18 16:00`), or an RFC 3339 time with its offset. Default: the last hour.
 - `--trace <32 hex digits>` or `--call <call id>`: only the lines of one trace.
-- `--by-minute`: one row per minute: lines logged, speech, mean mic and remote peak in dBFS, `call.captions` lines with the newest `call.caption_count`, and `call.problem` codes. Speech and levels show only when the log files hold DEBUG lines.
+- `--by-minute`: one row per minute: lines logged, speech, mean mic and remote peak in dBFS,
+  `call.captions` lines with the newest `call.caption_count`, and `call.problem` codes. Speech and
+  levels show only when the log files hold DEBUG lines.
 
 ## Settings
 
