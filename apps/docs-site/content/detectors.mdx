@@ -49,17 +49,17 @@ of the call clears it too. The host adds no proving: for `recorded`, the supervi
 of recording before it logged the line. The video track keeps its `restarting` and `failed`
 states, and a failed track stays down until the video records for 60 s.
 
-Every line the rules read has an emitter. The capture driver logs `call.started`,
-`call.resumed`, `call.recording_stopped`, `call.recording_resumed` and `call.ended` from the orders
-it sends, and only when the call's state changed. A Meet code names every meeting of a series, so a
-rejoin reads as `call.resumed`. A call whose start was refused and that then ends logs no
-`call.ended`. The native host logs the extension connection, Meet page health and caption counts,
-and `call.started` and `call.ended` for each Meet call. It cannot tell a new meeting of a series
-from a first one, so a start on an ended call reopens it.
-The huddle reader logs `call.captions` and `huddle.health`. The desktop reads the host's lines from
-`native-host-<date>.jsonl`, from the end of the current UTC day's file, every 1 s while a call is
-live on this Mac and every 5 s otherwise. A call that opens wakes the reader at once. A byte search for the wanted `event.name` skips the parse of the
-other lines.
+Every line the rules read has an emitter. The capture driver logs `call.started`, `call.resumed`,
+`call.recording_stopped`, `call.recording_resumed` and `call.ended` from the orders it sends, and
+only when the call's state changed. A Meet code names every meeting of a series, so a rejoin reads
+as `call.resumed`. A call whose start was refused and that then ends logs no `call.ended`. The
+native host logs the extension connection, Meet page health and caption counts, and `call.started`
+and `call.ended` for each Meet call. It cannot tell a new meeting of a series from a first one, so a
+start on an ended call reopens it. The huddle reader logs `call.captions` and `huddle.health`. The
+desktop reads the host's lines from `native-host-<date>.jsonl`, from the end of the current UTC
+day's file, every 1 s while a call is live on this Mac and every 5 s otherwise. A call that opens
+wakes the reader at once. A byte search for the wanted `event.name` skips the parse of the other
+lines.
 
 ## Detectors
 
