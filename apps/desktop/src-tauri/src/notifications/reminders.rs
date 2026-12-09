@@ -63,7 +63,7 @@ const fn outcome_name(outcome: OutcomeName) -> &'static str {
 impl ServerClient {
     async fn due_reminders(&self) -> Result<Vec<DueReminderView>, ServerError> {
         let response = Self::send(self.request(reqwest::Method::GET, "/reminders/due")?).await?;
-        response.json().await.map_err(ServerError::Reply)
+        Self::read_reply(response).await
     }
 
     async fn claim_reminder(&self, reminder: &DueReminderView) -> Result<ClaimView, ServerError> {
@@ -75,7 +75,7 @@ impl ServerClient {
                 stage_closes_at: reminder.stage_closes_at,
             });
         let response = Self::send(request).await?;
-        response.json().await.map_err(ServerError::Reply)
+        Self::read_reply(response).await
     }
 
     async fn report_reminder_outcome(

@@ -8774,6 +8774,7 @@
           "attempts",
           "input_revision",
           "failure_kind",
+          "failure_cause",
           "due_at",
           "updated_at"
         ],
@@ -8788,6 +8789,11 @@
             "type": ["string", "null"],
             "format": "date-time",
             "description": "When a waiting job runs again, UTC."
+          },
+          "failure_cause": {
+            "type": ["string", "null"],
+            "description": "Set while the state is `failed`.",
+            "enum": ["fault", "edits_refused", null]
           },
           "failure_kind": {
             "type": ["string", "null"],

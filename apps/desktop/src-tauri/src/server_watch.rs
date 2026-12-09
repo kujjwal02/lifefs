@@ -171,9 +171,7 @@ async fn poll(app: &AppHandle, memory: PollMemory) -> PollMemory {
     };
     let zone = crate::shown_zone::follow(app, &rows.time_zone_in_effect, &memory.zone);
     let notes = announce_notes(app, &rows.recent.notes, memory.notes).await;
-    let jobs =
-        job_watch::announce_failed_jobs(app, &rows.failed_jobs, &rows.recent.notes, memory.jobs)
-            .await;
+    let jobs = job_watch::announce_failed_jobs(app, &rows.failed_jobs, memory.jobs).await;
     let (meetings, warned_meeting_calls) = call_meetings(&rows, &memory.warned_meeting_calls);
     refresh_menu(app, Ok(&rows), &meetings).await;
     PollMemory {

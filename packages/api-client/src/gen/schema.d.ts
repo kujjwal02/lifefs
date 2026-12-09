@@ -2135,6 +2135,11 @@ export interface components {
              * @description Set while the state is `failed`.
              * @enum {string|null}
              */
+            failure_cause: "fault" | "edits_refused" | null;
+            /**
+             * @description Set while the state is `failed`.
+             * @enum {string|null}
+             */
             failure_kind: "transient" | "needs_user" | "needs_code_fix" | null;
             /** Format: int64 */
             id: number;

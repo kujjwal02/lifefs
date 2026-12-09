@@ -33,11 +33,8 @@ pub fn stop_on_close(app: &AppHandle) {
 /// The window's chats come from its own token: a chat belongs to the token that made it.
 async fn stop_running_turns(server: &ServerClient) -> Result<usize, ServerError> {
     let request = server.request_as(TokenFile::MainWindow, reqwest::Method::GET, "/chats")?;
-    let chats: Vec<ChatSummaryView> = ServerClient::send(request)
-        .await?
-        .json()
-        .await
-        .map_err(ServerError::Reply)?;
+    let chats: Vec<ChatSummaryView> =
+        ServerClient::read_reply(ServerClient::send(request).await?).await?;
     let mut stopped = 0;
     let mut first_failure = None;
     for chat in chats {
