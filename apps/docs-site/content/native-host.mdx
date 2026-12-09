@@ -232,9 +232,9 @@ TypeScript, and the extension checks its own schema against them. The reader ref
 field it does not know. `reason_text` is always set: the problem's text while the state is
 `problem`, else a phrase for the state ("Waiting for captions", "Recording captions", "Stopped").
 The desktop creates the file with mode 0600. It writes the file on a change, and every 5 s only
-while the file holds calls or a call is live on the Mac. A write goes to a temporary file and a rename, with no fsync: a file
-older than 15 s reads as no calls anyway. The caption counters' dump folder is the app's `dumps`
-folder; `run_in` takes it from the caller.
+while the file holds calls or a call is live on the Mac. A write goes to a temporary file and a
+rename, with no fsync: a file older than 15 s reads as no calls anyway. The caption counters' dump
+folder is the app's `dumps` folder; `run_in` takes it from the caller.
 
 ## Logs
 

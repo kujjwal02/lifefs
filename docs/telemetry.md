@@ -82,11 +82,11 @@ journey check.
   open and reads it from the end of the current UTC day's file, every 1 s while a call is live on
   the Mac (`MacCalls`) and every 5 s otherwise; a call that opens wakes it at once.
 - The desktop's host metrics thread writes a daily row every 10 s while a call is live on the Mac
-  and every 60 s otherwise, and a call that opens or ends moves the next row at once. It samples
-  the app and the helpers in the capture supervisor's `HostGauges` book, which also holds the
-  recording calls whose `metrics.jsonl` takes each sample. The supervisor owns the book; each entry
-  lives as long as its helper or call. It offers each new line whose `event.name` a byte search finds wanted, and
-  the tap holds lines encoded. Lines written before the app started are not replayed.
+  and every 60 s otherwise, and a call that opens or ends moves the next row at once. It samples the
+  app and the helpers in the capture supervisor's `HostGauges` book, which also holds the recording
+  calls whose `metrics.jsonl` takes each sample. The supervisor owns the book; each entry lives as
+  long as its helper or call. It offers each new line whose `event.name` a byte search finds wanted,
+  and the tap holds lines encoded. Lines written before the app started are not replayed.
 - Add layers: `native_host`, `outbox`, `server_ingest`, `pipeline`, `projector`, `ui`.
 - The server runs a call journey check for each ended call. A stage past its deadline raises
   `meeting_note_missing` with the last stage reached.

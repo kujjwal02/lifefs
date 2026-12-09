@@ -25,7 +25,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos` |
 | `flacenc` | 0.5.1 | Apache-2.0 | `lifefs-media-archive` |
 | `fs2` | 0.4.3 | MIT/Apache-2.0 | `lifefs-stt-local` |
-| `futures` | 0.3.34 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-media-archive`, `lifefs-server`, `lifefs-stt-local` |
+| `futures` | 0.3.34 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-server`, `lifefs-stt-local` |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-desktop`, `lifefs-embedded-postgres`, `lifefs-server`, `lifefs-store`, `lifefs-telemetry` |
 | `governor` | 0.10.4 | MIT | `lifefs-server` |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |

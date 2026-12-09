@@ -178,12 +178,12 @@ queue leaves the meeting due until the claim ends. The run deletes the claim whe
 also when a step panics. On the server, a reprocess task that stops without that delete has its
 claim deleted by the route. A killed or interrupted `lifefs reprocess` and a server crash delete
 nothing. Their claim lapses 30 min after its last renewal, and until then the meeting answers
-`AlreadyRunning` and the tray shows the note as still in work. It locks the meeting row after the model run, for the note's
-plan, the file write and the note record. A worker render that finished before the lock is then part
-of the plan, and call intake does not wait on the model. `--json` prints `{"bytes_written":N}`. Jobs
-always render with `EditPolicy::Keep`. `POST /meetings/{meeting_id}/reprocess` runs the same
-reprocess on the server, through `MeetingPipeline::reprocess`, and answers 204 when the note is
-written.
+`AlreadyRunning` and the tray shows the note as still in work. It locks the meeting row after the
+model run, for the note's plan, the file write and the note record. A worker render that finished
+before the lock is then part of the plan, and call intake does not wait on the model. `--json`
+prints `{"bytes_written":N}`. Jobs always render with `EditPolicy::Keep`.
+`POST /meetings/{meeting_id}/reprocess` runs the same reprocess on the server, through
+`MeetingPipeline::reprocess`, and answers 204 when the note is written.
 
 An edit inside a section lifefs owns stops a whole-note write under `Keep`. The render then compares
 the fresh sections with the stored hashes. When exactly one section changed, it writes that section

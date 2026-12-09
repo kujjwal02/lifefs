@@ -52,7 +52,13 @@ impl RunCommand for Reprocess {
             ReprocessScope::FromExtract
         };
         let report = pipeline
-            .reprocess(self.meeting, ReprocessRun::start(), settings, edit_policy, scope)
+            .reprocess(
+                self.meeting,
+                ReprocessRun::start(),
+                settings,
+                edit_policy,
+                scope,
+            )
             .await?;
         let mut out = std::io::stdout().lock();
         if self.json {

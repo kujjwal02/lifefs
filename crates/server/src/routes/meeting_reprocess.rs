@@ -125,13 +125,23 @@ pub async fn reprocess_meeting(
     let run = ReprocessRun::start();
     let task = tokio::spawn(async move {
         pipeline
-            .reprocess(meeting, run, settings, edit_policy, ReprocessScope::FromExtract)
+            .reprocess(
+                meeting,
+                run,
+                settings,
+                edit_policy,
+                ReprocessScope::FromExtract,
+            )
             .await
     })
     .await;
     let report = match task {
         Ok(outcome) => outcome.map_err(reprocess_failure)?,
-        Err(join_error) => return Err(reprocess_stopped(&app, meeting, run, &join_error).await.into()),
+        Err(join_error) => {
+            return Err(reprocess_stopped(&app, meeting, run, &join_error)
+                .await
+                .into());
+        }
     };
     tracing::info!(
         pipeline.outcome = report.outcome.as_str(),
