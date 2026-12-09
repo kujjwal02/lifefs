@@ -1,7 +1,8 @@
-//! What the detectors see of each live call: the caption row and the capture problem rows under
-//! the call's status line. Each read takes the call's snapshot from the detector feed and replaces
-//! the last read, so the menu keeps no call state of its own. The feed is read every second, so
-//! the last caption's age moves while the menu is open.
+//! What the detectors see of each call: the caption row and the capture problem rows under a live
+//! call's status line, and the tally of a call they hold as ended. Each read takes the call's
+//! snapshot from the detector feed and replaces the last read, so the menu keeps no detector state
+//! of its own. The feed is read every second, so the last caption's age moves while the menu is
+//! open.
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_detectors::{
@@ -21,6 +22,24 @@ pub enum CallWatch {
         /// Lowest layer first.
         capture_problems: Vec<CaptureProblemRow>,
     },
+    /// The detectors hold the call as ended. A live call shows no rows for it: its problems
+    /// ended with it.
+    Ended(CallTally),
+}
+
+/// What an ended call got, for the Recent calls rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallTally {
+    pub caption_count: u64,
+    pub ended_at: Timestamp,
+    pub problems: ProblemHistory,
+}
+
+/// Whether any detector raised a problem during the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProblemHistory {
+    NoneRaised,
+    SomeRaised,
 }
 
 /// The caption row, from the caption detector's state.
@@ -74,24 +93,26 @@ pub struct CaptureProblemRow {
 }
 
 impl CallWatch {
-    /// The watch of the first open call among `snapshots` at `now`. A call the detectors hold
-    /// as ended shows no rows: its problems ended with it.
+    /// The watch of the first open call among `snapshots` at `now`. With none open, the tally
+    /// of the ended ones: a call this Mac captured under more than one call key has a snapshot
+    /// for each.
     #[must_use]
     pub fn of(snapshots: impl IntoIterator<Item = CallSnapshot>, now: Timestamp) -> Self {
+        let snapshots: Vec<CallSnapshot> = snapshots.into_iter().collect();
         let Some(snapshot) = snapshots
-            .into_iter()
+            .iter()
             .find(|snapshot| snapshot.phase == DetectorPhase::Open)
         else {
-            return Self::Unwatched;
+            return CallTally::of(&snapshots).map_or(Self::Unwatched, Self::Ended);
         };
-        let tally = CaptionTally::of(&snapshot, now);
+        let tally = CaptionTally::of(snapshot, now);
         let captions = match snapshot.caption_state {
             CaptionState::Waiting => CaptionRow::Waiting {
                 since: snapshot.opened_at,
             },
             CaptionState::Recording => CaptionRow::Recording {
                 tally,
-                note: CaptionNote::of(&snapshot),
+                note: CaptionNote::of(snapshot),
             },
             CaptionState::Problem(problem) => CaptionRow::Problem { problem, tally },
             CaptionState::Stopped => CaptionRow::StoppedByUser { tally },
@@ -113,7 +134,7 @@ impl CallWatch {
     #[must_use]
     pub fn has_problem(&self) -> bool {
         match self {
-            Self::Unwatched => false,
+            Self::Unwatched | Self::Ended(_) => false,
             Self::Watched {
                 captions,
                 capture_problems,
@@ -132,7 +153,7 @@ impl CallWatch {
     /// The caption row, then a row for each capture problem. `clock` writes a time with its zone.
     pub(super) fn rows(&self, clock: impl Fn(Timestamp) -> String) -> Vec<String> {
         match self {
-            Self::Unwatched => Vec::new(),
+            Self::Unwatched | Self::Ended(_) => Vec::new(),
             Self::Watched {
                 captions,
                 capture_problems,
@@ -144,6 +165,39 @@ impl CallWatch {
                 )
                 .collect(),
         }
+    }
+}
+
+impl CallTally {
+    /// The tally of the calls among `snapshots` the detectors hold as ended: their captions
+    /// added up, the last end, and whether any raised a problem. `None` when none has ended.
+    fn of(snapshots: &[CallSnapshot]) -> Option<Self> {
+        snapshots
+            .iter()
+            .filter_map(|snapshot| match snapshot.phase {
+                DetectorPhase::Ended { at } => Some(Self {
+                    caption_count: snapshot.caption_count,
+                    ended_at: at,
+                    problems: if snapshot.history.is_empty() {
+                        ProblemHistory::NoneRaised
+                    } else {
+                        ProblemHistory::SomeRaised
+                    },
+                }),
+                DetectorPhase::Open => None,
+            })
+            .reduce(|kept, next| Self {
+                caption_count: kept.caption_count.saturating_add(next.caption_count),
+                ended_at: kept.ended_at.max(next.ended_at),
+                problems: match (kept.problems, next.problems) {
+                    (ProblemHistory::NoneRaised, ProblemHistory::NoneRaised) => {
+                        ProblemHistory::NoneRaised
+                    }
+                    (ProblemHistory::SomeRaised, _) | (_, ProblemHistory::SomeRaised) => {
+                        ProblemHistory::SomeRaised
+                    }
+                },
+            })
     }
 }
 
@@ -202,6 +256,7 @@ impl TrayState {
         {
             live.watch = watch_of(&live.traces);
         }
+        self.show_ended_watches(&watch_of);
     }
 
     /// Whether a live call the menu shows has a problem in view.

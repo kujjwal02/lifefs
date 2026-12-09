@@ -1,5 +1,4 @@
-//! The rows that need the user: uploads, with Retry for rejected rows, and Retry failed for
-//! failed jobs.
+//! The upload rows that need the user, with Retry for rejected rows.
 
 use super::{Feed, MenuEntry, TrayAction, action, text};
 use crate::huddle::HuddleNotice;
@@ -51,14 +50,4 @@ pub(super) fn upload_entries(uploads: &Feed<UploadsStatus>) -> Vec<MenuEntry> {
         }),
     }
     entries
-}
-
-/// Retry failed, so a failed job is retried in 2 clicks, without the inspector. `count` is the
-/// server's last answer.
-pub(super) fn retry_failed_entry(count: u32) -> Option<MenuEntry> {
-    (count > 0).then(|| MenuEntry::Action {
-        text: text::retry_failed(count),
-        action: TrayAction::RetryFailedJobs,
-        accelerator: None,
-    })
 }

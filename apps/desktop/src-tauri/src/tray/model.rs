@@ -4,31 +4,37 @@
 mod action;
 mod call_rows;
 mod call_watch;
+mod drive_row;
 mod feed;
+mod mac_rows;
+mod note_rows;
 mod own_server;
 mod pause_label;
+mod recent_calls;
+mod source_rows;
 mod text;
 mod upload_rows;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use lifefs_core::SourceKind;
-use lifefs_permissions::PermissionState;
 use lifefs_settings::ServerZone;
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::device_pauses::DeviceSource;
 use crate::main_view_ids::MeetingId;
 use crate::server_replies::ConnectionName;
 use crate::uploads::UploadsStatus;
-use crate::windows::{SettingsPlace, SettingsRow};
 
 pub use self::action::{SwitchTo, TrayAction};
 pub use self::call_rows::{AudioRow, CallNow, CallPhase, LiveCallRow};
 pub use self::call_watch::CallWatch;
+pub use self::drive_row::{ArchiveTally, DriveCopy, DriveRow, KeeperGrant};
 pub use self::feed::{Feed, ReadFailure};
+pub use self::mac_rows::{ExtensionShown, PermissionAnswers};
+pub use self::note_rows::WaitingJobRow;
 pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;
+pub use self::source_rows::CalendarAccount;
 use crate::call_stop::StopKey;
 use crate::call_stop::mac_sessions::MacSession;
 use crate::call_stop::owed_stops::MenuStop;
@@ -82,13 +88,20 @@ pub struct TrayState {
     stopped_here: BTreeMap<StopKey, MenuStop>,
     /// The capture sessions on this Mac, read without the server (decision 118).
     mac_sessions: Vec<MacSession>,
-    /// Jobs in `failed` at the last read, for Retry failed.
-    failed_jobs: u32,
+    /// Jobs in `failed` at the last read, for Retry failed and each meeting's Retry.
+    failed_jobs: Vec<note_rows::FailedJobRow>,
+    /// Jobs in `waiting_retry` at the last read, for each meeting's next try.
+    waiting_jobs: Vec<WaitingJobRow>,
+    /// The calls that ended while this app ran, newest first.
+    recent_calls: Vec<recent_calls::EndedCallRow>,
     pub paused_here: BTreeSet<SourceKind>,
     pub pause: PauseLabel,
-    /// This Mac's Screen Recording answer. A refusal records calls without video and says so
-    /// nowhere else.
-    pub screen_recording: PermissionState,
+    /// This Mac's answers for the permissions a call needs.
+    pub permissions: PermissionAnswers,
+    pub extension: ExtensionShown,
+    /// Each Google account's calendar, from the server.
+    pub calendar_accounts: Feed<Vec<CalendarAccount>>,
+    pub drive: DriveRow,
     pub update: UpdateOffer,
     /// The app's own server, so a failed read says it is starting rather than unreachable.
     pub own_server: OwnServerShown,
@@ -107,10 +120,15 @@ impl Default for TrayState {
             uploads: Feed::Loading,
             stopped_here: BTreeMap::new(),
             mac_sessions: Vec::new(),
-            failed_jobs: 0,
+            failed_jobs: Vec::new(),
+            waiting_jobs: Vec::new(),
+            recent_calls: Vec::new(),
             paused_here: BTreeSet::new(),
             pause: PauseLabel::PauseAll,
-            screen_recording: PermissionState::Unknown,
+            permissions: PermissionAnswers::UNREAD,
+            extension: ExtensionShown::Unread,
+            calendar_accounts: Feed::Loading,
+            drive: DriveRow::Hidden,
             update: UpdateOffer::Off,
             own_server: OwnServerShown::NotRun,
             time_zone: ServerZone::utc(),
@@ -154,10 +172,12 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     let mut entries = call_rows::status_entries(&state.call, state.own_server, &state.time_zone);
     entries.extend(call_rows::stopped_entries(state));
     entries.extend(call_rows::call_entries(state));
-    entries.extend(screen_recording_entry(state.screen_recording));
+    entries.extend(mac_rows::extension_entry(state.extension));
+    entries.extend(mac_rows::refusal_entries(state.permissions));
+    entries.extend(recent_calls::recent_calls_entry(state));
     entries.push(MenuEntry::Separator);
     let mut attention_entries = upload_rows::upload_entries(&state.uploads);
-    attention_entries.extend(upload_rows::retry_failed_entry(state.failed_jobs));
+    attention_entries.extend(note_rows::retry_failed_entry(state));
     if !attention_entries.is_empty() {
         entries.extend(attention_entries);
         entries.push(MenuEntry::Separator);
@@ -166,12 +186,12 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
         action(text::OPEN_LIFEFS, TrayAction::OpenMain, Some("Cmd+O")),
         MenuEntry::Submenu {
             text: text::RECENT_NOTES.to_owned(),
-            entries: note_entries(&state.notes, state.own_server),
+            entries: note_rows::note_entries(state),
         },
         MenuEntry::Separator,
         MenuEntry::Submenu {
             text: text::SOURCES.to_owned(),
-            entries: source_entries(&state.sources, &state.paused_here, state.own_server),
+            entries: source_rows::source_entries(state),
         },
         action(
             text::pause_label(state.pause),
@@ -182,6 +202,9 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
             }),
             None,
         ),
+    ]);
+    entries.extend(drive_row::drive_entry(&state.drive));
+    entries.extend([
         MenuEntry::Separator,
         action(text::SETTINGS, TrayAction::OpenSettings, Some("Cmd+,")),
         action(
@@ -189,6 +212,7 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
             TrayAction::OpenInspector,
             Some("Alt+Cmd+I"),
         ),
+        action(text::SHOW_LOG_FILE, TrayAction::ShowLogFile, None),
     ]);
     entries.push(update_entry(&state.update));
     entries.push(MenuEntry::Separator);
@@ -196,17 +220,23 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     entries
 }
 
-/// The menu bar item's tooltip: the menu's status rows, so a hover shows the call without a
-/// click.
+/// The menu bar item's tooltip: the menu's status rows, the setup rows that need the user and
+/// the Drive row, so a hover shows the call without a click.
 #[must_use]
 pub fn tooltip(state: &TrayState) -> String {
     let status_rows =
         call_rows::status_entries(&state.call, state.own_server, &state.time_zone).into_iter();
-    let refusal_rows = screen_recording_entry(state.screen_recording).into_iter();
+    let extension_row = mac_rows::is_extension_problem(state.extension)
+        .then(|| mac_rows::extension_entry(state.extension))
+        .flatten();
+    let refusal_rows = mac_rows::refusal_entries(state.permissions).into_iter();
+    let drive_row = drive_row::drive_entry(&state.drive);
     std::iter::once(text::TOOLTIP_HEADING.to_owned())
         .chain(
             status_rows
+                .chain(extension_row)
                 .chain(refusal_rows)
+                .chain(drive_row)
                 .filter_map(|entry| match entry {
                     MenuEntry::Status(text) | MenuEntry::Action { text, .. } => Some(text),
                     MenuEntry::Separator | MenuEntry::Check { .. } | MenuEntry::Submenu { .. } => {
@@ -231,147 +261,6 @@ fn update_entry(offer: &UpdateOffer) -> MenuEntry {
             accelerator: None,
         },
         UpdateOffer::Installing => MenuEntry::Status(text::INSTALLING_UPDATE.to_owned()),
-    }
-}
-
-fn note_entries(notes: &Feed<Vec<NoteRow>>, own_server: OwnServerShown) -> Vec<MenuEntry> {
-    let mut entries = match notes {
-        Feed::Loading => vec![MenuEntry::Status(text::LOADING.to_owned())],
-        Feed::Failed(failure) => vec![MenuEntry::Status(text::failure_text(*failure, own_server))],
-        Feed::Read(rows) if rows.is_empty() => vec![MenuEntry::Status(text::NO_NOTES.to_owned())],
-        Feed::Read(rows) => rows
-            .iter()
-            .map(|row| MenuEntry::Action {
-                text: text::note_row(&shorten(&row.title, NOTE_TITLE_CHARS), row.progress),
-                action: TrayAction::OpenMeeting(row.meeting_id.clone()),
-                accelerator: None,
-            })
-            .collect(),
-    };
-    entries.push(MenuEntry::Separator);
-    entries.push(action(
-        text::OPEN_NOTES_FOLDER,
-        TrayAction::OpenNotesFolder,
-        None,
-    ));
-    entries
-}
-
-/// A source's row as the menu shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SourceRowHealth {
-    Healthy,
-    Paused,
-    NeedsAttention,
-    /// The server has not answered, and this Mac has no pause for the source.
-    Unknown,
-}
-
-fn source_entries(
-    sources: &Feed<Vec<(SourceKind, ConnectionName)>>,
-    paused_here: &BTreeSet<SourceKind>,
-    own_server: OwnServerShown,
-) -> Vec<MenuEntry> {
-    // The Mac owns the pause of Meet and huddles; the server never holds it.
-    // The meeting-capture import has no Settings row and no menu row. The server logs and
-    // reports its health; the owner runs that import from the CLI.
-    let row = |source: SourceKind, server: Option<ConnectionName>| {
-        let settings_row = settings_row_of(source)?;
-        let health = if paused_here.contains(&source) {
-            SourceRowHealth::Paused
-        } else {
-            match server {
-                None => SourceRowHealth::Unknown,
-                Some(ConnectionName::Healthy) => SourceRowHealth::Healthy,
-                Some(ConnectionName::Paused) => SourceRowHealth::Paused,
-                Some(ConnectionName::NeedsAuth | ConnectionName::Degraded) => {
-                    SourceRowHealth::NeedsAttention
-                }
-            }
-        };
-        Some(source_entry(source, settings_row, health))
-    };
-    let notice = match sources {
-        Feed::Read(listed) => {
-            let shown: Vec<MenuEntry> = listed
-                .iter()
-                .filter_map(|(source, connection)| row(*source, Some(*connection)))
-                .collect();
-            if shown.is_empty() {
-                return vec![MenuEntry::Status(text::NO_SOURCES.to_owned())];
-            }
-            return shown;
-        }
-        Feed::Loading => text::LOADING.to_owned(),
-        Feed::Failed(failure) => text::failure_text(*failure, own_server),
-    };
-    // Without the server, the sources this Mac can pause still show and still switch.
-    std::iter::once(MenuEntry::Status(notice))
-        .chain(
-            DeviceSource::ALL
-                .into_iter()
-                .filter_map(|source| row(source.kind(), None)),
-        )
-        .collect()
-}
-
-fn source_entry(
-    source: SourceKind,
-    settings_row: SettingsRow,
-    health: SourceRowHealth,
-) -> MenuEntry {
-    let suffix = match health {
-        SourceRowHealth::Healthy | SourceRowHealth::Unknown => "",
-        SourceRowHealth::Paused => text::SOURCE_PAUSED,
-        SourceRowHealth::NeedsAttention => text::SOURCE_NEEDS_ATTENTION,
-    };
-    let is_switchable = DeviceSource::of(source).is_some();
-    let action = match (is_switchable, health) {
-        (false, _) => TrayAction::OpenSettingsAt(SettingsPlace::Row(settings_row)),
-        (true, SourceRowHealth::Paused) => TrayAction::SwitchSource {
-            source,
-            to: SwitchTo::Resume,
-        },
-        (
-            true,
-            SourceRowHealth::Healthy | SourceRowHealth::NeedsAttention | SourceRowHealth::Unknown,
-        ) => TrayAction::SwitchSource {
-            source,
-            to: SwitchTo::Pause,
-        },
-    };
-    MenuEntry::Check {
-        text: format!("{}{suffix}", text::source_name(source)),
-        is_checked: health == SourceRowHealth::Healthy,
-        action,
-    }
-}
-
-/// The Settings row of a source. `None` for the meeting-capture import, which only the owner
-/// runs, from the CLI, so the menu does not list it.
-const fn settings_row_of(source: SourceKind) -> Option<SettingsRow> {
-    match source {
-        SourceKind::Meet => Some(SettingsRow::Meet),
-        SourceKind::SlackHuddle => Some(SettingsRow::SlackHuddle),
-        SourceKind::CallAudio => Some(SettingsRow::CallAudio),
-        SourceKind::GoogleCalendar => Some(SettingsRow::Google),
-        SourceKind::McLegacy => None,
-    }
-}
-
-/// A refused Screen Recording, with the way to fix it. No row for any other answer: macOS asks at
-/// the first call, and an unreadable answer is not a refusal.
-fn screen_recording_entry(answer: PermissionState) -> Option<MenuEntry> {
-    match answer {
-        PermissionState::Denied => Some(action(
-            text::SCREEN_RECORDING_REFUSED,
-            // Screen recording sits under call audio.
-            TrayAction::OpenSettingsAt(SettingsPlace::Row(SettingsRow::CallAudio)),
-            None,
-        )),
-        PermissionState::Granted | PermissionState::NotDetermined | PermissionState::Unknown => {
-            None
-        }
     }
 }
 

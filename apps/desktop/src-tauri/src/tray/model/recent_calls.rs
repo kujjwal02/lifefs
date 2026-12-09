@@ -1,0 +1,133 @@
+//! The Recent calls submenu: the calls that ended while this app ran, each with its caption count
+//! and how it went. A call joins the list when a server read no longer lists it as live; its
+//! tally comes from the detector feed, which keeps the last ended calls (meeting-capture
+//! `crates/app/src/tray.rs:623-630` and `call_status.rs:1020-1043` at 9ea7e3a).
+
+use jiff::Timestamp;
+use lifefs_core::SourceKind;
+use lifefs_detectors::TraceKey;
+use lifefs_settings::ServerZone;
+
+use super::call_watch::{CallTally, ProblemHistory};
+use super::{CallNow, CallWatch, MenuEntry, STATUS_TITLE_CHARS, TrayState, shorten, text};
+
+/// The detector feed keeps this many ended calls, so a longer list would show calls it forgot.
+const KEPT_CALLS: usize = 5;
+
+/// A call that ended while this app ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EndedCallRow {
+    call_id: String,
+    source: SourceKind,
+    title: Option<String>,
+    started_at: Timestamp,
+    traces: Vec<TraceKey>,
+    watch: CallWatch,
+}
+
+/// How an ended call went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallOutcome {
+    Recorded,
+    RecordedWithProblems,
+    NoTranscript,
+}
+
+impl CallOutcome {
+    const fn of(tally: CallTally) -> Self {
+        match (tally.caption_count, tally.problems) {
+            (0, _) => Self::NoTranscript,
+            (_, ProblemHistory::NoneRaised) => Self::Recorded,
+            (_, ProblemHistory::SomeRaised) => Self::RecordedWithProblems,
+        }
+    }
+}
+
+impl TrayState {
+    /// Moves the calls the last answered read listed and `listed` does not into the ended list,
+    /// newest first.
+    pub(super) fn keep_ended_calls(&mut self, listed: &CallNow) {
+        let ended: Vec<EndedCallRow> = self
+            .last_listed
+            .calls()
+            .filter(|before| {
+                !listed
+                    .calls()
+                    .any(|now| now.stop.call_id == before.stop.call_id)
+            })
+            .map(|before| EndedCallRow {
+                call_id: before.stop.call_id.clone(),
+                source: before.stop.source,
+                title: before.title.clone(),
+                started_at: before.started_at,
+                traces: before.traces.clone(),
+                watch: before.watch.clone(),
+            })
+            .collect();
+        if ended.is_empty() {
+            return;
+        }
+        self.recent_calls
+            .retain(|kept| !ended.iter().any(|row| row.call_id == kept.call_id));
+        self.recent_calls.splice(0..0, ended);
+        self.recent_calls.truncate(KEPT_CALLS);
+    }
+
+    /// Reads each ended call's watch again. A watch the feed no longer holds as ended keeps the
+    /// last tally: the detectors forget an ended call once newer ones push it out.
+    pub(super) fn show_ended_watches(&mut self, watch_of: impl Fn(&[TraceKey]) -> CallWatch) {
+        for row in &mut self.recent_calls {
+            match watch_of(&row.traces) {
+                ended @ CallWatch::Ended(_) => row.watch = ended,
+                CallWatch::Unwatched | CallWatch::Watched { .. } => {}
+            }
+        }
+    }
+}
+
+/// The Recent calls submenu, when an ended call has a tally. A call this Mac did not capture has
+/// no detector trace, so it has no row.
+pub(super) fn recent_calls_entry(state: &TrayState) -> Option<MenuEntry> {
+    let entries: Vec<MenuEntry> = state
+        .recent_calls
+        .iter()
+        .filter_map(|row| match row.watch {
+            CallWatch::Ended(tally) => {
+                Some(MenuEntry::Status(summary(row, tally, &state.time_zone)))
+            }
+            CallWatch::Unwatched | CallWatch::Watched { .. } => None,
+        })
+        .collect();
+    (!entries.is_empty()).then(|| MenuEntry::Submenu {
+        text: text::RECENT_CALLS.to_owned(),
+        entries,
+    })
+}
+
+fn summary(row: &EndedCallRow, tally: CallTally, zone: &ServerZone) -> String {
+    let title = row
+        .title
+        .as_deref()
+        .map(|title| shorten(title, STATUS_TITLE_CHARS));
+    let minutes = tally
+        .ended_at
+        .duration_since(row.started_at)
+        .as_secs()
+        .max(0)
+        / 60;
+    // The end's clock carries the zone label, so the start shows the day and time only.
+    let started = row
+        .started_at
+        .to_zoned(zone.zone().clone())
+        .strftime("%d %b %H:%M")
+        .to_string();
+    text::recent_call(&text::RecentCallWords {
+        source: row.source,
+        title: title.as_deref(),
+        started: &started,
+        ended: &zone.clock(tally.ended_at),
+        caption_count: tally.caption_count,
+        minutes: minutes.unsigned_abs(),
+        outcome: CallOutcome::of(tally),
+    })
+}

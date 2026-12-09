@@ -3,6 +3,7 @@
 //! `VoiceOver` and Switch Control reach every item.
 
 mod icon;
+pub mod menu_reads;
 pub mod model;
 mod native;
 mod notes_folder;

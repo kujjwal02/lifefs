@@ -2,13 +2,16 @@
 //! the clicked `TrayAction` here, so the modules an item drives never import the menu back.
 //! Each action runs in a span named for it, so its log lines say which item started them.
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager as _};
 use tracing::{Instrument as _, Span};
 
+use crate::server::ServerClient;
 use crate::tray;
 use crate::tray::model::TrayAction;
 use crate::windows::{self, MainTarget, SettingsPane};
-use crate::{call_stop, job_retry, pause_menu, server_watch, updater, uploads};
+use crate::{
+    DesktopState, call_stop, job_retry, logs_folder, pause_menu, server_watch, updater, uploads,
+};
 
 /// Runs `action`. Server and outbox work goes to the async runtime: this runs on the main thread,
 /// which a menu rebuild waits for.
@@ -43,6 +46,7 @@ pub fn run(app: &AppHandle, action: TrayAction) {
         TrayAction::RetryFailedJobs => spawn(app, span.clone(), move |app| async move {
             job_retry::retry_failed(&app).await;
         }),
+        TrayAction::RetryJob { job_id } => retry_job(app, span.clone(), job_id),
         TrayAction::OpenMain => windows::open_main(app, MainTarget::Today),
         TrayAction::OpenMeeting(meeting_id) => windows::open_main(
             app,
@@ -65,12 +69,36 @@ pub fn run(app: &AppHandle, action: TrayAction) {
         }),
         TrayAction::OpenSettings => windows::open_settings(app, SettingsPane::General),
         TrayAction::OpenInspector => windows::open_inspector(app, None),
+        TrayAction::ShowLogFile => logs_folder::reveal_newest_log(app),
         TrayAction::CheckForUpdates => spawn(app, span.clone(), move |app| async move {
             updater::check_from_menu(&app).await;
         }),
         TrayAction::InstallUpdate => updater::install_from_menu(app),
         TrayAction::Quit => app.exit(0),
     }
+}
+
+/// Retries one failed job through `POST /jobs/{id}/retry`, then reads the jobs and the notes
+/// again, so the meeting's submenu loses its failure. A job another client retried meanwhile
+/// answers 409, and the next read shows it running.
+fn retry_job(app: &AppHandle, span: Span, job_id: i64) {
+    spawn(app, span, move |app| async move {
+        retry_one_job(&app, job_id).await;
+    });
+}
+
+async fn retry_one_job(app: &AppHandle, job_id: i64) {
+    let server = app.state::<DesktopState>().server();
+    let path = format!("/jobs/{job_id}/retry");
+    let retried = match server.request(reqwest::Method::POST, &path) {
+        Ok(request) => ServerClient::send(request).await.map(drop),
+        Err(error) => Err(error),
+    };
+    if let Err(error) = retried {
+        crate::log::warn(error.kind(), "a failed job was not retried");
+    }
+    job_retry::show_failed(app, &server).await;
+    server_watch::refresh(app).await;
 }
 
 fn spawn<Work>(app: &AppHandle, span: Span, work: impl FnOnce(AppHandle) -> Work)
@@ -91,6 +119,7 @@ fn span_of(action: &TrayAction) -> Span {
         TrayAction::Reconnect => tracing::info_span!("tray.reconnect"),
         TrayAction::RetryUploads => tracing::info_span!("tray.retry_uploads"),
         TrayAction::RetryFailedJobs => tracing::info_span!("tray.retry_failed_jobs"),
+        TrayAction::RetryJob { .. } => tracing::info_span!("tray.retry_job"),
         TrayAction::OpenMain => tracing::info_span!("tray.open_main"),
         TrayAction::OpenMeeting(_) => tracing::info_span!("tray.open_meeting"),
         TrayAction::OpenNotesFolder => tracing::info_span!("tray.open_notes_folder"),
@@ -99,6 +128,7 @@ fn span_of(action: &TrayAction) -> Span {
         TrayAction::SwitchAll(_) => tracing::info_span!("tray.switch_all"),
         TrayAction::OpenSettings => tracing::info_span!("tray.open_settings"),
         TrayAction::OpenInspector => tracing::info_span!("tray.open_inspector"),
+        TrayAction::ShowLogFile => tracing::info_span!("tray.show_log_file"),
         TrayAction::CheckForUpdates => tracing::info_span!("tray.check_for_updates"),
         TrayAction::InstallUpdate => tracing::info_span!("tray.install_update"),
         TrayAction::Quit => tracing::info_span!("tray.quit"),
