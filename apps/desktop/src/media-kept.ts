@@ -34,7 +34,7 @@ export function keptReasonText(reason: PurgeKeptReason): string {
   }
 }
 
-export function fragmentsKeptText(reason: FragmentsKeptReason): string {
+function fragmentsKeptText(reason: FragmentsKeptReason): string {
   switch (reason) {
     case "not_finalized":
       return "The call's video was not written from its recording files as they are now.";

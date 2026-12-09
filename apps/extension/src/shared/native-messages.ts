@@ -45,7 +45,7 @@ const problemStatusSchema = z.object({
 });
 
 /** One open Meet call as the desktop app reports it: the app's view of its state and problems. */
-export const callStatusSchema = z.object({
+const callStatusSchema = z.object({
   session_ids: z.array(z.string()),
   call_id: z.string(),
   title: z.string().nullable(),

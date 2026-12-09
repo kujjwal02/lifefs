@@ -4,8 +4,8 @@ import type { CallEventRow, DesktopLogLine } from "./app-evidence";
 // Checks that need the run's own dev app: chat timing, stop and resume, tab video with the
 // shortcut press, and Meet's caption box staying hidden.
 
-export const CHAT_DEADLINE_MS = 15_000;
-export const SHORTCUT_PRESS_MESSAGE = "pressed the record tab video shortcut into the browser";
+const CHAT_DEADLINE_MS = 15_000;
+const SHORTCUT_PRESS_MESSAGE = "pressed the record tab video shortcut into the browser";
 const SHORTCUT_SKIP_MESSAGE = "the record tab video shortcut was not pressed";
 const MIN_CAPTIONS_AFTER_RESUME = 3;
 
