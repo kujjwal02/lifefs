@@ -134,7 +134,7 @@ fn closed_inputs() -> [ClosedInput; 3] {
     ]
 }
 
-fn owner_view(settings: &Settings) -> OwnerSettingsView {
+pub(crate) fn owner_view(settings: &Settings) -> OwnerSettingsView {
     OwnerSettingsView {
         llm: LlmView {
             provider: settings.llm.provider,

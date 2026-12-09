@@ -17,13 +17,8 @@ impl SettingsRepository for Store {
     type DroppedSecret = SealedGoogleToken;
 
     async fn settings_row(&self) -> Result<Option<SettingsRow>> {
-        let row = sqlx::query!("SELECT revision, document FROM settings")
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.map(|row| SettingsRow {
-            revision: SettingsRevision(row.revision),
-            document: row.document,
-        }))
+        let mut connection = self.pool.acquire().await?;
+        settings_row_in(&mut connection).await
     }
 
     async fn put_settings_row(
@@ -88,17 +83,8 @@ impl SettingsRepository for Store {
     }
 
     async fn sealed_secret(&self, slot: &SecretSlot) -> Result<Option<SealedSecret>> {
-        let row = sqlx::query!(
-            "SELECT nonce, ciphertext FROM secrets WHERE kind = $1 AND subject = $2",
-            slot.kind().as_str(),
-            slot.subject(),
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|row| SealedSecret {
-            nonce: row.nonce,
-            ciphertext: row.ciphertext,
-        }))
+        let mut connection = self.pool.acquire().await?;
+        sealed_secret_in(&mut connection, slot).await
     }
 
     async fn put_sealed_secret(&self, slot: &SecretSlot, sealed: &SealedSecret) -> Result<()> {
@@ -112,6 +98,37 @@ impl SettingsRepository for Store {
         transaction.commit().await?;
         Ok(())
     }
+}
+
+/// `settings_row` on a connection the caller holds, for one transaction over many tables.
+pub(crate) async fn settings_row_in(
+    connection: &mut sqlx::PgConnection,
+) -> Result<Option<SettingsRow>> {
+    let row = sqlx::query!("SELECT revision, document FROM settings")
+        .fetch_optional(connection)
+        .await?;
+    Ok(row.map(|row| SettingsRow {
+        revision: SettingsRevision(row.revision),
+        document: row.document,
+    }))
+}
+
+/// `sealed_secret` on a connection the caller holds, for one transaction over many tables.
+pub(crate) async fn sealed_secret_in(
+    connection: &mut sqlx::PgConnection,
+    slot: &SecretSlot,
+) -> Result<Option<SealedSecret>> {
+    let row = sqlx::query!(
+        "SELECT nonce, ciphertext FROM secrets WHERE kind = $1 AND subject = $2",
+        slot.kind().as_str(),
+        slot.subject(),
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(row.map(|row| SealedSecret {
+        nonce: row.nonce,
+        ciphertext: row.ciphertext,
+    }))
 }
 
 /// Stores a secret the settings own. `SettingsService::put_secret` refuses a refresh token slot:

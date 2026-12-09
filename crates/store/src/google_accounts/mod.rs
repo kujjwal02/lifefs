@@ -9,7 +9,7 @@
 //! whether meeting-capture holds a grant under a client id (`meeting_capture_grants`), never where
 //! one token came from. A grant is shared while the stored client id equals the recorded one.
 
-mod drive_connection;
+pub(crate) mod drive_connection;
 mod grants;
 mod removal;
 mod sign_in;
@@ -115,6 +115,48 @@ fn stored_email(text: &str) -> Result<GoogleEmail> {
     })
 }
 
+/// [`Store::google_accounts`] on a connection the caller holds, for one transaction over many
+/// tables.
+pub(crate) async fn google_accounts_in(
+    connection: &mut sqlx::PgConnection,
+) -> Result<Vec<GoogleAccount>> {
+    let rows = sqlx::query_as!(
+        AccountRow,
+        r#"SELECT email, calendar_use, drive_playback_use,
+                  EXISTS (SELECT 1 FROM meeting_capture_grants AS shared
+                          JOIN settings
+                            ON shared.client_id = settings.document -> 'google' ->> 'client_id'
+                          WHERE lower(shared.email) = lower(google_accounts.email))
+                    AS "is_shared!"
+           FROM google_accounts
+           ORDER BY match_position"#
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    let grants = sqlx::query_as!(
+        GrantRow,
+        "SELECT grants.email, grants.token_kind, grants.scopes, grants.scopes_source
+         FROM google_account_grants AS grants
+         JOIN secrets ON secrets.kind = grants.token_kind AND secrets.subject = grants.email"
+    )
+    .fetch_all(connection)
+    .await?;
+    accounts_of(rows, grants)
+}
+
+/// [`Store::drive_copy`] on a connection the caller holds, for one transaction over many tables.
+pub(crate) async fn drive_copy_in(connection: &mut sqlx::PgConnection) -> Result<DriveCopy> {
+    let keeper = sqlx::query_scalar!("SELECT keeper FROM google_drive_copy WHERE id = 1")
+        .fetch_optional(connection)
+        .await?;
+    Ok(match keeper {
+        Some(keeper) => DriveCopy::On {
+            keeper: stored_email(&keeper)?,
+        },
+        None => DriveCopy::Off,
+    })
+}
+
 fn accounts_of(rows: Vec<AccountRow>, grants: Vec<GrantRow>) -> Result<Vec<GoogleAccount>> {
     let mut accounts = rows
         .into_iter()
@@ -155,28 +197,8 @@ impl Store {
     /// [`crate::Error::StoredVariant`] for a stored switch that does not parse, or
     /// [`crate::Error::Database`].
     pub async fn google_accounts(&self) -> Result<Vec<GoogleAccount>> {
-        let rows = sqlx::query_as!(
-            AccountRow,
-            r#"SELECT email, calendar_use, drive_playback_use,
-                      EXISTS (SELECT 1 FROM meeting_capture_grants AS shared
-                              JOIN settings
-                                ON shared.client_id = settings.document -> 'google' ->> 'client_id'
-                              WHERE lower(shared.email) = lower(google_accounts.email))
-                        AS "is_shared!"
-               FROM google_accounts
-               ORDER BY match_position"#
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        let grants = sqlx::query_as!(
-            GrantRow,
-            "SELECT grants.email, grants.token_kind, grants.scopes, grants.scopes_source
-             FROM google_account_grants AS grants
-             JOIN secrets ON secrets.kind = grants.token_kind AND secrets.subject = grants.email"
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        accounts_of(rows, grants)
+        let mut connection = self.pool.acquire().await?;
+        google_accounts_in(&mut connection).await
     }
 
     /// The account with this address, matched case-insensitively.
@@ -312,15 +334,8 @@ impl Store {
     /// [`crate::Error::Database`], or [`crate::Error::Corrupt`] for a stored keeper that is no
     /// address.
     pub async fn drive_copy(&self) -> Result<DriveCopy> {
-        let keeper = sqlx::query_scalar!("SELECT keeper FROM google_drive_copy WHERE id = 1")
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(match keeper {
-            Some(keeper) => DriveCopy::On {
-                keeper: stored_email(&keeper)?,
-            },
-            None => DriveCopy::Off,
-        })
+        let mut connection = self.pool.acquire().await?;
+        drive_copy_in(&mut connection).await
     }
 
     /// Sets the Drive copy. On names an account by any spelling; `false` when it names none,

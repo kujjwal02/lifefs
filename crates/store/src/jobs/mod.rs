@@ -6,7 +6,7 @@
 //! no other job of that meeting holds a lease.
 
 mod lease;
-mod recent;
+pub(crate) mod recent;
 pub(crate) mod retry_schedule;
 pub(crate) mod row;
 

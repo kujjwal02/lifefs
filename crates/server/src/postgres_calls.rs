@@ -150,23 +150,8 @@ impl CallStore for PostgresStore {
     async fn source_connections(
         &self,
     ) -> Result<Vec<(ConnectionKey, StoredConnection)>, CallStoreError> {
-        let mut connections = self.0.connections().await.map_err(CallStoreError::from)?;
-        // A desktop source gets a stored row only from a reader cursor, so Meet has none. Every
-        // desktop source is listed, healthy since the epoch, so the settings pane shows its row;
-        // the desktop overlays its own pause on it.
-        let listed_since = Timestamp::UNIX_EPOCH;
-        for source in SourceKind::VARIANTS.iter().copied() {
-            if is_desktop_source(source) && !connections.iter().any(|(key, _)| key.kind == source) {
-                connections.push((
-                    ConnectionKey {
-                        kind: source,
-                        account: String::new(),
-                    },
-                    StoredConnection::new(listed_since),
-                ));
-            }
-        }
-        Ok(connections)
+        let connections = self.0.connections().await.map_err(CallStoreError::from)?;
+        Ok(with_desktop_sources(connections))
     }
 
     async fn put_reader_state(
@@ -201,6 +186,27 @@ impl CallStore for PostgresStore {
         }
         Ok(keys.len())
     }
+}
+
+/// Lists every desktop source beside the stored connections. A desktop source gets a stored row
+/// only from a reader cursor, so Meet has none. Each is listed healthy since the epoch, so the
+/// settings pane shows its row; the desktop overlays its own pause on it.
+pub(crate) fn with_desktop_sources(
+    mut connections: Vec<(ConnectionKey, StoredConnection)>,
+) -> Vec<(ConnectionKey, StoredConnection)> {
+    let listed_since = Timestamp::UNIX_EPOCH;
+    for source in SourceKind::VARIANTS.iter().copied() {
+        if is_desktop_source(source) && !connections.iter().any(|(key, _)| key.kind == source) {
+            connections.push((
+                ConnectionKey {
+                    kind: source,
+                    account: String::new(),
+                },
+                StoredConnection::new(listed_since),
+            ));
+        }
+    }
+    connections
 }
 
 /// Sources whose reader runs in the desktop app rather than on the server. The desktop owns the

@@ -35,6 +35,8 @@ pub enum ApiRoute {
     SourceHealth,
     LiveCalls,
     RecentCalls,
+    /// Everything the desktop tray reads on a poll, in one reply.
+    TraySummary,
     CallTransitions,
     StopCall,
     /// The Mac menu's Stop of a capture session the server may not have listed (decision 118).
@@ -140,6 +142,7 @@ impl ApiRoute {
             | Self::SourceHealth
             | Self::LiveCalls
             | Self::RecentCalls
+            | Self::TraySummary
             | Self::CallTransitions
             | Self::SourceConnections
             | Self::DueReminders
@@ -206,6 +209,7 @@ impl ApiRoute {
             Self::SourceHealth => "/sources/health",
             Self::LiveCalls => "/calls/live",
             Self::RecentCalls => "/calls/recent",
+            Self::TraySummary => "/tray/summary",
             Self::CallTransitions => "/calls/{call_id}/transitions",
             Self::StopCall => "/calls/{call_id}/stop",
             Self::StopSession => "/sessions/{source}/{session_id}/stop",
@@ -277,7 +281,9 @@ impl ApiRoute {
             | Self::MediaPurgeDue
             // It can discard the owner's hand edits: the tray, after the owner confirms, and
             // admin, never an agent.
-            | Self::ReprocessMeeting => &[TokenScope::Device],
+            | Self::ReprocessMeeting
+            // It carries the owner settings and the Google accounts, which only the device reads.
+            | Self::TraySummary => &[TokenScope::Device],
             // A chat turn spends the owner's model budget, and the main window shows file
             // names, people and speaker names: never an agent, which reads meetings through
             // `/mcp`. A delete hides the owner's meeting, an undo shows it again, an export

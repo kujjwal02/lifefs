@@ -113,28 +113,8 @@ impl SourceRepository for Store {
     }
 
     async fn connections(&self) -> Result<Vec<(ConnectionKey, StoredConnection)>> {
-        let rows = sqlx::query!(
-            "SELECT source_kind, account, state, cursor, last_attempt_at, last_success_at
-             FROM source_connections ORDER BY source_kind, account"
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                let key = ConnectionKey {
-                    kind: SourceKind::from_str(&row.source_kind)?,
-                    account: row.account,
-                };
-                let state: SourceConnection = serde_json::from_value(row.state)?;
-                let connection = StoredConnection {
-                    state,
-                    cursor: row.cursor,
-                    last_attempt_at: optional_time(row.last_attempt_at, "last_attempt_at")?,
-                    last_success_at: optional_time(row.last_success_at, "last_success_at")?,
-                };
-                Ok((key, connection))
-            })
-            .collect()
+        let mut connection = self.pool.acquire().await?;
+        connections_in(&mut connection).await
     }
 
     async fn put_observation(
@@ -257,6 +237,34 @@ async fn lock_state(
     row.map(|row| serde_json::from_value(row.state))
         .transpose()
         .map_err(Error::from)
+}
+
+/// `connections` on a connection the caller holds, for one transaction over many tables.
+pub(crate) async fn connections_in(
+    connection: &mut sqlx::PgConnection,
+) -> Result<Vec<(ConnectionKey, StoredConnection)>> {
+    let rows = sqlx::query!(
+        "SELECT source_kind, account, state, cursor, last_attempt_at, last_success_at
+         FROM source_connections ORDER BY source_kind, account"
+    )
+    .fetch_all(connection)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let key = ConnectionKey {
+                kind: SourceKind::from_str(&row.source_kind)?,
+                account: row.account,
+            };
+            let state: SourceConnection = serde_json::from_value(row.state)?;
+            let stored = StoredConnection {
+                state,
+                cursor: row.cursor,
+                last_attempt_at: optional_time(row.last_attempt_at, "last_attempt_at")?,
+                last_success_at: optional_time(row.last_success_at, "last_success_at")?,
+            };
+            Ok((key, stored))
+        })
+        .collect()
 }
 
 fn optional_time(

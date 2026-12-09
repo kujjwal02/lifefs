@@ -38,6 +38,7 @@ mod settings;
 mod sources;
 mod token;
 mod token_files;
+mod tray_reads;
 mod transcript_pages;
 pub mod voice_redaction;
 
@@ -96,6 +97,7 @@ pub use search::{NoteHit, SearchHit, SearchQuery, SearchTarget};
 pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
 pub use token_files::IssueToFileError;
+pub use tray_reads::{TrayReadLimits, TrayRows};
 pub use transcript_pages::{TranscriptLine, TranscriptPage};
 
 /// How long a caller waits for a free connection before the call fails.
