@@ -2,7 +2,8 @@
 // reloaded tab for a call that stopped recording (protocol 11, `pages_away`).
 // Behaviour from meeting-capture `extension/background.js:109-116` at 9ea7e3a.
 import type { ExtensionMessage } from "../gen/ExtensionMessage";
-import { type SessionBook, pendingEndDueMs } from "./session-book";
+import { pendingEndDueMs } from "./pending-ends";
+import type { SessionBook } from "./session-book";
 import type { WorkerContext } from "./worker-context";
 
 // What the app last heard on this port, as the sorted session ids joined. Undefined after a

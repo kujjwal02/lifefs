@@ -5,13 +5,11 @@ import {
   type AwayCause,
   endSession,
   type Outcome,
-  pageGoneAtMs,
-  pendingEndDueMs,
   type Session,
-  schedulePendingEnds,
   sessionOfTab,
   withSession,
 } from "./session-book";
+import { pageGoneAtMs, pendingEndDueMs, schedulePendingEnds } from "./pending-ends";
 
 // The tab's page posted `unloading` from `pagehide`: a reload, a navigation or a close, not a
 // crash. A tab already removed with no word yet was closed. `callSeenAtMs` is when the page last

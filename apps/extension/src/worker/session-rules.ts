@@ -14,13 +14,13 @@ import {
   pruneEnded,
   type QueuedEvent,
   queueEvent,
-  schedulePendingEnds,
   type Session,
   type SessionBook,
   type SessionRefusal,
   isRefusedRecording,
   withSession,
 } from "./session-book";
+import { schedulePendingEnds } from "./pending-ends";
 import { onPendingDue, onTabClosed, onTabGone, onTabsMissing, onUnloading } from "./session-page";
 import {
   desktopResume,

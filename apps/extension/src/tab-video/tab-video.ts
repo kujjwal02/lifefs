@@ -151,6 +151,26 @@ function watchTabs(driver: CaptureDriver): void {
   });
 }
 
+function runShortcut(driver: CaptureDriver, host: TabVideoHost, tabId: number): void {
+  driver.serially(async () => {
+    const plan = planShortcut({
+      isPressExpected: (await needsClickTabId()) !== undefined,
+      pressedTab: await host.pressedTab(tabId),
+    });
+    switch (plan.kind) {
+      case "arm_video":
+        await dispatch(driver, { kind: "invoked", tabId });
+        await reconcileNow(driver);
+        return;
+      case "stop_tab":
+      case "resume_tab":
+      case "stop_every_call":
+        host.applyShortcut(plan, tabId);
+        return;
+    }
+  });
+}
+
 export function createTabVideo(host: TabVideoHost): TabVideo {
   const { forwardToApp, flushBuffered } = createAppForwarder(host);
   const driver = createCaptureDriver(forwardToApp, host.capturingSessions);
@@ -179,25 +199,6 @@ export function createTabVideo(host: TabVideoHost): TabVideo {
     takeOffscreenMessage(driver, host, raw, sender);
     return undefined;
   });
-  function onShortcut(tabId: number): void {
-    driver.serially(async () => {
-      const plan = planShortcut({
-        isPressExpected: (await needsClickTabId()) !== undefined,
-        pressedTab: await host.pressedTab(tabId),
-      });
-      switch (plan.kind) {
-        case "arm_video":
-          await dispatch(driver, { kind: "invoked", tabId });
-          await reconcileNow(driver);
-          return;
-        case "stop_tab":
-        case "resume_tab":
-        case "stop_every_call":
-          host.applyShortcut(plan, tabId);
-          return;
-      }
-    });
-  }
 
   // The desktop's press (decision 91). It arms only while a capture waits, so a press for a
   // request the user already answered, or one that lands after the capture started, does nothing.
@@ -209,7 +210,13 @@ export function createTabVideo(host: TabVideoHost): TabVideo {
     });
   }
 
-  addRecordInvocations(onInvoked, onShortcut, onArmPress);
+  addRecordInvocations(
+    onInvoked,
+    (tabId) => {
+      runShortcut(driver, host, tabId);
+    },
+    onArmPress,
+  );
   watchTabs(driver);
 
   function onAppWelcomed(): void {
