@@ -11,9 +11,10 @@ pub(super) use self::history_words::{
     recent_call,
 };
 pub(super) use self::setup_words::{
-    ACCESSIBILITY_REFUSED, EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS, EXTENSION_SILENT,
-    MICROPHONE_REFUSED, SOURCE_SIGN_IN_AGAIN, SYSTEM_AUDIO_REFUSED, calendar_account,
-    drive_archived, drive_not_archived, drive_on, drive_sign_in_again, drive_uploading,
+    EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS, EXTENSION_SILENT,
+    HUDDLE_ACCESSIBILITY_REFUSED, MEET_ACCESSIBILITY_REFUSED, MICROPHONE_REFUSED,
+    SOURCE_SIGN_IN_AGAIN, SYSTEM_AUDIO_REFUSED, calendar_account, drive_archived,
+    drive_not_archived, drive_on, drive_sign_in_again, drive_uploading,
 };
 
 use lifefs_core::SourceKind;

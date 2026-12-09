@@ -3,7 +3,8 @@
 import type { CallStatus, LinkStatus } from "../shared/native-messages";
 import { MEET_TABS } from "../shared/names";
 import type { CaptionLook, CaptionProblem } from "../shared/tab-messages";
-import { callOfSession, currentProblemText } from "./call-status";
+import { currentProblemText } from "../shared/app-call-problem";
+import { callOfSession } from "./call-status";
 import { type CaptionLooks, captionLookOf } from "./caption-looks";
 import { type SessionBook, sessionOfTab } from "./session-book";
 

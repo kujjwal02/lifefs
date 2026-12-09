@@ -10,8 +10,10 @@ pub(in crate::tray::model) const MICROPHONE_REFUSED: &str =
     "Microphone access is off: calls record without your voice";
 pub(in crate::tray::model) const SYSTEM_AUDIO_REFUSED: &str =
     "System Audio Recording access is off: calls record without the other people";
-pub(in crate::tray::model) const ACCESSIBILITY_REFUSED: &str =
-    "Accessibility access is off: huddle captions are not read; Meet tab video needs a click";
+pub(in crate::tray::model) const HUDDLE_ACCESSIBILITY_REFUSED: &str =
+    "Accessibility access is off: huddle captions are not read";
+pub(in crate::tray::model) const MEET_ACCESSIBILITY_REFUSED: &str =
+    "Accessibility access is off: Meet tab video needs a click";
 pub(in crate::tray::model) const SOURCE_SIGN_IN_AGAIN: &str = " (Sign in again)";
 
 pub(in crate::tray::model) fn calendar_account(email: &str) -> String {

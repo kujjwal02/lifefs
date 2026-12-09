@@ -3,7 +3,7 @@ import { LiveBadge } from "./live-badge";
 import { isRefused, type TabStatus } from "../shared/tab-messages";
 import type { CallStatus } from "../shared/native-messages";
 import type { ErrorRecord } from "../shared/worker-state";
-import { currentProblemText } from "../worker/call-status";
+import { currentProblemText } from "../shared/app-call-problem";
 import { CallFacts, LastProblems, sentenceOf } from "./call-facts";
 import type { PopupView, TabVideo } from "./popup-state";
 import { sinceLabel } from "./time-labels";
