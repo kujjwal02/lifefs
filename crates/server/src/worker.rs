@@ -7,10 +7,13 @@
 //! future and fires the step's cancellation token, so work the step handed to a thread or a
 //! child process stops too. Another worker may lease the job from then on.
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::FutureExt as _;
 use jiff::Timestamp;
 use lifefs_core::{ClosedSet, JobKind, PipelineVersion, StepFailure};
 use tokio::sync::watch;
@@ -177,7 +180,11 @@ impl Worker {
         // The step reads its own copy, so renewals can update `expires_at` on this one.
         let step_lease = lease.clone();
         let lease_lost = CancellationToken::new();
-        let step = handler.run(&step_lease, &lease_lost);
+        // A panic fails this one job at once, with the panic text as its error, so the worker
+        // keeps serving and the sweeper does not queue the same panic again five times.
+        let step = AssertUnwindSafe(handler.run(&step_lease, &lease_lost))
+            .catch_unwind()
+            .map(|outcome| outcome.unwrap_or_else(|panic| Err(panicked_step(panic.as_ref()))));
         let keeper = self.keep_lease(lease, &lease_lost);
         tokio::select! {
             outcome = step => RunEnd::Finished(outcome),
@@ -227,6 +234,18 @@ impl Worker {
         };
         lease_lost.cancel();
         loss
+    }
+}
+
+fn panicked_step(panic: &(dyn Any + Send)) -> StepError {
+    let message = panic
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "the step panicked".to_owned());
+    StepError {
+        failure: StepFailure::NeedsCodeFix,
+        error_text: format!("the step panicked: {message}"),
     }
 }
 

@@ -14,6 +14,9 @@
 //! was encoded, and only the mix is encoded.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use lifefs_core::call_media::MediaManifest;
 
@@ -54,6 +57,22 @@ const JOINED_PART_PREFIX: &str = ".finalize-";
 /// The mix as AAC. The stems are 16 kHz mono, which carries speech up to 8 kHz; AAC-LC at this
 /// rate tops out near 48 kbps, so a higher rate would buy nothing.
 pub const MIX_BIT_RATE_BPS: u32 = 48_000;
+
+/// A finalize that runs this long hangs: a two-hour call takes about two minutes, plus up to five
+/// waiting for another run on the same folder.
+const FINALIZE_LIMIT: Duration = Duration::from_mins(20);
+
+/// Set when a run passed `FINALIZE_LIMIT`. Its thread cannot be stopped, so the process that
+/// ran it must exit; see `has_hung_run`.
+static HUNG_RUN_ALIVE: AtomicBool = AtomicBool::new(false);
+
+/// Whether a finalize run of this process passed its limit and is still running. A mux inside
+/// `AVFoundation` cannot be cancelled, so the caller ends the process once it has recorded the
+/// failure, as mc killed its helper.
+#[must_use]
+pub fn has_hung_run() -> bool {
+    HUNG_RUN_ALIVE.load(Ordering::SeqCst)
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum FinalizeError {
@@ -108,7 +127,7 @@ pub enum FinalizeError {
 /// the finalize record.
 pub fn finalize_folder(held: &HeldFolder) -> Result<MediaManifest, FinalizeError> {
     let folder = held.folder();
-    match finalize_locked(folder) {
+    match finalize_within_limit(folder) {
         Ok(manifest) => Ok(manifest),
         Err(FinalizeError::Recording) => Err(FinalizeError::Recording),
         Err(FinalizeError::NoMedia) => Err(FinalizeError::NoMedia),
@@ -125,13 +144,57 @@ pub fn finalize_folder(held: &HeldFolder) -> Result<MediaManifest, FinalizeError
             {
                 log_cleanup_failed("finalize.failure_record_not_written", &cleanup);
             }
-            if let Err(cleanup) = remove_stray_files(folder) {
+            // A hung run still writes in the folder; the next run removes its stray files first.
+            if !has_hung_run()
+                && let Err(cleanup) = remove_stray_files(folder)
+            {
                 log_cleanup_failed("finalize.stray_files_not_removed", &cleanup);
             }
             // The run's own error says why the call has no `call.mp4`; a cleanup error after it
             // must not take its place.
             Err(error)
         }
+    }
+}
+
+/// Runs `finalize_locked` on its own thread so the caller can give up at `FINALIZE_LIMIT`. The
+/// caller keeps the folder hold. A panic on the thread is raised again here, for the caller's
+/// panic handling.
+fn finalize_within_limit(folder: &Path) -> Result<MediaManifest, FinalizeError> {
+    let (finished_sender, finished) = mpsc::sync_channel(1);
+    let run_folder = folder.to_owned();
+    let span = tracing::Span::current();
+    let runner = std::thread::Builder::new()
+        .name("call-finalize".to_owned())
+        .spawn(move || {
+            let _entered = span.entered();
+            // The receiver is gone after a timeout; the late outcome has no reader.
+            finished_sender.send(finalize_locked(&run_folder)).ok();
+        })
+        .map_err(|source| FinalizeError::Io {
+            path: folder.to_owned(),
+            source,
+        })?;
+    match finished.recv_timeout(FINALIZE_LIMIT) {
+        Ok(outcome) => {
+            // The thread has sent its last value; this only collects it.
+            runner.join().ok();
+            outcome
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            HUNG_RUN_ALIVE.store(true, Ordering::SeqCst);
+            Err(FinalizeError::Mp4Write {
+                path: folder.join(OUTPUT_FILE_NAME),
+                message: "the run passed its 20 minute limit".to_owned(),
+            })
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => match runner.join() {
+            Err(panic) => std::panic::resume_unwind(panic),
+            Ok(()) => Err(FinalizeError::Io {
+                path: folder.to_owned(),
+                source: std::io::Error::other("the finalize thread ended with no outcome"),
+            }),
+        },
     }
 }
 
