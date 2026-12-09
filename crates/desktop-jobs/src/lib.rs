@@ -31,6 +31,7 @@ mod language;
 mod live_call;
 mod owner_alerts;
 mod purge_gate;
+mod purged_fragments;
 mod queue;
 mod queue_read;
 mod restore_gate;
@@ -55,6 +56,10 @@ pub use job_history::{JobTransition, read_job_history};
 pub use language::{NextCallRoute, SpeechRoute, next_call_route};
 pub use owner_alerts::{AnnouncedAlert, OwnerAlert};
 pub use purge_gate::{ArchiveCheck, DriveRefusal, PurgeLeaves, PurgeRefusal, refuse_landed_copy};
+pub use purged_fragments::{
+    FragmentsPlan, FragmentsStay, PlannedCall, PlannedDelete, StayingCall, VerifiedVideoCopy,
+    delete_planned_fragments, plan_purged_fragments,
+};
 pub use queue::DesktopJobQueue;
 pub use queue_read::{ListedJob, ListedState};
 pub use restore_gate::RestoreRefusal;

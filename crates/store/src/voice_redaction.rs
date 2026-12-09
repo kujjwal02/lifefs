@@ -111,7 +111,8 @@ pub(super) fn voices_of(line: &CallAudioLine) -> &[VoiceEmbedding] {
         | CallAudioLine::MediaFinalizeFailed { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => &[],
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => &[],
     }
 }
 
@@ -261,7 +262,8 @@ pub(super) fn without_voices(
         | CallAudioLine::MediaFinalizeFailed { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => None,
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => None,
     }
 }
 

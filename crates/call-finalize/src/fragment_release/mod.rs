@@ -12,7 +12,9 @@
 //! every file of a segment that `call.mp4` does not fully hold. On any doubt it keeps the
 //! fragments and steps to [`FragmentRelease::Kept`] with the reason. The `MAX_KEPT_TRIES`-th
 //! kept pass steps to [`FragmentRelease::GaveUp`], and no pass runs after it. The fragments
-//! then stay until the media purge; only the log says so.
+//! then stay until the media purge. [`release_fragments`] returns each pass's
+//! [`FragmentsReport`], which the desktop sends to the server, so a kept or given-up release
+//! shows on the meeting page and in Settings (decision 128).
 //!
 //! [`purge_fragments`] is the media purge's delete of the fragments: the purge deletes the
 //! call's video, and a fragment is video. With the video purge switch off it keeps each segment
@@ -23,17 +25,22 @@ mod check;
 mod delete;
 mod kept;
 mod purge;
+mod purged_call;
 mod release_log;
 
-pub(crate) use kept::FragmentsKept;
+pub use kept::FragmentsKept;
 pub use purge::{FragmentPurgeError, UnplacedVideo, purge_fragments};
+pub use purged_call::{
+    HeldFragments, PurgedCallRefusal, held_fragments, is_purged_already,
+    purge_purged_call_fragments,
+};
 use release_log::log_step;
 
 use std::path::Path;
 use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::MediaManifest;
+use lifefs_core::{FragmentsReport, MediaManifest};
 use serde::{Deserialize, Serialize};
 use stem_writer::HeldFolder;
 
@@ -290,7 +297,8 @@ pub fn is_release_pass_due(folder: &Path, now: Timestamp) -> bool {
     is_pass_due(&fragment_release(folder), folder, now)
 }
 
-/// Runs one release pass on a finalized folder. The pass logs what it decided.
+/// Runs one release pass on a finalized folder. The pass logs what it decided and returns it,
+/// or `None` when no pass was due.
 /// `manifest` is the media manifest the finalize run returned. The caller holds the folder's
 /// `archive.lock` too, and runs the pass only for a folder whose call job is done.
 ///
@@ -305,11 +313,11 @@ pub fn release_fragments(
     held: &HeldFolder,
     manifest: &MediaManifest,
     now: Timestamp,
-) -> Result<(), FinalizeError> {
+) -> Result<Option<FragmentsReport>, FinalizeError> {
     let folder = held.folder();
     let current = fragment_release(folder);
     if !is_pass_due(&current, folder, now) {
-        return Ok(());
+        return Ok(None);
     }
     let event = match check::releasable(folder, manifest) {
         Ok(releasable) => match delete::delete_fragments(&releasable) {
@@ -324,10 +332,22 @@ pub fn release_fragments(
         Err(reason) => FragmentReleaseEvent::Kept { reason, at: now },
     };
     let Some(next) = step(&current, event) else {
-        return Ok(());
+        return Ok(None);
     };
     log_step(&next);
-    save_release(folder, &next)
+    save_release(folder, &next)?;
+    Ok(report_of(&next))
+}
+
+/// The report the server keeps of a pass that moved the release to `next`.
+const fn report_of(next: &FragmentRelease) -> Option<FragmentsReport> {
+    match next {
+        FragmentRelease::Kept { reason, .. } => Some(FragmentsReport::Kept { reason: *reason }),
+        FragmentRelease::GaveUp { reason, .. } => Some(FragmentsReport::GaveUp { reason: *reason }),
+        FragmentRelease::Released { .. } => Some(FragmentsReport::Released),
+        // A pass never steps to these: only the media purge purges.
+        FragmentRelease::Held | FragmentRelease::Purged { .. } => None,
+    }
 }
 
 fn save_release(folder: &Path, release: &FragmentRelease) -> Result<(), FinalizeError> {

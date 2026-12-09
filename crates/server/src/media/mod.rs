@@ -23,8 +23,8 @@ pub use lifefs_store::call_media::{
 };
 pub use lifefs_store::voice_redaction::DesktopVoiceErase;
 
-use lifefs_core::PurgeKept;
 use lifefs_core::call_media::{CallMedia, CallMediaError};
+use lifefs_core::{FragmentsKept, FragmentsReport, PurgeKept};
 use lifefs_settings::MediaRetention;
 
 use crate::call_port::{CallId, CallStoreError};
@@ -200,7 +200,26 @@ pub fn log_line_change(change: MediaLineChange) {
         MediaLineChange::DeleteNotDue(state) => log_delete_not_due(state),
         MediaLineChange::KeptReported(reason) => log_kept_reported(reason),
         MediaLineChange::EraseReported => log_erase_reported(),
+        MediaLineChange::FragmentsReported(report) => log_fragments_reported(report),
     }
+}
+
+/// A kept or given-up fragment release shows in Settings (decision 128); the desktop logged the
+/// warning already, so the server notes the report only.
+fn log_fragments_reported(report: FragmentsReport) {
+    match report {
+        FragmentsReport::Kept { reason } | FragmentsReport::GaveUp { reason } => {
+            log_fragments_kept(reason);
+        }
+        FragmentsReport::Released => {}
+    }
+}
+
+fn log_fragments_kept(reason: FragmentsKept) {
+    tracing::info!(
+        media.fragments_kept = <&'static str>::from(reason),
+        "the desktop kept a finalized call's video fragments"
+    );
 }
 
 /// A call that is too recent by the Mac's clock is kept on every pass until it is old enough,

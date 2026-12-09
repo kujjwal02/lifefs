@@ -179,6 +179,7 @@ fn diarization_of(line: CallAudioLine) -> Option<Diarization> {
         | CallAudioLine::MediaFinalizeFailed { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => None,
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => None,
     }
 }

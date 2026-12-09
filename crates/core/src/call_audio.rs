@@ -9,15 +9,17 @@ use serde::{Deserialize, Deserializer, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray, VariantNames};
 
 use crate::{
-    CaptureEnd, ClosedSet, GoogleEmail, MediaManifest, PurgeKept, SpeakerTurn, UnknownVariant,
-    VoiceEmbedding,
+    CaptureEnd, ClosedSet, FragmentsReport, GoogleEmail, MediaManifest, PurgeKept, SpeakerTurn,
+    UnknownVariant, VoiceEmbedding,
 };
 
 mod heard_as;
 mod key;
+mod line_id;
 
 pub use heard_as::HeardAs;
 pub use key::{CallKey, CallKeyError};
+use line_id::{media_id, moment_id, report_id, window_id};
 
 /// The length of one transcript window. Window `n` of a capture covers the samples from
 /// `n * TRANSCRIPT_WINDOW_MS` up to the next window.
@@ -254,6 +256,14 @@ pub enum CallAudioLine {
         at: CaptureEnd,
         reported_at: Timestamp,
     },
+    /// A fragment release pass decided on the capture's video fragments at `reported_at`, by
+    /// the Mac's clock (decision 128). The store keeps the newest report.
+    MediaFragments {
+        call_key: CallKey,
+        at: CaptureEnd,
+        reported_at: Timestamp,
+        report: FragmentsReport,
+    },
 }
 
 impl CallAudioLine {
@@ -275,7 +285,8 @@ impl CallAudioLine {
             | Self::MediaPurged { call_key, .. }
             | Self::MediaPurgeKept { call_key, .. }
             | Self::MediaRestored { call_key, .. }
-            | Self::MediaErased { call_key, .. } => call_key,
+            | Self::MediaErased { call_key, .. }
+            | Self::MediaFragments { call_key, .. } => call_key,
         }
     }
 
@@ -287,20 +298,16 @@ impl CallAudioLine {
     /// end of the capture's last sample, never to the time of writing, and every media line
     /// carries that time as a [`CaptureEnd`]. The store also places a line in a call by this
     /// time, so a later time would tie an archive or a purge of a recurring meeting to the wrong
-    /// call. A `MediaPurgeKept`, `MediaRestored`, `MediaErased` or `MediaPurged` line reports
-    /// what happened at `reported_at`, and a capture can have many such reports (a restore and
-    /// a second purge), so `n` is `<at>-<reported_at>` for those. Both times are needed: one
+    /// call. A `MediaPurgeKept`, `MediaRestored`, `MediaErased`, `MediaFragments` or
+    /// `MediaPurged` line reports what happened at `reported_at`, and a capture can have many
+    /// such reports (a restore and a second purge), so `n` is `<at>-<reported_at>` for those. Both times are needed: one
     /// purge pass can report on two captures of one call key in one millisecond. A
     /// `MediaPurged` line written before it carried `reported_at` keeps its old id.
     #[must_use]
     pub fn external_id(&self) -> String {
         match self {
-            Self::CaptureStarted { call_key, at } => {
-                format!("{call_key}:capture_started:-:{}", at.as_millisecond())
-            }
-            Self::CaptureEnded { call_key, at } => {
-                format!("{call_key}:capture_ended:-:{}", at.as_millisecond())
-            }
+            Self::CaptureStarted { call_key, at } => moment_id(call_key, "capture_started", *at),
+            Self::CaptureEnded { call_key, at } => moment_id(call_key, "capture_ended", *at),
             Self::TranscriptWindow {
                 call_key,
                 stem,
@@ -309,21 +316,16 @@ impl CallAudioLine {
                 ..
             } => window_id(call_key, *stem, *window_started_at, *heard_as),
             Self::TranscriptsComplete { call_key, at } => {
-                format!("{call_key}:transcripts_complete:-:{}", at.as_millisecond())
+                moment_id(call_key, "transcripts_complete", *at)
             }
             Self::LanguageCheckComplete { call_key, at } => {
-                format!(
-                    "{call_key}:language_check_complete:-:{}",
-                    at.as_millisecond()
-                )
+                moment_id(call_key, "language_check_complete", *at)
             }
             Self::MediaFinalized { call_key, at, .. } => media_id(call_key, "media_finalized", *at),
             Self::MediaFinalizeFailed { call_key, at, .. } => {
                 media_id(call_key, "media_finalize_failed", *at)
             }
-            Self::Diarization { call_key, at, .. } => {
-                format!("{call_key}:diarization:-:{}", at.as_millisecond())
-            }
+            Self::Diarization { call_key, at, .. } => moment_id(call_key, "diarization", *at),
             Self::MediaArchived { call_key, at, .. } => media_id(call_key, "media_archived", *at),
             Self::MediaPurged {
                 call_key,
@@ -351,22 +353,13 @@ impl CallAudioLine {
                 at,
                 reported_at,
             } => report_id(call_key, "media_erased", *at, *reported_at),
+            Self::MediaFragments {
+                call_key,
+                at,
+                reported_at,
+                ..
+            } => report_id(call_key, "media_fragments", *at, *reported_at),
         }
-    }
-}
-
-/// A `TranscriptWindow` line's id. A `not_english` line has its own id, beside the window's
-/// `call_language` line, which keeps the id an older build sent.
-fn window_id(
-    call_key: &CallKey,
-    stem: Stem,
-    window_started_at: Timestamp,
-    heard_as: HeardAs,
-) -> String {
-    let at_ms = window_started_at.as_millisecond();
-    match heard_as {
-        HeardAs::CallLanguage => format!("{call_key}:transcript_window:{stem}:{at_ms}"),
-        HeardAs::NotEnglish => format!("{call_key}:transcript_window:{stem}:{at_ms}:not_english"),
     }
 }
 
@@ -384,16 +377,4 @@ const fn is_remote_stem(stem: &Stem) -> bool {
 
 const fn remote_stem() -> Stem {
     Stem::Remote
-}
-
-fn media_id(call_key: &CallKey, kind: &str, at: CaptureEnd) -> String {
-    format!("{call_key}:{kind}:-:{}", at.timestamp().as_millisecond())
-}
-
-fn report_id(call_key: &CallKey, kind: &str, at: CaptureEnd, reported_at: Timestamp) -> String {
-    format!(
-        "{call_key}:{kind}:-:{}-{}",
-        at.timestamp().as_millisecond(),
-        reported_at.as_millisecond()
-    )
 }

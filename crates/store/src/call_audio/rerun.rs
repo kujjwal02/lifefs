@@ -53,7 +53,8 @@ pub(super) async fn book_before_edge(
         | CallAudioLine::MediaFinalizeFailed { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => Ok(None),
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => Ok(None),
     }
 }
 
@@ -106,7 +107,8 @@ pub(super) async fn rerun_after_put(
             | CallAudioLine::MediaFinalizeFailed { .. }
             | CallAudioLine::MediaPurgeKept { .. }
             | CallAudioLine::MediaRestored { .. }
-            | CallAudioLine::MediaErased { .. },
+            | CallAudioLine::MediaErased { .. }
+            | CallAudioLine::MediaFragments { .. },
             _,
         )
         | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _, _) => {

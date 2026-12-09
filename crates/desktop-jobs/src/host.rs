@@ -97,7 +97,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
     loop {
         let Some(job) = claim(&queue, &slot)? else {
             requeue_for_installed_models(&queue, options, &speaker_models)?;
-            fragment_pass.run_if_due(&queue);
+            fragment_pass.run_if_due(&queue, &outbox);
             archive_sweep.run_if_due(&queue, &drive_grants)?;
             std::thread::sleep(IDLE_POLL);
             continue;

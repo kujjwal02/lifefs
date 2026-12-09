@@ -34,7 +34,8 @@ pub(crate) fn store_line(
         | CallAudioLine::MediaPurged { at, .. }
         | CallAudioLine::MediaPurgeKept { at, .. }
         | CallAudioLine::MediaRestored { at, .. }
-        | CallAudioLine::MediaErased { at, .. } => at.timestamp(),
+        | CallAudioLine::MediaErased { at, .. }
+        | CallAudioLine::MediaFragments { at, .. } => at.timestamp(),
         CallAudioLine::TranscriptWindow {
             window_started_at, ..
         } => *window_started_at,

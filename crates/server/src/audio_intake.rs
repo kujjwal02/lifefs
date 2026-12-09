@@ -97,7 +97,8 @@ const fn line_cause(line: &CallAudioLine) -> Option<RerunCause> {
         | CallAudioLine::MediaFinalizeFailed { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => None,
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => None,
     }
 }
 
@@ -150,7 +151,8 @@ async fn write_speakers(
         | CallAudioLine::MediaPurged { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => Ok(None),
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => Ok(None),
     }
 }
 
@@ -168,7 +170,8 @@ const fn has_no_turns(line: &CallAudioLine) -> bool {
         | CallAudioLine::MediaPurged { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => false,
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => false,
     }
 }
 
@@ -229,7 +232,8 @@ fn checked_drive_folder_id(line: &CallAudioLine) -> Result<(), ApiError> {
         | CallAudioLine::MediaPurged { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => return Ok(()),
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => return Ok(()),
     };
     DriveFileId::parse(drive_folder_id)
         .map(|_| ())
@@ -263,7 +267,8 @@ fn checked_diarization(line: &CallAudioLine) -> Result<(), ApiError> {
         | CallAudioLine::MediaPurged { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => return Ok(()),
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => return Ok(()),
     };
     lifefs_speakers::intake::checked_diarization(stem, turns, voices).map_err(|refusal| {
         ApiError::new(
