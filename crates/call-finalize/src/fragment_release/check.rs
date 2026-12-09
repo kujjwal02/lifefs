@@ -13,7 +13,7 @@
 //!    but `Empty`, and the finalize record shows each of its placed parts written whole: the mux
 //!    appended frames from the part's first frame to within one frame of its planned length. A
 //!    reader that ends a part early with no error writes a short span, and the segment stays.
-//!    A part the mux encoded again, into the first part's codec and size, also keeps its
+//!    A part the mux encoded again, into the largest part's codec and size, also keeps its
 //!    segment: `call.mp4` holds only a lossy copy of those frames.
 //! 6. Each file to delete is a placed part's init or fragment, a regular file directly in a real
 //!    `NNN-video` folder directly in the call folder.

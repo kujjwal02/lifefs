@@ -16,7 +16,7 @@ pub use crate::outcome::{InputTrack, SkipReason, SkippedInput};
 use jiff::Timestamp;
 use stem_timing::Stem;
 use stem_writer::AudioManifest;
-use video_capture::{ClockRecord, VideoManifest};
+use video_capture::{ClockRecord, VideoCodec, VideoManifest};
 
 use self::clock::{ClockReading, ClockRuns};
 use self::stems::{RemoteTrails, TrailSpan, mix_chunks, place_stems_in_utc};
@@ -58,6 +58,9 @@ pub struct VideoPartInput {
     pub init: PathBuf,
     pub fragments: Vec<PathBuf>,
     pub length_ms: f64,
+    pub codec: VideoCodec,
+    pub width_px: u32,
+    pub height_px: u32,
 }
 
 /// A video part at its place on the timeline.
@@ -70,6 +73,9 @@ pub struct PlacedPart {
     /// Where its first frame plays, from the timeline start.
     pub start_ns: u64,
     pub length_ns: u64,
+    pub codec: VideoCodec,
+    pub width_px: u32,
+    pub height_px: u32,
 }
 
 /// A run of stem samples that sits at one place on the timeline.
@@ -197,6 +203,9 @@ fn place_parts(
                 fragments: part.fragments.clone(),
                 start_ns,
                 length_ns: part_length_ns,
+                codec: part.codec,
+                width_px: part.width_px,
+                height_px: part.height_px,
             }
         })
         .collect();

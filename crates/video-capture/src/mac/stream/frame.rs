@@ -13,8 +13,9 @@ pub struct CapturedFrame {
     pub host_time_ns: u64,
     pub width_px: u32,
     pub height_px: u32,
-    /// The window's size in points, from the frame's content rect and scale.
-    pub content_size_pt: Option<(f64, f64)>,
+    /// The window's size in display pixels, from the frame's content rect, content scale and
+    /// display scale.
+    pub content_size_px: Option<(f64, f64)>,
 }
 
 // SAFETY: a CMSampleBuffer is safe to retain and read from any thread, and its pixel buffer is
@@ -56,15 +57,27 @@ pub(super) fn read_frame(sample_buf: &cm::SampleBuf) -> StreamEvent {
         .and_then(cf::Plist::try_as_number)
         .and_then(cf::Number::to_f64)
         .filter(|scale| *scale > 0.0);
-    let content_size_pt = content_rect
-        .zip(content_scale)
-        .map(|(rect, scale)| (rect.size.width / scale, rect.size.height / scale));
+    let pixels_per_point = info
+        .and_then(|info| info.get(sc::FrameInfo::scale_factor().as_cf()))
+        .and_then(cf::Plist::try_as_number)
+        .and_then(cf::Number::to_f64)
+        .filter(|scale| *scale > 0.0);
+    // The content rect is in points of the output, scaled by the content scale to fit it; the
+    // display scale turns the window's points into its pixels (OBS reads the same three keys).
+    let content_size_px = content_rect.zip(content_scale).zip(pixels_per_point).map(
+        |((rect, scale), pixels_per_point)| {
+            (
+                rect.size.width / scale * pixels_per_point,
+                rect.size.height / scale * pixels_per_point,
+            )
+        },
+    );
     StreamEvent::Frame(CapturedFrame {
         sample: sample_buf.retained(),
         host_time_ns: host_time_ns(sample_buf.pts()),
         width_px: whole_px(size.width),
         height_px: whole_px(size.height),
-        content_size_pt,
+        content_size_px,
     })
 }
 

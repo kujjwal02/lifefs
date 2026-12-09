@@ -2,7 +2,7 @@
 
 use cidre::{arc, cf, cm, cv, vt};
 
-use super::{AVERAGE_BIT_RATE_BPS, EncoderError, EncoderPace, EncoderReadback};
+use super::{EncoderError, EncoderPace, EncoderReadback, average_bit_rate_bps};
 use crate::VideoCodec;
 use crate::mac::stream::OutputSize;
 
@@ -48,7 +48,7 @@ pub(super) fn create(
         height: size.height_px,
         status: status.0.into(),
     })?;
-    set_properties(&mut session, codec, pace)?;
+    set_properties(&mut session, codec, size, pace)?;
     let readback = read_back(&session, codec);
     prepare(&mut session)?;
     Ok((session, readback))
@@ -57,10 +57,11 @@ pub(super) fn create(
 fn set_properties(
     session: &mut vt::CompressionSession,
     codec: VideoCodec,
+    size: OutputSize,
     pace: EncoderPace,
 ) -> Result<(), EncoderError> {
     set_frame_properties(session, codec, pace)?;
-    set_rate_and_color_properties(session)
+    set_rate_and_color_properties(session, average_bit_rate_bps(size))
 }
 
 /// The pace, the GOP shape and the profile.
@@ -115,9 +116,12 @@ fn set_frame_properties(
 }
 
 /// The bit rate with its burst cap, and BT.709.
-fn set_rate_and_color_properties(session: &mut vt::CompressionSession) -> Result<(), EncoderError> {
+fn set_rate_and_color_properties(
+    session: &mut vt::CompressionSession,
+    bit_rate_bps: i32,
+) -> Result<(), EncoderError> {
     use vt::compression::properties::keys;
-    let burst_bytes = cf::Number::from_i64(i64::from(AVERAGE_BIT_RATE_BPS) * 2 / 8);
+    let burst_bytes = cf::Number::from_i64(i64::from(bit_rate_bps) * 2 / 8);
     let burst_window_s = cf::Number::from_f64(1.0);
     let data_rate_limits =
         cf::Array::from_type_refs(&[burst_bytes.as_type_ref(), burst_window_s.as_type_ref()])
@@ -129,7 +133,7 @@ fn set_rate_and_color_properties(session: &mut vt::CompressionSession) -> Result
         (
             "AverageBitRate",
             keys::avarage_bit_rate(),
-            &cf::Number::from_i32(AVERAGE_BIT_RATE_BPS),
+            &cf::Number::from_i32(bit_rate_bps),
         ),
         (
             "DataRateLimits",

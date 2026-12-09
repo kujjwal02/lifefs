@@ -11,8 +11,9 @@ use super::{Segment, SegmentError};
 /// A new window size must hold this long before the stream follows it, so a drag makes one part.
 const RESIZE_SETTLE: Duration = Duration::from_secs(1);
 
-const MAX_WIDTH_PX: f64 = 1280.0;
-const MAX_HEIGHT_PX: f64 = 720.0;
+/// The frame's pixel budget, 1920x1080 in any shape. A cap on the area, not on the width, keeps a
+/// wide short window such as a Slack huddle strip at its full height.
+const MAX_FRAME_PIXELS: f64 = 1920.0 * 1080.0;
 /// The hardware encoders' widest frame.
 const MAX_SIDE_PX: f64 = 4096.0;
 
@@ -30,7 +31,7 @@ impl Segment<'_> {
 
     /// Asks for the stream size the window's frames call for, once it holds for 1 s.
     pub(super) fn follow_size(&mut self, frame: &CapturedFrame) {
-        let Some((width_pt, height_pt)) = frame.content_size_pt else {
+        let Some((width_px, height_px)) = frame.content_size_px else {
             return;
         };
         let Some(current) = self
@@ -41,7 +42,7 @@ impl Segment<'_> {
         else {
             return;
         };
-        let wanted = output_size(width_pt, height_pt);
+        let wanted = output_size(width_px, height_px);
         if wanted == current {
             self.pending_size = None;
             return;
@@ -73,25 +74,28 @@ impl Segment<'_> {
     }
 }
 
-/// The frame size for a window: its point size, scaled down to fit 1280x720 keeping the
-/// aspect, in even pixels, as 4:2:0 needs.
+/// The frame size for a window of `width_px` x `height_px` display pixels: the window's own
+/// pixels, scaled down keeping the aspect until the frame fits `MAX_FRAME_PIXELS` and each side
+/// fits `MAX_SIDE_PX`, in even pixels, as 4:2:0 needs.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the sides are clamped to 2..=4096 first"
 )]
-pub(super) fn output_size(width_pt: f64, height_pt: f64) -> OutputSize {
-    let width_pt = width_pt.max(2.0);
-    let height_pt = height_pt.max(2.0);
-    let scale = (MAX_WIDTH_PX / width_pt)
-        .min(MAX_HEIGHT_PX / height_pt)
+pub(super) fn output_size(width_px: f64, height_px: f64) -> OutputSize {
+    let width_px = width_px.max(2.0);
+    let height_px = height_px.max(2.0);
+    let scale = (MAX_FRAME_PIXELS / (width_px * height_px))
+        .sqrt()
+        .min(MAX_SIDE_PX / width_px)
+        .min(MAX_SIDE_PX / height_px)
         .min(1.0);
     let even = |side: f64| {
         let side = (side * scale).clamp(2.0, MAX_SIDE_PX);
         ((side / 2.0).round() * 2.0) as u32
     };
     OutputSize {
-        width_px: even(width_pt),
-        height_px: even(height_pt),
+        width_px: even(width_px),
+        height_px: even(height_px),
     }
 }

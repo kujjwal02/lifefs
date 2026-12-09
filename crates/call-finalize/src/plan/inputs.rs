@@ -133,6 +133,9 @@ fn segment_parts(folder: &Path, segment: &VideoSegmentRecord) -> Result<SegmentP
                 .map(|fragment| segment_dir.join(&fragment.file))
                 .collect(),
             length_ms: fragments.iter().map(|fragment| fragment.duration_ms).sum(),
+            codec: part.codec,
+            width_px: part.width_px,
+            height_px: part.height_px,
         });
     }
     if parts.is_empty() && !is_any_without_clock {

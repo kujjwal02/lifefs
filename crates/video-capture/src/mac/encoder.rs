@@ -1,5 +1,6 @@
 //! `VideoToolbox` in hardware, with the settings spike 3c.1 checked: HEVC Main, real time, no
-//! frame reordering, open GOP off, BT.709, 700 kbps average with one-second bursts capped at 2x.
+//! frame reordering, open GOP off, BT.709, an average bit rate that grows with the frame's pixel
+//! count (700 kbps at 1280x720), with one-second bursts capped at 2x.
 //! The caller forces each keyframe, so fragments cut on time. When the readback shows no hardware
 //! HEVC encoder, or open GOP still on, the session falls back to H.264 High.
 //!
@@ -17,7 +18,25 @@ use cidre::{arc, cf, cm, cv, os, vt};
 use crate::VideoCodec;
 use crate::mac::stream::{CapturedFrame, OutputSize, host_cm_time};
 
-pub const AVERAGE_BIT_RATE_BPS: i32 = 700_000;
+/// The bit rate spike 3c.1 settled on for 1280x720, kept per pixel so a larger frame keeps the
+/// same detail.
+const REFERENCE_BIT_RATE_BPS: f64 = 700_000.0;
+const REFERENCE_PIXELS: f64 = 1280.0 * 720.0;
+/// A small window still pays for a keyframe every 2 s, which a per-pixel rate would starve.
+const MIN_BIT_RATE_BPS: f64 = 250_000.0;
+
+/// The average bit rate for frames of `size`.
+#[must_use]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a 4096x4096 frame needs under 13 Mbps, far below i32::MAX"
+)]
+pub fn average_bit_rate_bps(size: OutputSize) -> i32 {
+    let pixels = f64::from(size.width_px) * f64::from(size.height_px);
+    (REFERENCE_BIT_RATE_BPS * pixels / REFERENCE_PIXELS)
+        .max(MIN_BIT_RATE_BPS)
+        .round() as i32
+}
 
 pub struct EncodedFrame {
     sample: arc::R<cm::SampleBuf>,

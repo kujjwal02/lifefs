@@ -209,7 +209,11 @@ impl Segment<'_> {
         if self.stop_count.is_stop_read() {
             return Ok(None);
         }
-        let size = output_size(listed.width_pt, listed.height_pt);
+        let pixels_per_point = window.pixels_per_point();
+        let size = output_size(
+            listed.width_pt * pixels_per_point,
+            listed.height_pt * pixels_per_point,
+        );
         let (generation, started) = self.open_stream(window, &listed, size);
         let record = record_of(&listed);
         self.window = Some(RecordedWindow {

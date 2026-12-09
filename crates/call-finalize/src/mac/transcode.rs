@@ -1,7 +1,8 @@
-//! A part whose codec or size differs from the first part's cannot share its passthrough
-//! track: `AVFoundation` shows a resized part stretched to the first part's size, and refuses an
-//! H.264 part after HEVC. Such a part is decoded, letterboxed into the first part's size and
-//! encoded again in its codec, in hardware, with the capture's settings.
+//! A part whose codec or size differs from the track's cannot share its passthrough track:
+//! `AVFoundation` shows a resized part stretched to the track's size, and refuses an H.264 part
+//! after HEVC. Such a part is decoded, letterboxed into the track's size and encoded again in its
+//! codec, in hardware, with the capture's settings. The track takes the largest part's format, so
+//! a window the owner enlarges mid-call keeps its detail.
 //!
 //! Unsafe code: the letterbox buffer is painted black through its locked base address.
 #![allow(unsafe_code)]
@@ -14,12 +15,14 @@ use video_capture::VideoCodec;
 use video_capture::mac::encoder::{Encoder, EncoderOutput, EncoderPace, EncoderSink};
 use video_capture::mac::stream::OutputSize;
 
+use crate::plan::PlacedPart;
+
 /// The capture forces a keyframe this often, so a re-encoded part seeks like a copied one.
 const KEYFRAME_INTERVAL_NS: i128 = 2_000_000_000;
 /// Flushing hands over the few frames still in the encoder.
 const FLUSH_LIMIT: Duration = Duration::from_secs(10);
 
-/// The first part's codec and size, which every part in the track must share.
+/// The track's codec and size, which every part in it must share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct TrackFormat {
     codec: VideoCodec,
@@ -28,6 +31,20 @@ pub(super) struct TrackFormat {
 }
 
 impl TrackFormat {
+    /// The format of the part with the most pixels, the earliest of equals, so the largest view
+    /// keeps every pixel and the others are scaled to fit it.
+    pub(super) fn of_largest_part(parts: &[PlacedPart]) -> Option<Self> {
+        parts
+            .iter()
+            .rev()
+            .max_by_key(|part| u64::from(part.width_px) * u64::from(part.height_px))
+            .map(|part| Self {
+                codec: part.codec,
+                width_px: part.width_px,
+                height_px: part.height_px,
+            })
+    }
+
     /// `None` for a codec the capture never writes.
     pub(super) fn of(format: &cm::FormatDesc) -> Option<Self> {
         let codec = match &format.media_sub_type().to_be_bytes() {

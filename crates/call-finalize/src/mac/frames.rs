@@ -40,7 +40,7 @@ pub(super) struct VideoFrames<'a> {
     last_pts_ns: Option<u64>,
     /// Where the last frame stops showing.
     pub(super) end_ns: u64,
-    /// The first part's codec and size, which the rest must match or be encoded into.
+    /// The largest part's codec and size, which the rest must match or be encoded into.
     track_format: Option<TrackFormat>,
 }
 
@@ -56,7 +56,7 @@ impl<'a> VideoFrames<'a> {
             written_parts: Vec::new(),
             last_pts_ns: None,
             end_ns: 0,
-            track_format: None,
+            track_format: TrackFormat::of_largest_part(parts),
         }
     }
 
@@ -80,9 +80,6 @@ impl<'a> VideoFrames<'a> {
                 continue;
             };
             let (retimed, pts_ns, duration_ns) = reader.retime(&sample, self.last_pts_ns)?;
-            if self.track_format.is_none() {
-                self.track_format = retimed.format_desc().and_then(TrackFormat::of);
-            }
             self.last_pts_ns = Some(pts_ns);
             self.end_ns = self.end_ns.max(pts_ns + duration_ns);
             self.pending_place = Some(FramePlace {

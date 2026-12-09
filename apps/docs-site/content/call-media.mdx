@@ -119,7 +119,9 @@ writes the file, with no ffmpeg.
 
 The video track writer records, per placed part, the span of frames it appended to `call.mp4`:
 segment, part, first and last presentation time, where the last frame ends, the frame count, and
-`encoding`: `copied`, or `re_encoded` for a part whose codec or size differs from the first part's.
+`encoding`: `copied`, or `re_encoded` for a part whose codec or size differs from the track's. The
+track takes the codec and size of the part with the most pixels, and a re-encoded part is
+letterboxed into it.
 `finalize.json` keeps the list in `written_video` on the `written` run. A part counts as written
 whole when its span is at least its planned length less one frame (the last frame's duration).
 An `AVAssetReader` that ends a part early with status `Completed` leaves a short span. A

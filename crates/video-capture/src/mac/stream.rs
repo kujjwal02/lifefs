@@ -1,6 +1,6 @@
 //! One `ScreenCaptureKit` stream of one window, through `SCContentFilter(desktopIndependentWindow:)`
 //! so windows that cover it do not show. Frames arrive on the stream's own serial queue and go to
-//! the caller's sink with their host time and the window's size in points; a stop arrives the
+//! the caller's sink with their host time and the window's size in pixels; a stop arrives the
 //! same way, with Loom's split of the stop codes.
 //!
 //! Unsafe code: the output and delegate classes this module defines are called from Objective-C,
@@ -50,6 +50,15 @@ impl SharedWindow {
     #[must_use]
     pub fn id(&self) -> u32 {
         self.0.id()
+    }
+
+    /// Pixels per point of the display the window is on: 2 on a Retina screen.
+    #[must_use]
+    pub fn pixels_per_point(&self) -> f64 {
+        let filter = sc::ContentFilter::with_desktop_independent_window(&self.0);
+        // No macOS display has fewer pixels than points; a 0 would mean the filter has no
+        // display yet, and the first frame's scale corrects the size then.
+        f64::from(filter.point_pixel_scale()).max(1.0)
     }
 }
 
@@ -230,7 +239,8 @@ pub struct WindowStream {
 }
 
 impl WindowStream {
-    /// Starts a stream of `window` at `size`, 15 fps, 420v, no audio, no cursor.
+    /// Starts a stream of `window` at `size`, from the window's full Retina pixels, 15 fps, 420v,
+    /// no audio, no cursor.
     ///
     /// # Errors
     ///
@@ -377,7 +387,8 @@ fn configuration(size: OutputSize) -> arc::R<sc::StreamCfg> {
     configuration.set_shows_cursor(false);
     configuration.set_captures_audio(false);
     configuration.set_scales_to_fit(true);
-    // SCK hands over point-size frames, not Retina pixels, so it scales less (Loom).
-    configuration.set_capture_resolution(sc::CaptureResolution::Nominal);
+    // Nominal captures at point size, half a Retina window's pixels on each side, and a short
+    // window such as a Slack huddle strip then holds unreadable faces and text.
+    configuration.set_capture_resolution(sc::CaptureResolution::Best);
     configuration
 }
