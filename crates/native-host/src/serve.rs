@@ -12,7 +12,7 @@ use crate::frame_reader::{self, PortFrame, QueuedFrame, ReadFrame, log_queue_dro
 use crate::frames::{FrameFlow, write_frame};
 use crate::gate::{Admission, Refusal, admit};
 use crate::message::{ExtensionMessage, HostMessage, RejectionReason};
-use crate::port::{Port, PortPhase};
+use crate::port::{Port, PortPhase, checked_session_list};
 use crate::presence::{note_alive, note_hello};
 use crate::session_join;
 
@@ -184,6 +184,7 @@ fn answer(
                 extension_version.as_deref(),
                 browser.as_deref(),
             );
+            let sessions = checked_session_list(sessions);
             // A reconnect after a host restart: the held sessions began under the earlier host.
             for session_id in &sessions {
                 session_join::join_from_outbox(outbox, &mut port.lines, session_id)?;
@@ -253,7 +254,8 @@ fn take_unanswered(
         ExtensionMessage::Telemetry(telemetry) => port.take_telemetry(&telemetry),
         ExtensionMessage::PagesAway { session_ids } => {
             if port.is_welcomed() {
-                port.lines.note_pages_away(&session_ids, Instant::now());
+                port.lines
+                    .note_pages_away(&checked_session_list(session_ids), Instant::now());
             }
         }
         // `answer` answers these.

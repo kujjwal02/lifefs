@@ -19,6 +19,10 @@ use crate::meet_lines::MeetLines;
 use crate::video::is_video_heartbeat_due;
 
 const FILE_NAME: &str = "extension-call-status.json";
+/// Sessions one call names in `call_status`. A call has a tab or two; without a cap, many sessions
+/// joined to one call could push the frame past the 1 MB a host may send, and the failed write
+/// would end the port at every relay.
+const MAX_SESSIONS_PER_CALL: usize = 64;
 
 /// A file older than this was written by an app that is no longer running. The desktop rewrites
 /// it at least every `VIDEO_STATUS_HEARTBEAT`.
@@ -183,7 +187,11 @@ impl CallStatusReader {
             .calls
             .into_iter()
             .map(|call| MeetCallStatus {
-                session_ids: lines.sessions_of_call(&call.call_id),
+                session_ids: lines
+                    .sessions_of_call(&call.call_id)
+                    .into_iter()
+                    .take(MAX_SESSIONS_PER_CALL)
+                    .collect(),
                 call,
             })
             .collect()

@@ -63,6 +63,10 @@ The host also sends `settings` on its own, within 1 s of a change to `meet_hide_
 `time_zone` (see
 Extension folder and settings below).
 
+The session lists in `hello` and `pages_away` keep only ids that can name a session, each once,
+at most 256; the port logs `native_host.session_list_invalid` when it skips any. `call_status`
+names at most 64 sessions per call, so the frame stays under the 1 MiB a host may send.
+
 The host stores an event only on a port that said `hello` with its version. An event before it
 gets no reply and is not stored, so the extension keeps it unacked and sends it again after its
 hello.
