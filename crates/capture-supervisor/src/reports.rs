@@ -76,10 +76,14 @@ impl CallRun {
         }
     }
 
-    /// A stream delivers from a device. On the mic that ends a missing input.
+    /// A stream delivers from a device. On the mic that ends a missing input, and the new mic
+    /// or segment has a noise floor of its own.
     fn note_stream_input(&mut self, stream: capture_protocol::Stem) {
         match stream {
-            capture_protocol::Stem::Mic => self.note_mic(MicInput::Available),
+            capture_protocol::Stem::Mic => {
+                self.mic_floor.reset();
+                self.note_mic(MicInput::Available);
+            }
             capture_protocol::Stem::Remote => {}
         }
     }
@@ -157,6 +161,13 @@ impl CallRun {
             .map(|counters| counters.samples_in.saturating_add(counters.samples_written))
             .fold(0_u64, u64::saturating_add);
         self.liveness.note_progress(segment, counter_total);
+        let mic_speech = self.mic_floor.speech(mic_level);
+        capture_protocol::report_lines::log_audio_level(
+            &self.log_id,
+            mic_level,
+            remote_level,
+            mic_speech,
+        );
         let explained = self.explained_missing();
         let warnings = self
             .stem_watch

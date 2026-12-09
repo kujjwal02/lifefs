@@ -18,6 +18,7 @@ use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperLogFolders, HelperOutput};
 use crate::helper_slot::{HelperRole, PauseId, SharedHelperSlot, SlotSpawn};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, Recovery, step};
 use crate::liveness::Liveness;
+use crate::mic_floor::MicFloor;
 use crate::notices::Notices;
 use crate::restart_backoff::RestartBackoff;
 use crate::segments::SegmentStore;
@@ -129,6 +130,8 @@ pub(crate) struct CallRun {
     pub(crate) liveness: Liveness,
     pub(crate) backoff: RestartBackoff,
     pub(crate) stem_watch: StemWatch,
+    /// The mic's noise floor, for the speech flag on each level line.
+    pub(crate) mic_floor: MicFloor,
     pub(crate) notices: Notices,
     /// When `Spawning` fails or `Restarting` ends. No other state reads it.
     pub(crate) deadline: Instant,

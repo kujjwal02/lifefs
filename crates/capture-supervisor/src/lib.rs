@@ -17,6 +17,7 @@ mod helper_slot;
 mod lifecycle;
 mod lines;
 mod liveness;
+mod mic_floor;
 mod notices;
 mod recovery;
 mod reports;
@@ -195,6 +196,7 @@ impl Supervisor {
             liveness: liveness::Liveness::new(0),
             backoff: restart_backoff::RestartBackoff::default(),
             stem_watch: stem_watch::StemWatch::new(),
+            mic_floor: mic_floor::MicFloor::default(),
             notices: notices::Notices::new(),
             deadline: now,
             started_line: StartedLine::Owed,
