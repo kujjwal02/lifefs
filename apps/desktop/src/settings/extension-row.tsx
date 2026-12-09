@@ -53,7 +53,7 @@ function needsInstall(status: ExtensionStatus): boolean {
 }
 
 const loadUnpacked: FixStep = {
-  text: "In Chrome, open chrome://extensions, turn on Developer mode, choose Load unpacked and pick the folder Finder shows.",
+  text: "Open Chrome extensions below, turn on Developer mode, choose Load unpacked and pick the folder Finder shows.",
 };
 
 function installSteps(route: ExtensionInstallRoute): readonly FixStep[] {
@@ -82,13 +82,24 @@ function installSteps(route: ExtensionInstallRoute): readonly FixStep[] {
 function InstallSteps() {
   const route = useInstallRoute();
   const reveal = useMutation({ mutationFn: () => commands.revealExtensionFolder() });
+  const openChrome = useMutation({ mutationFn: () => commands.openChromeExtensions() });
   if (route.isError) return <SettingError message={failureMessage(route.error)} />;
   if (route.data === undefined) return <Skeleton className="h-10 w-full rounded-sm" />;
   return (
     <div className="flex flex-col gap-2">
       <FixSteps label="Load the Chrome extension" steps={installSteps(route.data)} />
       {route.data.route === "no_source" || route.data.route === "not_bundled" ? null : (
-        <div>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="tinted"
+            isPending={openChrome.isPending}
+            onClick={() => {
+              openChrome.mutate();
+            }}
+          >
+            Open Chrome extensions
+          </Button>
           <Button
             size="sm"
             variant="tinted"
@@ -102,6 +113,7 @@ function InstallSteps() {
         </div>
       )}
       <SettingError message={reveal.isError ? failureMessage(reveal.error) : null} />
+      <SettingError message={openChrome.isError ? failureMessage(openChrome.error) : null} />
     </div>
   );
 }
