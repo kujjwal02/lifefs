@@ -7,7 +7,7 @@ import type { NativeConnection } from "./native-port";
 import { hasOpenSessions } from "./session-book";
 import { readBook, unackedCounts } from "./worker-storage";
 import { needsClickTabId, recordingTabId } from "../tab-video/capture-driver";
-import { liveAppCalls, readCallStatus } from "./call-status";
+import { liveAppCalls, msUntilAppSilent, readCallStatus } from "./call-status";
 import { readCaptionLooks } from "./caption-looks";
 import { showLooks } from "./toolbar";
 
@@ -72,11 +72,28 @@ async function readLink(): Promise<LinkStatus | undefined> {
   return readSessionValue(LINK_KEY, linkStatusSchema);
 }
 
+// The one redraw due when the newest status turns silent. Every redraw runs on the chain and
+// replaces it, so two statuses cannot leave two timers.
+let appSilenceTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Redraws the toolbar, and again once the app's newest status turns silent, so a quit app's
+ * problem leaves the toolbar without waiting for an unrelated event. A timer, not `chrome.alarms`:
+ * Chrome delays an alarm to at least 30 s, which would keep the problem 20 s past the 10 s limit.
+ * The timer cannot be lost: Chrome keeps the worker awake 30 s after the event that stored the
+ * status, and a worker that starts later redraws at load. Call it on the serial chain. */
 export async function refreshLooks(): Promise<void> {
+  const status = await readCallStatus();
+  const nowMs = Date.now();
   await showLooks(await readBook(), await readLink(), {
     clickTabId: await needsClickTabId(),
     recordingTabId: await recordingTabId(),
     captionLooks: await readCaptionLooks(),
-    appCalls: liveAppCalls(await readCallStatus(), Date.now()),
+    appCalls: liveAppCalls(status, nowMs),
   });
+  clearTimeout(appSilenceTimer);
+  const waitMs = msUntilAppSilent(status, nowMs);
+  if (waitMs === undefined) return;
+  appSilenceTimer = setTimeout(() => {
+    serially(refreshLooks);
+  }, waitMs);
 }

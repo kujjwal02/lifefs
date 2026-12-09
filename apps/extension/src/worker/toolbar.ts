@@ -3,7 +3,7 @@
 import type { CallStatus, LinkStatus } from "../shared/native-messages";
 import { MEET_TABS } from "../shared/names";
 import type { CaptionLook, CaptionProblem } from "../shared/tab-messages";
-import { callOfSession } from "./call-status";
+import { callOfSession, currentProblemText } from "./call-status";
 import { type CaptionLooks, captionLookOf } from "./caption-looks";
 import { type SessionBook, sessionOfTab } from "./session-book";
 
@@ -71,11 +71,10 @@ function capturingLook(tabId: number, sessionId: string, facts: TabFacts): Look 
       title: "lifefs: capturing this call; click to record its video too",
     };
   }
-  const appCall = callOfSession(facts.appCalls, sessionId);
-  if (appCall?.state === "problem") {
+  const cause = currentProblemText(callOfSession(facts.appCalls, sessionId));
+  if (cause !== undefined) {
     // The app's state covers captions only: the call's audio keeps recording, so the icon stays
     // live and the badge marks the captions.
-    const cause = appCall.reason_text;
     return tabId === facts.recordingTabId
       ? {
           icon: "recording",
