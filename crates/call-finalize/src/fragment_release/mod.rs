@@ -27,6 +27,7 @@ mod kept;
 mod purge;
 mod purged_call;
 mod release_log;
+mod segment_placement;
 
 pub use kept::FragmentsKept;
 pub use purge::{FragmentPurgeError, UnplacedVideo, purge_fragments};

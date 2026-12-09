@@ -30,11 +30,12 @@ use lifefs_core::call_media::{MediaFile, MediaManifest, MediaRole, Sha256Hex, Vi
 use sha2::{Digest as _, Sha256};
 
 use super::FragmentsKept;
-use crate::plan::{CallTimeline, SkipReason, plan_folder};
-use crate::outcome::{PartEncoding, WrittenVideoPart};
-use crate::plan::PlacedPart;
+use super::segment_placement::{
+    Placement, check_segment_folder_names, placement, unplace_fragment_folders,
+};
+use crate::OUTPUT_FILE_NAME;
+use crate::plan::{CallTimeline, plan_folder};
 use crate::record::WrittenRun;
-use crate::{InputTrack, OUTPUT_FILE_NAME};
 
 const HASH_BLOCK_BYTES: usize = 1 << 20;
 
@@ -86,67 +87,6 @@ pub(super) fn releasable(
     })
 }
 
-/// The segments of a plan, by whether `call.mp4` holds every fragment of them.
-struct Placement {
-    /// The plan places a part of the segment and skips none of its video but as empty, and the
-    /// mux wrote each placed part of it whole.
-    released: BTreeSet<u32>,
-    /// The plan skips some of the segment's video as more than empty, or the mux wrote a placed
-    /// part of it short, not at all, or encoded again.
-    unplaced: BTreeSet<u32>,
-    /// The plan places no part of the segment and skips its video only as empty: it holds no
-    /// frame. A release pass leaves its folder; the media purge deletes it.
-    frameless: BTreeSet<u32>,
-}
-
-fn placement(timeline: &CallTimeline, written_video: &[WrittenVideoPart]) -> Placement {
-    let skipped = timeline
-        .skipped
-        .iter()
-        .filter(|skip| skip.track == InputTrack::Video && skip.reason != SkipReason::Empty)
-        .map(|skip| skip.segment);
-    let not_copied_whole = timeline
-        .parts
-        .iter()
-        .filter(|part| !is_copied_whole(part, written_video))
-        .map(|part| part.segment);
-    let unplaced: BTreeSet<u32> = skipped.chain(not_copied_whole).collect();
-    let released: BTreeSet<u32> = timeline
-        .parts
-        .iter()
-        .map(|part| part.segment)
-        .filter(|segment| !unplaced.contains(segment))
-        .collect();
-    let frameless = timeline
-        .skipped
-        .iter()
-        .filter(|skip| skip.track == InputTrack::Video)
-        .map(|skip| skip.segment)
-        .filter(|segment| !unplaced.contains(segment) && !released.contains(segment))
-        .collect();
-    Placement {
-        released,
-        unplaced,
-        frameless,
-    }
-}
-
-/// Whether the mux appended `part` whole and as captured: its written span covers the planned
-/// length to within one frame, the last frame's duration. A part the mux moved later, to start
-/// after the part before it, keeps its length, so the span's length is compared, not its end.
-fn is_copied_whole(part: &PlacedPart, written_video: &[WrittenVideoPart]) -> bool {
-    written_video
-        .iter()
-        .find(|written| written.segment == part.segment && written.part == part.part)
-        .is_some_and(|written| {
-            let frame_ns = written.end_ns.saturating_sub(written.last_pts_ns);
-            let written_ns = written.end_ns.saturating_sub(written.first_pts_ns);
-            written.encoding == PartEncoding::Copied
-                && written.frame_count > 0
-                && written_ns.saturating_add(frame_ns) >= part.length_ns
-        })
-}
-
 /// The plan of a folder whose `call.mp4`, as the finalize record and `manifest` describe it,
 /// holds every frame of the `released` segments.
 struct CallFileHolds {
@@ -175,7 +115,7 @@ fn holds_of_run(
 ) -> Result<CallFileHolds, FragmentsKept> {
     check_segment_folder_names(folder)?;
     let timeline = plan_folder(folder).map_err(|_| FragmentsKept::LocalFault)?;
-    let placement = placement(&timeline, &run.written_video);
+    let placement = unplace_fragment_folders(folder, placement(&timeline, &run.written_video));
     if !placement.released.is_empty() {
         if manifest.video == VideoPresence::None {
             return Err(FragmentsKept::NoVideoInCallFile);
@@ -186,20 +126,6 @@ fn holds_of_run(
         timeline,
         placement,
     })
-}
-
-/// Check 7: every segment record's folder is `NNN-video` of its own number, once.
-fn check_segment_folder_names(folder: &Path) -> Result<(), FragmentsKept> {
-    let video = video_capture::VideoManifest::load_or_new(folder)
-        .map_err(|_| FragmentsKept::LocalFault)?;
-    let mut named = BTreeSet::new();
-    for segment in &video.segments {
-        let is_own_folder = segment.folder == video_capture::segment_folder_name(segment.number);
-        if !is_own_folder || !named.insert(segment.number) {
-            return Err(FragmentsKept::UnsafePath);
-        }
-    }
-    Ok(())
 }
 
 /// The segments with no frame outside `call.mp4`, by the checks of [`call_file_holds`]: those it
