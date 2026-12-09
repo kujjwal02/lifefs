@@ -77,4 +77,22 @@ impl NotesSettings {
         }
         Ok(())
     }
+
+    /// Checks that a folder the user chose exists. It reads the disk, so `validate` (which also
+    /// runs when settings load) cannot hold it: a folder on a drive that is unplugged must not
+    /// stop the server from starting. Only a save calls this. An unset folder is left to the
+    /// projector, which creates the default one.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Invalid` naming `notes.folder` when the chosen folder is not a directory.
+    pub(crate) fn ensure_folder_exists(&self) -> Result<(), SettingsError> {
+        match &self.folder {
+            Some(folder) if !folder.is_dir() => Err(SettingsError::Invalid {
+                field: "notes.folder".to_owned(),
+                reason: format!("{} is not an existing folder", folder.display()),
+            }),
+            Some(_) | None => Ok(()),
+        }
+    }
 }
