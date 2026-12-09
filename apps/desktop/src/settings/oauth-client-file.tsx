@@ -1,6 +1,6 @@
 // Loads the Google OAuth client from the `client_secret_*.json` file Google Cloud downloads.
 import { Button } from "@lifefs/ui";
-import { type RefObject, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { z } from "zod";
 import { SettingError } from "./rows";
 
@@ -84,13 +84,10 @@ function FileLoadLine({ fileLoad }: { readonly fileLoad: FileLoad }) {
 /** Fills the two fields from Google's download. The secret goes to its input only. A file
  * problem shows under this button, not on the Client ID field the owner did not type. */
 export function ClientFileButton({
-  idInput,
-  secretInput,
-  saveButton,
+  onLoaded,
 }: {
-  readonly idInput: RefObject<HTMLInputElement | null>;
-  readonly secretInput: RefObject<HTMLInputElement | null>;
-  readonly saveButton: RefObject<HTMLButtonElement | null>;
+  /** Gets the id and secret of a Desktop app client file. */
+  readonly onLoaded: (clientId: string, clientSecret: string) => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const [fileLoad, setFileLoad] = useState<FileLoad>({ kind: "none" });
@@ -108,10 +105,8 @@ export function ClientFileButton({
         setFileLoad({ kind: "refused", problem: parsed.problem });
         return;
       case "desktop":
-        if (idInput.current !== null) idInput.current.value = parsed.clientId;
-        if (secretInput.current !== null) secretInput.current.value = parsed.clientSecret;
         setFileLoad({ kind: "loaded", fileName: file.name });
-        saveButton.current?.focus();
+        onLoaded(parsed.clientId, parsed.clientSecret);
         return;
     }
   };
