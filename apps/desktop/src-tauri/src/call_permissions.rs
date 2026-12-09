@@ -49,7 +49,8 @@ pub enum CallPermission {
     Microphone,
     SystemAudio,
     ScreenRecording,
-    /// The huddle reader reads Slack captions through Accessibility (`huddle-captions` `mac/ax.rs`).
+    /// The huddle reader reads Slack captions through Accessibility (`huddle-captions` `mac/ax.rs`),
+    /// and the Meet tab video press posts its key with it (`click_press`).
     Accessibility,
 }
 
@@ -81,7 +82,11 @@ impl CallPermission {
                 CallAudioHere::Records => !paused_here.contains(&DeviceSource::SlackHuddle.kind()),
                 CallAudioHere::Off => false,
             },
-            Self::Accessibility => !paused_here.contains(&SourceKind::SlackHuddle),
+            // The huddle reader reads Slack captions through it, and Meet tab video's press posts
+            // its key with it (decision 91). Neither waits on call audio.
+            Self::Accessibility => DeviceSource::ALL
+                .into_iter()
+                .any(|source| !paused_here.contains(&source.kind())),
         }
     }
 }
