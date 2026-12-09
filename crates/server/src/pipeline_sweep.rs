@@ -42,6 +42,8 @@ pub struct PipelineSweep {
     pub interval: Duration,
     /// One sweep at a time: the timer and `POST /pipeline/sweep` must not pull one calendar twice.
     running: tokio::sync::Mutex<()>,
+    /// Set when the owner saves a model provider, so held notes queue before the next tick.
+    transcript_only_notes_wake: tokio::sync::Notify,
 }
 
 /// What one sweep did.
@@ -71,7 +73,14 @@ impl PipelineSweep {
             google,
             interval,
             running: tokio::sync::Mutex::new(()),
+            transcript_only_notes_wake: tokio::sync::Notify::new(),
         }
+    }
+
+    /// Asks the sweep to queue the extract job of every note written while no model was set.
+    /// Several asks before the sweep wakes make one pass.
+    pub fn wake_for_transcript_only_notes(&self) {
+        self.transcript_only_notes_wake.notify_one();
     }
 
     /// Sweeps at once, then every `interval`, until `shutdown` turns true.
@@ -88,8 +97,29 @@ impl PipelineSweep {
     async fn sweep_forever(&self) {
         let mut tick = tokio::time::interval(self.interval);
         loop {
-            tick.tick().await;
-            let _counts = self.sweep_once().await;
+            tokio::select! {
+                _tick = tick.tick() => {
+                    let _counts = self.sweep_once().await;
+                }
+                () = self.transcript_only_notes_wake.notified() => {
+                    self.queue_transcript_only_notes().await;
+                }
+            }
+        }
+    }
+
+    /// A note written while no model was set holds the transcript alone. A save while a provider
+    /// is set queues each such note's extract job at once; a held meeting stays due for the next
+    /// sweep. The setting is saved already, so a failure is logged and the next save or the
+    /// owner's retry of the meeting's job tries again.
+    /// Behaviour from meeting-capture `crates/pipeline/src/lib.rs:188-195` and
+    /// `crates/app/src/settings_window.rs:357-362` at 9ea7e3a.
+    async fn queue_transcript_only_notes(&self) {
+        let _only_sweep = self.running.lock().await;
+        match self.store.queue_transcript_only_notes().await {
+            Ok(0) => {}
+            Ok(count) => log_notes_queued(count),
+            Err(_error) => log_failed("store_failed"),
         }
     }
 
@@ -307,4 +337,11 @@ fn log_reruns_queued(count: u64) {
 
 fn log_failed(kind: &str) {
     tracing::warn!(error.kind = kind, "pipeline sweep step failed");
+}
+
+fn log_notes_queued(count: u64) {
+    tracing::info!(
+        meeting.count = count,
+        "a model provider is set; transcript-only notes are queued for extraction"
+    );
 }

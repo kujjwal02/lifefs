@@ -110,13 +110,6 @@ impl ServerStore for PostgresStore {
             .map_err(StoreError::from)
     }
 
-    async fn queue_transcript_only_notes(&self) -> Result<u64, StoreError> {
-        self.0
-            .queue_transcript_only_notes()
-            .await
-            .map_err(StoreError::from)
-    }
-
     async fn fail(
         &self,
         lease: &JobLease,

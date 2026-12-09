@@ -245,36 +245,9 @@ pub async fn change_owner_setting(
         app.agent_health.reset();
     }
     if saved.llm.provider.is_some() {
-        // Off the request: the queue takes one transaction per meeting.
-        tokio::spawn(async move { queue_transcript_only_notes(&app).await });
+        // Off the request: the queue takes one transaction per meeting. The sweep owns the work,
+        // so it stops with the server.
+        app.pipeline_sweep.wake_for_transcript_only_notes();
     }
     Ok(Json(owner_view(&saved)))
-}
-
-/// A note written while no model was set holds the transcript alone. Every save while a
-/// provider is set queues each such note's extract job at once, which the job workers run; a
-/// held meeting stays due for the pipeline sweep. The setting is saved already, so a failure
-/// here is logged, and the next save or the owner's retry of the meeting's job tries again.
-/// Behaviour from meeting-capture `crates/pipeline/src/lib.rs:188-195` and
-/// `crates/app/src/settings_window.rs:357-362` at 9ea7e3a.
-async fn queue_transcript_only_notes(app: &AppState) {
-    match app.store.queue_transcript_only_notes().await {
-        Ok(0) => {}
-        Ok(count) => log_notes_queued(count),
-        Err(error) => log_notes_not_queued(error.kind()),
-    }
-}
-
-fn log_notes_queued(count: u64) {
-    tracing::info!(
-        meeting.count = count,
-        "a model provider is set; transcript-only notes are queued for extraction"
-    );
-}
-
-fn log_notes_not_queued(kind: &str) {
-    tracing::warn!(
-        error.kind = kind,
-        "the transcript-only notes could not be queued for extraction"
-    );
 }
