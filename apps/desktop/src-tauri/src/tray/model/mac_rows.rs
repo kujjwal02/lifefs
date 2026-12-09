@@ -78,29 +78,105 @@ pub(super) const fn is_extension_problem(shown: ExtensionShown) -> bool {
     }
 }
 
-/// A row for each refused permission, with the Settings row that holds its Grant button. No row
-/// for any other answer: macOS asks at the first call, and an unreadable answer is not a refusal.
-pub(super) fn refusal_entries(answers: PermissionAnswers) -> Vec<MenuEntry> {
-    // The microphone, system audio and screen recording rows sit under call audio.
-    let call_audio = SettingsPlace::Row(SettingsRow::CallAudio);
-    [
-        (answers.microphone, text::MICROPHONE_REFUSED, call_audio),
-        (answers.system_audio, text::SYSTEM_AUDIO_REFUSED, call_audio),
-        (
-            answers.screen_recording,
-            text::SCREEN_RECORDING_REFUSED,
-            call_audio,
-        ),
-        (
-            answers.accessibility,
-            text::ACCESSIBILITY_REFUSED,
-            SettingsPlace::Row(SettingsRow::SlackHuddle),
-        ),
-    ]
-    .into_iter()
-    .filter(|(answer, _, _)| is_refused(*answer))
-    .map(|(_, words, place)| action(words, TrayAction::OpenSettingsAt(place), None))
-    .collect()
+/// Whether this Mac records call audio. Decision 72 gives call audio no switch of its own, so it
+/// is off only when the capture helper or its supervisor did not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallAudioHere {
+    Records,
+    Off,
+}
+
+/// A permission a call on this Mac needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CallPermission {
+    Microphone,
+    SystemAudio,
+    ScreenRecording,
+    Accessibility,
+}
+
+impl CallPermission {
+    const ALL: [Self; 4] = [
+        Self::Microphone,
+        Self::SystemAudio,
+        Self::ScreenRecording,
+        Self::Accessibility,
+    ];
+
+    const fn answer(self, answers: PermissionAnswers) -> PermissionState {
+        match self {
+            Self::Microphone => answers.microphone,
+            Self::SystemAudio => answers.system_audio,
+            Self::ScreenRecording => answers.screen_recording,
+            Self::Accessibility => answers.accessibility,
+        }
+    }
+
+    /// Whether the next call on this Mac asks for the permission. A refusal the next call never
+    /// meets is no problem, so it gets no row and no amber icon, as in meeting-capture, where the
+    /// huddle reader and the capture helpers report a refusal only while they run.
+    const fn is_used(self, is_huddle_paused: bool, call_audio: CallAudioHere) -> bool {
+        match self {
+            Self::Microphone | Self::SystemAudio | Self::ScreenRecording => match call_audio {
+                CallAudioHere::Records => true,
+                CallAudioHere::Off => false,
+            },
+            Self::Accessibility => !is_huddle_paused,
+        }
+    }
+
+    /// Whether a refusal turns the icon amber. Decision 138 names Screen Recording, the
+    /// microphone and Accessibility, so a system audio refusal shows only as a row.
+    pub(super) const fn is_amber(self) -> bool {
+        match self {
+            Self::Microphone | Self::ScreenRecording | Self::Accessibility => true,
+            Self::SystemAudio => false,
+        }
+    }
+
+    const fn refusal_words(self) -> &'static str {
+        match self {
+            Self::Microphone => text::MICROPHONE_REFUSED,
+            Self::SystemAudio => text::SYSTEM_AUDIO_REFUSED,
+            Self::ScreenRecording => text::SCREEN_RECORDING_REFUSED,
+            Self::Accessibility => text::ACCESSIBILITY_REFUSED,
+        }
+    }
+
+    /// The Settings row that holds the permission's Grant button.
+    const fn settings_row(self) -> SettingsRow {
+        match self {
+            Self::Microphone | Self::SystemAudio | Self::ScreenRecording => SettingsRow::CallAudio,
+            Self::Accessibility => SettingsRow::SlackHuddle,
+        }
+    }
+}
+
+/// The refused permissions the next call on this Mac asks for. An answer other than a refusal
+/// is no problem: macOS asks at the first call, and an unreadable answer is not a refusal.
+pub(super) fn refused_in_use(
+    answers: PermissionAnswers,
+    is_huddle_paused: bool,
+    call_audio: CallAudioHere,
+) -> impl Iterator<Item = CallPermission> {
+    CallPermission::ALL.into_iter().filter(move |permission| {
+        permission.is_used(is_huddle_paused, call_audio) && is_refused(permission.answer(answers))
+    })
+}
+
+/// A row for each refused permission the next call asks for, opening the Settings row that holds
+/// its Grant button.
+pub(super) fn refusal_entries(
+    answers: PermissionAnswers,
+    is_huddle_paused: bool,
+    call_audio: CallAudioHere,
+) -> Vec<MenuEntry> {
+    refused_in_use(answers, is_huddle_paused, call_audio)
+        .map(|permission| {
+            let fix = SettingsPlace::Row(permission.settings_row());
+            action(permission.refusal_words(), TrayAction::OpenSettingsAt(fix), None)
+        })
+        .collect()
 }
 
 const fn is_refused(answer: PermissionState) -> bool {
