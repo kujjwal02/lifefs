@@ -88,6 +88,9 @@ export type Session =
       readonly endedAtMs: number;
     };
 
+/** A session that has not ended: attached to its tab, or away from it. */
+export type OpenSession = Exclude<Session, { readonly phase: "ended" }>;
+
 export interface SessionBook {
   readonly sessions: Readonly<Record<string, Session>>;
 }
@@ -145,16 +148,16 @@ export function withSession(book: SessionBook, sessionId: string, session: Sessi
 }
 
 /** The session the tab holds now: attached to it, or away from it with the tab known. */
-export function sessionOfTab(book: SessionBook, tabId: number): [string, Session] | undefined {
-  return Object.entries(book.sessions).find(([, session]) => {
-    if (session.phase === "attached") return session.tabId === tabId;
-    if (session.phase === "away")
-      return session.tab.kind === "known" && session.tab.tabId === tabId;
-    return false;
-  });
+export function sessionOfTab(book: SessionBook, tabId: number): [string, OpenSession] | undefined {
+  for (const [sessionId, session] of Object.entries(book.sessions)) {
+    if (session.phase === "attached" && session.tabId === tabId) return [sessionId, session];
+    if (session.phase === "away" && session.tab.kind === "known" && session.tab.tabId === tabId)
+      return [sessionId, session];
+  }
+  return undefined;
 }
 
-function isOpen(session: Session): boolean {
+function isOpen(session: Session): session is OpenSession {
   return session.phase !== "ended";
 }
 
