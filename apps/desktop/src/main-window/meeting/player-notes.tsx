@@ -9,14 +9,9 @@ import { useOpenSettings } from "../../open-settings";
 import { useShownTimes } from "../../shell/shown-zone";
 import { failureMessage } from "../../server/api";
 import type { KeptFragments } from "../client/schema";
+import type { DriveLink } from "./drive-links";
 import { type PlayedClock, sideWords } from "./played-file";
-import type {
-  DriveFallback,
-  DriveLink,
-  PlayableLocalFiles,
-  PlayerMedia,
-  RestoreTarget,
-} from "./player-media";
+import type { DriveFallback, PlayableLocalFiles, PlayerMedia, RestoreTarget } from "./player-media";
 import type { Removal } from "./removal";
 
 /** Says the purge took the files off this Mac, with a restore when Drive keeps a copy. */

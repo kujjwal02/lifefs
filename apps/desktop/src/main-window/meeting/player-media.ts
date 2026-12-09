@@ -6,7 +6,6 @@ import type { PlayedMedia } from "../../gen/bindings";
 import { failureMessage } from "../../server/api";
 import type {
   CallMedia,
-  DriveCopy,
   ImportedMediaState,
   ImportedRecording,
   KeptFragments,
@@ -16,8 +15,9 @@ import type {
   StreamTarget,
 } from "../client/schema";
 import { mediaUrl } from "../media";
+import { type DriveLink, driveLinks } from "./drive-links";
 import { streamedArchive, streamedImport } from "./drive-stream";
-import { type PlayedClock, playedFile, sideWords } from "./played-file";
+import { type PlayedClock, playedFile } from "./played-file";
 import { type Removal, removalOf } from "./removal";
 import type { ShownTimes } from "../../shown-times";
 
@@ -72,12 +72,6 @@ export interface RestoreTarget {
   readonly callFolder: string;
   readonly mediaAt: string;
   readonly onRestored: () => void;
-}
-
-/** A button that opens one Drive copy in the browser. */
-export interface DriveLink {
-  readonly label: string;
-  readonly url: string;
 }
 
 const outsideApp = "This page runs outside the lifefs app, so it cannot open call files.";
@@ -226,21 +220,6 @@ function fromImported(
 // Meeting Capture recorded these files' Drive ids wrongly, so no link or stream can reach them.
 const unreadableOnDrive =
   "Google Drive has this recording, but Meeting Capture saved its Drive address wrongly, so it cannot be opened from here.";
-
-/** The video when Drive has it; otherwise each stem, which mc kept apart for calls with no video. */
-function driveLinks(copies: readonly DriveCopy[]): DriveLink[] {
-  const video = copies.find((copy) => copy.file.role === "call_video");
-  if (video !== undefined) return [{ label: "Open in Drive", url: video.drive_url }];
-  return copies.map((copy) => ({ label: stemLabel(copy.file), url: copy.drive_url }));
-}
-
-function stemLabel(file: MediaFile): string {
-  const side = sideWords(file.role === "local_stem" ? "local" : "remote");
-  // Only the video has no segment, and a video copy gets its own label above.
-  return file.segment === null
-    ? `Open ${side} in Drive`
-    : `Open segment ${String(file.segment)} of ${side} in Drive`;
-}
 
 /** The query results the player reads: a captured call's media record, or an imported recording. */
 export interface RecordingQueries {
