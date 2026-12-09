@@ -42,6 +42,8 @@ pub enum FieldChange {
     NotesFolder(PathBuf),
     /// Applies only while the Drive copy is on: the purge needs a verified Drive copy.
     MediaPurgeEnabled(bool),
+    /// The folder in My Drive new recordings go to.
+    DriveRootFolder(String),
 }
 
 /// Whether `llm.effort` and `llm.claude_config_dir` stay under `provider`. Off keeps them, so
@@ -130,6 +132,7 @@ impl Settings {
             FieldChange::TimeZone(zone) => next.time_zone = zone,
             FieldChange::NotesFolder(folder) => next.notes.folder = Some(folder),
             FieldChange::MediaPurgeEnabled(is_enabled) => next.media.purge_enabled = is_enabled,
+            FieldChange::DriveRootFolder(folder) => next.drive.root_folder = folder,
         }
         next
     }
