@@ -121,6 +121,17 @@ export function RecordingPane() {
                   />
                 </>
               ) : null}
+              {source === "slack-huddle" ? (
+                <LoadedPreferenceSwitch
+                  setting="slack_auto_start_captions"
+                  label="Start captions automatically"
+                  hint={
+                    "lifefs opens a huddle's Captions tab when the huddle starts. It needs " +
+                    "Accessibility and Slack's \"Automatically turn on captions when you're in a " +
+                    'huddle" (Slack preferences, Audio & video). Applies from the next huddle.'
+                  }
+                />
+              ) : null}
             </Fragment>
           ))}
         </SettingList>

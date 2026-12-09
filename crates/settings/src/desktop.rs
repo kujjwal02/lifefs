@@ -64,6 +64,10 @@ pub struct DesktopSettings {
     /// On by default: the Meet extension hides Meet's own caption box while lifefs reads the
     /// captions. The native host reads it once a second and sends a change to the extension.
     pub meet_hide_captions: bool,
+    /// On by default: the huddle reader opens a huddle's Captions tab when the huddle starts.
+    /// It needs the Accessibility permission and Slack's own "turn on captions" preference. The
+    /// reader reads it before each poll, so a change reaches the next huddle.
+    pub slack_auto_start_captions: bool,
     /// Read at launch; a change takes effect at the next one.
     pub server: ServerChoice,
     /// The server's `time_zone_in_effect`, cached by the desktop at each server poll. The menu,
@@ -98,6 +102,7 @@ impl Default for DesktopSettings {
             media_retention_days: MediaRetention::DEFAULT,
             media_video_purge_without_drive_copy: false,
             meet_hide_captions: true,
+            slack_auto_start_captions: true,
             server: ServerChoice::Local,
             time_zone: CachedZone::Known(ServerZone::utc()),
             _meeting_capture_folder: None,
