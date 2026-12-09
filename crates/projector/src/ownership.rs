@@ -75,6 +75,27 @@ pub enum SectionName {
 }
 
 impl SectionName {
+    const ALL: [Self; 10] = [
+        Self::Details,
+        Self::Recording,
+        Self::YourNotes,
+        Self::Summary,
+        Self::Decisions,
+        Self::ActionItems,
+        Self::OpenQuestions,
+        Self::MyCommitments,
+        Self::CaptionFixes,
+        Self::Transcript,
+    ];
+
+    /// The section with this marker name. `None` for a name only an owner's template uses.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|section| section.as_str() == name)
+    }
+
     /// The name inside the `%% mc:begin <name> %%` marker.
     #[must_use]
     pub fn as_str(self) -> &'static str {

@@ -23,20 +23,25 @@ enum RerunStep {
     Settled,
     /// A person's cancel holds the meeting. The row stays for a later sweep.
     Held,
+    /// The extract job runs now and may have read the settings from before the save. The row
+    /// stays, so a later sweep queues it again once the run ends.
+    Running,
 }
 
 impl Store {
-    /// Records every transcript-only note as due for extraction: each meeting not deleted whose
+    /// Queues the extract job of every transcript-only note: each meeting not deleted whose
     /// current revision has a kept transcript, no complete extraction of that transcript, and an
     /// extract job that succeeded on that revision, as one that ran with no model does. A failed
-    /// job waits for the owner's retry instead. The pipeline sweep drains the rows into extract
-    /// jobs. Returns how many meetings it recorded.
-    /// Behaviour from meeting-capture `crates/jobs/src/lib.rs:556-569` at 9ea7e3a.
+    /// job waits for the owner's retry instead. Each meeting is recorded as due first, so a held
+    /// meeting stays due for the pipeline sweep. Returns how many jobs it queued.
+    /// Behaviour from meeting-capture `crates/jobs/src/lib.rs:556-569` and
+    /// `crates/pipeline/src/lib.rs:188-195` at 9ea7e3a.
     ///
     /// # Errors
-    /// [`crate::Error::Database`].
-    pub async fn mark_transcript_only_notes_due(&self) -> Result<u64> {
-        let recorded = sqlx::query!(
+    /// [`crate::Error::Database`], or [`crate::Error::Transition`] for a job row the job
+    /// lifecycle refuses.
+    pub async fn queue_transcript_only_notes(&self) -> Result<u64> {
+        let recorded = sqlx::query_scalar!(
             "INSERT INTO extraction_reruns_due (meeting_id)
              SELECT m.id
              FROM meetings m
@@ -50,13 +55,14 @@ impl Store {
                AND NOT EXISTS (SELECT 1 FROM extractions e
                                WHERE e.meeting_id = m.id AND e.status = 'complete'
                                  AND e.transcript_sha256 = t.transcript_sha256)
-             ON CONFLICT DO NOTHING",
+             ON CONFLICT DO NOTHING
+             RETURNING meeting_id",
             JobKind::Extract.as_str(),
             JobState::Succeeded.as_str(),
         )
-        .execute(&self.pool)
+        .fetch_all(&self.pool)
         .await?;
-        Ok(recorded.rows_affected())
+        self.queue_reruns(recorded).await
     }
 
     /// Queues the extract job of up to `limit` meetings in `extraction_reruns_due` and removes
@@ -73,6 +79,11 @@ impl Store {
         )
         .fetch_all(&self.pool)
         .await?;
+        self.queue_reruns(due).await
+    }
+
+    /// Queues the extract job of each due meeting in `due` and removes each one it settled.
+    async fn queue_reruns(&self, due: Vec<Uuid>) -> Result<u64> {
         let mut queued = 0;
         for meeting in due {
             let mut transaction = self.pool.begin().await?;
@@ -81,7 +92,7 @@ impl Store {
                 RerunStep::Queued | RerunStep::Settled => {
                     remove_due(&mut transaction, meeting).await?;
                 }
-                RerunStep::Held => {}
+                RerunStep::Held | RerunStep::Running => {}
             }
             transaction.commit().await?;
             if step == RerunStep::Queued {
@@ -139,9 +150,8 @@ async fn rerun_step(connection: &mut PgConnection, meeting: MeetingId) -> Result
             .await?;
             RerunStep::Queued
         }
-        JobState::Queued | JobState::Leased | JobState::WaitingRetry | JobState::Failed => {
-            RerunStep::Settled
-        }
+        JobState::Leased => RerunStep::Running,
+        JobState::Queued | JobState::WaitingRetry | JobState::Failed => RerunStep::Settled,
         JobState::Cancelled => RerunStep::Held,
     })
 }

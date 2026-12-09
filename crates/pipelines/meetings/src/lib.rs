@@ -17,6 +17,7 @@ mod extract;
 mod fault;
 mod imported;
 mod note_model;
+mod note_plan;
 mod note_template;
 mod recording;
 mod render;

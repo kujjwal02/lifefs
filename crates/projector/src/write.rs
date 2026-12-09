@@ -2,7 +2,7 @@
 //! the caller can record the note's hash before the write, as meeting-capture did: after a crash
 //! between the write and the store update, the note on disk is still recognised as lifefs's own.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -10,11 +10,12 @@ use jiff::Timestamp;
 use crate::correct::corrected_note;
 use crate::durable_write;
 use crate::error::ProjectorError;
+use crate::fit::fit;
 use crate::model::NoteModel;
 use crate::note_path;
 use crate::ownership::{EditPolicy, NoteOwnership, OwnershipUpdate, WriteScope};
 use crate::render::render_note;
-use crate::splice::{self, SectionsToReplace};
+use crate::splice;
 use crate::text::sha256_hex;
 use crate::updated_key::{with_updated_line_of, without_updated_key};
 use crate::views::note_title;
@@ -155,6 +156,8 @@ fn path_for(
 /// `EditPolicy::Keep`; `EditPolicy::Overwrite` replaces a note lifefs wrote with the render,
 /// edits inside and outside the sections included. `correct` then rewrites the fitted note, such
 /// as the store's replay of the editors' corrections; it returns its input to change nothing.
+/// A `OneSection` write runs `correct` on the render before the splice instead, so every other
+/// section stays byte for byte as it is on disk, and its uncorrected contents are the render.
 ///
 /// # Errors
 ///
@@ -176,24 +179,22 @@ pub fn plan_note(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(source) => return Err(ProjectorError::ReadNote { path, source }),
     };
-    let fitted = fit(
+    let CorrectedFit {
+        uncorrected,
+        contents,
+        update,
+        edited_sha256,
+    } = fit_and_correct(
         &path,
         ownership,
-        &rendered,
+        rendered,
         on_disk.as_deref(),
         scope,
         edit_policy,
+        correct,
     )?;
     let mut expected_sha256s = ownership.known_note_sha256s.clone();
-    expected_sha256s.extend(fitted.edited_sha256);
-    let uncorrected = fitted.contents.clone();
-    let (contents, update) =
-        corrected_note(fitted.contents, fitted.update, correct).map_err(|reason| {
-            ProjectorError::NoteEdited {
-                path: path.clone(),
-                reason: format!("a stored correction broke a section marker: {reason}"),
-            }
-        })?;
+    expected_sha256s.extend(edited_sha256);
 
     let Some(on_disk) = on_disk else {
         return Ok(NotePlan {
@@ -226,6 +227,56 @@ pub fn plan_note(
     })
 }
 
+/// The fitted note before and after the caller's corrections.
+struct CorrectedFit {
+    uncorrected: String,
+    contents: String,
+    update: OwnershipUpdate,
+    edited_sha256: Option<String>,
+}
+
+fn fit_and_correct(
+    path: &Path,
+    ownership: &NoteOwnership,
+    rendered: String,
+    on_disk: Option<&str>,
+    scope: WriteScope,
+    edit_policy: EditPolicy,
+    correct: &dyn Fn(&str) -> String,
+) -> Result<CorrectedFit, ProjectorError> {
+    let broken_marker = |reason: String| ProjectorError::NoteEdited {
+        path: path.to_path_buf(),
+        reason: format!("a stored correction broke a section marker: {reason}"),
+    };
+    match scope {
+        WriteScope::WholeNote => {
+            let fitted = fit(path, ownership, &rendered, on_disk, scope, edit_policy)?;
+            let uncorrected = fitted.contents.clone();
+            let (contents, update) =
+                corrected_note(fitted.contents, fitted.update, correct).map_err(broken_marker)?;
+            Ok(CorrectedFit {
+                uncorrected,
+                contents,
+                update,
+                edited_sha256: fitted.edited_sha256,
+            })
+        }
+        // Corrected before the splice, so a correction lands in the written section alone and
+        // never in a section the owner edited. The fresh render is the note's revision.
+        WriteScope::OneSection(_) => {
+            let corrected = correct(&rendered);
+            splice::section_sha256s(&corrected).map_err(broken_marker)?;
+            let fitted = fit(path, ownership, &corrected, on_disk, scope, edit_policy)?;
+            Ok(CorrectedFit {
+                uncorrected: rendered,
+                contents: fitted.contents,
+                update: fitted.update,
+                edited_sha256: fitted.edited_sha256,
+            })
+        }
+    }
+}
+
 /// The plan for a note whose file already holds this render: it keeps the file's bytes.
 fn unchanged(
     path: PathBuf,
@@ -254,90 +305,6 @@ fn unchanged(
     }
 }
 
-struct Fitted {
-    contents: String,
-    /// The hash of the edited note the splice started from, which the write checks again just
-    /// before the rename.
-    edited_sha256: Option<String>,
-    update: OwnershipUpdate,
-}
-
-fn whole_note(contents: String, edited_sha256: Option<String>) -> Result<Fitted, ProjectorError> {
-    let section_sha256s =
-        splice::section_sha256s(&contents).map_err(ProjectorError::TemplateMarkers)?;
-    Ok(Fitted {
-        update: OwnershipUpdate::WholeNote {
-            note_sha256: sha256_hex(contents.as_bytes()),
-            section_sha256s,
-        },
-        contents,
-        edited_sha256,
-    })
-}
-
-// The contents to write: the render spliced into the note on disk, so text the user added outside
-// the sections survives every rerun, not only the first.
-fn fit(
-    path: &Path,
-    ownership: &NoteOwnership,
-    rendered: &str,
-    on_disk: Option<&str>,
-    scope: WriteScope,
-    edit_policy: EditPolicy,
-) -> Result<Fitted, ProjectorError> {
-    let note_edited = |reason: String| ProjectorError::NoteEdited {
-        path: path.to_path_buf(),
-        reason,
-    };
-    // No file: a new note, or one the user deleted.
-    let Some(on_disk) = on_disk else {
-        return whole_note(rendered.to_owned(), None);
-    };
-    let on_disk_sha256 = sha256_hex(on_disk.as_bytes());
-    let known = &ownership.known_note_sha256s;
-    // Before the policy: the owner's choice discards their edits to a lifefs note, never a file
-    // lifefs did not write, such as a note meeting-capture left at the same path (decision 101).
-    if known.is_empty() {
-        return Err(note_edited(
-            "a note that lifefs did not write is already at this path".to_owned(),
-        ));
-    }
-    match edit_policy {
-        EditPolicy::Overwrite => return whole_note(rendered.to_owned(), Some(on_disk_sha256)),
-        EditPolicy::Keep => {}
-    }
-    let rendered_sections =
-        splice::section_sha256s(rendered).map_err(ProjectorError::TemplateMarkers)?;
-    let mut written: BTreeMap<String, String> = ownership.section_sha256s.clone();
-    // A note lifefs wrote holds its sections as written, which covers a write that crashed before
-    // the store recorded their hashes.
-    if known.contains(&on_disk_sha256) {
-        written.extend(
-            splice::section_sha256s(on_disk)
-                .map_err(|reason| note_edited(format!("in the note, {reason}")))?,
-        );
-    }
-    let to_replace = match scope {
-        WriteScope::WholeNote => SectionsToReplace::All,
-        WriteScope::OneSection(name) => SectionsToReplace::One(name.as_str()),
-    };
-    let spliced = splice::splice(on_disk, rendered, &written, to_replace).map_err(note_edited)?;
-    let section_sha256s = splice::section_sha256s(&spliced)
-        .map_err(|reason| note_edited(format!("in the spliced note, {reason}")))?;
-    let update = ownership_update(
-        scope,
-        &spliced,
-        section_sha256s,
-        written,
-        &rendered_sections,
-    );
-    Ok(Fitted {
-        contents: spliced,
-        edited_sha256: Some(on_disk_sha256),
-        update,
-    })
-}
-
 // Run just before the rename: the file must still be one lifefs wrote, or the edited note the
 // splice started from. A file that appeared since the plan is a change too.
 fn check_note_unchanged(
@@ -355,40 +322,5 @@ fn check_note_unchanged(
             path: path.to_path_buf(),
             source,
         }),
-    }
-}
-
-// What the store keeps after a splice.
-fn ownership_update(
-    scope: WriteScope,
-    spliced: &str,
-    mut section_sha256s: BTreeMap<String, String>,
-    written: BTreeMap<String, String>,
-    rendered_sections: &BTreeMap<String, String>,
-) -> OwnershipUpdate {
-    match scope {
-        WriteScope::WholeNote => {
-            // A section the user deleted keeps its hash, so later reruns leave it out too.
-            for (name, sha256) in written {
-                if rendered_sections.contains_key(&name) {
-                    section_sha256s.entry(name).or_insert(sha256);
-                }
-            }
-            OwnershipUpdate::WholeNote {
-                note_sha256: sha256_hex(spliced.as_bytes()),
-                section_sha256s,
-            }
-        }
-        WriteScope::OneSection(name) => match section_sha256s.remove(name.as_str()) {
-            Some(section_sha256) => OwnershipUpdate::OneSection {
-                name: name.as_str(),
-                section_sha256,
-            },
-            // The user deleted the section; it stays deleted and the store keeps its old hash.
-            None => OwnershipUpdate::WholeNote {
-                note_sha256: sha256_hex(spliced.as_bytes()),
-                section_sha256s: written,
-            },
-        },
     }
 }

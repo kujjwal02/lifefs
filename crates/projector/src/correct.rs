@@ -64,7 +64,7 @@ pub(crate) fn corrected_note(
                 section_sha256s,
             }
         }
-        // A one-section write takes no corrections today; the arm keeps the rule whole.
+        // A one-section write corrects the render before its fit, so it never comes here.
         OwnershipUpdate::OneSection {
             name,
             section_sha256,

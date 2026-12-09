@@ -9,7 +9,8 @@
 //! row per line id. A job that runs again, after a kill or a failure, repeats no finished step
 //! and writes no line twice.
 //!
-//! The repair runs before anything reads the stems: it rewrites `audio.json` and the WAV headers
+//! The job first waits up to `AUDIO_SETTLE_WAIT` for the capture to close its last segment. The
+//! repair runs before anything reads the stems: it rewrites `audio.json` and the WAV headers
 //! a dead writer left open, and every line id holds the capture's end time. A run that starts
 //! over then reads the same end time and writes the same ids.
 //!
@@ -21,6 +22,7 @@
 //! queued again by the host's hourly archive sweep (`archive_sweep`).
 
 use std::path::Path;
+use std::time::Duration;
 
 use call_finalize::HeldFolder;
 use jiff::Timestamp;
@@ -43,6 +45,11 @@ use crate::transcribe::{
     CallEngines, LanguageCheck, check_spoken_language_again, language_check, settle_as_english,
     transcribe_call,
 };
+
+/// How long a job waits for the audio writer to close the call's last segment. The call ends a
+/// moment before the capture process stops, so a job claimed at the end would otherwise find the
+/// folder still recording and wait for its next try.
+const AUDIO_SETTLE_WAIT: Duration = Duration::from_secs(60);
 
 /// What a job runs with: the host's engines and stores.
 pub(crate) struct JobContext<'host> {
@@ -121,6 +128,8 @@ pub(crate) fn run_call_job(
         queue: context.queue,
         job_id: job.job_id,
     };
+    // Before the hold, so a user Stop's cut can run during the wait.
+    wait_for_audio(&job.folder)?;
     // Held to the end of the run, so a user Stop's cut never shortens a file a step reads. A cut
     // that finds it held runs at the next `ready_to_read`.
     let held = call_finalize::hold_folder(&job.folder).map_err(DesktopJobError::from)?;
@@ -259,6 +268,20 @@ fn settled_check(
             Err(error)
         }
     }
+}
+
+/// Waits up to `AUDIO_SETTLE_WAIT` for the audio writer to let go of `folder`. The lock is
+/// dropped at once: a rejoin's writer may need the folder, and the repair takes it again. A
+/// writer still holding it after the wait makes the repair report `Recording`.
+fn wait_for_audio(folder: &Path) -> Result<(), DesktopJobError> {
+    stem_writer::FolderLock::take_within(folder, stem_writer::LOCK_FILE_NAME, AUDIO_SETTLE_WAIT)
+        .map(drop)
+        .map_err(|source| {
+            DesktopJobError::from(call_finalize::FinalizeError::Io {
+                path: folder.join(stem_writer::LOCK_FILE_NAME),
+                source,
+            })
+        })
 }
 
 /// Moves the Stops and resumes the app kept in the queue into the folder, then repairs it and

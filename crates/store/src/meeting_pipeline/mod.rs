@@ -30,7 +30,9 @@ pub(crate) use rerender::{rerender_note_in, rerender_note_of_call_in};
 
 pub use guard::MeetingHold;
 pub use mc_imported::{ImportedNoteSource, InputOrigin};
-pub use notes::{NewNoteWrite, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection};
+pub use notes::{
+    NewNoteWrite, NoteHashes, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection,
+};
 pub use records::{
     CalendarMatchRecord, NewTranscript, NoMatchReason, StoredTranscript, TranscriptVerdict,
     UnreadableProbe,
