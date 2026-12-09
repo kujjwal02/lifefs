@@ -27,24 +27,22 @@
 //! only on a real folder directly in it.
 
 mod mc_drive_record;
+mod video_copy;
 
 use std::path::{Path, PathBuf};
 
 use call_finalize::{
     CallFilePlacement, HeldFolder, HeldFragments, OUTPUT_FILE_NAME, held_fragments,
-    is_purged_already, purge_purged_call_fragments,
+    purge_purged_call_fragments,
 };
 use jiff::Timestamp;
 use lifefs_core::{CallFolderName, FragmentsKept, MediaManifest};
-use lifefs_media_archive::{
-    ArchiveError, ArchiveLock, ArchiveReceipt, DriveError, DriveForm, PurgeRecord,
-};
+use lifefs_media_archive::{ArchiveError, ArchiveLock, DriveError};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
 use crate::purge_gate::{ArchiveCheck, PurgeRefusal};
-use crate::step_record::{MANIFEST_FILE_NAME, RECEIPT_FILE_NAME, saved_record};
-use mc_drive_record::{McVideoCopy, mc_video_copy};
+use video_copy::{ProvenCopy, ReceiptCopy, verified_video_copy};
 
 /// Raised when the plan's layout changes; a delete run refuses a plan of another version.
 const PLAN_SCHEMA_VERSION: u32 = 3;
@@ -380,69 +378,4 @@ fn call_folders(calls_dir: &Path) -> Result<Vec<(CallFolderName, PathBuf)>, Desk
 
 fn is_real_folder(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
-}
-
-/// The record that proves a verified Drive copy of a folder's gone `call.mp4`.
-enum ProvenCopy {
-    /// lifefs's purge record and archive receipt, with the media manifest whose `call.mp4` the
-    /// receipt verified.
-    ArchiveReceipt(ReceiptCopy),
-    McDriveRecord,
-}
-
-/// The media manifest, and the archive receipt that names its `call.mp4` with its size and
-/// SHA-256 in the Drive folder Drive is asked about.
-struct ReceiptCopy {
-    manifest: MediaManifest,
-    receipt: ArchiveReceipt,
-}
-
-/// The record that proves a verified Drive copy of the folder's gone `call.mp4`, or why the
-/// fragments stay.
-fn verified_video_copy(folder: &Path) -> Result<ProvenCopy, FragmentsStay> {
-    match std::fs::symlink_metadata(folder.join(OUTPUT_FILE_NAME)) {
-        Ok(_) => return Err(FragmentsStay::CallFileOnMac),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err(FragmentsStay::Unreadable),
-    }
-    if is_purged_already(folder) {
-        return Err(FragmentsStay::KeptByPurge);
-    }
-    if PurgeRecord::read(folder).is_some() {
-        return receipt_proves_video(folder).map(ProvenCopy::ArchiveReceipt);
-    }
-    match mc_video_copy(folder, OUTPUT_FILE_NAME) {
-        McVideoCopy::Verified => Ok(ProvenCopy::McDriveRecord),
-        McVideoCopy::NoRecord | McVideoCopy::NotDeleted => Err(FragmentsStay::NotPurged),
-        McVideoCopy::NoVerifiedVideo => Err(FragmentsStay::NoVerifiedCopy),
-        McVideoCopy::Unreadable => Err(FragmentsStay::Unreadable),
-    }
-}
-
-/// The media manifest and receipt, when the receipt names the manifest's `call.mp4` in its own
-/// form with the manifest's size and SHA-256.
-fn receipt_proves_video(folder: &Path) -> Result<ReceiptCopy, FragmentsStay> {
-    let unreadable = |_| FragmentsStay::Unreadable;
-    let manifest = saved_record::<MediaManifest>(folder, MANIFEST_FILE_NAME)
-        .map_err(unreadable)?
-        .ok_or(FragmentsStay::NoVerifiedCopy)?;
-    let receipt = saved_record::<ArchiveReceipt>(folder, RECEIPT_FILE_NAME)
-        .map_err(unreadable)?
-        .ok_or(FragmentsStay::NoVerifiedCopy)?;
-    let video = manifest
-        .files
-        .iter()
-        .find(|file| file.relative_path.as_str() == OUTPUT_FILE_NAME)
-        .ok_or(FragmentsStay::NoVerifiedCopy)?;
-    let is_verified = receipt.files.iter().any(|archived| {
-        archived.relative_path == video.relative_path
-            && archived.bytes == video.bytes
-            && archived.sha256 == video.sha256
-            && archived.drive_form == DriveForm::Original
-    });
-    if is_verified {
-        Ok(ReceiptCopy { manifest, receipt })
-    } else {
-        Err(FragmentsStay::NoVerifiedCopy)
-    }
 }
