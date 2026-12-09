@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs SET state = $2, input_revision = $3, lease_token = $4, leased_at = $5,\n             lease_expires_at = $6, wait_kind = $7, run_after = $8, failure_kind = $9,\n             failure_pipeline_version = $10, failure_cause = $11\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "50c997112f700d6ca8d8eb0522b25e530fd3bfd0f2cb2f81264894887e284116"
+}

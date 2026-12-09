@@ -31,7 +31,7 @@ render the note. A job is in one of six states:
 | `Leased` | A worker runs it. The lease lasts 2 minutes and is renewed every 30 seconds, for at most 15 minutes |
 | `WaitingRetry` | A try failed in a way that may pass. It runs again at its due time |
 | `Succeeded` | Done |
-| `Failed` | It cannot finish. The kind says how it comes back: `Transient` by a manual retry, `NeedsUser` after the user acts, `NeedsCodeFix` after a deploy with a new pipeline version |
+| `Failed` | It cannot finish. The kind says how it comes back: `Transient` by a manual retry, `NeedsUser` after the user acts, `NeedsCodeFix` after a deploy with a new pipeline version. A failed row also holds a `FailureCause`, `Fault` or `EditsRefused`, which the worker sets from the typed step outcome in the statement that fails the job. Job reads (`failure_cause` on `GET /jobs`) carry it, so no reader parses `last_error` |
 | `Cancelled` | Stopped by a person. A manual retry queues it again; the store holds the meeting's new input until then |
 
 The pure `step` function takes a job row and one event, and returns the next row. It reads no

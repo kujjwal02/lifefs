@@ -5,7 +5,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use lifefs_core::{ClosedSet as _, JobKind};
+use lifefs_core::{ClosedSet as _, FailureCause, JobKind};
 use lifefs_meetings::{LeaseCheck, LeaseLost, MeetingPipeline, StepSettings};
 use lifefs_settings::SettingsService;
 use lifefs_store::Store;
@@ -43,10 +43,12 @@ impl MeetingStep {
     async fn step_settings(&self) -> Result<StepSettings, StepError> {
         let settings = self.settings.settings().await.map_err(|error| StepError {
             failure: lifefs_core::StepFailure::Transient,
+            cause: FailureCause::Fault,
             error_text: format!("settings: {error}"),
         })?;
         StepSettings::of(settings).ok_or_else(|| StepError {
             failure: lifefs_core::StepFailure::NeedsUser,
+            cause: FailureCause::Fault,
             error_text: "no notes folder: the server has no home folder and the settings set no \
                          notes.folder"
                 .to_owned(),
@@ -78,6 +80,7 @@ impl StepHandler for MeetingStep {
             .await
             .map_err(|fault| StepError {
                 failure: fault.failure,
+                cause: fault.cause,
                 error_text: fault.error_text,
             })?;
         tracing::info!(

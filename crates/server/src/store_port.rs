@@ -4,7 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use lifefs_core::{DeviceId, Job, JobKind, PipelineVersion, StepFailure, TokenId, TokenScope};
+use lifefs_core::{
+    DeviceId, FailureCause, Job, JobKind, PipelineVersion, StepFailure, TokenId, TokenScope,
+};
 use lifefs_store::SecretHash;
 pub use lifefs_store::{
     JobLease, NewObservation, ObservationWrite, SearchHit, SearchQuery, SearchTarget,
@@ -94,6 +96,7 @@ pub trait ServerStore: Send + Sync + 'static {
         &self,
         lease: &JobLease,
         failure: StepFailure,
+        cause: FailureCause,
         last_error: &str,
         version: &PipelineVersion,
     ) -> Result<Job, StoreError>;

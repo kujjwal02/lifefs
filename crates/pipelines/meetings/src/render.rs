@@ -203,10 +203,11 @@ async fn ownership(
 /// body, and content never reaches either. The note on disk holds the detail.
 pub(crate) fn projector_fault(error: &ProjectorError) -> StepFault {
     let (kind, text) = match error {
-        ProjectorError::NoteEdited { .. } => (
-            FailureKind::NeedsUser,
-            "note_edited: the owner's edits refused the note write".to_owned(),
-        ),
+        ProjectorError::NoteEdited { .. } => {
+            return StepFault::edits_refused(
+                "note_edited: the owner's edits refused the note write".to_owned(),
+            );
+        }
         ProjectorError::NoteNameTaken { .. } => (
             FailureKind::NeedsUser,
             "note_name_taken: other files hold the note's plain name and its name with the \
@@ -219,11 +220,17 @@ pub(crate) fn projector_fault(error: &ProjectorError) -> StepFault {
         ),
         ProjectorError::WriteNote { source, .. } => (
             FailureKind::Transient,
-            format!("write_note: the note could not be written ({})", source.kind()),
+            format!(
+                "write_note: the note could not be written ({})",
+                source.kind()
+            ),
         ),
         ProjectorError::EraseNote { source, .. } => (
             FailureKind::Transient,
-            format!("erase_note: the note could not be deleted ({})", source.kind()),
+            format!(
+                "erase_note: the note could not be deleted ({})",
+                source.kind()
+            ),
         ),
         ProjectorError::Template(_) => (
             FailureKind::NeedsCodeFix,

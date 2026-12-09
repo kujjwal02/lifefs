@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use futures::FutureExt as _;
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet, Job, JobKind, PipelineVersion, StepFailure};
+use lifefs_core::{ClosedSet, FailureCause, Job, JobKind, PipelineVersion, StepFailure};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
@@ -26,6 +26,8 @@ use crate::store_port::{JobLease, ServerStore, StoreError};
 #[derive(Debug, Clone)]
 pub struct StepError {
     pub failure: StepFailure,
+    /// Stored when the job ends `Failed`, so job reads tell an edits refusal from a fault.
+    pub cause: FailureCause,
     pub error_text: String,
 }
 
@@ -146,12 +148,22 @@ impl Worker {
         let reported = match self.run_renewing(handler.as_ref(), &mut lease).await {
             RunEnd::Finished(Ok(())) => self.store.succeed(&lease).await,
             RunEnd::Finished(Err(step_error)) => {
-                self.report_failure(&lease, step_error.failure, &step_error.error_text)
-                    .await
+                self.report_failure(
+                    &lease,
+                    step_error.failure,
+                    step_error.cause,
+                    &step_error.error_text,
+                )
+                .await
             }
             RunEnd::RunTimeOver => {
-                self.report_failure(&lease, StepFailure::OutOfRunTime, RUN_TIME_OVER_TEXT)
-                    .await
+                self.report_failure(
+                    &lease,
+                    StepFailure::OutOfRunTime,
+                    FailureCause::Fault,
+                    RUN_TIME_OVER_TEXT,
+                )
+                .await
             }
             RunEnd::LeaseLost => return,
         };
@@ -164,12 +176,13 @@ impl Worker {
         &self,
         lease: &JobLease,
         failure: StepFailure,
+        cause: FailureCause,
         error_text: &str,
     ) -> Result<(), StoreError> {
         log_step_failed(failure);
         let job = self
             .store
-            .fail(lease, failure, error_text, &self.pipeline_version)
+            .fail(lease, failure, cause, error_text, &self.pipeline_version)
             .await?;
         // A try the schedule retries is routine; its dump would crowd out the failures that end a job.
         match job {
@@ -255,6 +268,7 @@ fn panicked_step() -> StepError {
     };
     StepError {
         failure: StepFailure::NeedsCodeFix,
+        cause: FailureCause::Fault,
         error_text,
     }
 }

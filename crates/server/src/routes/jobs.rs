@@ -7,7 +7,8 @@ use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use jiff::Timestamp;
 use lifefs_core::{
-    ClosedSet, FailureKind, Job, JobId, JobKind, JobState, MeetingId, RetryCounts, VariantArray,
+    ClosedSet, FailureCause, FailureKind, Job, JobId, JobKind, JobState, MeetingId, RetryCounts,
+    VariantArray,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::schema::{ObjectBuilder, SchemaType, Type};
@@ -28,6 +29,18 @@ fn job_state_schema() -> RefOr<Schema> {
 
 fn job_kind_schema() -> RefOr<Schema> {
     closed_set_schema::<JobKind>()
+}
+
+fn failure_cause_schema() -> RefOr<Schema> {
+    let names = FailureCause::VARIANTS
+        .iter()
+        .map(|variant| serde_json::Value::from(variant.as_str()));
+    ObjectBuilder::new()
+        .schema_type(SchemaType::from_iter([Type::String, Type::Null]))
+        .description(Some("Set while the state is `failed`."))
+        .enum_values(Some(names.chain([serde_json::Value::Null])))
+        .build()
+        .into()
 }
 
 /// Serde writes `null` for a job that has not failed, so the field is always present.
@@ -81,6 +94,10 @@ pub struct JobView {
     /// Set while the state is `failed`.
     #[schema(schema_with = failure_kind_schema, required = true)]
     pub failure_kind: Option<FailureKind>,
+    /// Set while the state is `failed`. `edits_refused` means the owner's edits refused the note
+    /// write: the job needs the owner, and no fault happened.
+    #[schema(schema_with = failure_cause_schema, required = true)]
+    pub failure_cause: Option<FailureCause>,
     /// When a waiting job runs again, UTC.
     #[schema(required = true)]
     pub due_at: Option<Timestamp>,
@@ -125,6 +142,14 @@ pub(super) fn job_view(summary: &JobSummary) -> JobView {
         input_revision: summary.progress.input_revision.as_i64(),
         failure_kind: match state {
             Job::Failed { kind, .. } => Some(*kind),
+            Job::Queued
+            | Job::Leased { .. }
+            | Job::WaitingRetry { .. }
+            | Job::Succeeded
+            | Job::Cancelled => None,
+        },
+        failure_cause: match state {
+            Job::Failed { .. } => summary.failure_cause,
             Job::Queued
             | Job::Leased { .. }
             | Job::WaitingRetry { .. }

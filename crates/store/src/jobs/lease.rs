@@ -8,8 +8,8 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    ClosedSet, Job, JobEvent, JobId, JobKind, LeaseToken, MeetingId, PipelineVersion, Recurrence,
-    StepFailure,
+    ClosedSet, FailureCause, Job, JobEvent, JobId, JobKind, LeaseToken, MeetingId, PipelineVersion,
+    Recurrence, StepFailure,
 };
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -117,7 +117,8 @@ impl Store {
     }
 
     /// Records a failed try and ends the lease. Core's schedules decide between a wait and
-    /// `Failed`. `error_text` is stored to tell a repeated network fault; it is never logged.
+    /// `Failed`. `error_text` is stored to tell a repeated network fault; it is never logged. `cause` is
+    /// stored when the job ends `Failed`.
     /// A network failure's recurrence is set here from the stored last error.
     ///
     /// # Errors
@@ -126,6 +127,7 @@ impl Store {
         &self,
         lease: &JobLease,
         failure: StepFailure,
+        cause: FailureCause,
         error_text: &str,
         version: &PipelineVersion,
     ) -> Result<Job> {
@@ -156,7 +158,10 @@ impl Store {
             pipeline_version: version.clone(),
             at: now,
         };
-        let note = ErrorNote::Record(error_text);
+        let note = ErrorNote::Record {
+            text: error_text,
+            cause,
+        };
         let progress =
             apply_with_retry_delay(&mut transaction, &row, &event, now, note, self.retry_delay)
                 .await?;

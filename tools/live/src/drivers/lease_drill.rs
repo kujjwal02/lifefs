@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    InputRevision, Job, JobEvent, JobKind, JobProgress, JobState, PipelineVersion, SourceKind,
-    StepFailure,
+    FailureCause, InputRevision, Job, JobEvent, JobKind, JobProgress, JobState, PipelineVersion,
+    SourceKind, StepFailure,
 };
 use lifefs_server::postgres_store::PostgresStore;
 use lifefs_server::store_port::{
@@ -275,9 +275,12 @@ impl ServerStore for DrillStore {
         &self,
         lease: &JobLease,
         failure: StepFailure,
+        cause: FailureCause,
         last_error: &str,
         version: &PipelineVersion,
     ) -> Result<Job, StoreError> {
-        self.inner.fail(lease, failure, last_error, version).await
+        self.inner
+            .fail(lease, failure, cause, last_error, version)
+            .await
     }
 }

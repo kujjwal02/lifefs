@@ -1,7 +1,9 @@
 //! What a render leaves behind: the note file written from its plan, and the `note_writes` row
 //! for a write, a kept note or a refusal (decision 141).
 
-use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
+use lifefs_core::{
+    FailureCause, FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure,
+};
 use lifefs_projector::{NotePlan, OwnershipUpdate, ProjectorError, WriteOutcome};
 use lifefs_store::{
     NewNoteWrite, NoteHashes, NoteStatus, NoteWriteOutcome, RefusedNoteWrite, Store,
@@ -64,6 +66,7 @@ pub(crate) async fn record_refusal<L: LeaseCheck>(
     if let Err(lost) = lease.confirm().await {
         return StepFault {
             failure: StepFailure::Transient,
+            cause: FailureCause::Fault,
             error_text: lost.to_string(),
         };
     }
@@ -99,6 +102,7 @@ pub(crate) async fn write_planned<L: LeaseCheck>(
     }
     lease.confirm().await.map_err(|lost| StepFault {
         failure: StepFailure::Transient,
+        cause: FailureCause::Fault,
         error_text: lost.to_string(),
     })?;
     let on_disk = commit(plan)?;
