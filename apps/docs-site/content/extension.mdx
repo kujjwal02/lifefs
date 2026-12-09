@@ -72,7 +72,8 @@ during a worker outage sends them again with their numbers.
 
 While the tab is in the call, it sends a `heartbeat` event each minute, also while the user has
 stopped it. The server ends a call that got no line for the idle timeout, so the heartbeat keeps a
-silent or stopped meeting open. The `call_started` event carries the meeting's title.
+silent or stopped meeting open. The `call_started` event carries the meeting's title. The tab
+drops a title that holds the call's own code, the same rule as `clean_title` in the Meet source.
 
 The tab ends a call `left` only after it saw a click on Meet's Leave button and the call controls
 then vanished. A click inside the dialog Leave opens keeps the press, and any other click clears it.
@@ -177,7 +178,10 @@ an older one is judged by when it arrives.
 The desktop's Stop arrives as `stop_session` with a request id. It also stops a session whose
 page is away (a reload): the session keeps the stop, and the tab hears it when it resumes. A popup
 Stop pressed while the page is away reaches the tab as `recording_changed: stopped`, so the tab
-writes the `recording_stopped` line and the Mac stops its audio. The
+writes the `recording_stopped` line and the Mac stops its audio. The worker stamps the time of the
+popup or shortcut press (`pressedAtMs`) and keeps it as `stoppedAtMs`. Every `recording_changed`
+message carries it as `at_ms`, and the tab writes the stop or resume line at that time, not at the
+time the page returned. The
 session stores the newest id it applied (`stopRequestId`), and a request with that id or an older
 one changes nothing, so a stop the next host sends again after a closed port never stops a session
 the user resumed in the popup since. After the worker stores the book, it answers `stop_applied`
@@ -225,7 +229,9 @@ current problem shows under its badge only. No caption text reaches the popup.
 Times are in the server's `time_zone` setting, as the host sends it in `settings` (decision 127),
 with the zone label every surface shows, such as `15:40 UTC+05:30` (`zoneLabel` in `@lifefs/ui`).
 The problems heading states the zone once and each row shows `15:40`; a row on the other side of
-a clock change keeps its own label.
+a clock change keeps its own label. The popup and the toolbar title word each desktop-detected
+problem with `Problem::describe`, the text the tray and the notifications use, such as "Captions
+are off".
 Before the worker first hears from the app, the popup shows UTC. The debug report adds the UTC
 time to each and names the zone.
 

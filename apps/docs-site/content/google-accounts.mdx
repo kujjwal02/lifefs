@@ -107,9 +107,16 @@ Each use of each account has one health:
 | Health | Meaning |
 |---|---|
 | `off` | The switch is off |
-| `needs_sign_in` | The switch is on, and the grant cannot serve it: `not_signed_in` or `missing_scope` |
+| `needs_sign_in` | The switch is on, and the grant cannot serve it: `not_signed_in`, `missing_scope`, or `client_refused` when the OAuth client id is stored with no secret |
 | `not_checked` | The grant holds the scopes, and no request has used it yet |
 | `connection` | The state the last request left: the calendar source connection, or the account's Drive connection |
+
+The server derives `client_refused` on each read from the stored client state and writes nothing to
+the calendar connection, so it clears the moment the secret is stored. It shows on every account's
+Calendar, Drive playback and Drive copy rows in Settings, with the Change client button. The
+Sources rows read the stored calendar connection and keep their last state. A calendar sweep with
+no client id returns quietly. With no secret it logs `error.kind
+= google_accounts.client_secret_missing` at each sweep.
 
 Turning a use on, or choosing a keeper, whose scopes the grant lacks changes nothing. The reply
 names the sign-in to start: the account as the login hint, `uses` to switch on, and `scopes_only`

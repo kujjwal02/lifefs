@@ -71,6 +71,10 @@ result and returns the next phase.
 A reopened window returns to `WindowShown`. A person is in one huddle at a time, so the watcher
 follows one huddle.
 
+The live huddle also ends as `lost` (a drop) when Slack quits or crashes, and when the Accessibility
+permission goes away, since nothing can be read after either. A returning Slack window is a new
+huddle, so a Slack crash mid-huddle splits the call.
+
 ## Restart
 
 The reader keeps no state in statics. After each batch the outbox accepts, it reports
@@ -84,14 +88,14 @@ a declined huddle, so a restart keeps it unrecorded. Both last until the huddle 
 A fixed channel secret file loads on the menu's next 10 s poll, with no restart.
 
 On a restart the reader waits for a huddle window in the same channel until Slack lists its windows
-without one. A window in that channel continues the huddle only within `RESUME_GAP_LIMIT` (10 min,
+without one three times. The waiting huddle runs through the same `HuddlePhase` and `step`, from
+`WindowMissed { polls: 0 }`, and does not read the sidebar. It keeps waiting while Slack is not
+running, since Slack can take minutes to start after a reboot. A window in that channel continues the huddle only within `RESUME_GAP_LIMIT` (10 min,
 the server's rejoin window under its default idle limit) of when the reader last saw it. Past that,
 the server would not join the lines to the old call either, so the old huddle ends as lost and the
 window is a new huddle, judged against the pause. Ten heartbeats fit in the limit, so an open huddle
 stays inside it across an app restart. A declined huddle continues at any gap, since it sends
-nothing and its seen time does not move. A huddle the reader loses while the outbox still refuses
-some of its lines waits the same way, holding those lines, and continues with its id and its pause
-decision. When it continues a stored huddle it keeps the id and reads the outbox through
+nothing and its seen time does not move. When it continues a stored huddle it keeps the id and reads the outbox through
 `LineOutbox::stored_lines`, which holds every line it handed over, sent or not. It continues after
 the outbox's highest seq, so it never reuses a seq the outbox holds (the outbox would drop the new
 line on the key conflict). When the outbox cannot be read at the resume, it numbers no line until
@@ -130,6 +134,8 @@ app implements the trait over the real outbox and stores each `StateAdvanced` va
 - A new huddle in the same channel, started while the app was down and shown within
   `RESUME_GAP_LIMIT` of the old huddle's last sight, continues the old huddle's call and takes
   its pause decision. After a declined huddle, it stays declined at any gap.
+- A waiting huddle ends `lost` after 3 window lists without it, also when Slack still lists the
+  huddle in its sidebar.
 - An app restart that takes longer than `RESUME_GAP_LIMIT` (a reboot or an update mid-huddle)
   ends the huddle as lost, and its window becomes a new huddle, which a pause declines.
 - The server joins lines to an idle-ended call up to about 15 min after its last line (5 min idle

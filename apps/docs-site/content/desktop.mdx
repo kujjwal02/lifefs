@@ -25,7 +25,7 @@ once, before the menu starts tracking.
 | Retry N failed jobs | Shows when N server jobs are failed. Sends `POST /jobs/{id}/retry` for each job `GET /jobs?state=failed` lists, then reads the count again |
 | Reconnect to server | Shows when a server read fails or the drainer is paused. Reads both token files again, wakes the drainer and reads the server at once. The server address stays the one chosen at launch |
 | Screen Recording is off: calls record audio only | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Recording. The app reads the answer once a minute |
-| Permission rows | `Microphone is off: …` and `System Audio is off: …` open Settings at Call audio. `Accessibility is off: huddle captions are not read; Meet tab video needs a click` opens it at Slack huddle. They show whatever sources are paused. The tooltip lists each one |
+| Permission rows | `Microphone is off: …` and `System Audio is off: …` open Settings at Call audio. `Accessibility is off: huddle captions are not read; Meet tab video needs a click` opens it at Slack huddle. A row shows only for a permission the next call asks for: Microphone, System Audio and Screen Recording while any device source (Meet, Slack huddles) is not paused, since call audio follows its source's pause (decision 72), and Accessibility while Slack huddles is not paused. The tooltip lists each one |
 | Drive row | Under Pause all sources, only while the Drive copy is on. In order: `Drive: sign in again (<keeper>)` (the keeper's grant needs sign-in, or a job failed for consent), `Drive: N calls not archived, retried each hour`, `Drive: N calls archived, uploading`, `Drive: N calls archived`. A click on sign in again opens Settings at Google |
 | Chrome extension row | Shows only when the extension needs the user: `not connected; install it`, `not heard from for 35 min` and a protocol mismatch are action rows that open Settings at the Chrome extension row. A connected extension has no row. The tooltip lists it too |
 | Upload rows (disabled) | Show only when they apply: `Uploads paused: <cause> · N lines waiting`, `Uploads retrying · N lines waiting`, `Huddle capture is off: fix or remove <path>` (the next poll loads a fixed file), `Huddle not recorded: the Slack huddle source was paused when it started`, or `Uploads off: the outbox could not be read` |
@@ -53,7 +53,8 @@ they work while the menu is open.
 
 The icon shows a red record dot while a call is live, and keeps it while the server does not answer.
 It turns amber for a live call's problem, and for a refused Screen Recording, microphone or
-Accessibility, also with no call live (decision 138).
+Accessibility, also with no call live (decision 138). A permission no next call asks for, because
+its sources are paused, does not turn it amber.
 The idle icon is a template image that macOS colours to the menu bar. The live icon is not, so the
 dot stays red: its lines are black on a light menu bar and white on a dark one. The menu bar's shade
 follows the wallpaper as well as the light or dark setting, so the app reads it from the status
@@ -362,12 +363,13 @@ missing-permission notice opens Settings on Recording, and a call job that waits
 Setup. One failed reminder does not stop the others in the same poll, and a failed outcome report is
 sent once more.
 
-The outbox drainer posts two upload notices. "Meet call not recorded" or "Slack huddle not
-recorded" shows once for a call stream when the server refuses its rows for good as invalid or too
-large (decision 134). The rows stay in the Mac's outbox. A click opens the menu. A refusal as a
-conflict shows nothing, since the server holds the call. "Waiting for the network" shows once when
-the server stays out of reach for 3 failed batches in a row (decision 140). A batch that goes
-through resets the count.
+The outbox drainer posts two upload notices. "Part of a Meet call not recorded" or "Part of a
+Slack huddle not recorded" shows once for a call stream when the server refuses some of its rows
+for good as invalid or too large (decision 134). One refused row loses only that row. The rows stay
+in the Mac's outbox. A click opens the menu. A refusal as a conflict shows nothing, since the server
+holds the call. "Waiting for the server" shows once when the server does not answer for 3 failed
+batches in a row, which counts a server that answers with its database down (decision 140). Only a
+`ServerDown` batch adds to that count, and a batch that goes through resets it.
 
 Call notices follow the detector feed (`notifications/call_notices.rs`). A notice names the call by
 the server's live title, matched on `call.id`. The 64 newest titles are kept, so an end notice
@@ -377,6 +379,19 @@ caption says so. A call window that records again after a video outage shows "Ca
 "Call video stopped" or "Screen recording is off" showed for that call (decision 136). A
 Slack huddle the app cannot read for want of Accessibility asks for the permission and opens
 Settings on Recording.
+
+Every surface words a call problem with `Problem::describe`: the tray, the notifications and the
+extension popup and toolbar title. The reader keeps the caption problems it showed for each call's
+current outage, for at most 64 calls, and `RecordingAgain` or `NoTranscript` clears them. When the
+feed receiver lags, the reader reads every open call's snapshot and shows each noticed caption
+problem it has not shown, with a warning `notification.call_notices_lagged`. `CaptureDriver` owns
+the record of told video outages (`ToldVideoOutages`) and posts the capture notices
+(`notify_capture`).
+
+The app rewrites `extension-call-status.json` when the published calls differ from the last write.
+While any call is published it also writes every 5 s, since the host reads a file older than 15 s
+as no calls and a stopped call would leave the popup. With no open Meet call it does not write. A
+failed write makes the next pass write again.
 
 ### Calendar reminders
 
@@ -572,8 +587,8 @@ and it closes the palette.
 
 The player reads `local_files` from the call media as the fact (decision 70): files on disk or
 marked for removal still play, and a purged record says when its files left the Mac. Files the
-purge kept play too, and the page says why they stayed, with a button that opens Settings at
-Sources. A purged record with a Drive copy offers Restore from Drive (decision 95): the
+purge kept play too. A line "Kept on this Mac:" names each reason, one line for the purge and one
+for the video fragments (`kept_fragments`), with a button that opens Settings at Sources. A purged record with a Drive copy offers Restore from Drive (decision 95): the
 `restore_call_media` command downloads the files back into the call folder by its archive receipt,
 removes the folder's purge record and queues a `media_restored` line. While it runs, a line under
 the notice says the download can take minutes; a refusal names its cause, and the button reads

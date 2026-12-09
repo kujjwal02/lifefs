@@ -19,7 +19,8 @@ returns a `HostOutput`:
 | `refused_lines` | Detector lines with a field the rules cannot read, each with its time and trace id. They changed nothing |
 
 `Host::snapshot(call)` gives a call's caption state, its open capture problems and its history.
-`verdict(history, call_end)` names the layer that failed the call. `LineQueue` holds encoded
+`verdict(history, call_end)` names the layer that failed the call. `Layer::code` is the one text of
+a layer, shared by the verdict, `debug replay` and the report. `LineQueue` holds encoded
 lines between two feeds and caps at 2,048 lines. `problem_lines` logs `call.problem`,
 `call.recovered` and `call.problem_noticed`.
 
@@ -85,6 +86,11 @@ runs, or a refusal that names the phase and the moment.
 | `Ended` | `call.resumed` | `Open` | forget which problems the user heard of |
 | `Ended` | `call.ended`, `call.recording_stopped`, `call.recording_resumed` | `Ended` | |
 | `Ended` | `call.started` | refused | |
+
+The host opens a call's slot only on `call.started`, `call.resumed` or `call.recording_stopped`. It
+drops any other line of a call with no slot: the native host logs caption lines of a Meet call
+whether or not the capture driver runs, and a slot made from them would never end. After an app
+restart mid-call the detectors ignore the call until one of those lines arrives.
 
 The call logs a refusal with `call.id` and the `lifecycle.*` fields, and the phase stays as it is.
 The smaller states, such as the helper run, tap, mic stream, video stream, stem samples and caption

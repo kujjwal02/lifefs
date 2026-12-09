@@ -149,13 +149,16 @@ top of `crates/accessibility`. It finds a control by role, DOM id, description o
 known window, and prints one JSON line with the nodes it read and the time it took. Product crates
 never depend on it. The concept page is `apps/docs-site/content/live-slack.mdx`.
 
+`just replay-frames <folder or frames.jsonl>` runs the Meet frames a tab failed to read through the
+extension's `MeetReader` (`tools/replay-frames`), checks each line with zod, and prints one line per
+frame and a tally. lifefs writes no `frames.jsonl` itself: the host skips `frame_failed` messages,
+so the tool reads a file from mc or one made by hand. On a Mac, `lifefs-capture windows
+[--bundle-id <id>]` prints every ScreenCaptureKit window as a JSON array, for picking a window id.
+
 ### Break things on purpose (phase 3)
 
 - `LIFEFS_CAPTURE_INJECT` runs meeting-capture's fault timetable (device loss, tap failure, helper
   hang) in debug builds.
-- `LIFEFS_RETRY_DELAY_S` (whole seconds, debug builds only) replaces the wait of a new
-  `waiting_retry` job with now plus that delay. A bad value fails the next write with an error
-  that names the variable. Release builds ignore it.
 - `kill -9` of the helper, the desktop or the server mid-call must leave playable stems and a
   resumable job. The inspector shows the recovery.
 

@@ -85,7 +85,7 @@ agent and no main window token opens these routes.
 | Route | What it does |
 |---|---|
 | `GET /settings` | The note model (`provider`, `model`, `base_url`), `my_name`, `time_zone` (null when unset), `time_zone_in_effect` (the stored zone, else the default `Asia/Kolkata`), `default_time_zone` (the default, which the General field shows as its fallback), and `media_purge_enabled`, which applies only while the Drive copy is on |
-| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_purge_enabled", "value": ... }`. `llm` takes `{ "provider": "off" }` or `{ "provider": "claude-code", "model": "opus" \| "sonnet" \| "haiku" }` and runs `ChangeLlmEndpoint`; the others run `SetField`. Setting a provider marks every transcript-only note due for extraction |
+| `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_purge_enabled" \| "drive_root_folder", "value": ... }`. `llm` takes `{ "provider": "off" }` or `{ "provider": "claude-code", "model": "opus" \| "sonnet" \| "haiku" }` and runs `ChangeLlmEndpoint`; the others run `SetField`. Setting a provider marks every transcript-only note due for extraction |
 | `GET /settings/api-keys` | `set`, `not_set` or `unreadable` for `transcription_api_key` |
 | `PUT /settings/api-keys/{api_key}` | Stores `{ "value" }` through `set_api_key`. The reply holds the states only |
 | `DELETE /settings/api-keys/{api_key}` | Runs `clear_api_key` |
@@ -131,7 +131,10 @@ no value for it. It writes only when a field was filled, and the merged settings
 - The import cannot tell a default the owner chose from one never touched, so it fills both from
   mc. It runs once, onto a fresh lifefs, where no default was chosen yet.
 - No route or command edits `llm.glossary`, `llm.effort`, `llm.claude_config_dir`,
-  `transcription`, `drive.root_folder` or `slack.min_huddle_seconds`.
+  `transcription` or `slack.min_huddle_seconds`. `drive_root_folder` is a `SettingChange`: the server
+  trims it, and `DriveSettings::validate` refuses a blank name or one with `/`, with a 422 that names
+  `drive.root_folder`. The next archive uses the new folder; `GET /settings` returns it as
+  `drive_root_folder`, default `Meeting capture`.
 - Choosing Claude Code does not re-run notes written before the choice. A call summarised with no
   provider keeps its transcript-only note.
 - Nothing stops `notes.folder` from pointing into mc's vault. lifefs no longer knows where mc's

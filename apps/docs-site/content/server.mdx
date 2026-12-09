@@ -47,11 +47,12 @@ without a matching scope gets 403.
 | `GET /settings/notes` | 200 with the absolute notes folder and the file name pattern |
 | `PUT /settings/notes` | 200 after storing `{ folder }`. 422 when the folder is not absolute. Notes already written stay put |
 | `GET /settings` | 200 with the owner's settings for notes, storage and the owner (see Settings). Device or admin token |
-| `PATCH /settings` | 200 with the settings after one closed `SettingChange`. 409 on a stale write. 422 names the field that does not validate. A change that sets an `llm` provider also marks every transcript-only note due for extraction (see [Meetings](/meetings)) |
+| `PATCH /settings` | 200 with the settings after one closed `SettingChange` (`drive_root_folder` included). 409 on a stale write. 422 names the field that does not validate. A change that sets an `llm` provider also marks every transcript-only note due for extraction (see [Meetings](/meetings)) |
 | `GET /settings/api-keys` | 200 with `set`, `not_set` or `unreadable` per API key. Never a value |
 | `PUT /settings/api-keys/{api_key}` | 200 with the key states after storing `{ value }`. 422 for a blank key or one with whitespace inside |
 | `DELETE /settings/api-keys/{api_key}` | 200 with the key states after the delete |
-| `GET /agents/health` | 200 with the summary runner's last check (`ready`, `signed_out`, `missing`, `failing`), at most 5 min old, for the model and profile the settings name now; a notes folder change or a panicked check clears it. The check is one model call that runs in the background, one at a time; until the first one ends, the state is `checking` |
+| `GET /agents/health` | 200 with the summary runner's last check (`ready`, `signed_out`, `missing`, `failing`), at most 5 min old, for the model and profile the settings name now; a notes folder change or a panicked check clears it. The check is one model call that runs in the background, one at a time; until the first one ends, the state is `checking`. It also carries `billing`: `plan`, `api_account`, `signed_out` or `null`, always present |
+| `POST /pipeline/sweep` | Device or admin token. Runs one pipeline sweep (`PipelineSweep::sweep_once`) behind the mutex the 5 min timer shares, and answers 200 with four counts: `repaired_chains`, `extraction_reruns_queued`, `titles_retried` and `calendar_accounts_pulled` |
 | `GET /debug/bundle` | 200 with the inspector's debug bundle: every open call and the 20 newest, the jobs queued, leased, waiting or failed and every job of a listed call, each with its transitions, each source's state without its account, and the server's log lines of the last 30 min (at most 1000). One read-only database snapshot. Ids, states, counts, times and fault kinds only. Device or admin token; agents get 403 |
 | `GET /sources` | 200 with each source connection's state. A desktop source (`meet`, `slack-huddle`) with no stored connection is listed as healthy, so every switch shows |
 | `POST /sources/{source}/pause` | 204 after every connection of the source moves to `paused`. 422 for `meet`, `slack-huddle` and `call-audio`: the Mac owns the pause of a call source (decision 72). 404 when the source has none |
@@ -251,8 +252,11 @@ refused because the run passed the 15 min maximum (decision 25) ends the run dif
 lease still holds, so the worker stops the step and records an `out_of_run_time` failure, which
 the retry schedule handles.
 
-A step that panics fails its job at once as `NeedsCodeFix`, with `the step panicked: <text>` as the
-job's error text, and the worker keeps serving. The text can quote call content.
+A step that panics fails its job at once as `NeedsCodeFix`, with `the step panicked at <file>:<line>` as the
+job's error text, and the worker keeps serving. The place comes from the panic hook, read on the
+thread that ran the step, and the message is never stored, since it can quote call content. With no
+hook installed the text is `the step panicked`. A failure writes the recorder dump only when the
+job ends `Failed`: a try the schedule retries writes none.
 
 At start, after migrations, the server runs the deploy check: every job that failed with
 `needs_code_fix` on another pipeline version is queued again (decision 18). So is the transcribe
