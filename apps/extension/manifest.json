@@ -43,7 +43,7 @@
       "suggested_key": {
         "mac": "MacCtrl+Shift+U"
       },
-      "description": "Start a Meet tab video that waits for a click"
+      "description": "Used by the lifefs app to start tab video. Keep a shortcut set."
     }
   },
   "background": {
