@@ -24,19 +24,10 @@ pub enum PermissionKind {
     Notifications,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum PermissionAnswer {
-    Granted,
-    Denied,
-    NotDetermined,
-    Unknown,
-}
-
 #[derive(Debug, Clone, Copy, Serialize, specta::Type)]
 pub struct PermissionRow {
     pub permission: PermissionKind,
-    pub answer: PermissionAnswer,
+    pub answer: PermissionState,
 }
 
 const fn kind_of(permission: Permission) -> PermissionKind {
@@ -60,15 +51,6 @@ const fn permission_of(kind: PermissionKind) -> Permission {
         PermissionKind::InputMonitoring => Permission::InputMonitoring,
         PermissionKind::Calendar => Permission::Calendar,
         PermissionKind::Notifications => Permission::Notifications,
-    }
-}
-
-const fn answer_of(state: PermissionState) -> PermissionAnswer {
-    match state {
-        PermissionState::Granted => PermissionAnswer::Granted,
-        PermissionState::Denied => PermissionAnswer::Denied,
-        PermissionState::NotDetermined => PermissionAnswer::NotDetermined,
-        PermissionState::Unknown => PermissionAnswer::Unknown,
     }
 }
 
@@ -166,7 +148,7 @@ async fn rows(
             };
             PermissionRow {
                 permission: kind_of(status.permission),
-                answer: answer_of(state),
+                answer: state,
             }
         })
         .collect())
@@ -196,10 +178,10 @@ pub async fn read_rows(app: &AppHandle) -> Result<Vec<PermissionRow>, CommandErr
 }
 
 #[must_use]
-pub fn answer_in(rows: &[PermissionRow], permission: PermissionKind) -> PermissionAnswer {
+pub fn answer_in(rows: &[PermissionRow], permission: PermissionKind) -> PermissionState {
     rows.iter()
         .find(|row| row.permission == permission)
-        .map_or(PermissionAnswer::Unknown, |row| row.answer)
+        .map_or(PermissionState::Unknown, |row| row.answer)
 }
 
 /// The Request button: asks macOS, which may prompt, or opens System Settings on a second ask.

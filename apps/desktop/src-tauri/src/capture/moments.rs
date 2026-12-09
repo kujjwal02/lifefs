@@ -50,9 +50,10 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
     }
     match (current, order) {
         (CallAudio::Absent, CaptureOrder::Start) => Some(OrderMoment::Opened),
-        // A call first seen held logged its opening and its stop then.
+        // A call first seen held logged its opening and its stop then, and a call held while a
+        // refused start waited logged its stop then.
         (CallAudio::Held, CaptureOrder::Resume)
-        | (CallAudio::HeldUnstarted, CaptureOrder::Start) => {
+        | (CallAudio::HeldUnstarted | CallAudio::HeldStartDue { .. }, CaptureOrder::Start) => {
             Some(OrderMoment::Known(CallMoment::RecordingResumed))
         }
         (
@@ -61,6 +62,7 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
             | CallAudio::Recording
             | CallAudio::Held
             | CallAudio::StartDue { .. }
+            | CallAudio::HeldStartDue { .. }
             | CallAudio::ResumeDue { .. },
             CaptureOrder::Pause,
         ) => Some(OrderMoment::Known(CallMoment::RecordingStopped)),
@@ -70,6 +72,7 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
             | CallAudio::Recording
             | CallAudio::Held
             | CallAudio::StartDue { .. }
+            | CallAudio::HeldStartDue { .. }
             | CallAudio::ResumeDue { .. },
             CaptureOrder::Stop,
         ) => Some(OrderMoment::Known(CallMoment::Ended)),
@@ -85,6 +88,7 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
             | CallAudio::HeldUnstarted
             | CallAudio::Recording
             | CallAudio::StartDue { .. }
+            | CallAudio::HeldStartDue { .. }
             | CallAudio::ResumeDue { .. },
             CaptureOrder::Resume,
         ) => None,
@@ -96,12 +100,12 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
 enum UnorderedMoment {
     /// The call opened held: its opening, then its stop.
     OpenedHeld,
-    Ended,
+    Known(CallMoment),
 }
 
 /// The moment a call marks when `wish` moves it from `current` to `next` with no order sent.
 /// A call first seen held, or whose start the supervisor refused, has no order to send, yet
-/// the detectors still need its opening and its end. Pure.
+/// the detectors still need its opening, its holds and its end. Pure.
 fn unordered_moment(
     current: CallAudio,
     wish: CaptureWish,
@@ -112,9 +116,16 @@ fn unordered_moment(
     }
     match (current, wish) {
         (CallAudio::Absent, CaptureWish::Hold) => Some(UnorderedMoment::OpenedHeld),
-        (CallAudio::StartDue { .. } | CallAudio::HeldUnstarted, CaptureWish::Ended) => {
-            Some(UnorderedMoment::Ended)
+        (CallAudio::StartDue { .. }, CaptureWish::Hold) => {
+            Some(UnorderedMoment::Known(CallMoment::RecordingStopped))
         }
+        (CallAudio::HeldStartDue { .. }, CaptureWish::Record) => {
+            Some(UnorderedMoment::Known(CallMoment::RecordingResumed))
+        }
+        (
+            CallAudio::StartDue { .. } | CallAudio::HeldStartDue { .. } | CallAudio::HeldUnstarted,
+            CaptureWish::Ended,
+        ) => Some(UnorderedMoment::Known(CallMoment::Ended)),
         (
             CallAudio::Absent
             | CallAudio::HeldUnstarted
@@ -128,7 +139,7 @@ fn unordered_moment(
             CallAudio::HeldUnstarted
             | CallAudio::Recording
             | CallAudio::Held
-            | CallAudio::StartDue { .. }
+            | CallAudio::HeldStartDue { .. }
             | CallAudio::ResumeDue { .. },
             CaptureWish::Hold,
         )
@@ -172,6 +183,7 @@ impl CaptureDriver {
                 | CallAudio::Recording
                 | CallAudio::Held
                 | CallAudio::StartDue { .. }
+                | CallAudio::HeldStartDue { .. }
                 | CallAudio::ResumeDue { .. },
                 CaptureOrder::Start
                 | CaptureOrder::Pause
@@ -209,7 +221,7 @@ impl CaptureDriver {
     ) {
         match unordered_moment(current, wish, next) {
             None => {}
-            Some(UnorderedMoment::Ended) => self.log_call_moment(call_key, CallMoment::Ended),
+            Some(UnorderedMoment::Known(moment)) => self.log_call_moment(call_key, moment),
             Some(UnorderedMoment::OpenedHeld) => {
                 let opened = if self.has_folder_of(call_key) {
                     CallMoment::Resumed
