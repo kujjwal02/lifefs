@@ -318,5 +318,6 @@ fn dump_failed_job_recorder(lease: &JobLease) {
                 | telemetry::DumpError::Write { .. }),
             ) => tracing::warn!(exception.message = %error, "recorder.dump_failed"),
         }
+        telemetry::prune_own_dump_folder();
     });
 }

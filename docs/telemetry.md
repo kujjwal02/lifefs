@@ -60,6 +60,8 @@ journey check.
 - A detector raise, a helper exit, a pipeline failure, a panic, a UI error or "Save debug report"
   makes every process in the call's trace dump its recorder locally.
 - Dump reasons include `call_problem` (a raised or changed problem) and `helper_failed`.
+- Dump folders: 14 days, 1 GB in all, the oldest evicted first, never one written in the last day.
+  The process that owns the folder prunes it: the desktop app and the server.
 - Diagnostic bundles have four scopes: call, meeting, note, last 30 minutes. A bundle holds the
   logs, recorder dumps, server lines for its traces, the job transitions and outbox entries.
   Text is added only when the user ticks "include text".

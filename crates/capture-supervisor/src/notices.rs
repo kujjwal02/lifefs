@@ -5,8 +5,7 @@
 //! each goes out once per call.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::path::PathBuf;
 
 use capture_protocol::{AudioCommand, PermissionService, PermissionState, VideoCommand};
 
@@ -22,11 +21,6 @@ pub(crate) enum MicInput {
     /// The helper reported no safe input. A `recording` or `device_changed` on the mic ends it.
     Unavailable,
 }
-
-/// A call's recorder dumps are kept as long as the daily logs they explain.
-const RECORDER_DUMPS_KEPT_FOR: Duration = Duration::from_hours(14 * 24);
-/// A call's dump folder is named by its log id: 32 lowercase hex characters.
-const LOG_ID_LEN: usize = 32;
 
 /// A notice the user gets at most once per call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -215,48 +209,4 @@ impl CallRun {
         }
         Some(folder.join(dumped.file_name()))
     }
-}
-
-/// Deletes the dump folders of calls last written before the retention. Only folders named by a
-/// log id are touched: the debug folder also holds the panic dumps of every process.
-pub(crate) fn prune_recorder_dumps(debug: &Path) {
-    let Ok(entries) = std::fs::read_dir(debug) else {
-        return;
-    };
-    let Some(cutoff) = SystemTime::now().checked_sub(RECORDER_DUMPS_KEPT_FOR) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let is_call_folder = name.to_str().is_some_and(|name| {
-            name.len() == LOG_ID_LEN
-                && name
-                    .bytes()
-                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        });
-        if !(is_call_folder && entry.path().is_dir()) {
-            continue;
-        }
-        // A dump appends to a file of a reused log id, which leaves the folder's own time alone.
-        if last_written(&entry.path()).is_none_or(|written| written >= cutoff) {
-            continue;
-        }
-        if let Err(error) = std::fs::remove_dir_all(entry.path()) {
-            tracing::warn!(exception.message = %error, "an old capture recorder folder was not deleted");
-        }
-    }
-}
-
-/// The newest modified time of the folder and the files in it. `None` when one cannot be read,
-/// so the folder is kept.
-fn last_written(folder: &Path) -> Option<SystemTime> {
-    let folder_time = std::fs::metadata(folder)
-        .and_then(|metadata| metadata.modified())
-        .ok()?;
-    std::fs::read_dir(folder)
-        .ok()?
-        .map(|entry| entry.and_then(|entry| entry.metadata()?.modified()))
-        .try_fold(folder_time, |newest, modified| {
-            Some(newest.max(modified.ok()?))
-        })
 }

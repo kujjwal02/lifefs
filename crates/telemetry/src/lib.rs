@@ -52,11 +52,11 @@ pub use call_log_key::{CallLogKey, CallLogKeyError};
 pub use drop_count::{DropCounts, drop_counts};
 pub use init::{
     FileLevel, FileLevelHandle, InitError, LogSink, TelemetryConfig, dump_recorder,
-    dump_recorder_in_dump_folder, dump_recorder_into, init,
+    dump_recorder_in_dump_folder, dump_recorder_into, init, prune_own_dump_folder,
 };
 pub use log_file::newest_log_file;
 pub use panic_hook::take_panic_place;
-pub use recorder::{DumpError, DumpReason, prune_dump_folders};
+pub use recorder::{DumpError, DumpReason};
 pub use registry::{FieldClass, FieldSpec, KeyCheck, check_key, fields, lookup};
 pub use resource::{Service, ServiceError};
 pub use tap::{TapAlreadyInstalled, TappedLines, WantsEvent, install_line_tap, offer_line};
