@@ -1,11 +1,11 @@
 //! The app log line for each helper report. The app and the inject check both log reports
 //! through here, so a detector reads the same lines from either.
 
-use crate::{AudioReport, DeviceChangeCause, PermissionService, PermissionState, Stem};
+use crate::{AudioReport, DeviceChangeCause, PermissionService, PermissionState, Stem, StemLevel};
 
 /// Logs one audio helper report for the call. `call_id` is the call's log id, never its call
 /// key: these lines leave the Mac (decision 78). Heartbeats stay DEBUG with no `event.name`:
-/// detectors read the level rows instead.
+/// detectors read the `capture.audio.level` line that [`log_audio_level`] writes instead.
 pub fn log_audio_report(call_id: &str, report: &AudioReport) {
     match report {
         AudioReport::Recording { .. } => log_recording(call_id, report),
@@ -32,6 +32,46 @@ pub fn log_audio_report(call_id: &str, report: &AudioReport) {
         AudioReport::SystemSleep { segment } => log_system_sleep(call_id, *segment),
         AudioReport::SystemWake => log_system_wake(call_id),
         AudioReport::Error { .. } => log_helper_error(call_id, report),
+    }
+}
+
+/// Whether the user spoke over one heartbeat: the mic level against the mic's noise floor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicSpeech {
+    Speaking,
+    Quiet,
+    /// The heartbeat has no mic level to judge.
+    Unmeasured,
+}
+
+/// Logs `capture.audio.level` for one heartbeat: both stems' peaks and whether the user spoke.
+/// DEBUG, so the daily file at INFO skips one line a second per call; the detector tap reads it
+/// at any level.
+pub fn log_audio_level(
+    call_id: &str,
+    mic_level: StemLevel,
+    remote_level: StemLevel,
+    mic_speech: MicSpeech,
+) {
+    let is_speaking = match mic_speech {
+        MicSpeech::Speaking => Some(true),
+        MicSpeech::Quiet => Some(false),
+        MicSpeech::Unmeasured => None,
+    };
+    tracing::debug!(
+        event.name = "capture.audio.level",
+        call.id = call_id,
+        stem.mic_peak_dbfs = peak_dbfs(mic_level),
+        stem.remote_peak_dbfs = peak_dbfs(remote_level),
+        mic.is_speaking = is_speaking,
+        "audio level"
+    );
+}
+
+fn peak_dbfs(level: StemLevel) -> Option<f64> {
+    match level {
+        StemLevel::Measured { peak_dbfs, .. } => Some(peak_dbfs),
+        StemLevel::NoFile | StemLevel::Unmeasured => None,
     }
 }
 

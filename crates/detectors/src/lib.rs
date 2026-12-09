@@ -18,7 +18,6 @@ mod ids;
 mod line_names;
 mod problem;
 pub mod problem_lines;
-mod queue;
 mod signal;
 mod verdict;
 
@@ -32,7 +31,7 @@ pub use host::{
     Notice, OpenProblem, ProblemSpan, SpanEnd, SpanNotice,
 };
 pub use ids::{CallLogId, TraceKey};
+pub use line_names::is_detector_line;
 pub use problem::{Layer, Problem};
-pub use queue::LineQueue;
 pub use signal::{LineError, RefusedLine};
 pub use verdict::{Verdict, VerdictPart, verdict};

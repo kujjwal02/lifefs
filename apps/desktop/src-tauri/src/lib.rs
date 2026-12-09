@@ -297,6 +297,7 @@ fn setup(
     let state = handle.state::<DesktopState>();
     allow_server_http(&handle, state.server().base_url())?;
     state::apply_appearance(&handle, state.settings().appearance);
+    detectors::start(&handle);
     notifications::initialize(&handle);
     tray::install(&handle, menu_actions::run)?;
     let zone_read = shown_zone::show_cached(&handle);

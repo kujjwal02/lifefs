@@ -18,6 +18,8 @@
 //! - The flight recorder: the last 10 minutes or 8 MB of DEBUG lines, in memory, written out by
 //!   [`dump_recorder`].
 //! - A panic writes one fsynced FATAL line, then dumps the recorder.
+//! - The line tap: a copy of each line whose `event.name` the installed reader wants, at any
+//!   level, through [`install_line_tap`]. The desktop's detectors read it.
 //!
 //! [`timeline::Timeline`] reads the files back for `lifefs debug timeline`. See
 //! `docs/telemetry.md`.
@@ -38,6 +40,7 @@ mod registry;
 mod resource;
 mod span_context;
 pub mod spans;
+mod tap;
 pub mod timeline;
 pub mod trace;
 
@@ -49,3 +52,4 @@ pub use init::{
 pub use recorder::{DumpError, DumpReason};
 pub use registry::{FieldClass, FieldSpec, KeyCheck, check_key, fields, lookup};
 pub use resource::{Service, ServiceError};
+pub use tap::{TapAlreadyInstalled, TappedLines, WantsEvent, install_line_tap};

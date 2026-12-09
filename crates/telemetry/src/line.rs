@@ -10,7 +10,7 @@
 //!
 //! Every `log` and `span` line also carries `service.name` and `service.instance.id`, since two
 //! processes of one service append to the same file. A line holds at most 16 KiB: a longer one
-//! is replaced by a short line with its size.
+//! is replaced by a short line with its size. A line the installed tap wants goes to it too.
 
 use std::cell::Cell;
 use std::sync::Arc;
@@ -31,6 +31,7 @@ use crate::log_file::{DailyLogFile, FileSink};
 use crate::recorder::FlightRecorder;
 use crate::resource::Resource;
 use crate::span_context::{SpanRecord, derived_trace_id};
+use crate::tap::tap_line;
 use crate::trace::{SpanId, TraceId};
 
 const MAX_LINE_BYTES: usize = 16 * 1024;
@@ -207,7 +208,9 @@ where
             span: innermost.map(|(_, _, name)| SpanName { name }),
             attributes: &collector.attributes,
         };
-        self.take_line(metadata, at, encode_capped(&line));
+        let encoded = encode_capped(&line);
+        tap_line(&collector.attributes, &encoded);
+        self.take_line(metadata, at, encoded);
         if !collector.text.is_empty() {
             self.take_text_line(at, &line, collector.text);
         }
