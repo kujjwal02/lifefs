@@ -52,7 +52,11 @@ impl RunCommand for DebugReplay {
         for note in &bundle.notes {
             writeln!(stderr, "{note}")?;
         }
-        let format = if self.json { Format::Json } else { Format::Text };
+        let format = if self.json {
+            Format::Json
+        } else {
+            Format::Text
+        };
         let written = write_replay(
             &bundle,
             self.call.as_deref(),
@@ -89,7 +93,10 @@ fn write_replay(
     let output = host.feed(&bundle.lines, bundle_end);
     let calls = host.calls();
     if calls.is_empty() && matches!(format, Format::Text) {
-        writeln!(out, "no call lines: the bundle holds no detector line with a call id")?;
+        writeln!(
+            out,
+            "no call lines: the bundle holds no detector line with a call id"
+        )?;
     }
     if matches!(format, Format::Text) && !output.refused_lines.is_empty() {
         writeln!(

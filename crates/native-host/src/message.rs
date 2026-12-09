@@ -83,7 +83,9 @@ pub enum ExtensionMessage {
     Telemetry(TelemetryFrame),
     /// The sessions whose tab left or reloaded and has not come back. The host logs it, so a tab
     /// that is gone for a moment is not taken for a call that stopped recording.
-    PagesAway { session_ids: Vec<String> },
+    PagesAway {
+        session_ids: Vec<String>,
+    },
 }
 
 impl ExtensionMessage {
@@ -204,7 +206,9 @@ pub enum HostMessage {
     },
     /// The open Meet calls as the desktop sees them. It replaces the last one. The host sends it
     /// when it changes and, while a call wants its tab video, every 5 s.
-    CallStatus { calls: Vec<MeetCallStatus> },
+    CallStatus {
+        calls: Vec<MeetCallStatus>,
+    },
 }
 
 /// Why the host refused an event. The worker acts on it: `declined` and `unjudged` mark the

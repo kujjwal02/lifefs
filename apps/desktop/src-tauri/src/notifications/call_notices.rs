@@ -293,9 +293,10 @@ fn show_missed_troubles(
             | (CallPhase::Ended { .. }, _) => continue,
         };
         // The feed tells a problem only once it has lasted; an unnoticed one still may be told.
-        let is_noticed = snapshot.history.iter().any(|span| {
-            span.problem == problem && span.end == SpanEnd::Open && span.is_noticed()
-        });
+        let is_noticed = snapshot
+            .history
+            .iter()
+            .any(|span| span.problem == problem && span.end == SpanEnd::Open && span.is_noticed());
         if !is_noticed || told.has_told(&call, problem) {
             continue;
         }
