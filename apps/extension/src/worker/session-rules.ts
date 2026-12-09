@@ -38,7 +38,8 @@ export type SessionInput =
   | { readonly kind: "tab_closed"; readonly tabId: number; readonly atMs: number }
   | { readonly kind: "pending_due" }
   | { readonly kind: "tabs_missing"; readonly tabIds: readonly number[] }
-  | { readonly kind: "stop"; readonly tabId: number }
+  /** The popup's Stop or the shortcut's, stamped at the press like `tab_gone`. */
+  | { readonly kind: "stop"; readonly tabId: number; readonly pressedAtMs: number }
   /** The shortcut pressed away from a Meet call stops every session that records. */
   | { readonly kind: "stop_every" }
   | { readonly kind: "stop_session"; readonly sessionId: string; readonly requestId: number }
@@ -155,18 +156,29 @@ function onResume(outcome: Outcome, tabId: number, sessionId: string, nowMs: num
         ...attached,
         recording: { kind: "capturing" },
       });
-      outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
-      return;
-    // A Stop that came while the page was away wrote no line: the fresh tab starts as capturing,
-    // so it says the stop as it hears it, and the host stops the call's audio. A tab that stayed
-    // attached already said it.
-    case "stopped":
       outcome.effects.push({
-        kind: wasAway ? "recording_changed" : "recording_state",
+        kind: "recording_changed",
         tabId,
         sessionId,
-        capture: "stopped",
+        capture: "capturing",
+        atMs: nowMs,
       });
+      return;
+    // A Stop that came while the page was away wrote no line: the fresh tab starts as capturing,
+    // so it writes the line with the time of the press, and the host stops the call's audio from
+    // then. A tab that stayed attached already wrote it.
+    case "stopped":
+      if (wasAway) {
+        outcome.effects.push({
+          kind: "recording_changed",
+          tabId,
+          sessionId,
+          capture: "stopped",
+          atMs: recording.stoppedAtMs,
+        });
+      } else {
+        outcome.effects.push({ kind: "recording_state", tabId, sessionId, capture: "stopped" });
+      }
       return;
     case "capturing":
     case "declined":
@@ -198,7 +210,7 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       onTabsMissing(outcome, input.tabIds, nowMs);
       return;
     case "stop":
-      onStop(outcome, input.tabId, nowMs);
+      onStop(outcome, input.tabId, input.pressedAtMs);
       return;
     case "stop_every":
       onStopEvery(outcome, nowMs);
@@ -213,7 +225,7 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       onResumeRecording(outcome, input.tabId, nowMs);
       return;
     case "refused":
-      onRefused(outcome, input.sessionId, input.refusal);
+      onRefused(outcome, input.sessionId, input.refusal, nowMs);
       return;
   }
 }

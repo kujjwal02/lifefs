@@ -53,8 +53,10 @@ function onWorkerMessage(message: WorkerToTab): void {
       return;
     case "recording_changed":
       if (sessionId === message.session_id) {
-        // The marker goes first, so a roster sent on resume lands after the server's resume.
-        const marker = captureMarker(tracker.recording, message.capture, Date.now());
+        // The marker goes first, so a roster sent on resume lands after the server's resume. It
+        // carries the worker's time of the change, so a Stop heard after a reload keeps the time
+        // of its press.
+        const marker = captureMarker(tracker.recording, message.capture, message.at_ms);
         if (marker) tracker.session?.send(marker);
         tracker.setRecording(message.capture);
       }
@@ -250,12 +252,12 @@ if (Reflect.get(globalThis, CONTENT_GUARD) !== true) {
 // event of the session. The worker sends "capturing" only for a Resume, and a desktop Resume can
 // reach a tab that never heard the Stop the server recorded, so a capturing tab says it resumed
 // too. A refused tab stays refused.
-function captureMarker(before: Capture, after: Capture, nowMs: number) {
+function captureMarker(before: Capture, after: Capture, atMs: number) {
   switch (after) {
     case "stopped":
-      return recordingStopped(nowMs);
+      return recordingStopped(atMs);
     case "capturing":
-      return isRefused(before) ? null : recordingResumed(nowMs);
+      return isRefused(before) ? null : recordingResumed(atMs);
     case "declined":
     case "unjudged":
       return null;

@@ -11,9 +11,10 @@ import {
   withSession,
 } from "./session-book";
 
-export function onStop(outcome: Outcome, tabId: number, nowMs: number) {
+/** `pressedAtMs` is when the user pressed Stop, so time the press spent queued is not recorded. */
+export function onStop(outcome: Outcome, tabId: number, pressedAtMs: number) {
   const held = sessionOfTab(outcome.book, tabId);
-  if (held) stopSession(outcome, held[0], nowMs);
+  if (held) stopSession(outcome, held[0], pressedAtMs);
 }
 
 /** The shortcut pressed away from a Meet call: every session that records stops. */
@@ -34,18 +35,24 @@ export function desktopStop(outcome: Outcome, sessionId: string, requestId: numb
   stopSession(outcome, sessionId, nowMs);
 }
 
-// A session whose page is away (a reload) keeps the stop, and its tab hears it on resume. Only a
-// capturing session stops, or one a desktop Resume waits to restart: a refused one records
-// nothing to stop.
-function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
+// A session whose page is away (a reload) keeps the stop with its time, and its tab hears both on
+// resume. Only a capturing session stops, or one a desktop Resume waits to restart: a refused one
+// records nothing to stop.
+function stopSession(outcome: Outcome, sessionId: string, stoppedAtMs: number) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return;
   if (session.recording.kind !== "capturing" && session.recording.kind !== "resuming") return;
-  const recording: Recording = { kind: "stopped", stoppedAtMs: nowMs };
+  const recording: Recording = { kind: "stopped", stoppedAtMs };
   outcome.book = withSession(outcome.book, sessionId, { ...session, recording });
   if (session.phase === "attached") {
     const tabId = session.tabId;
-    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "stopped" });
+    outcome.effects.push({
+      kind: "recording_changed",
+      tabId,
+      sessionId,
+      capture: "stopped",
+      atMs: stoppedAtMs,
+    });
   }
 }
 
@@ -54,7 +61,12 @@ function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
 // its whole life, whatever it was doing: a Stop the user pressed before the answer came changes
 // nothing the host stores. A session whose page is away keeps the mark, and its tab hears it on
 // resume.
-export function onRefused(outcome: Outcome, sessionId: string, refusal: SessionRefusal) {
+export function onRefused(
+  outcome: Outcome,
+  sessionId: string,
+  refusal: SessionRefusal,
+  nowMs: number,
+) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return;
   if (isRefusedRecording(session.recording)) return;
@@ -64,7 +76,13 @@ export function onRefused(outcome: Outcome, sessionId: string, refusal: SessionR
   });
   if (session.phase === "attached") {
     const tabId = session.tabId;
-    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: refusal });
+    outcome.effects.push({
+      kind: "recording_changed",
+      tabId,
+      sessionId,
+      capture: refusal,
+      atMs: nowMs,
+    });
   }
 }
 
@@ -97,7 +115,13 @@ export function desktopResume(
   }
   if (session.recording.kind === "capturing") {
     const tabId = session.tabId;
-    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
+    outcome.effects.push({
+      kind: "recording_changed",
+      tabId,
+      sessionId,
+      capture: "capturing",
+      atMs: nowMs,
+    });
     return;
   }
   resumeSession(outcome, sessionId, nowMs);
@@ -146,5 +170,11 @@ function resumeSession(outcome: Outcome, sessionId: string, nowMs: number) {
     ...session,
     recording: { kind: "capturing" },
   });
-  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
+  outcome.effects.push({
+    kind: "recording_changed",
+    tabId,
+    sessionId,
+    capture: "capturing",
+    atMs: nowMs,
+  });
 }

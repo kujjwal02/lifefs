@@ -25,14 +25,11 @@ impl CallStart {
                 title,
                 ..
             } => {
-                // Meet extension 0.7.0 and older read `/meet/<code>` URLs as `meet/<code>`.
-                let meeting_code = meeting_code.trim();
-                let meeting_code = Some(meeting_code.strip_prefix("meet/").unwrap_or(meeting_code))
-                    .filter(|code| !code.is_empty())
-                    .map(str::to_owned);
-                let title = title.as_deref().and_then(clean_title);
+                let title = title
+                    .as_deref()
+                    .and_then(|title| clean_title(title, Some(meeting_code)));
                 Some(Self {
-                    meeting_code,
+                    meeting_code: clean_meeting_code(meeting_code).map(str::to_owned),
                     title,
                 })
             }
@@ -51,25 +48,24 @@ impl CallStart {
 }
 
 /// Meet's title on one line, so it reads the same in a heading, a file name and the tray menu.
-/// `None` when blank or when it holds a meeting code: Meet titles a call with no calendar event
-/// with its code, which says nothing about the meeting. The code is found by its shape, not by
-/// the call's code, so a tab that misread the code from an odd URL cannot let one through.
+/// `None` when blank or when it holds this call's `meeting_code`: Meet titles a call with no
+/// calendar event with its code, which says nothing about the meeting. A title holding some other
+/// code is a name someone gave the meeting, so it stays. With no code known, only a blank title
+/// goes.
 #[must_use]
-pub fn clean_title(title: &str) -> Option<String> {
+pub fn clean_title(title: &str, meeting_code: Option<&str>) -> Option<String> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let holds_code = title
-        .split(|letter: char| !(letter.is_alphanumeric() || letter == '-'))
-        .any(is_meeting_code);
-    (!title.is_empty() && !holds_code).then_some(title)
+    let holds_own_code = meeting_code
+        .and_then(clean_meeting_code)
+        .is_some_and(|code| title.contains(code));
+    (!title.is_empty() && !holds_own_code).then_some(title)
 }
 
-/// Meet's code shape, `abc-defg-hij`.
-fn is_meeting_code(word: &str) -> bool {
-    let parts = word.split('-').collect::<Vec<_>>();
-    parts.iter().map(|part| part.len()).eq([3, 4, 3])
-        && parts
-            .iter()
-            .all(|part| part.chars().all(|letter| letter.is_ascii_lowercase()))
+/// The code trimmed and without a `meet/` prefix. `None` when blank.
+fn clean_meeting_code(meeting_code: &str) -> Option<&str> {
+    // Meet extension 0.7.0 and older read `/meet/<code>` URLs as `meet/<code>`.
+    let meeting_code = meeting_code.trim();
+    Some(meeting_code.strip_prefix("meet/").unwrap_or(meeting_code)).filter(|code| !code.is_empty())
 }
 
 /// What a whole call says about its call.
@@ -106,7 +102,7 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
             let CallEvent::Titled { title, .. } = &line.event else {
                 return None;
             };
-            clean_title(title)
+            clean_title(title, start.meeting_code.as_deref())
         });
         if last_titled.is_some() {
             start.title = last_titled;

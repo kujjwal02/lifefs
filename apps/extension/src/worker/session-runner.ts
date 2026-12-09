@@ -34,6 +34,7 @@ async function runEffect(context: WorkerContext, effect: Effect): Promise<void> 
         type: "recording_changed",
         session_id: effect.sessionId,
         capture: effect.capture,
+        at_ms: effect.atMs,
       });
       return;
     case "set_discardable":
