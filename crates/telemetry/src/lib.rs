@@ -55,7 +55,7 @@ pub use init::{
     dump_recorder_in_dump_folder, dump_recorder_into, init,
 };
 pub use log_file::newest_log_file;
-pub use recorder::{DumpError, DumpReason};
+pub use recorder::{DumpError, DumpReason, prune_dump_folders};
 pub use registry::{FieldClass, FieldSpec, KeyCheck, check_key, fields, lookup};
 pub use resource::{Service, ServiceError};
 pub use tap::{TapAlreadyInstalled, TappedLines, WantsEvent, install_line_tap, offer_line};
