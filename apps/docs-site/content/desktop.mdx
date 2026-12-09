@@ -59,23 +59,23 @@ no call live (decision 138). Only a required use turns it amber (decision 145). 
 call asks for, because its sources are paused, does not turn it amber. Accessibility counts only
 while Slack huddles record: Meet needs it for the tab video press alone, and without it the user
 clicks once, so its Meet row leaves the icon as it is. Screen Recording is optional: only huddle
-video needs it, and the huddle still records its audio and captions. Its refusal shows a plain
-row, also during a call, and never turns the icon amber (decision 149). The tray and Settings read one rule
-(`call_permissions.rs`), so they never disagree on whether a refusal matters.
-The idle icon is a template image that macOS colours to the menu bar. The live icon is not, so the
-dot stays red: its lines are black on a light menu bar and white on a dark one. The menu bar's shade
-follows the wallpaper as well as the light or dark setting, so the app reads it from the status
-item's own button: `desktop-macos` observes the button's `effectiveAppearance` and the app swaps the
-file on each change. The Rust side polls the server for this, for the menu and for notes to
-announce, with one request per poll: `GET /tray/summary` (`server_watch.rs`). The server reads
-its settings, recent calls, live calls, failed and waiting jobs, source health and Google accounts
-in one database snapshot. `server_pace.rs` sets the pace: every 30 s with no call, every 10 s
-while the last answered read lists a live call or a capture session runs on this Mac. An idle
-hour costs 120 requests. A new capture session on this Mac wakes the poll at once, so its call
-row does not wait for the idle pace. A failed poll shows the failure on the notes, sources and
-calendar accounts rows, and keeps the other server rows, the cached zone and what was announced.
-The device pauses, the extension's state, the archive steps and the permissions are read on the
-Mac, since the server is never told them.
+video needs it, and the huddle still records its audio and captions. Its refusal shows a plain row,
+also during a call, and never turns the icon amber (decision 149). The tray and Settings read one
+rule (`call_permissions.rs`), so they never disagree on whether a refusal matters. The idle icon is
+a template image that macOS colours to the menu bar. The live icon is not, so the dot stays red: its
+lines are black on a light menu bar and white on a dark one. The menu bar's shade follows the
+wallpaper as well as the light or dark setting, so the app reads it from the status item's own
+button: `desktop-macos` observes the button's `effectiveAppearance` and the app swaps the file on
+each change. The Rust side polls the server for this, for the menu and for notes to announce, with
+one request per poll: `GET /tray/summary` (`server_watch.rs`). The server reads its settings, recent
+calls, live calls, failed and waiting jobs, source health and Google accounts in one database
+snapshot. `server_pace.rs` sets the pace: every 30 s with no call, every 10 s while the last
+answered read lists a live call or a capture session runs on this Mac. An idle hour costs 120
+requests. A new capture session on this Mac wakes the poll at once, so its call row does not wait
+for the idle pace. A failed poll shows the failure on the notes, sources and calendar accounts rows,
+and keeps the other server rows, the cached zone and what was announced. The device pauses, the
+extension's state, the archive steps and the permissions are read on the Mac, since the server is
+never told them.
 
 The permission answers are read apart from the poll (`tray/menu_reads.rs`): when the menu opens,
 when the main window gains focus, when a call meets a refused permission, and every 10 min. Each
@@ -790,8 +790,8 @@ by hand to remove every note.
   its ICU together, so in practice only the popup differs, until Chrome ships the rule.
 - A Settings change of the time zone reaches the menu, the windows and the popup at the next server
   poll (30 s idle, 10 s in a call), not at once. The popup takes up to a second more.
-- Retry failed jobs (N) retries each faulted job once. A job another client retried meanwhile answers
-  409 and stays out of the count.
+- Retry failed jobs (N) retries each faulted job once. A job another client retried meanwhile
+  answers 409 and stays out of the count.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
 - When the outbox cannot be read at start, the huddle reader waits for its cursor and the menu
   shows "Huddle captions are off: the outbox file cannot be read". When the pauses cannot be read
