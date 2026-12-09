@@ -4,7 +4,7 @@ import { Button, Notice } from "@lifefs/ui";
 import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { commands as appCommands } from "../../gen/bindings";
-import { fragmentsKeptNote, keptReasonText } from "../../media-kept";
+import { keptNoteText, keptNotes, type KeptSubject } from "../../media-kept";
 import { useOpenSettings } from "../../open-settings";
 import { useShownTimes } from "../../shell/shown-zone";
 import { failureMessage } from "../../server/api";
@@ -138,11 +138,14 @@ function DueLine({
   }
 }
 
-/** Every reason the last checks kept files on this Mac: the purge's, then the fragment release's. */
-function keptTexts(localFiles: PlayableLocalFiles, keptFragments: KeptFragments): string[] {
-  const texts = localFiles.local_files === "kept" ? [keptReasonText(localFiles.reason)] : [];
-  const fragments = fragmentsKeptNote(keptFragments);
-  return fragments === null ? texts : [...texts, fragments.text];
+// The page shows one call, so the lead names what stays rather than which call.
+function keptLead(subject: KeptSubject): string {
+  switch (subject) {
+    case "recording":
+      return "Kept on this Mac:";
+    case "video_fragments":
+      return "Kept on this Mac: video fragments.";
+  }
 }
 
 /**
@@ -158,16 +161,19 @@ export function RemovalNote({
   readonly keptFragments: KeptFragments;
   readonly removal: Removal;
 }) {
-  const texts = keptTexts(localFiles, keptFragments);
+  const times = useShownTimes();
+  const notes = keptNotes(localFiles, keptFragments);
   return (
     <>
       <DueLine localFiles={localFiles} removal={removal} />
-      {texts.length === 0 ? null : (
+      {notes.length === 0 ? null : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <div className="flex flex-col gap-1">
-            {texts.map((text) => (
-              <p key={text} className="text-caption text-muted">
-                <span className="font-medium text-ink">Kept on this Mac:</span> {text}
+            {notes.map((note) => (
+              <p key={note.subject} className="text-caption text-muted">
+                <span className="font-medium text-ink">{keptLead(note.subject)}</span>{" "}
+                {keptNoteText(note)}{" "}
+                <span className="tabular-nums">Kept {times.stamp(note.keptAt)}</span>
               </p>
             ))}
           </div>

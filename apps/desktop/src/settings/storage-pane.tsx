@@ -5,7 +5,7 @@ import { Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { useShownTimes } from "../shell/shown-zone";
-import { keptNotes } from "../media-kept";
+import { hasPurgeNote, keptNoteText, keptNotes, type KeptSubject } from "../media-kept";
 import { failureMessage } from "../server/api";
 import { useKeptRecordings, useRetryPurge } from "../server/queries";
 import type { KeptRecording } from "../server/schema";
@@ -97,37 +97,59 @@ function KeptRow({ kept }: { readonly kept: KeptRecording }) {
           </span>
         </span>
       }
-      subtitle={keptNotes(kept).map((note) => (
-        <span key={note.text} className="block">
-          {note.text} <span className="tabular-nums">Kept {times.stamp(note.keptAt)}</span>
+      subtitle={keptNotes(kept, kept.kept_fragments).map((note) => (
+        <span key={note.subject} className="block">
+          {subjectLead(note.subject)}
+          {keptNoteText(note)}{" "}
+          <span className="tabular-nums">Kept {times.stamp(note.keptAt)}</span>
         </span>
       ))}
     />
   );
 }
 
+// The row's title names the recording, so only a fragments note needs its subject.
+function subjectLead(subject: KeptSubject): string {
+  switch (subject) {
+    case "recording":
+      return "";
+    case "video_fragments":
+      return "Video fragments: ";
+  }
+}
+
+// Try again wakes the media purge only, and the fragment release keeps its own schedule, so the
+// heading offers Try again only for recordings the purge kept.
+function keptListText(hasPurgeRows: boolean): string {
+  return hasPurgeRows
+    ? "lifefs kept these files on this Mac. It checks kept recordings every six hours, and Try again checks them now. Video fragments follow the line under them."
+    : "lifefs kept these video fragments on this Mac. The line under each says what happens next.";
+}
+
 function KeptList({ kept }: { readonly kept: readonly KeptRecording[] }) {
   const retry = useRetryPurge();
+  const hasPurgeRows = kept.some((recording) =>
+    hasPurgeNote(keptNotes(recording, recording.kept_fragments)),
+  );
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="font-medium">Kept on this Mac</h3>
-          <p className="text-caption text-muted">
-            lifefs kept these recordings, or their video fragments, on this Mac. It checks again
-            every six hours; Try again checks the removal now.
-          </p>
+          <p className="text-caption text-muted">{keptListText(hasPurgeRows)}</p>
         </div>
-        <Button
-          size="sm"
-          variant="tinted"
-          isPending={retry.isPending}
-          onClick={() => {
-            retry.mutate();
-          }}
-        >
-          Try again
-        </Button>
+        {hasPurgeRows && (
+          <Button
+            size="sm"
+            variant="tinted"
+            isPending={retry.isPending}
+            onClick={() => {
+              retry.mutate();
+            }}
+          >
+            Try again
+          </Button>
+        )}
       </div>
       <SettingList label="Recordings kept on this Mac">
         {kept.map((recording) => (
@@ -135,7 +157,9 @@ function KeptList({ kept }: { readonly kept: readonly KeptRecording[] }) {
         ))}
       </SettingList>
       <p role="status" className="text-caption text-muted">
-        {retry.isSuccess ? "lifefs is checking these recordings again. The list follows." : ""}
+        {retry.isSuccess && hasPurgeRows
+          ? "lifefs is checking the kept recordings again. The list follows."
+          : ""}
       </p>
       <SettingError message={retry.isError ? failureMessage(retry.error) : null} />
     </div>

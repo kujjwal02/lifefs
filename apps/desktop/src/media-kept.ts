@@ -1,14 +1,15 @@
 // Why a call's media stays on this Mac, in the words both the meeting page and Settings show:
 // a purge that kept the files (decision 79), and a fragment release that kept the video
-// fragments or gave up on them (decision 128).
+// fragments or gave up on them (decision 128). The two retry on different rules, so each note
+// carries its own next step.
 import type {
-  CallMediaView,
+  CallLocalFiles,
   FragmentsKeptReason,
   KeptFragments,
   PurgeKeptReason,
 } from "./server/schema";
 
-export function keptReasonText(reason: PurgeKeptReason): string {
+function keptReasonText(reason: PurgeKeptReason): string {
   switch (reason) {
     case "too_recent":
       return "By this Mac's clock, the call is newer than the time you keep recordings.";
@@ -39,10 +40,10 @@ export function keptReasonText(reason: PurgeKeptReason): string {
   }
 }
 
-export function fragmentsKeptText(reason: FragmentsKeptReason): string {
+function fragmentsKeptText(reason: FragmentsKeptReason): string {
   switch (reason) {
     case "not_finalized":
-      return "The call's video was not written from its recording files as they are now.";
+      return "The recording changed after lifefs joined its video.";
     case "call_file_not_regular":
       return "The call's video file is missing or empty.";
     case "call_file_changed":
@@ -52,7 +53,7 @@ export function fragmentsKeptText(reason: FragmentsKeptReason): string {
     case "call_file_short":
       return "The call's video file is shorter than the recording.";
     case "fragments_in_manifest":
-      return "The recording's file list names its video fragments, so its archive keeps them.";
+      return "The Drive archive includes the fragments, so they stay until the recording leaves this Mac.";
     case "unsafe_path":
       return "A video fragment folder holds a link or a folder, so lifefs deleted nothing.";
     case "delete_failed":
@@ -62,37 +63,64 @@ export function fragmentsKeptText(reason: FragmentsKeptReason): string {
   }
 }
 
+/** What a note says stays on this Mac. The purge keeps the whole recording; the fragment release
+ * keeps only the video fragments. */
+export type KeptSubject = "recording" | "video_fragments";
+
 /** One reason a call's media stays on this Mac, with the Mac's time of the check that kept it. */
 export interface KeptNote {
-  readonly text: string;
+  readonly subject: KeptSubject;
+  readonly reason: string;
+  /** What happens to the files next. Null for the purge: its schedule and Try again are stated
+   * once, above the list. */
+  readonly nextStep: string | null;
   readonly keptAt: string;
 }
 
 /** Why the last fragment release kept the video fragments. Null: none are kept. */
-export function fragmentsKeptNote(fragments: KeptFragments): KeptNote | null {
+function fragmentsKeptNote(fragments: KeptFragments): KeptNote | null {
   switch (fragments.state) {
     case "none_kept":
       return null;
     case "retrying":
       return {
-        text: `Video fragments kept: ${fragmentsKeptText(fragments.reason)} lifefs tries again every six hours.`,
+        subject: "video_fragments",
+        reason: fragmentsKeptText(fragments.reason),
+        nextStep: "lifefs tries again six hours after it kept them.",
         keptAt: fragments.kept_at,
       };
     case "gave_up":
       return {
-        text: `Video fragments kept: ${fragmentsKeptText(fragments.reason)} lifefs stopped trying; they leave this Mac with the recording.`,
+        subject: "video_fragments",
+        reason: fragmentsKeptText(fragments.reason),
+        nextStep: "lifefs stopped trying. They leave this Mac with the recording.",
         keptAt: fragments.kept_at,
       };
   }
 }
 
 /** Every reason the record gives, the purge's first. An empty list: nothing is kept. */
-export function keptNotes(view: CallMediaView): KeptNote[] {
+export function keptNotes(localFiles: CallLocalFiles, fragments: KeptFragments): KeptNote[] {
   const notes: KeptNote[] = [];
-  if (view.local_files === "kept") {
-    notes.push({ text: keptReasonText(view.reason), keptAt: view.kept_at });
+  if (localFiles.local_files === "kept") {
+    notes.push({
+      subject: "recording",
+      reason: keptReasonText(localFiles.reason),
+      nextStep: null,
+      keptAt: localFiles.kept_at,
+    });
   }
-  const fragments = fragmentsKeptNote(view.kept_fragments);
-  if (fragments !== null) notes.push(fragments);
+  const fragmentsNote = fragmentsKeptNote(fragments);
+  if (fragmentsNote !== null) notes.push(fragmentsNote);
   return notes;
+}
+
+/** The reason and the next step as one run of sentences. */
+export function keptNoteText(note: KeptNote): string {
+  return note.nextStep === null ? note.reason : `${note.reason} ${note.nextStep}`;
+}
+
+/** Whether Try again acts on any of these notes: it wakes the media purge only. */
+export function hasPurgeNote(notes: readonly KeptNote[]): boolean {
+  return notes.some((note) => note.subject === "recording");
 }
