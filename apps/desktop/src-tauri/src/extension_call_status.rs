@@ -76,9 +76,8 @@ enum Heartbeat {
 /// resets the interval, so no missed tick fires at once.
 fn heartbeat_of(written: &Written) -> Heartbeat {
     match written {
-        Written::Unknown => Heartbeat::Armed,
         Written::Calls(calls) if calls.calls.is_empty() => Heartbeat::Off,
-        Written::Calls(_) => Heartbeat::Armed,
+        Written::Unknown | Written::Calls(_) => Heartbeat::Armed,
     }
 }
 

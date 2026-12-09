@@ -11,7 +11,7 @@ use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
 
 use super::meet_calls::{LiveMeetSession, MeetCalls};
-use super::{CaptureDriver, RECONCILE_EVERY};
+use super::{CaptureDriver, ReconcilePace, reconcile_interval};
 
 /// The Meet sessions' reader. Managed state.
 pub enum MeetSessionReader {
@@ -41,7 +41,8 @@ pub struct MenuMeetCalls {
 }
 
 impl MenuMeetCalls {
-    fn read(&self, now: Timestamp) {
+    /// One read, and the pace for the next.
+    fn read(&self, now: Timestamp) -> ReconcilePace {
         let mut meet = self.meet.lock().unwrap_or_else(PoisonError::into_inner);
         if meet.wishes(&self.outbox, now).is_err() {
             crate::log::warn(
@@ -51,6 +52,11 @@ impl MenuMeetCalls {
         }
         // No call audio runs on this Mac, so a popup Stop has no audio to cut.
         meet.take_popup_stops();
+        if meet.has_sessions() {
+            ReconcilePace::CallLive
+        } else {
+            ReconcilePace::NoCall
+        }
     }
 }
 
@@ -69,16 +75,16 @@ pub(super) fn follow_menu_only(app: &AppHandle, outbox: Arc<Outbox>) {
     tauri::async_runtime::spawn(async move {
         loop {
             let tick = Arc::clone(&calls);
-            if tauri::async_runtime::spawn_blocking(move || tick.read(Timestamp::now()))
+            let pace = tauri::async_runtime::spawn_blocking(move || tick.read(Timestamp::now()))
                 .await
-                .is_err()
-            {
-                crate::log::error(
-                    "capture.meet_read_panicked",
-                    "a read of the Meet lines for the menu panicked",
-                );
-            }
-            tokio::time::sleep(RECONCILE_EVERY).await;
+                .unwrap_or_else(|_| {
+                    crate::log::error(
+                        "capture.meet_read_panicked",
+                        "a read of the Meet lines for the menu panicked",
+                    );
+                    ReconcilePace::CallLive
+                });
+            tokio::time::sleep(reconcile_interval(pace)).await;
         }
     });
 }

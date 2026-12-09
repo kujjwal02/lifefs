@@ -162,21 +162,17 @@ pub fn start(app: &AppHandle, dirs: &AppDirs, outbox: Arc<Outbox>, huddle: Arc<H
         }
         loop {
             let tick = Arc::clone(&driver);
-            let pace = match tauri::async_runtime::spawn_blocking(move || {
-                tick.reconcile(Timestamp::now())
-            })
-            .await
-            {
-                Ok(pace) => pace,
-                Err(_) => {
-                    crate::log::error(
-                        "capture.reconcile_panicked",
-                        "a capture reconcile panicked",
-                    );
-                    // A call may be live; the short wait is the safe side.
-                    ReconcilePace::CallLive
-                }
-            };
+            let pace =
+                tauri::async_runtime::spawn_blocking(move || tick.reconcile(Timestamp::now()))
+                    .await
+                    .unwrap_or_else(|_| {
+                        crate::log::error(
+                            "capture.reconcile_panicked",
+                            "a capture reconcile panicked",
+                        );
+                        // A call may be live; the short wait is the safe side.
+                        ReconcilePace::CallLive
+                    });
             tokio::time::sleep(reconcile_interval(pace)).await;
         }
     });

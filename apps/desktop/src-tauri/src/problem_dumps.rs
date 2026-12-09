@@ -83,10 +83,8 @@ pub fn start(app: &AppHandle) {
 
 async fn follow(app: AppHandle, mut outputs: tokio::sync::broadcast::Receiver<Arc<HostOutput>>) {
     let mut book = DumpBook::default();
-    let mut hourly = tokio::time::interval_at(
-        tokio::time::Instant::now() + PRUNE_EVERY,
-        PRUNE_EVERY,
-    );
+    let mut hourly =
+        tokio::time::interval_at(tokio::time::Instant::now() + PRUNE_EVERY, PRUNE_EVERY);
     hourly.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {

@@ -40,10 +40,7 @@ pub struct DailyLogFollower {
 #[derive(Debug)]
 enum HeldFile {
     Closed,
-    Open {
-        file: File,
-        identity: FileIdentity,
-    },
+    Open { file: File, identity: FileIdentity },
 }
 
 /// What tells one file from another that took its path.
