@@ -760,11 +760,11 @@ by hand to remove every note.
   its ICU together, so in practice only the popup differs, until Chrome ships the rule.
 - A Settings change of the time zone reaches the menu, the windows and the popup at the next 10 s
   server poll, not at once. The popup takes up to a second more.
-- Retry N failed jobs retries each failed job once. A job another client retried meanwhile answers 409
+- Retry failed jobs (N) retries each failed job once. A job another client retried meanwhile answers 409
   and stays out of the count.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
 - When the outbox cannot be read at start, the huddle reader waits for its cursor and the menu
-  shows "Huddle capture is off: the outbox file cannot be read". When the pauses cannot be read
+  shows "Huddle captions are off: the outbox file cannot be read". When the pauses cannot be read
   while a new huddle shows, that huddle is declined for its whole life.
 - When the server cannot be reached at the first start after an upgrade, the huddle reader
   starts without its cursor, and a huddle open before the upgrade gets a new id. A menu Stop of
