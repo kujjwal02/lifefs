@@ -51,14 +51,23 @@ function SentLine({ link, unackedLines, nowMs }: Omit<DesktopProps, "isInCall">)
   );
 }
 
+// The versions show only here and in the debug report: a matching pair needs no row.
 function versionNote(link: LinkStatus | undefined) {
   if (link?.kind !== "protocol_mismatch") return null;
   const older = link.host_protocol < link.extension_protocol ? "desktop app" : "extension";
   return (
-    <p className="text-caption text-muted">
-      The desktop app and this extension speak different versions, so no lines are sent. Update the{" "}
-      {older}. Lines stay in the extension queue until they match.
-    </p>
+    <>
+      <p className="text-caption text-muted">
+        The desktop app and this extension speak different versions, so no lines are sent. Update
+        the {older}. Lines stay in the extension queue until they match.
+      </p>
+      <p className="text-caption text-muted">
+        Extension{" "}
+        <span className="tabular-nums text-ink">{chrome.runtime.getManifest().version}</span>,
+        protocol <span className="tabular-nums text-ink">{link.extension_protocol}</span>. Desktop
+        app protocol <span className="tabular-nums text-ink">{link.host_protocol}</span>.
+      </p>
+    </>
   );
 }
 
