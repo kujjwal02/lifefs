@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use capture_protocol::report_lines::{log_audio_level, log_audio_report};
 use capture_protocol::{
-    AudioCommand, AudioReport, MicMoment, Platform, Stem, VideoCommand, VideoErrorKind,
-    VideoReport, WindowHint,
+    AudioCommand, AudioReport, MicMoment, Platform, VideoCommand, VideoErrorKind, VideoReport,
+    WindowHint,
 };
 use jiff::Timestamp;
 use lifefs_capture_supervisor::MicFloor;
@@ -218,6 +218,8 @@ impl CaseDriver<'_> {
             return Ok(());
         };
         log_audio_report(&self.paths.call_id, &line.message);
+        // The floor reads every report, as in the supervisor, so a new mic stream starts fresh.
+        self.mic_floor.note_report(&line.message);
         match line.message {
             AudioReport::Heartbeat {
                 mic_level,
@@ -229,13 +231,6 @@ impl CaseDriver<'_> {
                 remote_level,
                 self.mic_floor.speech(mic_level),
             ),
-            // A new mic stream has a background of its own, as in the supervisor.
-            AudioReport::Recording {
-                stream: Stem::Mic, ..
-            }
-            | AudioReport::DeviceChanged {
-                stream: Stem::Mic, ..
-            } => self.mic_floor.reset(),
             AudioReport::SystemWake => match self.case.wake_answer {
                 WakeAnswer::Start => {
                     self.segment += 1;
