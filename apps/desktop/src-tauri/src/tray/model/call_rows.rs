@@ -3,6 +3,7 @@
 //! the server has not listed, and Reconnect when the server does not answer or the drainer waits
 //! for the user.
 
+use super::note_rows::FailedJobRow;
 use super::{
     CallWatch, Feed, MenuEntry, OwnServerShown, STATUS_TITLE_CHARS, TrayAction, TrayState, action,
     shorten, text,
@@ -11,6 +12,7 @@ use crate::call_stop::mac_sessions::{MacRecording, MacSession};
 use crate::call_stop::owed_stops::{MenuStop, PressedIn};
 use crate::call_stop::server_stop::ServerStop;
 use crate::call_stop::{ResumePress, StopKey, StopPress, StopTarget};
+use crate::server::FailedJob;
 use crate::uploads::{UploadsNow, UploadsStatus};
 use lifefs_core::SourceKind;
 use std::collections::BTreeMap;
@@ -117,6 +119,7 @@ impl TrayState {
     pub fn show_calls(&mut self, read: Feed<CallNow>) {
         self.call = match read {
             Feed::Read(call) => {
+                self.keep_ended_calls(&call);
                 self.last_listed = call.clone();
                 self.forget_settled_stops();
                 let shown = call.without(&self.stopped_here);
@@ -167,8 +170,10 @@ impl TrayState {
             });
     }
 
-    pub const fn show_failed_jobs(&mut self, count: u32) {
-        self.failed_jobs = count;
+    /// Shows the server's failed jobs: their count in Retry failed, and each one's failure and
+    /// Retry in its meeting's submenu.
+    pub fn show_failed_jobs(&mut self, failed: &[FailedJob]) {
+        self.failed_jobs = failed.iter().map(FailedJobRow::of).collect();
     }
 }
 

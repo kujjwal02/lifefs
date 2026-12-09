@@ -1,5 +1,19 @@
 //! Every word the menu bar menu shows, in one place, so the menu's language is read and changed
-//! here. Titles from the server and counts are filled in by the functions below.
+//! here. Titles from the server and counts are filled in by the functions below and in the two
+//! submodules.
+
+mod history_words;
+mod setup_words;
+
+pub(super) use self::history_words::{
+    OPEN_NOTE, RECENT_CALLS, RETRY, RecentCallWords, job_failed, job_waiting, recent_call,
+};
+pub(super) use self::setup_words::{
+    ACCESSIBILITY_REFUSED, EXTENSION_CONNECTED, EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS,
+    EXTENSION_SILENT, MICROPHONE_REFUSED, SOURCE_SIGN_IN_AGAIN, SYSTEM_AUDIO_REFUSED,
+    calendar_account, drive_archived, drive_not_archived, drive_on, drive_sign_in_again,
+    drive_uploading,
+};
 
 use lifefs_core::SourceKind;
 
@@ -28,6 +42,7 @@ pub(super) const RECENT_NOTES: &str = "Recent notes";
 pub(super) const SOURCES: &str = "Sources";
 pub(super) const SETTINGS: &str = "Settings…";
 pub(super) const INSPECTOR: &str = "Inspector";
+pub(super) const SHOW_LOG_FILE: &str = "Show log file";
 pub(super) const UPDATES_OFF: &str = "Check for updates (release builds only)";
 pub(super) const CHECK_FOR_UPDATES: &str = "Check for updates";
 pub(super) const CHECKING_FOR_UPDATES: &str = "Checking for updates…";

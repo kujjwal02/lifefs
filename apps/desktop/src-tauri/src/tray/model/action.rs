@@ -21,6 +21,10 @@ pub enum TrayAction {
     Reconnect,
     RetryUploads,
     RetryFailedJobs,
+    /// Retries one failed job, from its meeting's submenu.
+    RetryJob {
+        job_id: i64,
+    },
     OpenMain,
     OpenMeeting(MeetingId),
     OpenNotesFolder,
@@ -33,6 +37,8 @@ pub enum TrayAction {
     SwitchAll(SwitchTo),
     OpenSettings,
     OpenInspector,
+    /// Shows the desktop's newest daily log file in Finder.
+    ShowLogFile,
     CheckForUpdates,
     InstallUpdate,
     Quit,
@@ -51,6 +57,7 @@ impl TrayAction {
             Self::Reconnect => "reconnect".to_owned(),
             Self::RetryUploads => "retry-uploads".to_owned(),
             Self::RetryFailedJobs => "retry-failed-jobs".to_owned(),
+            Self::RetryJob { job_id } => format!("retry-job:{job_id}"),
             Self::OpenMain => "main".to_owned(),
             Self::OpenMeeting(meeting_id) => format!("meeting:{}", meeting_id.as_str()),
             Self::OpenNotesFolder => "notes-folder".to_owned(),
@@ -66,6 +73,7 @@ impl TrayAction {
             Self::SwitchAll(SwitchTo::Resume) => "resume-all".to_owned(),
             Self::OpenSettings => "settings".to_owned(),
             Self::OpenInspector => "inspector".to_owned(),
+            Self::ShowLogFile => "show-log-file".to_owned(),
             Self::CheckForUpdates => "check-for-updates".to_owned(),
             Self::InstallUpdate => "install-update".to_owned(),
             Self::Quit => "quit".to_owned(),
