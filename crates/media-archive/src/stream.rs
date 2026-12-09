@@ -165,10 +165,8 @@ impl<Root> DriveClient<Root> {
     /// The Drive id of manifest file `file` inside the call's archive folder `call_folder`.
     /// The archive puts each folder part of the relative path in a Drive folder of that name,
     /// and the file under its own name; only a copy with the manifest's size and SHA-256
-    /// counts. A stem with no such copy has its FLAC there instead, found by the stem's size
-    /// and SHA-256 that the archive run wrote beside it, or when no file carries them (another
-    /// OAuth client wrote them), by being the one FLAC of the stem's name. A player gets FLAC
-    /// bytes for it.
+    /// counts. A stem with no such copy has its FLAC there instead, found by name (decision
+    /// 129). A player gets FLAC bytes for it.
     ///
     /// # Errors
     /// [`DriveError::NotFound`] when no folder or file on the path holds the manifest's
@@ -202,29 +200,25 @@ impl<Root> DriveClient<Root> {
     }
 }
 
-/// The FLAC of stem `file` among `held`: the one the archive run stamped with the stem's size
-/// and SHA-256, else the only untrashed file of `flac_name`. Drive shows app properties only to
-/// the OAuth client that wrote them, so after a client change the name is all there is. Playback
-/// proves no copy, so the name is enough; no file or several of that name find nothing.
+/// The FLAC of stem `file` among `held`: the one untrashed file of `flac_name`. Playback proves
+/// no copy, so the name is enough. Drive shows app properties only to the OAuth client that
+/// wrote them, so they only break a tie: among several files of the name, the one the archive
+/// run stamped with the stem's size and SHA-256. A tie with no stamp finds nothing.
 fn flac_copy_of<'held>(
     held: &'held [RemoteFile],
     file: &MediaFile,
     flac_name: &str,
 ) -> Option<&'held RemoteFile> {
-    let stamped = held
+    let named: Vec<&RemoteFile> = held
         .iter()
-        .find(|held| held.name == flac_name && held.is_flac_of(file.bytes, &file.sha256));
-    stamped.or_else(|| {
-        let mut named = held
-            .iter()
-            .filter(|held| held.name == flac_name && !held.is_trashed);
-        let only = named.next().filter(|_| named.next().is_none())?;
-        tracing::debug!(
-            file.name = flac_name,
-            "no FLAC carries the stem's app properties; playing the one FLAC of its name"
-        );
-        Some(only)
-    })
+        .filter(|held| held.name == flac_name && !held.is_trashed)
+        .collect();
+    match named.as_slice() {
+        [only] => Some(*only),
+        _ => named
+            .into_iter()
+            .find(|held| held.is_flac_of(file.bytes, &file.sha256)),
+    }
 }
 
 /// A header value that is visible ASCII; any other value counts as absent.

@@ -1,7 +1,8 @@
-//! The Drive clients the stream route reads with, one per account and token scope. Each token is narrowed to the files it must read: `drive.file`
-//! for the archive lifefs uploaded, `drive.readonly` only for meeting-capture's uploads, which
-//! `drive.file` cannot open. The archive step's own token (`POST /google/drive/token`) stays
-//! `drive.file`.
+//! The Drive clients the stream route reads with, one per account and token scope. Each token
+//! is narrowed to reading: `drive.readonly` for meeting-capture's uploads and for the archive's
+//! call folders, whose files an earlier OAuth client may have written (decision 129), and
+//! `drive.file` for an account whose grant holds no `drive.readonly`. The archive step's own
+//! token (`POST /google/drive/token`) stays `drive.file`.
 //!
 //! A client keeps its access token until Drive refuses it, then asks [`GrantTokens`] for a new
 //! one once. So a seek costs no token request. The cache holds at most one client per account
@@ -43,9 +44,9 @@ async fn unrecorded_token(
 /// The token scope that reads one streamed file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DriveReadScope {
-    /// A file lifefs archived: `drive.file` opens it.
+    /// `drive.file`: the files the current OAuth client wrote, as the archive did.
     ArchiveFiles,
-    /// A file meeting-capture uploaded with its own OAuth client: only `drive.readonly` opens it.
+    /// `drive.readonly`: any file the account may read, as one another OAuth client wrote.
     AnyFile,
 }
 

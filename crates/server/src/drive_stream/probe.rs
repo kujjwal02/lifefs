@@ -10,7 +10,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::locate::DriveFileLocation;
-use super::readers::{DriveReaders, ReadRefusal};
+use super::readers::{DriveReadScope, DriveReaders, ReadRefusal};
 use super::ticket_routes::{DriveStreamFailure, refusal_reply, stream_failure};
 use crate::api_error::ApiError;
 use crate::app::AppState;
@@ -28,6 +28,8 @@ pub enum Probe {
     Readable {
         account: GoogleEmail,
         file_id: DriveFileId,
+        /// The token scope that read it, which the stream then reads with.
+        scope: DriveReadScope,
     },
     Unreadable {
         /// The file's own state when an account could ask Drive; `needs_sign_in` when none
@@ -49,7 +51,13 @@ pub async fn probe(app: &AppState, copy: &DriveFileLocation) -> Result<Probe, Ap
     let mut first_fault = None;
     for account in candidates(app, copy).await? {
         match try_account(readers, &account, copy).await {
-            Ok(file_id) => return Ok(Probe::Readable { account, file_id }),
+            Ok((file_id, scope)) => {
+                return Ok(Probe::Readable {
+                    account,
+                    file_id,
+                    scope,
+                });
+            }
             Err(AccountAnswer::Unreadable(failure)) => {
                 failures.push(AccountStreamFailure {
                     account: account.as_str().to_owned(),
@@ -122,13 +130,31 @@ enum AccountAnswer {
     Faulted(ApiError),
 }
 
-/// One account's answer: the file's Drive id, or why its Drive gave no bytes.
+/// One account's answer: the file's Drive id and the scope that read it, or why its Drive gave
+/// no bytes. Each of the copy's scopes is tried in turn while the account needs a sign-in for
+/// the one before; any other answer is the account's.
 async fn try_account(
     readers: &DriveReaders,
     account: &GoogleEmail,
     copy: &DriveFileLocation,
+) -> Result<(DriveFileId, DriveReadScope), AccountAnswer> {
+    for &scope in copy.read_scopes() {
+        match try_scope(readers, account, copy, scope).await {
+            Ok(file_id) => return Ok((file_id, scope)),
+            Err(AccountAnswer::Unreadable(DriveStreamFailure::NeedsSignIn)) => {}
+            Err(answer) => return Err(answer),
+        }
+    }
+    Err(AccountAnswer::Unreadable(DriveStreamFailure::NeedsSignIn))
+}
+
+/// One account's answer with a token of `scope`.
+async fn try_scope(
+    readers: &DriveReaders,
+    account: &GoogleEmail,
+    copy: &DriveFileLocation,
+    scope: DriveReadScope,
 ) -> Result<DriveFileId, AccountAnswer> {
-    let scope = copy.scope();
     let reader = match readers.reader(account, scope).await {
         Ok(reader) => reader,
         Err(ReadRefusal::NeedsSignIn) => {
@@ -151,7 +177,8 @@ async fn try_account(
 }
 
 /// The Drive id of the copy, once Drive has shown it gives the account its bytes. An imported
-/// file costs a one-byte read; an archived one a folder walk that checks size and SHA-256.
+/// file costs a one-byte read; an archived one a listing of the call's Drive folder that matches
+/// the file by name, and an original by its size and SHA-256 too.
 async fn readable_file(
     reader: &DriveReader,
     copy: DriveFileLocation,

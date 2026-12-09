@@ -29,10 +29,14 @@ pub enum DriveFileLocation {
 }
 
 impl DriveFileLocation {
-    pub const fn scope(&self) -> DriveReadScope {
+    /// The token scopes that may read the file, in the order an account tries them. An archived
+    /// file is read with `drive.readonly` first (decision 129): `drive.file` lists only what the
+    /// current OAuth client wrote, so after a client change it finds no file of an older copy.
+    /// An account that holds only `drive.file` still reads the copies its own client wrote.
+    pub const fn read_scopes(&self) -> &'static [DriveReadScope] {
         match self {
-            Self::Imported(_) => DriveReadScope::AnyFile,
-            Self::Archived { .. } => DriveReadScope::ArchiveFiles,
+            Self::Imported(_) => &[DriveReadScope::AnyFile],
+            Self::Archived { .. } => &[DriveReadScope::AnyFile, DriveReadScope::ArchiveFiles],
         }
     }
 }
