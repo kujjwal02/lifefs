@@ -189,7 +189,7 @@ render, and one that no longer applies is reported on the meeting. The `rendered
 pure render. Your notes come from the store, so they survive.
 
 A refused render shows as `edits_block_note` (decision 141). The Mac's lifefs menu then shows
-"Overwrite my edits" in the meeting's submenu, beside Retry. After a confirm, the app sends
+"Overwrite my edits…" in the meeting's submenu, beside Retry. After a confirm, the app sends
 `POST /meetings/{meeting_id}/reprocess` with `{"discard_edits": true}` using its device token.
 The server renders with `EditPolicy::Overwrite`, and the next write on the revision ends the
 state. Retry renders again under `Keep`, for an owner who undid the edits by hand. Only the device

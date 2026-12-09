@@ -41,8 +41,8 @@ fn alert() -> NoteAlert {
         // A server that answers with its database down is down too, so the words do not blame
         // the network.
         title: "Waiting for the server".to_owned(),
-        body: "The server is not answering. Recorded calls wait on this Mac and upload when it \
-               answers."
+        body: "The server is not answering. What lifefs recorded waits on this Mac and uploads \
+               when the server answers."
             .to_owned(),
         click_target: CAPTURE_ALERT_ID.to_owned(),
     }

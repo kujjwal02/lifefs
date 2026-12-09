@@ -9,6 +9,7 @@ pub(super) use self::history_words::{
     OPEN_NOTE, OVERWRITE_EDITS, RECENT_CALLS, RETRY, RecentCallWords, job_failed, job_waiting,
     recent_call,
 };
+pub use self::history_words::step_name;
 pub(super) use self::setup_words::{
     ACCESSIBILITY_REFUSED, EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS, EXTENSION_SILENT,
     MICROPHONE_REFUSED, SOURCE_SIGN_IN_AGAIN, SYSTEM_AUDIO_REFUSED, calendar_account,
@@ -35,8 +36,10 @@ pub(super) const RESUME_RECORDING: &str = "Resume recording";
 /// A huddle row's name: the huddle reader keeps no channel name.
 pub(super) const SLACK_HUDDLE: &str = "Slack huddle";
 pub(super) const RECONNECT: &str = "Reconnect to server";
+// Meet tab video comes from the extension and needs no Screen Recording.
 pub(super) const SCREEN_RECORDING_REFUSED: &str =
-    "Screen Recording is off: calls record audio only";
+    "Screen Recording access is off: call window video is not recorded; Meet tab video \
+     still records";
 pub(super) const OPEN_LIFEFS: &str = "Open lifefs";
 pub(super) const RECENT_NOTES: &str = "Recent notes";
 pub(super) const SOURCES: &str = "Sources";
@@ -55,10 +58,10 @@ pub(super) const NO_SOURCES: &str = "No sources are set up yet";
 pub(super) const SOURCE_PAUSED: &str = " (Paused)";
 pub(super) const SOURCE_NEEDS_ATTENTION: &str = " (Needs attention)";
 pub(super) const HUDDLE_OUTBOX_UNREADABLE: &str =
-    "Huddle capture is off: the outbox file cannot be read";
+    "Huddle captions are off: the outbox file cannot be read";
 pub(super) const HUDDLE_DECLINED: &str =
     "Huddle not recorded: the Slack huddle source was paused when it started";
-pub(super) const RETRY_ONE_UPLOAD: &str = "Retry 1 rejected upload";
+pub(super) const RETRY_ONE_UPLOAD: &str = "Retry rejected uploads (1)";
 
 pub(super) const fn phase(phase: CallPhase) -> &'static str {
     match phase {
@@ -115,7 +118,7 @@ pub(super) fn captions(row: CaptionRow, clock: impl Fn(Timestamp) -> String) -> 
         CaptionRow::Problem { problem, tally } => {
             format!(
                 "Captions: {} · {}",
-                problem.describe(),
+                problem.caption_status(),
                 caption_tally(tally)
             )
         }
@@ -307,20 +310,17 @@ fn lines_waiting(rows: u32) -> String {
 }
 
 pub(super) fn huddle_key_unreadable(path: &str) -> String {
-    format!("Huddle capture is off: fix or remove {path}")
+    format!("Huddle captions are off: fix or remove {path}")
 }
 
 pub(super) fn retry_uploads(rows: u32) -> String {
-    format!("Retry {rows} rejected uploads")
+    format!("Retry rejected uploads ({rows})")
 }
 
-/// Counts in words, as Retry N rejected uploads does beside it. Notices name it "Retry failed
-/// jobs".
+/// The count goes last, as in Retry rejected uploads beside it, so the row starts with the
+/// words the notices name: "Retry failed jobs".
 pub(super) fn retry_failed(jobs: u32) -> String {
-    match jobs {
-        1 => "Retry 1 failed job".to_owned(),
-        jobs => format!("Retry {jobs} failed jobs"),
-    }
+    format!("Retry failed jobs ({jobs})")
 }
 
 /// A call stopped on this Mac whose Stop the server has not recorded yet.

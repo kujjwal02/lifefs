@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use lifefs_core::{ClosedSet as _, JobKind};
+use lifefs_core::JobKind;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
@@ -38,12 +38,8 @@ impl JobWatch {
 
 fn alert(job: &FailedJob) -> NoteAlert {
     NoteAlert {
-        title: "Job failed".to_owned(),
-        body: format!(
-            "The {} step of job {} failed. Choose Retry failed jobs in the lifefs menu to retry it.",
-            job.kind.as_str(),
-            job.id
-        ),
+        title: format!("{} failed", crate::tray::model::step_name(job.kind)),
+        body: "Choose Retry failed jobs in the lifefs menu to retry it.".to_owned(),
         click_target: notifications::job_target(job.id),
     }
 }

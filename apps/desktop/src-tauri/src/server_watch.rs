@@ -96,7 +96,7 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
         Announcement::EditsBlockNote { meeting_id } => NoteAlert {
             title: "Note not updated".to_owned(),
             body: format!(
-                "{title}: you edited parts lifefs writes. Undo them and retry, or choose Overwrite my edits in the lifefs menu."
+                "{title}: your edits changed the sections lifefs writes. Undo your edits, then choose Retry under the note in Recent notes in the lifefs menu. Or choose Overwrite my edits there."
             ),
             click_target: meeting_id,
         },

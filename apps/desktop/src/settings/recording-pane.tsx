@@ -49,7 +49,7 @@ function needsOf(source: RecordedSource): readonly PermissionNeed[] {
         },
         {
           permission: "screen_recording",
-          purpose: "Call video. Without it, calls record audio only",
+          purpose: "Call window video. Meet tab video records without it",
           importance: "optional",
         },
       ];

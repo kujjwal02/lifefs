@@ -105,20 +105,20 @@ impl CaptureNotice {
                 "Neither your mic nor the call has made a sound for 5 minutes. Recording goes on.",
             ),
             Self::SystemAudioSilent => (
-                "No call audio",
-                "The call has played no sound for a minute. Check the call's output device. \
-                 Recording goes on.",
+                "No sound from the other people",
+                "The other people have made no sound for a minute. Check the call's output \
+                 device. Recording goes on.",
             ),
             Self::MicMissing => (
                 "Your mic is not recording",
                 "lifefs has recorded nothing from your mic for a minute. Check Microphone access \
-                 in System Settings, Privacy & Security, and the free disk space. The call's \
-                 sound still records.",
+                 in System Settings, Privacy & Security, and the free disk space. The other \
+                 people still record.",
             ),
             Self::SystemAudioMissing => (
-                "Call audio is not recording",
-                "lifefs has recorded none of the call's sound for a minute. Check Screen & System \
-                 Audio Recording access in System Settings, Privacy & Security, and the free disk \
+                "The other people are not recording",
+                "lifefs has recorded none of the other people for a minute. Check System Audio \
+                 Recording access in System Settings, Privacy & Security, and the free disk \
                  space. Your mic still records.",
             ),
             Self::PermissionMissing(service) => permission_text(service),
@@ -129,21 +129,21 @@ impl CaptureNotice {
             ),
             Self::VideoFailed => (
                 "Call video stopped",
-                "lifefs could not keep recording the call window. Audio recording goes on.",
+                "lifefs could not keep recording the call video. Audio recording goes on.",
             ),
             Self::AudioDown => return audio_down_alert(self.click_target()),
-            Self::AudioBack => ("Call audio back", "lifefs records the call's audio again."),
-            Self::VideoBack => ("Call video back", "lifefs records the call window again."),
+            Self::AudioBack => ("Audio recording back", "lifefs records audio again."),
+            Self::VideoBack => ("Call video back", "lifefs records the call video again."),
             Self::ResumeNotNoted => (
                 "Resume not saved with the call",
-                "Recording goes on, but lifefs could not save the resume in the call folder. \
-                 Free disk space: the call is transcribed once the resume is saved.",
+                "Recording goes on, but lifefs could not save your Resume in the call folder. \
+                 Free disk space: the call is transcribed once your Resume is saved.",
             ),
             Self::ResumeNotKept => (
                 "Resume not saved",
-                "Recording goes on, but lifefs could not save the resume. If you chose Stop \
-                 before it, the call's job will remove what is recorded after it. Free disk \
-                 space, then pause and resume.",
+                "Recording goes on, but lifefs could not save your Resume. If you chose Stop \
+                 before it, lifefs will remove what is recorded after your Stop. Free disk \
+                 space, then choose Stop recording and Resume recording in the lifefs menu.",
             ),
             Self::StopNotKept => (
                 "Stop not saved",
@@ -163,10 +163,11 @@ impl CaptureNotice {
 fn audio_down_alert(click_target: &str) -> NoteAlert {
     let retry_s = lifefs_capture_supervisor::AUDIO_LATE_DELAY.as_secs();
     NoteAlert {
-        title: "Call audio stopped".to_owned(),
+        title: "Audio recording stopped".to_owned(),
+        // No caption line: a call-audio-only call has no caption source.
         body: format!(
-            "lifefs lost the call's audio and could not get it back. It tries again every \
-             {retry_s} seconds and when a device connects. Captions still record."
+            "lifefs stopped recording audio and could not restart it. It tries again every \
+             {retry_s} seconds and when a device connects."
         ),
         click_target: click_target.to_owned(),
     }
@@ -177,17 +178,17 @@ fn permission_text(service: PermissionService) -> (&'static str, &'static str) {
     match service {
         PermissionService::Microphone => (
             "Microphone access is off",
-            "lifefs cannot record your mic. Turn it on in System Settings, Privacy & \
+            "lifefs cannot record your voice. Turn it on in System Settings, Privacy & \
              Security, Microphone.",
         ),
         PermissionService::AudioCapture => (
-            "System audio access is off",
-            "lifefs cannot record the call's sound. Turn it on in System Settings, Privacy & \
+            "System Audio Recording access is off",
+            "lifefs cannot record the other people. Turn it on in System Settings, Privacy & \
              Security, Screen & System Audio Recording.",
         ),
         PermissionService::ScreenRecording => (
-            "Screen recording is off",
-            "lifefs cannot record the call window. Turn it on in System Settings, Privacy & \
+            "Screen Recording access is off",
+            "lifefs cannot record the call video. Turn it on in System Settings, Privacy & \
              Security, Screen & System Audio Recording. Audio recording goes on.",
         ),
     }

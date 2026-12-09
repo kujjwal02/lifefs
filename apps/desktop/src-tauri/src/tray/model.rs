@@ -37,6 +37,7 @@ pub use self::pause_label::PauseLabel;
 pub use self::source_rows::CalendarAccount;
 pub use crate::call_permissions::CallAudioHere;
 use crate::call_permissions::CallPermission;
+pub use self::text::step_name;
 use crate::call_stop::StopKey;
 use crate::call_stop::mac_sessions::MacSession;
 use crate::call_stop::owed_stops::MenuStop;
