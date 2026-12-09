@@ -237,7 +237,8 @@ pub async fn change_owner_setting(
         app.agent_health.reset();
     }
     if saved.llm.provider.is_some() {
-        queue_transcript_only_notes(&app).await;
+        // Off the request: the queue takes one transaction per meeting.
+        tokio::spawn(async move { queue_transcript_only_notes(&app).await });
     }
     Ok(Json(owner_view(&saved)))
 }

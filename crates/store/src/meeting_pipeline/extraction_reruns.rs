@@ -23,6 +23,9 @@ enum RerunStep {
     Settled,
     /// A person's cancel holds the meeting. The row stays for a later sweep.
     Held,
+    /// The extract job runs now and may have read the settings from before the save. The row
+    /// stays, so a later sweep queues it again once the run ends.
+    Running,
 }
 
 impl Store {
@@ -89,7 +92,7 @@ impl Store {
                 RerunStep::Queued | RerunStep::Settled => {
                     remove_due(&mut transaction, meeting).await?;
                 }
-                RerunStep::Held => {}
+                RerunStep::Held | RerunStep::Running => {}
             }
             transaction.commit().await?;
             if step == RerunStep::Queued {
@@ -147,9 +150,8 @@ async fn rerun_step(connection: &mut PgConnection, meeting: MeetingId) -> Result
             .await?;
             RerunStep::Queued
         }
-        JobState::Queued | JobState::Leased | JobState::WaitingRetry | JobState::Failed => {
-            RerunStep::Settled
-        }
+        JobState::Leased => RerunStep::Running,
+        JobState::Queued | JobState::WaitingRetry | JobState::Failed => RerunStep::Settled,
         JobState::Cancelled => RerunStep::Held,
     })
 }
