@@ -119,11 +119,15 @@ fn published_call(snapshot: &CallSnapshot, zone: &ServerZone) -> Option<Publishe
         | (Some(CallPlatform::SlackHuddle) | None, _) => return None,
     }
     let call_id = snapshot.call_id.as_ref()?.as_str().to_owned();
-    let (state, problem) = match snapshot.caption_state {
-        CaptionState::Waiting => (StatusWord::Waiting, None),
-        CaptionState::Recording => (StatusWord::Recording, None),
-        CaptionState::Problem(problem) => (StatusWord::Problem, Some(problem)),
-        CaptionState::Stopped => (StatusWord::Stopped, None),
+    let (state, problem, reason_text) = match snapshot.caption_state {
+        CaptionState::Waiting => (StatusWord::Waiting, None, "Waiting for captions".to_owned()),
+        CaptionState::Recording => (StatusWord::Recording, None, "Recording captions".to_owned()),
+        CaptionState::Problem(problem) => (
+            StatusWord::Problem,
+            Some(problem),
+            problem_sentence(problem),
+        ),
+        CaptionState::Stopped => (StatusWord::Stopped, None, "Stopped".to_owned()),
     };
     let last_caption_at = match snapshot.caption_flow {
         CaptionFlow::Silent => None,
@@ -135,7 +139,7 @@ fn published_call(snapshot: &CallSnapshot, zone: &ServerZone) -> Option<Publishe
         title: None,
         state,
         reason: problem.map(|problem| problem.code().to_owned()),
-        reason_text: problem.map(problem_sentence),
+        reason_text,
         started_at: snapshot.opened_at.to_string(),
         started_at_label: zone.clock(snapshot.opened_at),
         recording_since_label: Some(zone.clock(snapshot.opened_at)),

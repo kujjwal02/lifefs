@@ -75,7 +75,7 @@ function capturingLook(tabId: number, sessionId: string, facts: TabFacts): Look 
   if (appCall?.state === "problem") {
     // The app's state covers captions only: the call's audio keeps recording, so the icon stays
     // live and the badge marks the captions.
-    const cause = appCall.reason_text ?? "captions problem";
+    const cause = appCall.reason_text;
     return tabId === facts.recordingTabId
       ? {
           icon: "recording",
