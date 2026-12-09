@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use jiff::Timestamp;
-use lifefs_agents::{ClaudeModel, ClaudeProfile, Failure, HealthOutcome};
+use lifefs_agents::{ClaudeBilling, ClaudeModel, ClaudeProfile, Failure, HealthOutcome};
 use lifefs_meetings::notes_folder;
 use lifefs_settings::{FieldChange, NoteFileName, Settings, SettingsCommand, SettingsError};
 use serde::{Deserialize, Serialize};
@@ -138,11 +138,35 @@ pub enum AgentStatus {
     Checking,
 }
 
+/// Who pays for the runner's runs, as `claude auth status` reports it.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentBilling {
+    /// A Claude plan.
+    Plan,
+    /// An API account: each run costs money.
+    ApiAccount,
+    SignedOut,
+}
+
+impl From<ClaudeBilling> for AgentBilling {
+    fn from(billing: ClaudeBilling) -> Self {
+        match billing {
+            ClaudeBilling::Plan => Self::Plan,
+            ClaudeBilling::ApiAccount => Self::ApiAccount,
+            ClaudeBilling::SignedOut => Self::SignedOut,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AgentHealthView {
     pub runner: String,
     pub status: AgentStatus,
     pub checked_at: Timestamp,
+    /// `null` while the first check runs, or when `claude auth status` gave no answer.
+    #[schema(required = true)]
+    pub billing: Option<AgentBilling>,
 }
 
 pub(crate) fn agent_status(outcome: HealthOutcome) -> AgentStatus {

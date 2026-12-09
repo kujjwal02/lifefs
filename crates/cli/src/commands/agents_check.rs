@@ -4,7 +4,9 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use lifefs_agents::{ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile, HealthOutcome, check};
+use lifefs_agents::{
+    ClaudeBilling, ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile, HealthOutcome, check,
+};
 use lifefs_settings::Effort;
 
 use crate::registry::{Context, RunCommand};
@@ -53,7 +55,19 @@ impl RunCommand for AgentsCheck {
         )
         .with_effort(ClaudeEffort::from(self.effort));
         let health = check(&runner).await;
-        writeln!(std::io::stdout().lock(), "{}", health.line(&zone))?;
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "{}", health.line(&zone))?;
+        // A plan or a signed-out CLI is no warning; an API account bills every run, so it is
+        // one, and never a failure. A status that cannot be read says nothing about the check.
+        match runner.billing().await {
+            Ok(ClaudeBilling::Plan) => writeln!(out, "billing: Claude plan")?,
+            Ok(ClaudeBilling::ApiAccount) => writeln!(
+                out,
+                "warning: billing: runs bill an API account, not a Claude plan"
+            )?,
+            Ok(ClaudeBilling::SignedOut) => writeln!(out, "billing: signed out")?,
+            Err(failure) => writeln!(out, "billing: unknown ({failure})")?,
+        }
         Ok(match health.outcome {
             HealthOutcome::Ready => ExitCode::SUCCESS,
             HealthOutcome::Failing(_) => ExitCode::FAILURE,

@@ -210,15 +210,7 @@ async fn serve(
         .map_err(ServeError::ChatRecovery)?;
     let (stop, stopping) = watch::channel(false);
     let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());
-    let sweeper_tasks = spawn_sweepers(
-        &config,
-        &store,
-        meetings,
-        &app,
-        &pipeline,
-        &pipeline_version,
-        &stop,
-    );
+    let sweeper_tasks = spawn_sweepers(&config, &store, &app, &pipeline_version, &stop);
     let handlers = MeetingStep {
         pipeline,
         settings,
@@ -296,6 +288,14 @@ fn app_state(
         speaker_store: meetings.clone(),
         drive_tokens: Arc::default(),
         drive_stream,
+        pipeline_sweep: Arc::new(PipelineSweep::new(
+            MeetingPipeline::new(meetings.clone(), pipeline_version.clone()),
+            meetings.clone(),
+            store.clone(),
+            settings.clone(),
+            google.clone(),
+            SWEEP_INTERVAL,
+        )),
         google,
         sign_ins,
     })
@@ -306,9 +306,7 @@ fn app_state(
 fn spawn_sweepers(
     config: &ServerConfig,
     store: &Arc<PostgresStore>,
-    meetings: Store,
     app: &AppState,
-    pipeline: &MeetingPipeline,
     pipeline_version: &PipelineVersion,
     stop: &watch::Sender<bool>,
 ) -> [JoinHandle<()>; 4] {
@@ -336,17 +334,7 @@ fn spawn_sweepers(
             }
             .run(stop.subscribe()),
         ),
-        tokio::spawn(
-            PipelineSweep {
-                pipeline: pipeline.clone(),
-                google: Arc::clone(&app.google),
-                store: meetings,
-                media: store.clone(),
-                settings: Arc::clone(&app.settings),
-                interval: SWEEP_INTERVAL,
-            }
-            .run(stop.subscribe()),
-        ),
+        tokio::spawn(Arc::clone(&app.pipeline_sweep).run(stop.subscribe())),
     ]
 }
 

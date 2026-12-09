@@ -149,10 +149,14 @@ impl DriveClient {
         &self,
         call_folder_name: &str,
     ) -> Result<DriveFileId, DriveError> {
-        let root = self
-            .find_or_make_folder(self.root.name(), ROOT_FOLDER_ID)
-            .await?;
+        let root = self.ensure_archive_root().await?;
         self.ensure_folder(call_folder_name, &root).await
+    }
+
+    /// The archive's root folder `<root_folder>` in My Drive, created when it is missing.
+    pub(crate) async fn ensure_archive_root(&self) -> Result<DriveFileId, DriveError> {
+        self.find_or_make_folder(self.root.name(), ROOT_FOLDER_ID)
+            .await
     }
 
     /// The oldest folder `name` inside `parent` that is not in the trash, created when there is

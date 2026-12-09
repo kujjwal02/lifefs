@@ -49,6 +49,8 @@ pub struct AppState {
     pub google: Arc<lifefs_google_accounts::GoogleAccounts>,
     /// The one Google sign-in the app may have open.
     pub sign_ins: Arc<lifefs_google_accounts::SignIns>,
+    /// The sweep the timer runs; `POST /pipeline/sweep` runs it on request.
+    pub pipeline_sweep: Arc<crate::pipeline_sweep::PipelineSweep>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.

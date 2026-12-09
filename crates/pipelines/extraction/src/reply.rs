@@ -3,6 +3,7 @@
 //! runner parses the reply into `MeetingNotes` and repairs a reply that does not parse, so
 //! this module starts from parsed notes.
 
+use crate::Extraction;
 use crate::notes::{CaptionFix, CheckedNotes, Citation, MeetingNotes};
 use crate::prompt::Prompt;
 use crate::quotes::{self, QuoteCheck};
@@ -40,6 +41,23 @@ pub(crate) struct AcceptedReply {
     pub dropped_item_count: usize,
     /// Caption fixes the last turn dropped for a rule error.
     pub dropped_caption_fix_count: usize,
+}
+
+/// Judges a reply saved from an earlier run as the last turn: no repair follows, so a bad
+/// caption fix or a quote not in the transcript is dropped. For `lifefs extract --reply`.
+///
+/// # Errors
+/// The reply errors, each with its path, when the reply does not fit the transcript.
+pub fn judge_saved_reply(notes: MeetingNotes, prompt: &Prompt) -> Result<Extraction, Vec<String>> {
+    match judge(notes, prompt, Turn::Last) {
+        ReplyVerdict::Accepted(accepted) => Ok(Extraction {
+            notes: accepted.notes,
+            quote_checks: accepted.quote_checks,
+            dropped_item_count: accepted.dropped_item_count,
+            dropped_caption_fix_count: accepted.dropped_caption_fix_count,
+        }),
+        ReplyVerdict::Repair { errors } | ReplyVerdict::Rejected { errors } => Err(errors),
+    }
 }
 
 pub(crate) fn judge(mut notes: MeetingNotes, prompt: &Prompt, turn: Turn) -> ReplyVerdict {

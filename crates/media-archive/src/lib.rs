@@ -19,6 +19,7 @@ mod checksum;
 mod download;
 mod drive;
 mod drive_files;
+mod drive_transfer;
 mod erase;
 mod error;
 mod flac;
@@ -37,6 +38,7 @@ pub use archive::archive_call;
 pub use drive::{
     AccessTokenSource, ArchiveFolder, DriveClient, DriveReader, ReadOnly, TokenRenewal,
 };
+pub use drive_transfer::{DownloadedFile, UploadedFile};
 pub use erase::{ArchivedCopy, EraseTarget, Erased, ErasedMedia, erase_call_media};
 pub use error::{ArchiveError, ArchiveLogFields, DriveError};
 pub use lock::ArchiveLock;
