@@ -204,6 +204,7 @@ fn heard_reply(
     {
         return Ok(reply);
     }
+    engine.check_reachable()?;
     let audio = engine.encode(samples)?;
     let reply = engine.transcribe(&audio)?;
     // A reply saved unread would pass for a cache hit and fail every later run.

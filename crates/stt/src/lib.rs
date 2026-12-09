@@ -262,6 +262,17 @@ pub trait SpeechToText {
     /// model, language, options and the audio encoding.
     fn request_key(&self) -> String;
 
+    /// Whether the provider's host takes a connection, with no request sent and nothing billed.
+    /// A request waits for it, so an offline link fails fast as `SttError::Network`. A local
+    /// engine needs no network and is always reachable.
+    ///
+    /// # Errors
+    ///
+    /// Returns `SttError::Network` naming the provider when no connection opens.
+    fn check_reachable(&self) -> Result<(), SttError> {
+        Ok(())
+    }
+
     /// Sends one Ogg Opus file of speech and returns the reply as the provider sent it. One
     /// try: the caller decides on retries from `SttError::class`.
     ///

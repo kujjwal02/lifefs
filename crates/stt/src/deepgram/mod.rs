@@ -26,6 +26,8 @@ const PROXY_PATH: [&str; 2] = ["stt", "deepgram"];
 const BASE_TIMEOUT: Duration = Duration::from_secs(60);
 /// The slowest uplink the timeout allows for: a weak mobile link still moves this much.
 const MIN_UPLOAD_BYTES_PER_S: u64 = 20_000;
+/// A link that cannot open a connection in this time cannot carry an upload either.
+const REACHABLE_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Names the audio format in the request keys, so a change of encoding asks again.
@@ -304,6 +306,28 @@ impl SpeechToText for DeepgramProxy {
 
     fn request_key(&self) -> String {
         key_of(&self.transcribe_query(&self.language))
+    }
+
+    fn check_reachable(&self) -> Result<(), SttError> {
+        let network_failure = |detail: String| SttError::Network {
+            provider: self.label(),
+            detail,
+        };
+        let addresses = self
+            .listen_url
+            .socket_addrs(|| None)
+            .map_err(|error| network_failure(format!("could not resolve the server: {error}")))?;
+        let mut last_error = None;
+        for address in addresses {
+            match std::net::TcpStream::connect_timeout(&address, REACHABLE_TIMEOUT) {
+                Ok(_) => return Ok(()),
+                Err(error) => last_error = Some(error),
+            }
+        }
+        Err(network_failure(match last_error {
+            Some(error) => format!("the server takes no connection: {error}"),
+            None => "the server name has no address".to_owned(),
+        }))
     }
 
     fn transcribe(&self, audio: &EncodedAudio) -> Result<serde_json::Value, SttError> {
