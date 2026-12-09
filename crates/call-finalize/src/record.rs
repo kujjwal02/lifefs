@@ -174,6 +174,29 @@ pub(crate) fn written_run(folder: &Path) -> Option<WrittenRun> {
     }
 }
 
+/// The run that wrote the `call.mp4` a media purge deleted since, from the manifests as they are
+/// now. `None` while anything is at `call.mp4`, or when the record is of another run or other
+/// manifests: then what `call.mp4` held cannot be told.
+pub(crate) fn written_run_of_deleted_call_file(folder: &Path) -> Option<WrittenRun> {
+    match std::fs::symlink_metadata(folder.join(OUTPUT_FILE_NAME)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(_) | Err(_) => return None,
+    }
+    let record = read_record(folder)?;
+    if InputStamp::read(folder).ok()? != record.inputs {
+        return None;
+    }
+    match record.run {
+        RecordedRun::Written {
+            call_file_bytes, ..
+        } => Some(WrittenRun {
+            recorded_at: record.recorded_at,
+            call_file_bytes,
+        }),
+        RecordedRun::Started | RecordedRun::NoMedia { .. } | RecordedRun::Failed { .. } => None,
+    }
+}
+
 /// Whether the manifests changed after the run that wrote `call.mp4`, as when a user Stop's cut
 /// ran after the mux. A `call.mp4` with no written run that reads, or a manifest whose stamp
 /// does not read, counts as changed: what it holds cannot be told.

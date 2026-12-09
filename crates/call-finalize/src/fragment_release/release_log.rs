@@ -65,11 +65,11 @@ fn log_purged(next: &FragmentRelease, file_count: u64, bytes: u64, kept_count: u
     );
 }
 
-/// The purge keeps every segment folder when it cannot tell which `call.mp4` holds.
+/// A purge keeps every segment folder when it cannot tell which `call.mp4` holds.
 pub(super) fn log_unplaced_unknown(reason: FragmentsKept) {
     tracing::warn!(
         lifecycle.name = "video_fragments",
         media.fragments_kept = kept_name(reason),
-        "the media purge cannot tell which video fragments call.mp4 holds; it keeps every one"
+        "the purge cannot tell which video fragments call.mp4 holds; every one stays"
     );
 }

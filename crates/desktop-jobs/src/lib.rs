@@ -57,7 +57,7 @@ pub use language::{NextCallRoute, SpeechRoute, next_call_route};
 pub use owner_alerts::{AnnouncedAlert, OwnerAlert};
 pub use purge_gate::{ArchiveCheck, DriveRefusal, PurgeLeaves, PurgeRefusal, refuse_landed_copy};
 pub use purged_fragments::{
-    FragmentsPlan, FragmentsStay, PlannedCall, PlannedDelete, StayingCall, VerifiedVideoCopy,
+    FragmentsPlan, FragmentsStay, PlannedCall, PlannedDelete, StayingCall,
     delete_planned_fragments, plan_purged_fragments,
 };
 pub use queue::DesktopJobQueue;
