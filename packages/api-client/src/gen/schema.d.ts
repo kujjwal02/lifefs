@@ -582,10 +582,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The records whose files the desktop kept, oldest first, for the Settings list of refused
-         *     purges (decision 79). Retry runs the desktop's purge pass again. Purge-kept records are absent
-         *     while `media.purge_enabled` or the Drive copy is off. It also lists the calls whose video
-         *     fragments a release kept (decision 128).
+         * The records due for purge whose files the desktop kept, oldest first, for the Settings list
+         *     of refused purges (decision 79). Retry runs the desktop's purge pass again. Purge records
+         *     are absent while `media.purge_enabled` or the Drive copy is off. The list also holds the
+         *     calls whose video fragments a release kept, while that report stands (decision 128).
          */
         get: operations["media_purge_kept"];
         put?: never;
@@ -999,6 +999,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pipeline/sweep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run the pipeline sweep once, waiting for a sweep already running. */
+        post: operations["pipeline_sweep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reminders/claim": {
         parameters: {
             query?: never;
@@ -1306,7 +1323,13 @@ export interface components {
             owner: string | null;
             task: string;
         };
+        /**
+         * @description Who pays for the runner's runs, as `claude auth status` reports it.
+         * @enum {string}
+         */
+        AgentBilling: "plan" | "api_account" | "signed_out";
         AgentHealthView: {
+            billing: components["schemas"]["AgentBilling"] | null;
             /** Format: date-time */
             checked_at: string;
             runner: string;
@@ -1960,7 +1983,10 @@ export interface components {
             /** Format: int32 */
             note_revision: number;
         };
-        /** @description Why a fragment release pass kept the call's video fragments, and when, by the Mac's clock. */
+        /**
+         * @description Why the desktop's last fragment release kept the call's video fragments, and when it said
+         *     so, by the Mac's clock.
+         */
         FragmentsKeptView: {
             /** Format: date-time */
             kept_at: string;
@@ -2119,7 +2145,7 @@ export interface components {
         };
         /**
          * @description The last fragment release report that still stands for the call's video on the Mac
-         *     (decision 128).
+         *     (decision 128). The meeting page and the Settings kept list show `retrying` and `gave_up`.
          */
         KeptFragmentsView: {
             /** @enum {string} */
@@ -2703,6 +2729,7 @@ export interface components {
         } | {
             /** @enum {string} */
             field: "drive_root_folder";
+            /** @description A folder name at the top of My Drive. Blank or a name with `/` is refused. */
             value: string;
         };
         /** @description The uses to sign in for, and the account to preset on Google's chooser. */
@@ -2873,6 +2900,28 @@ export interface components {
             failure: components["schemas"]["DriveStreamFailure"];
             /** @enum {string} */
             kind: "unavailable";
+        };
+        SweepView: {
+            /**
+             * Format: int64
+             * @description Google Calendar accounts pulled.
+             */
+            calendar_accounts_pulled: number;
+            /**
+             * Format: int64
+             * @description Extraction reruns the transcript-hash migration recorded, now queued.
+             */
+            extraction_reruns_queued: number;
+            /**
+             * Format: int64
+             * @description Broken chains that got their next step queued.
+             */
+            repaired_chains: number;
+            /**
+             * Format: int64
+             * @description Title calls made again for untitled meetings.
+             */
+            titles_retried: number;
         };
         /**
          * @description Who gave the meeting its title.
@@ -7040,6 +7089,44 @@ export interface operations {
             };
             /** @description The database cannot be reached */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    pipeline_sweep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the sweep did */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SweepView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
