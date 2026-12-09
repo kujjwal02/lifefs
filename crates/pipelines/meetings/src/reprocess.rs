@@ -55,6 +55,13 @@ pub enum ReprocessError {
     /// The owner deleted the meeting: its content is hidden, then erased.
     #[error("the meeting is deleted")]
     Deleted,
+    /// Decision 141: "Overwrite my edits" replaces only a note whose newest render on the
+    /// current revision the owner's edits refused. A later edit or write needs a new refusal.
+    #[error(
+        "the note's newest render was not refused for edits; run reprocess without discarding \
+         edits first, and discard them only if that render is refused"
+    )]
+    OverwriteNotRefused,
     #[error("no home folder is known; set notes.folder in the settings")]
     NoNotesFolder,
     #[error(transparent)]
@@ -86,12 +93,13 @@ async fn current_target(
     }
 }
 
-/// Locks the meeting row and refuses while a job may run, the input moved on, or the meeting
-/// is deleted.
+/// Locks the meeting row and refuses while a job may run, the input moved on, the meeting is
+/// deleted, or `Overwrite` targets a note the owner's edits did not refuse.
 async fn take_hold(
     store: &Store,
     meeting: MeetingId,
     revision: InputRevision,
+    edit_policy: EditPolicy,
 ) -> Result<MeetingHold, ReprocessError> {
     let mut hold = store.hold_meeting(meeting).await?;
     let pending_count = hold.pending_job_count(meeting).await?;
@@ -104,6 +112,16 @@ async fn take_hold(
     // The hold's row lock makes a delete wait, so a meeting not deleted now stays so until the
     // note is written.
     current_target(store, meeting).await?;
+    match edit_policy {
+        EditPolicy::Keep => {}
+        EditPolicy::Overwrite => {
+            // Under the hold no render can write, so the refusal read here is still the newest
+            // when this run replaces the note.
+            if !hold.is_newest_write_refused_for_edits(meeting).await? {
+                return Err(ReprocessError::OverwriteNotRefused);
+            }
+        }
+    }
     Ok(hold)
 }
 
@@ -114,8 +132,9 @@ async fn confirm_meeting_idle(
     store: &Store,
     meeting: MeetingId,
     revision: InputRevision,
+    edit_policy: EditPolicy,
 ) -> Result<(), ReprocessError> {
-    take_hold(store, meeting, revision)
+    take_hold(store, meeting, revision, edit_policy)
         .await?
         .release()
         .await?;
@@ -130,8 +149,9 @@ impl MeetingPipeline {
         meeting: MeetingId,
         revision: InputRevision,
         step_settings: &StepSettings,
+        edit_policy: EditPolicy,
     ) -> Result<(), ReprocessError> {
-        confirm_meeting_idle(&self.store, meeting, revision).await?;
+        confirm_meeting_idle(&self.store, meeting, revision, edit_policy).await?;
         transcribe::run(
             &self.store,
             &self.pipeline_version,
@@ -141,24 +161,27 @@ impl MeetingPipeline {
         )
         .await
         .map_err(ReprocessError::Step)?;
-        confirm_meeting_idle(&self.store, meeting, revision).await?;
+        confirm_meeting_idle(&self.store, meeting, revision, edit_policy).await?;
         calendar::run(&self.store, meeting, revision)
             .await
             .map_err(ReprocessError::Step)?;
-        confirm_meeting_idle(&self.store, meeting, revision).await
+        confirm_meeting_idle(&self.store, meeting, revision, edit_policy).await
     }
 
     /// Runs `scope`'s steps, then extraction and render again for `meeting`, with the notes
     /// folder `settings` name. The CLI and the server route both call it. A failed extraction
     /// still writes a partial note, as the job would (decision 18). `EditPolicy::Overwrite` replaces the note
     /// file with the render where `Keep` refuses an edited section; the stored corrections are
-    /// replayed under both (decision 76).
+    /// replayed under both (decision 76). `Overwrite` runs only while the newest render on the
+    /// current revision is one the owner's edits refused (decision 141).
     ///
     /// # Errors
     /// [`ReprocessError::NoNotesFolder`] when no notes folder is known,
     /// [`ReprocessError::NoTranscript`] when the current revision has no stored transcript,
     /// [`ReprocessError::JobsPending`] while a job of the meeting may run,
-    /// [`ReprocessError::InputChanged`] when a call ended during the model run, and
+    /// [`ReprocessError::InputChanged`] when a call ended during the model run,
+    /// [`ReprocessError::OverwriteNotRefused`] for `Overwrite` on a note no render was refused
+    /// for, and
     /// [`ReprocessError::Step`] when the render fails.
     pub async fn reprocess(
         &self,
@@ -168,14 +191,12 @@ impl MeetingPipeline {
         scope: ReprocessScope,
     ) -> Result<ReprocessReport, ReprocessError> {
         let step_settings = StepSettings::of(settings).ok_or(ReprocessError::NoNotesFolder)?;
-        let pending_count = self.store.pending_job_count(meeting).await?;
-        if pending_count > 0 {
-            return Err(ReprocessError::JobsPending(pending_count));
-        }
         let revision = current_target(&self.store, meeting).await?;
+        // Every check runs before the model call too, so a refused run spends nothing.
+        confirm_meeting_idle(&self.store, meeting, revision, edit_policy).await?;
         match scope {
             ReprocessScope::FromTranscribe => {
-                self.rerun_transcribe_and_match(meeting, revision, &step_settings)
+                self.rerun_transcribe_and_match(meeting, revision, &step_settings, edit_policy)
                     .await?;
             }
             ReprocessScope::FromExtract => {}
@@ -190,7 +211,7 @@ impl MeetingPipeline {
         }
         let extraction =
             extract::run(&self.store, meeting, revision, &step_settings.settings).await;
-        let hold = take_hold(&self.store, meeting, revision).await?;
+        let hold = take_hold(&self.store, meeting, revision, edit_policy).await?;
         let rendered = render::run(
             &self.store,
             &self.pipeline_version,

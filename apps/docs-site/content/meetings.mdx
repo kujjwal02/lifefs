@@ -195,7 +195,9 @@ A refused render shows as `edits_block_note` (decision 141). The Mac's lifefs me
 "Overwrite my edits…" in the meeting's submenu, beside Retry. After a confirm, the app sends
 `POST /meetings/{meeting_id}/reprocess` with `{"discard_edits": true}` using its device token.
 The server renders with `EditPolicy::Overwrite`, and the next write on the revision ends the
-state. Retry renders again under `Keep`, for an owner who undid the edits by hand. Only the device
+state. The server enforces the rule for every caller, the CLI included: under the meeting row
+lock, it answers 409 to a discard unless the newest `note_writes` row on the current revision is
+`refused_for_edits`. A click on a stale menu row, after a later write, is refused. Retry renders again under `Keep`, for an owner who undid the edits by hand. Only the device
 token and admin open the route: it can discard what the owner typed, so no agent can call it.
 
 ## The sweep

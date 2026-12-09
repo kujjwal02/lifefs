@@ -34,6 +34,30 @@ impl MeetingHold {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
+    /// Whether the newest note write on the held revision is a render the owner's edits
+    /// refused: the one state in which "Overwrite my edits" may replace the note (decision 141).
+    /// Read under the hold, so no render can write between this check and the holder's write.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn is_newest_write_refused_for_edits(&mut self, meeting: MeetingId) -> Result<bool> {
+        let is_refused = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM (
+                   SELECT outcome FROM note_writes
+                   WHERE meeting_id = $1 AND input_revision = $2
+                   ORDER BY id DESC LIMIT 1
+                 ) AS newest
+                 WHERE newest.outcome = 'refused_for_edits'
+               ) AS "is_refused!""#,
+            meeting.as_uuid(),
+            self.revision.as_i64(),
+        )
+        .fetch_one(&mut *self.transaction)
+        .await?;
+        Ok(is_refused)
+    }
+
     /// Ends the hold.
     ///
     /// # Errors

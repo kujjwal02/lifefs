@@ -257,21 +257,6 @@ impl Store {
         Ok(change)
     }
 
-    /// Jobs of the meeting that are queued, leased or waiting, on any revision.
-    ///
-    /// # Errors
-    /// [`Error::Database`].
-    pub async fn pending_job_count(&self, meeting: MeetingId) -> Result<u64> {
-        let count = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "count!" FROM jobs
-               WHERE meeting_id = $1 AND state IN ('queued', 'leased', 'waiting_retry')"#,
-            meeting.as_uuid(),
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(u64::try_from(count).unwrap_or(0))
-    }
-
     /// Meetings whose `step` job ended in one of `step_states` on the current revision while
     /// `next` is missing or on an older revision: a chain a crash broke between the two writes.
     /// A too-short transcript has no next step and is skipped. A cancelled `next` on an older

@@ -22,7 +22,9 @@ use crate::store_port::StoreError;
 pub struct MeetingReprocess {
     /// Replace the note file with the new render, also where the owner edited it by hand.
     /// Corrections made in the lifefs editor are applied again; a file lifefs did not write is
-    /// never replaced. `false` keeps the owner's edits and refuses the write as a render does.
+    /// never replaced. `true` is refused unless the newest render on the meeting's current
+    /// input was refused for the owner's edits (decision 141). `false` keeps the owner's edits
+    /// and refuses the write as a render does.
     pub discard_edits: bool,
 }
 
@@ -42,7 +44,8 @@ pub struct MeetingReprocess {
         (status = 403, description = "The token lacks the scope", body = ApiError),
         (status = 404, description = "No such meeting, or it is deleted", body = ApiError),
         (status = 409, description = "A job of the meeting runs, the input changed, there is no \
-            transcript or notes folder, or the owner's edits refused the write", body = ApiError),
+            transcript or notes folder, the owner's edits refused the write, or `discard_edits` \
+            targets a note whose newest render was not refused for edits", body = ApiError),
         (status = 422, description = "The body is invalid", body = ApiError),
         (status = 500, description = "The render failed in a way only a code change fixes", body = ApiError),
         (status = 503, description = "The database or the note folder failed; try again", body = ApiError),
@@ -94,6 +97,7 @@ fn reprocess_failure(error: ReprocessError) -> ApiError {
         ReprocessError::Store(store_error) => store_failure(StoreError::from(store_error)),
         ReprocessError::JobsPending(_)
         | ReprocessError::InputChanged
+        | ReprocessError::OverwriteNotRefused
         | ReprocessError::NoTranscript(_)
         | ReprocessError::NoNotesFolder => ApiError::new(ErrorCode::Conflict, error.to_string()),
         ReprocessError::Step(fault) => step_failure(fault),
