@@ -38,6 +38,12 @@ function needsOf(source: RecordedSource): readonly PermissionNeed[] {
           // The huddle reader reads captions through it, so a refusal matters while huddles record.
           importance: "while_next_call_asks",
         },
+        {
+          permission: "screen_recording",
+          purpose: "Call window video. Meet tab video records without it",
+          // The huddle still records its audio and captions without its video (decision 149).
+          importance: "optional",
+        },
       ];
     case "call-audio":
       return [
@@ -46,11 +52,6 @@ function needsOf(source: RecordedSource): readonly PermissionNeed[] {
           permission: "system_audio",
           purpose: "The other people in a call",
           importance: "required",
-        },
-        {
-          permission: "screen_recording",
-          purpose: "Call window video. Meet tab video records without it",
-          importance: "optional",
         },
       ];
   }

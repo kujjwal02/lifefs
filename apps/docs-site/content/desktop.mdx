@@ -24,8 +24,8 @@ once, before the menu starts tracking.
 | Resume recording | Shows under a stopped row while the source still holds the stopped session: the huddle has not ended, or the Meet tab's session has not ended or been dropped. Only for a Stop pressed since the app started (decision 124). With several, one `Resume recording: <title>` row each (see Resume from the menu below) |
 | Retry failed jobs (N) | Shows when N server jobs are failed. Sends `POST /jobs/{id}/retry` for each job `GET /jobs?state=failed` lists, then reads the count again |
 | Reconnect to server | Shows when a server read fails or the drainer is paused. Reads both token files again, wakes the drainer and reads the server at once. The server address stays the one chosen at launch |
-| Screen Recording access is off: call window video is not recorded; Meet tab video still records | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Recording. The app reads the answer when the menu opens, when the main window gains focus, when a call meets a refused permission, and every 10 min |
-| Permission rows | `Microphone access is off: …` and `System Audio Recording access is off: …` open Settings at Call audio. `Accessibility access is off: huddle captions are not read` opens it at Slack huddle. `Accessibility access is off: Meet tab video needs a click` opens it at Meet. A row shows only for a use the next call makes, one row per source: Microphone and System Audio while any device source (Meet, Slack huddles) is not paused, since call audio follows its source's pause (decision 72). Screen Recording while Slack huddles is not paused, since only huddle video needs it. Accessibility's huddle row while Slack huddles is not paused, since the huddle reader reads through it. Its Meet row while Meet is not paused, since Meet tab video's press needs it (decision 91). While a permission row shows, a live call's problem rows leave out that refusal, so one refusal reads as one row. The tooltip lists each one |
+| Screen Recording access is off: call window video is not recorded; Meet tab video still records | Shows when macOS refused Screen Recording to lifefs while Slack huddles record. Opens Settings at Slack huddle. Leaves the icon as it is. The app reads the answer when the menu opens, when the main window gains focus, when a call meets a refused permission, and every 10 min |
+| Permission rows | `Microphone access is off: …` and `System Audio Recording access is off: …` open Settings at Call audio. `Accessibility access is off: huddle captions are not read` and `Screen Recording access is off: …` open it at Slack huddle. `Accessibility access is off: Meet tab video needs a click` opens it at Meet. A row shows only for a use the next call makes, one row per source: Microphone and System Audio while any device source (Meet, Slack huddles) is not paused, since call audio follows its source's pause (decision 72). Screen Recording while Slack huddles is not paused, since only huddle video needs it. Accessibility's huddle row while Slack huddles is not paused, since the huddle reader reads through it. Its Meet row while Meet is not paused, since Meet tab video's press needs it (decision 91). While a permission row shows, a live call's problem rows leave out that refusal, so one refusal reads as one row. The tooltip lists each one |
 | Drive row | Under Pause all sources, only while the Drive copy is on. In order: `Drive: sign in again (<keeper>)` (the keeper's grant needs sign-in, or a job failed for consent), `Drive: N calls not archived, retried each hour`, `Drive: N calls archived, uploading`, `Drive: N calls archived`. A click on sign in again opens Settings at Google |
 | Chrome extension row | Shows only when the extension needs the user: `not connected; install it`, `not heard from for 35 min` and a protocol mismatch are action rows that open Settings at the Chrome extension row. A connected extension has no row. The tooltip lists it too |
 | Upload rows (disabled) | Show only when they apply: `Uploads paused: <cause> · N lines waiting`, `Uploads retrying · N lines waiting`, `Huddle captions are off: fix or remove <path>` (the next poll loads a fixed file), `Huddle not recorded: the Slack huddle source was paused when it started`, or `Uploads off: the outbox could not be read` |
@@ -54,12 +54,13 @@ looks like the meeting code shows the code. The shortcuts are shown for each row
 the menu is open.
 
 The icon shows a red record dot while a call is live, and keeps it while the server does not answer.
-It turns amber for a live call's problem, and for a refused Screen Recording, microphone or
-Accessibility, also with no call live (decision 138). Only a required use turns it amber (decision
-145). A permission no next call asks for, because its sources are paused, does not turn it amber.
-Accessibility counts only while Slack huddles record: Meet needs it for the tab video press alone,
-and without it the user clicks once, so its Meet row leaves the icon as it is. Screen Recording counts as asked for only while
-Slack huddles record, since Meet tab video needs none. The tray and Settings read one rule
+It turns amber for a live call's problem, and for a refused microphone or Accessibility, also with
+no call live (decision 138). Only a required use turns it amber (decision 145). A permission no next
+call asks for, because its sources are paused, does not turn it amber. Accessibility counts only
+while Slack huddles record: Meet needs it for the tab video press alone, and without it the user
+clicks once, so its Meet row leaves the icon as it is. Screen Recording is optional: only huddle
+video needs it, and the huddle still records its audio and captions. Its refusal shows a plain
+row, also during a call, and never turns the icon amber (decision 149). The tray and Settings read one rule
 (`call_permissions.rs`), so they never disagree on whether a refusal matters.
 The idle icon is a template image that macOS colours to the menu bar. The live icon is not, so the
 dot stays red: its lines are black on a light menu bar and white on a dark one. The menu bar's shade
@@ -335,7 +336,7 @@ step is open, an empty Today in the main window says how many are done and offer
 The menu bar menu and Setup open Settings at a row: `ShowSettingsPane` carries the
 pane and an optional `SettingsRow` (`call-audio`, `meet`, `slack-huddle`, `speech-model`,
 `chrome-extension`, `google`, `notes-ai`), and a new window gets `&row=` in its URL. A
-source row in the menu opens its own row; a refused Screen Recording opens Call audio. A call job
+source row in the menu opens its own row; a refused Screen Recording opens Slack huddle. A call job
 notification opens Setup, and a missing-permission notice opens Recording.
 
 ### Setup facts and server choice
