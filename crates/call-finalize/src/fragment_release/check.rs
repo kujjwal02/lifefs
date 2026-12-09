@@ -13,6 +13,8 @@
 //!    but `Empty`, and the finalize record shows each of its placed parts written whole: the mux
 //!    appended frames from the part's first frame to within one frame of its planned length. A
 //!    reader that ends a part early with no error writes a short span, and the segment stays.
+//!    A part the mux encoded again, into the first part's codec and size, also keeps its
+//!    segment: `call.mp4` holds only a lossy copy of those frames.
 //! 6. Each file to delete is a placed part's init or fragment, a regular file directly in a real
 //!    `NNN-video` folder directly in the call folder.
 
@@ -26,7 +28,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::FragmentsKept;
 use crate::plan::{CallTimeline, SkipReason, plan_folder};
-use crate::outcome::WrittenVideoPart;
+use crate::outcome::{PartEncoding, WrittenVideoPart};
 use crate::plan::PlacedPart;
 use crate::record::WrittenRun;
 use crate::{InputTrack, OUTPUT_FILE_NAME};
@@ -87,7 +89,7 @@ struct Placement {
     /// mux wrote each placed part of it whole.
     released: BTreeSet<u32>,
     /// The plan skips some of the segment's video as more than empty, or the mux wrote a placed
-    /// part of it short or not at all.
+    /// part of it short, not at all, or encoded again.
     unplaced: BTreeSet<u32>,
     /// The plan places no part of the segment and skips its video only as empty: it holds no
     /// frame. A release pass leaves its folder; the media purge deletes it.
@@ -100,12 +102,12 @@ fn placement(timeline: &CallTimeline, written_video: &[WrittenVideoPart]) -> Pla
         .iter()
         .filter(|skip| skip.track == InputTrack::Video && skip.reason != SkipReason::Empty)
         .map(|skip| skip.segment);
-    let written_short = timeline
+    let not_copied_whole = timeline
         .parts
         .iter()
-        .filter(|part| !is_written_whole(part, written_video))
+        .filter(|part| !is_copied_whole(part, written_video))
         .map(|part| part.segment);
-    let unplaced: BTreeSet<u32> = skipped.chain(written_short).collect();
+    let unplaced: BTreeSet<u32> = skipped.chain(not_copied_whole).collect();
     let released: BTreeSet<u32> = timeline
         .parts
         .iter()
@@ -126,17 +128,19 @@ fn placement(timeline: &CallTimeline, written_video: &[WrittenVideoPart]) -> Pla
     }
 }
 
-/// Whether the mux appended `part` whole: its written span covers the planned length to within
-/// one frame, the last frame's duration. A part the mux moved later, to start after the part
-/// before it, keeps its length, so the span's length is compared, not its end.
-fn is_written_whole(part: &PlacedPart, written_video: &[WrittenVideoPart]) -> bool {
+/// Whether the mux appended `part` whole and as captured: its written span covers the planned
+/// length to within one frame, the last frame's duration. A part the mux moved later, to start
+/// after the part before it, keeps its length, so the span's length is compared, not its end.
+fn is_copied_whole(part: &PlacedPart, written_video: &[WrittenVideoPart]) -> bool {
     written_video
         .iter()
         .find(|written| written.segment == part.segment && written.part == part.part)
         .is_some_and(|written| {
             let frame_ns = written.end_ns.saturating_sub(written.last_pts_ns);
             let written_ns = written.end_ns.saturating_sub(written.first_pts_ns);
-            written.frame_count > 0 && written_ns.saturating_add(frame_ns) >= part.length_ns
+            written.encoding == PartEncoding::Copied
+                && written.frame_count > 0
+                && written_ns.saturating_add(frame_ns) >= part.length_ns
         })
 }
 

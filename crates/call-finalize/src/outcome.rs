@@ -42,6 +42,19 @@ pub(crate) struct WrittenVideoPart {
     /// Where the last frame stops showing.
     pub(crate) end_ns: u64,
     pub(crate) frame_count: u64,
+    pub(crate) encoding: PartEncoding,
+}
+
+/// How a part's frames reached `call.mp4`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PartEncoding {
+    /// As the capture encoded them.
+    Copied,
+    /// Decoded, letterboxed into the first part's size and encoded again, since the part's codec
+    /// or size differs. `call.mp4` holds a lossy copy, so the part's fragments are the only
+    /// copy of the frames as captured.
+    ReEncoded,
 }
 
 /// A track of one segment that `call.mp4` leaves out.

@@ -118,11 +118,13 @@ at its place in time. A call with no video gets a `call.mp4` with the mix alone.
 writes the file, with no ffmpeg.
 
 The video track writer records, per placed part, the span of frames it appended to `call.mp4`:
-segment, part, first and last presentation time, where the last frame ends, and the frame count.
+segment, part, first and last presentation time, where the last frame ends, the frame count, and
+`encoding`: `copied`, or `re_encoded` for a part whose codec or size differs from the first part's.
 `finalize.json` keeps the list in `written_video` on the `written` run. A part counts as written
 whole when its span is at least its planned length less one frame (the last frame's duration).
 An `AVAssetReader` that ends a part early with status `Completed` leaves a short span. A
-`finalize.json` with no `written_video` counts no part as whole.
+`finalize.json` with no `written_video` counts no part as whole. A re-encoded part's fragments
+are the only copy of its frames as captured, so the release keeps its segment folder.
 
 Finalize deletes no input. The WAV stems and the video fragments stay in the call folder. The
 step returns a `MediaManifest`: `call.mp4`, every stem and the finalize record, each with its
@@ -187,9 +189,9 @@ all of these hold:
    and the manifest's, and its SHA-256 equals the manifest's.
 4. The manifest has video.
 5. The finalize plan places a part of the segment and skips no video of it except as empty, and
-   the finalize record shows each placed part of it written whole. A segment skipped as still
-   open, with no clock or with no part record, or with a part written short, keeps its folder
-   whole and is listed in `unplaced_segments`.
+   the finalize record shows each placed part of it copied whole. A segment skipped as still
+   open, with no clock or with no part record, or with a part written short or re-encoded, keeps
+   its folder whole and is listed in `unplaced_segments`.
 6. The file is a placed part's init or fragment file, directly in a real `NNN-video` directory
    directly in the call folder. The playlist and the directory go only when nothing else is left.
 

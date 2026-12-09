@@ -17,7 +17,7 @@ use cidre::{arc, av, cf, cm, ns, os};
 
 use super::exception_reason;
 use super::transcode::{TrackFormat, Transcoder, decoded_frame_settings};
-use crate::outcome::WrittenVideoPart;
+use crate::outcome::{PartEncoding, WrittenVideoPart};
 use crate::plan::PlacedPart;
 use crate::{FinalizeError, JOINED_PART_PREFIX};
 
@@ -90,6 +90,11 @@ impl<'a> VideoFrames<'a> {
             self.pending_place = Some(FramePlace {
                 segment: reader.segment,
                 part: reader.part,
+                encoding: if reader.transcoder.is_some() {
+                    PartEncoding::ReEncoded
+                } else {
+                    PartEncoding::Copied
+                },
                 pts_ns,
                 duration_ns,
             });
@@ -118,6 +123,7 @@ impl<'a> VideoFrames<'a> {
                 last_pts_ns: place.pts_ns,
                 end_ns,
                 frame_count: 1,
+                encoding: place.encoding,
             }),
         }
     }
@@ -127,6 +133,7 @@ impl<'a> VideoFrames<'a> {
 struct FramePlace {
     segment: u32,
     part: u32,
+    encoding: PartEncoding,
     pts_ns: u64,
     duration_ns: u64,
 }
