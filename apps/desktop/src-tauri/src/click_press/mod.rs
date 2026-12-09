@@ -1,9 +1,10 @@
 //! Decision 91: a Meet tab's video waits for an invocation of the extension, and the native host
-//! wrote a click request into the outbox. The presser posts the extension's `record-tab-video`
+//! wrote a click request into the outbox. The presser posts the extension's `arm-tab-video`
 //! shortcut to the browser that started the host, as a real key event by pid, so it never types
 //! into another app and works while the browser is behind another app. Chrome runs the command on
-//! the active tab of its last focused window; a press that lands on another tab arms nothing, and
-//! the extension never takes the command as a stop. At most 3 presses per request and 1 per 3 s.
+//! the active tab of its last focused window. The command only arms a capture that waits for a
+//! click, so a press that lands late, or on another tab, never stops or resumes a recording. Only a
+//! request younger than 30 s is pressed, at most 3 times and 1 press per 3 s.
 //! The extension's notification stays the fallback whenever a press cannot go out.
 //!
 //! It needs the Accessibility grant, which the user gives in Settings, Recording; the presser
@@ -22,14 +23,19 @@ use lifefs_outbox::{ClickPresses, ClickRequest, Outbox};
 
 use lifefs_desktop_macos::key_press::{self, PressError, Shortcut, ShortcutError};
 
-/// The manifest's `commands` entry in `apps/extension/manifest.json`.
-const RECORD_TAB_COMMAND: &str = "record-tab-video";
+/// The manifest's `commands` entry in `apps/extension/manifest.json` that only arms a waiting
+/// capture. The user's `record-tab-video` also stops and resumes, so the presser never sends it.
+const ARM_TAB_VIDEO_COMMAND: &str = "arm-tab-video";
 /// How often the presser reads the click requests. The host writes one as the capture refuses.
 const POLL: Duration = Duration::from_secs(1);
 /// Presses per request before the presser leaves it to the notification.
 const MAX_PRESSES: u32 = 3;
 /// At most one press per this long, per request and overall.
 const PRESS_INTERVAL: SignedDuration = SignedDuration::from_secs(3);
+/// A request older than this is not pressed. Its capture has had time to start, and a request
+/// whose settle was lost (a closed port, a restarted worker) must not get presses hours later,
+/// when the user grants Accessibility.
+const MAX_REQUEST_AGE: SignedDuration = SignedDuration::from_secs(30);
 
 /// Why a press did not go out, as the log tells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,7 +167,7 @@ impl Presser<'_> {
         }
         for request in requests {
             let skipped = self.skipped.get(&request.session_id).copied();
-            if skipped.is_some_and(Skip::is_final) || !is_press_due(request.presses, now) {
+            if skipped.is_some_and(Skip::is_final) || !is_press_due(request, now) {
                 continue;
             }
             match self.press(request) {
@@ -179,7 +185,7 @@ impl Presser<'_> {
         self.skipped.remove(&request.session_id);
         tracing::info!(
             process.pid = request.browser_pid,
-            "pressed the record tab video shortcut into the browser"
+            "pressed the arm tab video shortcut into the browser"
         );
         count_press(outbox, request, now);
     }
@@ -190,7 +196,7 @@ impl Presser<'_> {
             tracing::info!(
                 error.kind = skip.as_str(),
                 process.pid = request.browser_pid,
-                "the record tab video shortcut was not pressed"
+                "the arm tab video shortcut was not pressed"
             );
         }
         self.skipped.insert(request.session_id.clone(), skip);
@@ -227,9 +233,10 @@ fn count_press(outbox: &Outbox, request: &ClickRequest, now: Timestamp) {
     }
 }
 
-/// The one key every profile of the browser binds to the record command.
+/// The one key every profile of the browser binds to the arm command.
 fn bound_shortcut(config_dir: &Path, extension_id: &str) -> Result<Shortcut, Skip> {
-    match browser_prefs::bound_shortcuts(config_dir, extension_id, RECORD_TAB_COMMAND).as_slice() {
+    match browser_prefs::bound_shortcuts(config_dir, extension_id, ARM_TAB_VIDEO_COMMAND).as_slice()
+    {
         [] => Err(Skip::ShortcutUnbound),
         [text] => Shortcut::from_chrome(text).map_err(|error| match error {
             ShortcutError::UnknownKey
@@ -240,10 +247,13 @@ fn bound_shortcut(config_dir: &Path, extension_id: &str) -> Result<Shortcut, Ski
     }
 }
 
-/// A request is due its first press at once, and each later one `PRESS_INTERVAL` after the last,
-/// up to `MAX_PRESSES`.
-fn is_press_due(presses: ClickPresses, now: Timestamp) -> bool {
-    match presses {
+/// A request younger than `MAX_REQUEST_AGE` is due its first press at once, and each later one
+/// `PRESS_INTERVAL` after the last, up to `MAX_PRESSES`.
+fn is_press_due(request: &ClickRequest, now: Timestamp) -> bool {
+    if now.duration_since(request.requested_at) > MAX_REQUEST_AGE {
+        return false;
+    }
+    match request.presses {
         ClickPresses::None => true,
         ClickPresses::Pressed { count, last_at } => {
             count < MAX_PRESSES && now.duration_since(last_at) >= PRESS_INTERVAL

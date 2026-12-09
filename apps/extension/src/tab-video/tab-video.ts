@@ -22,7 +22,7 @@ import {
   type OffscreenToWorker,
   offscreenToWorkerSchema,
 } from "./offscreen-messages";
-import { RECORD_TAB_COMMAND } from "./click-notice";
+import { ARM_TAB_VIDEO_COMMAND, RECORD_TAB_COMMAND } from "./click-notice";
 import { planShortcut } from "./shortcut-plan";
 import { capturingSignature } from "./wanted-tab";
 
@@ -108,6 +108,7 @@ function takeOffscreenMessage(
 function addRecordInvocations(
   onInvoked: (tabId: number) => void,
   onShortcut: (tabId: number) => void,
+  onArmPress: (tabId: number) => void,
 ): void {
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.removeAll(() => {
@@ -132,7 +133,9 @@ function addRecordInvocations(
     if (clicked.menuItemId === MENU_ID && tab?.id !== undefined) onInvoked(tab.id);
   });
   chrome.commands.onCommand.addListener((command, tab) => {
-    if (command === RECORD_TAB_COMMAND && tab?.id !== undefined) onShortcut(tab.id);
+    if (tab?.id === undefined) return;
+    if (command === RECORD_TAB_COMMAND) onShortcut(tab.id);
+    else if (command === ARM_TAB_VIDEO_COMMAND) onArmPress(tab.id);
   });
 }
 
@@ -196,7 +199,17 @@ export function createTabVideo(host: TabVideoHost): TabVideo {
     });
   }
 
-  addRecordInvocations(onInvoked, onShortcut);
+  // The desktop's press (decision 91). It arms only while a capture waits, so a press for a
+  // request the user already answered, or one that lands after the capture started, does nothing.
+  function onArmPress(tabId: number): void {
+    driver.serially(async () => {
+      if ((await needsClickTabId()) === undefined) return;
+      await dispatch(driver, { kind: "invoked", tabId });
+      await reconcileNow(driver);
+    });
+  }
+
+  addRecordInvocations(onInvoked, onShortcut, onArmPress);
   watchTabs(driver);
 
   function onAppWelcomed(): void {

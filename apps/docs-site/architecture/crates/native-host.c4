@@ -84,7 +84,7 @@ views {
     lifefs.extension.worker -> lifefs.native-host.host-serve 'video_state needs_click'
     lifefs.native-host.host-serve -> lifefs.outbox.click-requests 'request_click with the browser pid'
     lifefs.desktop.click-presser -> lifefs.outbox.click-requests 'reads requests each second'
-    lifefs.desktop.click-presser -> lifefs.extension.worker 'posts the record-tab-video shortcut to the browser; Chrome runs the command in the worker'
+    lifefs.desktop.click-presser -> lifefs.extension.worker 'posts the arm-tab-video shortcut to the browser; Chrome runs the command in the worker'
     lifefs.extension.worker -> lifefs.native-host.host-serve 'video_state capturing, stopped or failed'
     lifefs.native-host.host-serve -> lifefs.outbox.click-requests 'settle_click'
   }

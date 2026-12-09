@@ -7,6 +7,7 @@ use std::time::Instant;
 use crate::call_status::CallStatusReader;
 use crate::caption_counters::CaptionCounters;
 use crate::caption_events::{CaptionEventLog, FrameLayout, TelemetryFrame};
+use crate::click_request::ClickRequests;
 use crate::extension_folder::folder_version;
 use crate::meet_lines::MeetLines;
 use crate::message::{HostMessage, PROTOCOL_VERSION};
@@ -37,6 +38,8 @@ pub(crate) struct Port {
     pub(crate) last_relay: Option<Instant>,
     /// The Meet tab videos this port writes into call folders.
     pub(crate) tab_videos: TabVideos,
+    /// The click requests this port wrote for its tab videos (decision 91).
+    pub(crate) clicks: ClickRequests,
     /// When this port last told the outbox the extension is there.
     pub(crate) seen: SeenNote,
     /// Sessions this port refused as unjudged. The worker drops a session's queue at the first
@@ -60,6 +63,7 @@ impl Port {
             in_flight: InFlight::default(),
             last_relay: None,
             tab_videos: TabVideos::new(data_dir),
+            clicks: ClickRequests::default(),
             seen: SeenNote::NotYet,
             unjudged_sessions: HashSet::new(),
             caption_events: CaptionEventLog::default(),

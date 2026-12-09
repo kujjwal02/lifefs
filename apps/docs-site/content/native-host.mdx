@@ -157,16 +157,21 @@ The serving loop logs the dropped count once per burst and at the port's end as
 
 Chrome grants a tab's stream only after the user invokes the extension on that tab (decision 91).
 When the extension reports `video_state` `needs_click`, the host writes a click request into the
-outbox with the session id and its parent pid, which is the browser that started it. Any other state
-of the capture removes the request, and so does a wait the worker ends because the call no longer
-records or the tab closed. A closed port keeps the request, since the worker still waits; a request
-whose host died goes at the next click request a day or more later. A repeat request keeps its
-presses and takes the new browser pid. In the desktop app, the click presser (`click_press`) reads
-the requests once a second and posts the extension's `record-tab-video` shortcut to that pid with
-`CGEventPostToPid`, through `lifefs-desktop-macos::key_press`, which holds the unsafe key event,
-grant and pid calls: at most 3 presses per request, and 1 per 3 s. Chrome runs the command on the
-active tab of its last focused window; a press that lands on another tab arms nothing, and the
-extension never takes the command as a stop.
+outbox with the session id and its parent pid, which is the browser that started it. It writes one
+only for a valid session id that this port holds and that the host judged `Record`. A `needs_click`
+that comes before the session's first stored event waits on the port, up to 4 sessions, and becomes
+a request when that event is stored. Any other state of the capture removes the request, and so does
+a wait the worker ends because the call no longer records or the tab closed. When the port closes,
+the host removes the request of every session it held, since no later state of those captures can
+reach it; the extension repeats a wait that goes on after its reconnect. A request whose host died
+goes at the next click request a day or more later. A repeat request keeps its presses and takes the
+new browser pid. In the desktop app, the click presser (`click_press`) reads the requests once a
+second and posts the extension's `arm-tab-video` shortcut to that pid with `CGEventPostToPid`,
+through `lifefs-desktop-macos::key_press`, which holds the unsafe key event, grant and pid calls: at
+most 3 presses per request, and 1 per 3 s, and only for a request younger than 30 s. Chrome runs the
+command on the active tab of its last focused window. `arm-tab-video` only arms a capture that waits
+for a click, so a late press, or one that lands on another tab, never stops or resumes a recording.
+The user's `record-tab-video` shortcut, which does stop and resume, is never pressed.
 
 The presser reads the key from each profile's `Preferences` file, under `extensions.commands`,
 so a key the user changed in `chrome://extensions/shortcuts` is the one pressed. It presses only

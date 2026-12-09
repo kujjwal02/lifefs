@@ -174,8 +174,10 @@ session that captures. While the tab video waits for the user to click the exten
 shows `VID` and a notification asks for the click. Chrome grants the tab's stream on a click of the
 icon, its "Record this tab's video" menu entry, or the `record-tab-video` shortcut (Command+Shift+U
 on a Mac, Alt+Shift+U elsewhere, changed in chrome://extensions/shortcuts). On the Mac the desktop
-app presses that shortcut itself when it can (decision 91, see Native messaging host); the
-notification stays for when it cannot. While any capture waits for a press, a press only arms tab
+app presses a second command, `arm-tab-video` (Control+Shift+U), when it can (decision 91, see
+Native messaging host). That command only arms a capture that waits for a click and does nothing
+otherwise, so a stale desktop press cannot stop or resume a call. The notification stays for when
+the desktop cannot press. While any capture waits for a press, a press only arms tab
 video (decision 133). At other times the shortcut stops a recording call, resumes a stopped one,
 and, pressed away from a Meet call, stops every live call (decision 131). The offscreen capture
 steps through `running`, `stopping` (it sends what the encoder still holds) and `torn_down` in

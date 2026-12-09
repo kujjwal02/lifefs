@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use lifefs_outbox::{Outbox, OutboxError};
 
-use crate::click_request::follow_capture_state;
 use crate::event::decode_event;
 use crate::frame_reader::{self, PortFrame, QueuedFrame, ReadFrame, log_queue_drops};
 use crate::frames::{FrameFlow, write_frame};
@@ -75,6 +74,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         &queue_drops,
     );
     log_queue_drops(&queue_drops);
+    port.clicks.settle_all(outbox, &port.held_sessions);
     // The detectors read the close as the extension and every call's port going away.
     port.lines.note_closed(Instant::now());
     ended
@@ -242,7 +242,8 @@ fn take_unanswered(
         ExtensionMessage::VideoState(state) => {
             port.tab_videos.take_state(&state);
             if port.is_welcomed() {
-                follow_capture_state(outbox, &state);
+                port.clicks
+                    .follow_capture_state(outbox, &port.held_sessions, &state);
             }
         }
         ExtensionMessage::Telemetry(telemetry) => port.take_telemetry(&telemetry),
@@ -298,6 +299,7 @@ fn take_event(
                 port.lines.note_call_started(&session_id, &meeting_code);
             }
             session_join::join_from_outbox(outbox, &mut port.lines, &session_id)?;
+            port.clicks.note_recorded(outbox, &session_id);
             port.lines
                 .note_stored(&session_id, &reading, Instant::now());
             return Ok(HostMessage::Ack { session_id, seq });
