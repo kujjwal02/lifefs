@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO meeting_reprocess_runs (meeting_id, run_id, leased_until)\n             VALUES ($1, $2, now() + make_interval(secs => $3))\n             ON CONFLICT (meeting_id) DO UPDATE\n               SET run_id = EXCLUDED.run_id, leased_until = EXCLUDED.leased_until\n               WHERE meeting_reprocess_runs.run_id = EXCLUDED.run_id\n                  OR meeting_reprocess_runs.leased_until < now()\n             RETURNING meeting_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "meeting_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "meeting_reprocess_runs",
+            "name": "meeting_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "af1eb640290d7e5ea4a4b46e3489dcefe49ececaebfb374eb648283ce6586dbd"
+}

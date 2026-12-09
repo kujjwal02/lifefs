@@ -3,15 +3,22 @@
 //! the caller's process and outside the job rows. A complete extraction of an equal
 //! transcript is reused and an equal note is not written, so a second run writes 0 bytes (E8).
 
+use std::time::Duration;
+
 use lifefs_core::{InputRevision, MeetingId};
 use lifefs_settings::Settings;
-use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, StepTarget, Store};
+use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, ReprocessRun, StepTarget, Store};
 
 use crate::extract::{self, ExtractionUse};
 use crate::fault::StepFault;
 use crate::{
     EditPolicy, LeaseCheck, LeaseLost, MeetingPipeline, StepSettings, calendar, render, transcribe,
 };
+
+/// How long a reprocess claim lasts without renewal. Each check between steps renews it, and one
+/// step runs at most the 15 min job cap (`MAX_RUN_TIME`) or a transcribe of similar length. A run
+/// whose process died blocks the meeting at most this long.
+const REPROCESS_LEASE: Duration = Duration::from_mins(30);
 
 /// Where a reprocess starts. The steps after it always run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +47,9 @@ pub enum ReprocessError {
          reprocess again"
     )]
     JobsPending(u64),
+    /// Another reprocess of the meeting runs; two would both call the model.
+    #[error("another reprocess of the meeting runs; wait for it to finish")]
+    AlreadyRunning,
     /// A call ended while the model ran, so the notes belong to an older input revision.
     #[error("the meeting's input changed during reprocess; run reprocess again")]
     InputChanged,
@@ -93,18 +103,32 @@ async fn current_target(
     }
 }
 
-/// Locks the meeting row and refuses while a job may run, the input moved on, the meeting is
-/// deleted, or `Overwrite` targets a note the owner's edits did not refuse.
+/// What one reprocess run asks for, carried to each check.
+#[derive(Debug, Clone, Copy)]
+struct RunClaim {
+    run: ReprocessRun,
+    edit_policy: EditPolicy,
+}
+
+/// Locks the meeting row and refuses while a job may run, another reprocess holds the meeting,
+/// the input moved on, the meeting is deleted, or `Overwrite` targets a note the owner's edits
+/// did not refuse. Claims the meeting for this run, or renews the claim.
 async fn take_hold(
     store: &Store,
     meeting: MeetingId,
     revision: InputRevision,
-    edit_policy: EditPolicy,
+    claim: RunClaim,
 ) -> Result<MeetingHold, ReprocessError> {
     let mut hold = store.hold_meeting(meeting).await?;
     let pending_count = hold.pending_job_count(meeting).await?;
     if pending_count > 0 {
         return Err(ReprocessError::JobsPending(pending_count));
+    }
+    if !hold
+        .claim_reprocess(meeting, claim.run, REPROCESS_LEASE)
+        .await?
+    {
+        return Err(ReprocessError::AlreadyRunning);
     }
     if hold.revision() != revision {
         return Err(ReprocessError::InputChanged);
@@ -112,7 +136,7 @@ async fn take_hold(
     // The hold's row lock makes a delete wait, so a meeting not deleted now stays so until the
     // note is written.
     current_target(store, meeting).await?;
-    match edit_policy {
+    match claim.edit_policy {
         EditPolicy::Keep => {}
         EditPolicy::Overwrite => {
             // Under the hold no render can write, so the refusal read here is still the newest
@@ -132,9 +156,9 @@ async fn confirm_meeting_idle(
     store: &Store,
     meeting: MeetingId,
     revision: InputRevision,
-    edit_policy: EditPolicy,
+    claim: RunClaim,
 ) -> Result<(), ReprocessError> {
-    take_hold(store, meeting, revision, edit_policy)
+    take_hold(store, meeting, revision, claim)
         .await?
         .release()
         .await?;
@@ -149,9 +173,9 @@ impl MeetingPipeline {
         meeting: MeetingId,
         revision: InputRevision,
         step_settings: &StepSettings,
-        edit_policy: EditPolicy,
+        claim: RunClaim,
     ) -> Result<(), ReprocessError> {
-        confirm_meeting_idle(&self.store, meeting, revision, edit_policy).await?;
+        confirm_meeting_idle(&self.store, meeting, revision, claim).await?;
         transcribe::run(
             &self.store,
             &self.pipeline_version,
@@ -161,11 +185,11 @@ impl MeetingPipeline {
         )
         .await
         .map_err(ReprocessError::Step)?;
-        confirm_meeting_idle(&self.store, meeting, revision, edit_policy).await?;
+        confirm_meeting_idle(&self.store, meeting, revision, claim).await?;
         calendar::run(&self.store, meeting, revision)
             .await
             .map_err(ReprocessError::Step)?;
-        confirm_meeting_idle(&self.store, meeting, revision, edit_policy).await
+        confirm_meeting_idle(&self.store, meeting, revision, claim).await
     }
 
     /// Runs `scope`'s steps, then extraction and render again for `meeting`, with the notes
@@ -179,6 +203,7 @@ impl MeetingPipeline {
     /// [`ReprocessError::NoNotesFolder`] when no notes folder is known,
     /// [`ReprocessError::NoTranscript`] when the current revision has no stored transcript,
     /// [`ReprocessError::JobsPending`] while a job of the meeting may run,
+    /// [`ReprocessError::AlreadyRunning`] while another reprocess of the meeting runs,
     /// [`ReprocessError::InputChanged`] when a call ended during the model run,
     /// [`ReprocessError::OverwriteNotRefused`] for `Overwrite` on a note no render was refused
     /// for, and
@@ -190,13 +215,34 @@ impl MeetingPipeline {
         edit_policy: EditPolicy,
         scope: ReprocessScope,
     ) -> Result<ReprocessReport, ReprocessError> {
+        let claim = RunClaim {
+            run: ReprocessRun::start(),
+            edit_policy,
+        };
+        let outcome = self.run_claimed(meeting, settings, claim, scope).await;
+        // A failed delete leaves the claim to lapse after `REPROCESS_LEASE`; the run's own
+        // outcome is the answer either way.
+        let ended = self.store.end_reprocess(meeting, claim.run).await;
+        let report = outcome?;
+        ended?;
+        Ok(report)
+    }
+
+    async fn run_claimed(
+        &self,
+        meeting: MeetingId,
+        settings: Settings,
+        claim: RunClaim,
+        scope: ReprocessScope,
+    ) -> Result<ReprocessReport, ReprocessError> {
         let step_settings = StepSettings::of(settings).ok_or(ReprocessError::NoNotesFolder)?;
         let revision = current_target(&self.store, meeting).await?;
-        // Every check runs before the model call too, so a refused run spends nothing.
-        confirm_meeting_idle(&self.store, meeting, revision, edit_policy).await?;
+        // Every check, the claim included, runs before the model call, so a refused run spends
+        // nothing and a second run on the meeting stops here.
+        confirm_meeting_idle(&self.store, meeting, revision, claim).await?;
         match scope {
             ReprocessScope::FromTranscribe => {
-                self.rerun_transcribe_and_match(meeting, revision, &step_settings, edit_policy)
+                self.rerun_transcribe_and_match(meeting, revision, &step_settings, claim)
                     .await?;
             }
             ReprocessScope::FromExtract => {}
@@ -211,14 +257,14 @@ impl MeetingPipeline {
         }
         let extraction =
             extract::run(&self.store, meeting, revision, &step_settings.settings).await;
-        let hold = take_hold(&self.store, meeting, revision, edit_policy).await?;
+        let hold = take_hold(&self.store, meeting, revision, claim).await?;
         let rendered = render::run(
             &self.store,
             &self.pipeline_version,
             meeting,
             revision,
             &step_settings,
-            edit_policy,
+            claim.edit_policy,
             &HeldMeeting,
         )
         .await;

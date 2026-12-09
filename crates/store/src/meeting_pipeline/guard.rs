@@ -1,9 +1,24 @@
 //! A hold on one meeting row for a writer outside the job chain.
 
+use std::time::Duration;
+
 use lifefs_core::{InputRevision, MeetingId};
 use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
 
 use crate::{Error, Result, Store};
+
+/// One reprocess run's claim on its meeting. The run claims it before its model call, so a
+/// second run on the meeting, and the transcript-only queue, see the meeting as taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReprocessRun(Uuid);
+
+impl ReprocessRun {
+    #[must_use]
+    pub fn start() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
 
 /// The meeting row, locked against the chain's writers. Submissions and advances of the meeting wait until the hold is
 /// released or dropped, so no job can start while its holder writes the note.
@@ -58,6 +73,34 @@ impl MeetingHold {
         Ok(is_refused)
     }
 
+    /// Claims the meeting for `run` until `lease` from now, or renews the claim `run` holds.
+    /// Returns `false` while another run's claim has not lapsed.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn claim_reprocess(
+        &mut self,
+        meeting: MeetingId,
+        run: ReprocessRun,
+        lease: Duration,
+    ) -> Result<bool> {
+        let claimed = sqlx::query_scalar!(
+            "INSERT INTO meeting_reprocess_runs (meeting_id, run_id, leased_until)
+             VALUES ($1, $2, now() + make_interval(secs => $3))
+             ON CONFLICT (meeting_id) DO UPDATE
+               SET run_id = EXCLUDED.run_id, leased_until = EXCLUDED.leased_until
+               WHERE meeting_reprocess_runs.run_id = EXCLUDED.run_id
+                  OR meeting_reprocess_runs.leased_until < now()
+             RETURNING meeting_id",
+            meeting.as_uuid(),
+            run.0,
+            lease.as_secs_f64(),
+        )
+        .fetch_optional(&mut *self.transaction)
+        .await?;
+        Ok(claimed.is_some())
+    }
+
     /// Ends the hold.
     ///
     /// # Errors
@@ -69,6 +112,21 @@ impl MeetingHold {
 }
 
 impl Store {
+    /// Ends `run`'s claim on the meeting. A run that never claimed it deletes nothing.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn end_reprocess(&self, meeting: MeetingId, run: ReprocessRun) -> Result<()> {
+        sqlx::query!(
+            "DELETE FROM meeting_reprocess_runs WHERE meeting_id = $1 AND run_id = $2",
+            meeting.as_uuid(),
+            run.0,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Locks the meeting row until the returned hold is released or dropped.
     ///
     /// # Errors

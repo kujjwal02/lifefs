@@ -23,8 +23,9 @@ enum RerunStep {
     Settled,
     /// A person's cancel holds the meeting. The row stays for a later sweep.
     Held,
-    /// The extract job runs now and may have read the settings from before the save. The row
-    /// stays, so a later sweep queues it again once the run ends.
+    /// The extract job, or a reprocess that runs extraction, runs now and may have read the
+    /// settings from before the save. The row stays, so a later sweep queues it again once the
+    /// run ends.
     Running,
 }
 
@@ -121,6 +122,10 @@ async fn rerun_step(connection: &mut PgConnection, meeting: MeetingId) -> Result
     if is_held(&mut *connection, meeting).await? {
         return Ok(RerunStep::Held);
     }
+    if is_reprocessing(&mut *connection, meeting).await? {
+        // A job queued now would fail that run at its last check, after its model call.
+        return Ok(RerunStep::Running);
+    }
     let row: Option<JobRow> = select_jobs!(
         "WHERE meeting_id = $1 AND kind = $2 FOR UPDATE",
         meeting.as_uuid(),
@@ -154,6 +159,18 @@ async fn rerun_step(connection: &mut PgConnection, meeting: MeetingId) -> Result
         JobState::Queued | JobState::WaitingRetry | JobState::Failed => RerunStep::Settled,
         JobState::Cancelled => RerunStep::Held,
     })
+}
+
+/// A reprocess claim on the meeting that has not lapsed. Read under the meeting lock, which the
+/// claim is also taken under.
+async fn is_reprocessing(connection: &mut PgConnection, meeting: MeetingId) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM meeting_reprocess_runs
+                          WHERE meeting_id = $1 AND leased_until >= now()) AS "is_reprocessing!""#,
+        meeting.as_uuid(),
+    )
+    .fetch_one(connection)
+    .await?)
 }
 
 async fn remove_due(connection: &mut PgConnection, meeting: Uuid) -> Result<()> {

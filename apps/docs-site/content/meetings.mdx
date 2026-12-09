@@ -170,6 +170,10 @@ stored transcript. It does not change job rows. Before the transcribe step, afte
 checks that the meeting has no pending job and still has the same input revision. A job leased in
 between fails the run with `JobsPending`, and a changed revision fails it with `InputChanged`. No
 row lock spans a model run.
+The first check claims the meeting in `meeting_reprocess_runs` for this run, and each later check
+renews the claim for 30 min. A second reprocess of the meeting fails with `AlreadyRunning` before
+its model call, and the transcript-only queue leaves the meeting due until the claim ends. The run
+deletes the claim when it ends. A claim whose process died lapses after 30 min.
 It locks the meeting row after the model run, for the note's plan, the file write and the note
 record. A worker render that finished before the lock is then part of the plan, and call intake
 does not wait on the model.

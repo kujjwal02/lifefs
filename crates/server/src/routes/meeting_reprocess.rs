@@ -43,7 +43,7 @@ pub struct MeetingReprocess {
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token lacks the scope", body = ApiError),
         (status = 404, description = "No such meeting, or it is deleted", body = ApiError),
-        (status = 409, description = "A job of the meeting runs, the input changed, there is no \
+        (status = 409, description = "A job or another reprocess of the meeting runs, the input changed, there is no \
             transcript or notes folder, the owner's edits refused the write, or `discard_edits` \
             targets a note whose newest render was not refused for edits", body = ApiError),
         (status = 422, description = "The body is invalid", body = ApiError),
@@ -96,6 +96,7 @@ fn reprocess_failure(error: ReprocessError) -> ApiError {
         | ReprocessError::Deleted => no_such_meeting(),
         ReprocessError::Store(store_error) => store_failure(StoreError::from(store_error)),
         ReprocessError::JobsPending(_)
+        | ReprocessError::AlreadyRunning
         | ReprocessError::InputChanged
         | ReprocessError::OverwriteNotRefused
         | ReprocessError::NoTranscript(_)
