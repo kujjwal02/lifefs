@@ -88,7 +88,7 @@ pub(crate) const MIC_IS_SPEAKING: &str = "mic.is_speaking";
 pub(crate) const DEADLINE: &str = "deadline";
 
 /// The lines lifefs code logs today.
-pub(crate) const EMITTED: [&str; 24] = [
+pub(crate) const EMITTED: [&str; 29] = [
     AUDIO_RECORDING,
     AUDIO_GAP,
     AUDIO_ROTATED,
@@ -113,20 +113,20 @@ pub(crate) const EMITTED: [&str; 24] = [
     AUDIO_BACK,
     HOST_SUSPENDED,
     AUDIO_LEVEL,
+    MEET_HEALTH,
+    MEET_PORT_HELD,
+    MEET_PAGES_AWAY,
+    EXTENSION_CONNECTION,
+    CALL_CAPTIONS,
 ];
 
 /// The lines no lifefs code logs yet.
-pub(crate) const AWAITED: [&str; 11] = [
+pub(crate) const AWAITED: [&str; 6] = [
     CALL_STARTED,
     CALL_RESUMED,
     CALL_ENDED,
     CALL_RECORDING_STOPPED,
     CALL_RECORDING_RESUMED,
-    CALL_CAPTIONS,
-    MEET_HEALTH,
-    MEET_PORT_HELD,
-    MEET_PAGES_AWAY,
-    EXTENSION_CONNECTION,
     HUDDLE_HEALTH,
 ];
 

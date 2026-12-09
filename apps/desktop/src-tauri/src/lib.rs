@@ -299,6 +299,10 @@ fn setup(
     allow_server_http(&handle, state.server().base_url())?;
     state::apply_appearance(&handle, state.settings().appearance);
     detectors::start(&handle);
+    tauri::async_runtime::spawn(extension_call_status::run(
+        handle.clone(),
+        handle.state::<detectors::DetectorFeed>().inner().clone(),
+    ));
     notifications::initialize(&handle);
     tray::install(&handle, menu_actions::run)?;
     let zone_read = shown_zone::show_cached(&handle);
