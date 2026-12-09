@@ -5,7 +5,8 @@
 // A notification shown while the tab's one captions press is due keeps the press from reaching
 // Meet (decision 91). So the notice waits until that press is over: the tab's captions flow, or
 // they have a problem, which a call with no caption source gets within about 20 s. The toolbar
-// badge shows the wait at once. The notice shows once per tab and session.
+// badge shows the wait at once. The notice shows once per wait the user has not yet answered in a
+// tab and session.
 import { z } from "zod";
 import type { CaptionLook } from "../shared/tab-messages";
 import { readSessionValue, VIDEO_CAPTURE_KEY } from "../shared/worker-state";
@@ -25,7 +26,10 @@ export async function followClickNotice(before: TabCapture, after: TabCapture): 
   // The notice only helps: a failed one must not stop the capture's effects that follow.
   try {
     if (after.kind === "needs_click") await showWhenPressOver(after.target);
-    else if (before.kind === "needs_click") await chrome.notifications.clear(NOTICE_ID);
+    else if (before.kind === "needs_click") {
+      await chrome.notifications.clear(NOTICE_ID);
+      if (isAnsweredWait(after)) await chrome.storage.session.remove(NOTICED_KEY);
+    }
   } catch (error) {
     console.warn("lifefs-meet video: click notice failed:", String(error));
   }
@@ -39,6 +43,21 @@ export async function settleClickNotice(): Promise<void> {
     if (capture?.kind === "needs_click") await showWhenPressOver(capture.target);
   } catch (error) {
     console.warn("lifefs-meet video: click notice failed:", String(error));
+  }
+}
+
+/** Whether a capture that left the wait did so on the user's click. A later wait in the same
+ * session, after a Stop and Resume, then needs the notice again; a wait that ended without a
+ * click keeps its notice spent. */
+function isAnsweredWait(after: TabCapture): boolean {
+  switch (after.kind) {
+    case "starting":
+    case "recording":
+      return true;
+    case "needs_click":
+    case "failed":
+    case "idle":
+      return false;
   }
 }
 
