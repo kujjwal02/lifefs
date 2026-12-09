@@ -172,6 +172,11 @@ model {
         description 'The menu\'s Retry failed (N). It lists the failed server jobs with GET /jobs?state=failed and sends POST /jobs/{id}/retry for each, the retry the inspector sends one job at a time, then shows the count still failed. The job watch pushes the count to the menu at each poll, and a failed-job notice points to this row.'
         summary 'Retries every failed job'
       }
+      edit-overwrite = module 'Overwrite my edits' {
+        technology 'Rust, tauri-plugin-dialog'
+        description 'The Overwrite my edits row of a meeting in Recent notes, shown only while its note state is edits_block_note: the owner edited sections the newest render cannot place (decision 141). A native confirm asks first; Overwrite sends POST /meetings/{id}/reprocess with {"discard_edits": true} and a 300 s timeout, then reads the failed jobs and the notes again.'
+        summary 'Discards hand edits a render refused'
+      }
       media-purge = module 'Media purge' {
         technology 'Rust, tokio'
         description 'Every 6 h, or at once when Settings\' Try again wakes it, sends media_retention_days in POST /media/purge-due. For each record that old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes every NNN-video folder, then the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file, and a marked record it keeps gets a media_purge_kept line with the reason. The same reply\'s erase list names what goes for good: a purged meeting\'s call folder and Drive folder, erased together by the Mac that held the folder, then a media_erased line; and a redacted speaker\'s voice vectors in the call folder\'s diarized lines. The meeting page\'s Restore from Drive brings a purged call\'s files back by the archive receipt, then queues a media_restored line. Each request also sends media_video_purge_without_drive_copy as video_purge_without_drive_copy. A record due for a video purge (decision 112) loses call.mp4 and its video fragments alone: no Drive check, the stems and job records stay, and the folder must still hold the stems as the manifest lists them. While the job\'s speaker step waits for its models the purge waits (SpeakersWaiting), so the call keeps its speakers.'
@@ -272,6 +277,8 @@ model {
   lifefs.desktop.call-stop -> lifefs.desktop.tray 'shows the Stopped rows' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.job-retry 'Retry failed' { #runtime }
   lifefs.desktop.job-retry -> lifefs.server 'GET /jobs?state=failed, POST /jobs/{id}/retry' { #runtime }
+  lifefs.desktop.tray -> lifefs.desktop.edit-overwrite 'Overwrite my edits' { #runtime }
+  lifefs.desktop.edit-overwrite -> lifefs.server 'POST /meetings/{id}/reprocess with discard_edits' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop.tray 'the failed job count' { #runtime }
   lifefs.desktop.live-calls -> lifefs.desktop.capture-driver 'call_audio_state of each live call' { #runtime }
   lifefs.desktop.inspector -> lifefs.desktop.shell 'writes the debug bundle through' { #runtime }
