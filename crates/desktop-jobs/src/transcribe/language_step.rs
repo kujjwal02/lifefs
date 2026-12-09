@@ -24,7 +24,7 @@ use crate::language::{CallSpeech, pinned_speech};
 use crate::queue::ClaimedJob;
 use crate::stems::{CaptureSpan, StemWindow, call_windows};
 use crate::step_record::{
-    TRANSCRIPT_RECORD_FILE_NAME, delete_saved_replies, save_record, saved_record,
+    TRANSCRIPT_RECORD_FILE_NAME, save_record, saved_record,
 };
 
 /// Runs the check the transcribe step left pending, and sends each window it finds not English
@@ -118,7 +118,7 @@ fn send_not_english_windows(
     run.ended()
 }
 
-/// Writes the closing line, then settles the record and deletes the saved replies. The line goes
+/// Writes the closing line, then settles the record. The line goes
 /// first: a run killed before the record is saved checks again and writes the same line id,
 /// which the outbox keeps once.
 fn close_language_check(
@@ -134,9 +134,8 @@ fn close_language_check(
     };
     enqueue_line(outbox, &complete, capture.ended_at)?;
     record.spoken_language = LanguageCheck::Settled;
-    save_record(&job.folder, TRANSCRIPT_RECORD_FILE_NAME, &record)?;
-    // The replies this step saved are read: the lines are in the outbox.
-    delete_saved_replies(&job.folder)
+    // The saved replies stay until the purge, like the transcribe step's.
+    save_record(&job.folder, TRANSCRIPT_RECORD_FILE_NAME, &record)
 }
 
 /// Whether the call's transcribe record holds a pending spoken-language check. `Settled` when

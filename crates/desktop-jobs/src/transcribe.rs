@@ -6,11 +6,12 @@
 //! words to, unless Deepgram does not take the language. For a language Parakeet does not
 //! cover, Deepgram hears every window with speech. Deepgram gets the window's
 //! speech only: silences over `MAX_KEPT_SILENCE_MS` are cut out, and a window with no speech
-//! gets an empty line and no request.
+//! gets an empty line and no request. So does a window with under 0.5 s of speech.
 //!
 //! A killed run starts over from the first window. Saved replies in `stt/` answer the windows it
 //! already did, and the outbox keeps one row per line id, so no line is written twice. Once the
-//! closing line is in the outbox, the step saves its record and deletes `stt/`.
+//! closing line is in the outbox, the step saves its record. `stt/` stays until the purge deletes the
+//! call's audio (`delete_job_records`), so a rerun before then sends nothing.
 //!
 //! The retry rule. A run writes the line of every window it can answer. When a Deepgram request
 //! fails, the run asks Deepgram for no later window, still writes the lines Parakeet answers,
@@ -48,7 +49,7 @@ use crate::language::{CallSpeech, pinned_speech};
 use crate::queue::ClaimedJob;
 use crate::stems::{CaptureSpan, StemWindow, call_windows};
 use crate::step_record::{
-    TRANSCRIPT_RECORD_FILE_NAME, delete_saved_replies, save_record, saved_record,
+    TRANSCRIPT_RECORD_FILE_NAME, save_record, saved_record,
 };
 pub(crate) use language_step::{check_spoken_language_again, language_check, settle_as_english};
 use window_run::{Heard, WindowRun};
@@ -161,7 +162,8 @@ fn send_window_line(
     }
 }
 
-/// Writes the closing line, saves the step's record and deletes the saved replies.
+/// Writes the closing line and saves the step's record. The saved replies stay until the purge
+/// removes the call's audio, so a rerun before then pays Deepgram nothing.
 fn close_transcript(
     job: &ClaimedJob,
     outbox: &Outbox,
@@ -182,7 +184,6 @@ fn close_transcript(
         spoken_language,
     };
     save_record(&job.folder, TRANSCRIPT_RECORD_FILE_NAME, &record)?;
-    delete_saved_replies(&job.folder)?;
     Ok(window_count)
 }
 
