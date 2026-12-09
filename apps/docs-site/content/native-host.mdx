@@ -114,7 +114,8 @@ or unjudged session has no code and joins nothing. A stored `call_ended` drops t
 the call's pending caption counts, and drops the call with its last session. A call exists from its
 first joined session: `meet_call.rs` logs `call.started` (`source.kind` `meet`) then, and
 `call.ended` when the last session ends. A call whose pages have been away 600 s ends the same
-way. The host keeps at most 256 ended or code-less sessions. A session that ended
+way, but its sessions stay held, since no tab ended them: a tab that comes back joins its call again
+with its next stored event, and the desktop's Stop and Resume still reach it. The host keeps at most 256 ended or code-less sessions. A session that ended
 joins nothing again, so a replay does not reopen it.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and

@@ -35,8 +35,19 @@ enum SessionCall {
     Joined(String),
     /// The session's start names no meeting, so it joins no call.
     NoMeetingCode,
-    /// The session's call ended. Later lines of it, such as a replay, join nothing.
-    Ended,
+    /// The session's call ended.
+    Ended(SessionEnd),
+}
+
+/// Why a session's call ended on this port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionEnd {
+    /// The tab sent `call_ended`. Later lines of it, such as a replay, join nothing.
+    TabEnded,
+    /// Every page of the call was away for `ABANDONED_CALL_LIMIT`. The tab never ended the call,
+    /// so it may come back: its next stored event joins its call again, and the port keeps holding
+    /// it, so the desktop's Stop and Resume still reach it.
+    Abandoned,
 }
 
 /// The detector lines of one port.
@@ -98,12 +109,23 @@ impl MeetLines {
 
     /// Whether the session's call ended, so no stop or resume for it has a tab to reach.
     pub(crate) fn has_ended(&self, session_id: &str) -> bool {
-        matches!(self.session_calls.get(session_id), Some(SessionCall::Ended))
+        matches!(
+            self.session_calls.get(session_id),
+            Some(SessionCall::Ended(SessionEnd::TabEnded))
+        )
     }
 
-    /// Whether the port knows what call `session_id` belongs to, or that it belongs to none.
+    /// Whether the port knows what call `session_id` belongs to, or that it belongs to none. An
+    /// abandoned session reads as unknown, so its next event joins it again.
     pub(crate) fn knows_session(&self, session_id: &str) -> bool {
-        self.session_calls.contains_key(session_id)
+        match self.session_calls.get(session_id) {
+            None | Some(SessionCall::Ended(SessionEnd::Abandoned)) => false,
+            Some(
+                SessionCall::Joined(_)
+                | SessionCall::NoMeetingCode
+                | SessionCall::Ended(SessionEnd::TabEnded),
+            ) => true,
+        }
     }
 
     /// The session's start names no meeting, so it joins no call.
@@ -124,7 +146,7 @@ impl MeetLines {
             };
             if matches!(
                 self.session_calls.get(&oldest),
-                Some(SessionCall::Ended | SessionCall::NoMeetingCode)
+                Some(SessionCall::Ended(_) | SessionCall::NoMeetingCode)
             ) {
                 self.session_calls.remove(&oldest);
             }
@@ -134,7 +156,10 @@ impl MeetLines {
     /// The tab's `call_started` named its meeting, as the tab sent it or as the outbox holds it.
     pub(crate) fn note_call_started(&mut self, session_id: &str, meeting_code: &str) {
         let Some(key) = &self.log_key else { return };
-        if matches!(self.session_calls.get(session_id), Some(SessionCall::Ended)) {
+        if matches!(
+            self.session_calls.get(session_id),
+            Some(SessionCall::Ended(SessionEnd::TabEnded))
+        ) {
             return;
         }
         let log_id = key.log_id(meeting_code);
@@ -183,7 +208,7 @@ impl MeetLines {
                 call.count_caption(device_id, utterance_id, *at);
                 call.log_captions_if_due(now);
             }
-            CallEvent::CallEnded { .. } => self.end_session(session_id, now),
+            CallEvent::CallEnded { .. } => self.end_session(session_id, SessionEnd::TabEnded, now),
             CallEvent::CallStarted { .. }
             | CallEvent::Titled { .. }
             | CallEvent::Chat { .. }
@@ -196,9 +221,9 @@ impl MeetLines {
     }
 
     /// The session's call ended: the session leaves, and the call with its last session.
-    fn end_session(&mut self, session_id: &str, now: Instant) {
+    fn end_session(&mut self, session_id: &str, end: SessionEnd, now: Instant) {
         let log_id = self.log_id_of(session_id).map(str::to_owned);
-        self.settle_session(session_id, SessionCall::Ended);
+        self.settle_session(session_id, SessionCall::Ended(end));
         let Some(log_id) = log_id else { return };
         if !self.sessions_of_call(&log_id).is_empty() {
             return;
@@ -222,7 +247,7 @@ impl MeetLines {
             .filter(|(session_id, _)| !away_sessions.contains(session_id))
             .filter_map(|(_, call)| match call {
                 SessionCall::Joined(log_id) => Some(log_id.as_str()),
-                SessionCall::NoMeetingCode | SessionCall::Ended => None,
+                SessionCall::NoMeetingCode | SessionCall::Ended(_) => None,
             })
             .collect();
         let verdicts: Vec<(String, bool)> = self
@@ -254,7 +279,7 @@ impl MeetLines {
             .collect();
         for log_id in abandoned {
             for session_id in self.sessions_of_call(&log_id) {
-                self.end_session(&session_id, now);
+                self.end_session(&session_id, SessionEnd::Abandoned, now);
             }
         }
     }
@@ -272,14 +297,14 @@ impl MeetLines {
     pub(crate) fn log_id_of(&self, session_id: &str) -> Option<&str> {
         match self.session_calls.get(session_id)? {
             SessionCall::Joined(log_id) => Some(log_id),
-            SessionCall::NoMeetingCode | SessionCall::Ended => None,
+            SessionCall::NoMeetingCode | SessionCall::Ended(_) => None,
         }
     }
 
     fn call_mut(&mut self, session_id: &str) -> Option<&mut Call> {
         let log_id = match self.session_calls.get(session_id)? {
             SessionCall::Joined(log_id) => log_id,
-            SessionCall::NoMeetingCode | SessionCall::Ended => return None,
+            SessionCall::NoMeetingCode | SessionCall::Ended(_) => return None,
         };
         self.calls.get_mut(log_id)
     }
