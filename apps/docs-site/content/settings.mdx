@@ -40,7 +40,7 @@ next settings and the secret kinds the write deletes, and the service runs them.
 |---|---|---|
 | `ChangeLlmEndpoint` | Sets the note model's provider, base URL and model together, since a model name belongs to one provider. A move to `anthropic` or `openai-compatible` also clears `llm.effort` and `llm.claude_config_dir`, which only `claude-code` uses; a move to none or `claude-code` keeps them | An imported model API key, unless the endpoint is the same. The old key would leak to a new host |
 | `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret and every Google refresh token. Google issued them to the old client. Each Google account grant goes with its token through the store's foreign key, so this crate knows nothing of the Google tables. The accounts, their switches, the match order and the Drive copy stay |
-| `SetField` | Changes one `FieldChange` (`my_name`, `time_zone`, the notes folder, `media.purge_enabled`) on the settings read inside the write | None |
+| `SetField` | Changes one `FieldChange` (`my_name`, `time_zone`, the notes folder, `media.purge_enabled`) on the settings read inside the write. Only a notes folder change checks that the folder exists, with a 422 that names `notes.folder`; other saves go through while the stored folder is missing | None |
 
 The settings write and the secret deletes it causes are one transaction. Two writers cannot
 overwrite each other: each write names the revision it read. A stale write fails with
