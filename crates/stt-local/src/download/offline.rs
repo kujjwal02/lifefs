@@ -4,6 +4,7 @@ use std::{fs, path::Path};
 
 use super::InstallError;
 use super::model_folder::{lock_model, remove_installed};
+use super::stage::remove_stale_stages;
 use crate::{
     catalogue::{ModelCatalogue, ModelId},
     extract::private_dir,
@@ -26,6 +27,7 @@ pub async fn uninstall(id: ModelId, dir: &Path) -> Result<(), InstallError> {
         let root = dir.canonicalize()?;
         let _lock = lock_model(&root, id)?;
         remove_installed(&root, &model)?;
+        remove_stale_stages(&root, id)?;
         let partial = root.join(format!(".{}.part", id.as_str()));
         match fs::symlink_metadata(&partial) {
             Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {

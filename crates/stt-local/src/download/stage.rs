@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use super::model_folder::{publish, resumable};
 use super::{InstallError, check_cancel, safe_relative};
 use crate::{
-    catalogue::Model,
+    catalogue::{Model, ModelId},
     extract::{extract, private_dir, verify},
 };
 
@@ -80,9 +80,10 @@ pub(super) fn stage_and_publish(
         }
         return Err(error);
     }
-    let prefix = format!(".install-{}-", model.id.as_str());
-    remove_stale_stages(root, &prefix)?;
-    let stage = tempfile::Builder::new().prefix(&prefix).tempdir_in(root)?;
+    remove_stale_stages(root, model.id)?;
+    let stage = tempfile::Builder::new()
+        .prefix(&stage_prefix(model.id))
+        .tempdir_in(root)?;
     private_dir(stage.path())?;
     extract(archive.path(), stage.path(), model, cancel)?;
     check_cancel(cancel)?;
@@ -91,12 +92,19 @@ pub(super) fn stage_and_publish(
     Ok(())
 }
 
+/// `.<id>.install-`, in line with `.<id>.part` and `.<id>.lock`. The dot after the id keeps one
+/// model's prefix from starting another's, such as `silero-vad` and a later `silero-vad-v5`.
+fn stage_prefix(id: ModelId) -> String {
+    format!(".{}.install-", id.as_str())
+}
+
 /// A staging folder outlives an install only when its process died, since the folder removes
 /// itself on drop. The caller holds the model's install lock, so no live install owns one.
-fn remove_stale_stages(root: &Path, prefix: &str) -> Result<(), InstallError> {
+pub(super) fn remove_stale_stages(root: &Path, id: ModelId) -> Result<(), InstallError> {
+    let prefix = stage_prefix(id);
     for entry in std::fs::read_dir(root)? {
         let entry = entry?;
-        if entry.file_name().to_string_lossy().starts_with(prefix) && entry.file_type()?.is_dir() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) && entry.file_type()?.is_dir() {
             std::fs::remove_dir_all(entry.path())?;
         }
     }
