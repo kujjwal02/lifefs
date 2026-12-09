@@ -8,6 +8,7 @@ use super::{
     CallWatch, Feed, MenuEntry, OwnServerShown, STATUS_TITLE_CHARS, TrayAction, TrayState, action,
     shorten, text,
 };
+use crate::call_permissions::CallPermission;
 use crate::call_stop::mac_sessions::{MacRecording, MacSession};
 use crate::call_stop::owed_stops::{MenuStop, PressedIn};
 use crate::call_stop::server_stop::ServerStop;
@@ -179,11 +180,13 @@ impl TrayState {
 
 /// The disabled first rows: the live call and its start time in `time_zone`, or why there is
 /// none. Then for each live call its caption row, its capture problem rows and its audio row,
-/// named when more than one call is live.
+/// named when more than one call is live. A refusal in `refusals_shown` has its own row below, so
+/// the capture problem rows leave it out.
 pub(super) fn status_entries(
     call: &Feed<CallNow>,
     own_server: OwnServerShown,
     time_zone: &ServerZone,
+    refusals_shown: &[CallPermission],
 ) -> Vec<MenuEntry> {
     let rows = match call {
         Feed::Loading => vec![text::CHECKING_FOR_CALL.to_owned()],
@@ -198,7 +201,7 @@ pub(super) fn status_entries(
                 ),
                 text::live_since(&time_zone.clock(first.started_at)),
             ];
-            rows.extend(detail_rows(first, others, time_zone));
+            rows.extend(detail_rows(first, others, time_zone, refusals_shown));
             rows
         }
     };
@@ -209,13 +212,14 @@ fn detail_rows<'a>(
     first: &'a LiveCallRow,
     others: &'a [LiveCallRow],
     time_zone: &'a ServerZone,
+    refusals_shown: &'a [CallPermission],
 ) -> impl Iterator<Item = String> + 'a {
     let is_alone = others.is_empty();
     std::iter::once(first).chain(others).flat_map(move |live| {
         let clock = |at| time_zone.clock(at);
         let rows = live
             .watch
-            .rows(clock)
+            .rows(refusals_shown, clock)
             .into_iter()
             .chain(text::audio(live.audio, clock));
         if is_alone {

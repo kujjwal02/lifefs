@@ -5,7 +5,9 @@
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager as _};
-use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{
+    DialogExt as _, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+};
 use tracing::{Instrument as _, Span};
 
 use crate::main_view_ids::MeetingId;
@@ -13,31 +15,56 @@ use crate::server::ServerClient;
 use crate::server_replies::MeetingReprocess;
 use crate::{DesktopState, job_retry, server_watch};
 
-const TITLE: &str = "Overwrite your edits?";
 const MESSAGE: &str = "lifefs writes this note again and replaces your edits to the sections it \
                        writes. Corrections you made in lifefs stay.";
 const OVERWRITE: &str = "Overwrite";
-const KEEP: &str = "Keep my edits";
+/// `NSAlert` gives Escape to a button titled "Cancel" and Return to the first button, which this
+/// one is, so both keys keep the edits.
+const CANCEL: &str = "Cancel";
 /// A reprocess may run the summary model again when no stored summary fits, which takes far
 /// longer than the client's 10 s default.
 const REPROCESS_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Asks the owner, then overwrites. The dialog does not block the main thread, which a menu
-/// rebuild waits for.
-pub fn confirm(app: &AppHandle, span: Span, meeting_id: MeetingId) {
+/// The owner's answer to the confirm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OverwriteChoice {
+    Overwrite,
+    Keep,
+}
+
+impl OverwriteChoice {
+    /// Only a press on Overwrite overwrites: Return, Escape and a closed dialog keep the edits.
+    fn of(answer: &MessageDialogResult) -> Self {
+        match answer {
+            MessageDialogResult::Custom(label) if label == OVERWRITE => Self::Overwrite,
+            MessageDialogResult::Custom(_)
+            | MessageDialogResult::Yes
+            | MessageDialogResult::No
+            | MessageDialogResult::Ok
+            | MessageDialogResult::Cancel => Self::Keep,
+        }
+    }
+}
+
+/// Asks the owner, then overwrites. The title names the note, since the row opens from a list
+/// of several. The dialog does not block the main thread, which a menu rebuild waits for.
+pub fn confirm(app: &AppHandle, span: Span, meeting_id: MeetingId, meeting_title: &str) {
     let answer_app = app.clone();
+    // Cancel comes first, so it is the default button: a destructive confirm must not
+    // overwrite on Return.
     app.dialog()
         .message(MESSAGE)
-        .title(TITLE)
+        .title(format!("Overwrite your edits to {meeting_title}?"))
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
+            CANCEL.to_owned(),
             OVERWRITE.to_owned(),
-            KEEP.to_owned(),
         ))
-        .show(move |is_overwrite_chosen| {
-            if is_overwrite_chosen {
+        .show_with_result(move |answer| match OverwriteChoice::of(&answer) {
+            OverwriteChoice::Overwrite => {
                 tauri::async_runtime::spawn(overwrite(answer_app, meeting_id).instrument(span));
             }
+            OverwriteChoice::Keep => {}
         });
 }
 

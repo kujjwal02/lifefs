@@ -175,7 +175,7 @@ fn action(text: &str, action: TrayAction, accelerator: Option<&'static str>) -> 
 /// The whole menu for `state`.
 #[must_use]
 pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
-    let mut entries = call_rows::status_entries(&state.call, state.own_server, &state.time_zone);
+    let mut entries = status_entries(state);
     entries.extend(call_rows::stopped_entries(state));
     entries.extend(call_rows::call_entries(state));
     entries.extend(mac_rows::extension_entry(state.extension));
@@ -233,8 +233,7 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
 /// the Drive row, so a hover shows the call without a click.
 #[must_use]
 pub fn tooltip(state: &TrayState) -> String {
-    let status_rows =
-        call_rows::status_entries(&state.call, state.own_server, &state.time_zone).into_iter();
+    let status_rows = status_entries(state).into_iter();
     let extension_row = mac_rows::is_extension_problem(state.extension)
         .then(|| mac_rows::extension_entry(state.extension))
         .flatten();
@@ -255,6 +254,19 @@ pub fn tooltip(state: &TrayState) -> String {
         )
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The status rows, without a capture problem that a refusal row of `refusal_entries` already
+/// names: a refused microphone reads as one row, not two.
+fn status_entries(state: &TrayState) -> Vec<MenuEntry> {
+    let refusals_shown: Vec<CallPermission> =
+        mac_rows::refused_in_use(state.permissions, &state.paused_here, state.call_audio).collect();
+    call_rows::status_entries(
+        &state.call,
+        state.own_server,
+        &state.time_zone,
+        &refusals_shown,
+    )
 }
 
 fn refusal_entries(state: &TrayState) -> Vec<MenuEntry> {

@@ -19,7 +19,7 @@ pub struct PermissionAnswers {
     pub system_audio: PermissionState,
     /// A refusal records calls without video and says so nowhere else.
     pub screen_recording: PermissionState,
-    /// Slack huddle captions are read through Accessibility.
+    /// Slack huddle captions are read, and Meet tab video's key is pressed, through Accessibility.
     pub accessibility: PermissionState,
 }
 

@@ -11,6 +11,7 @@ use lifefs_detectors::{
 };
 
 use super::{CallNow, Feed, LiveCallRow, TrayState, text};
+use crate::call_permissions::CallPermission;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallWatch {
@@ -150,8 +151,13 @@ impl CallWatch {
         }
     }
 
-    /// The caption row, then a row for each capture problem. `clock` writes a time with its zone.
-    pub(super) fn rows(&self, clock: impl Fn(Timestamp) -> String) -> Vec<String> {
+    /// The caption row, then a row for each capture problem, without a permission refusal that
+    /// `refusals_shown` already gives a row. `clock` writes a time with its zone.
+    pub(super) fn rows(
+        &self,
+        refusals_shown: &[CallPermission],
+        clock: impl Fn(Timestamp) -> String,
+    ) -> Vec<String> {
         match self {
             Self::Unwatched | Self::Ended(_) => Vec::new(),
             Self::Watched {
@@ -161,6 +167,10 @@ impl CallWatch {
                 .chain(
                     capture_problems
                         .iter()
+                        .filter(|open| {
+                            CallPermission::refused_by(open.problem)
+                                .is_none_or(|refused| !refusals_shown.contains(&refused))
+                        })
                         .map(|open| text::capture_problem(open.problem, &clock(open.since))),
                 )
                 .collect(),

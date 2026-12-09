@@ -119,7 +119,7 @@ pub async fn run(app: AppHandle, mut zone_read: ZoneRead) {
         zone_read = crate::shown_zone::refresh(&app, &server, zone_read).await;
         let recent = server.recent_calls(RECENT_NOTE_COUNT).await;
         watch = announce_notes(&app, &recent, watch).await;
-        jobs = job_watch::announce_failed_jobs(&app, &server, jobs).await;
+        jobs = job_watch::announce_failed_jobs(&app, &server, &recent, jobs).await;
         refresh_menu(&app, &server, recent).await;
         tokio::time::sleep(POLL_INTERVAL).await;
     }
