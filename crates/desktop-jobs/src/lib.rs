@@ -64,5 +64,5 @@ pub use queue::DesktopJobQueue;
 pub use queue_read::{ListedJob, ListedState};
 pub use restore_gate::RestoreRefusal;
 pub use speaker_models::{SpeakerStep, SpeakerStepSkip};
-pub use step_record::delete_job_records;
+pub use step_record::{MANIFEST_FILE_NAME, RECEIPT_FILE_NAME, delete_job_records};
 pub use stop_marks::MarkKeeping;

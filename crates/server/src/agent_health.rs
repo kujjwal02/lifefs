@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use lifefs_agents::{ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile, RunnerKind, check};
 use tokio::time::Instant;
 
-use crate::routes::settings::{AgentHealthView, AgentStatus, agent_status};
+use crate::routes::settings::{AgentBilling, AgentHealthView, AgentStatus, agent_status};
 
 const FRESH_FOR: Duration = Duration::from_mins(5);
 
@@ -110,6 +110,7 @@ fn checking(started_at: Timestamp) -> AgentHealthView {
         runner: RunnerKind::ClaudeCode.as_str().to_owned(),
         status: AgentStatus::Checking,
         checked_at: started_at,
+        billing: None,
     }
 }
 
@@ -143,10 +144,13 @@ impl AgentHealthCache {
                     ClaudeCode::new(checking_target.model, checking_target.profile.clone())
                         .with_effort(checking_target.effort);
                 let health = check(&runner).await;
+                // No model call; a failed read leaves the billing unknown and the check stands.
+                let billing = runner.billing().await.ok().map(AgentBilling::from);
                 let view = AgentHealthView {
                     runner: health.runner.as_str().to_owned(),
                     status: agent_status(health.outcome),
                     checked_at: health.checked_at,
+                    billing,
                 };
                 Checked {
                     target: checking_target,
