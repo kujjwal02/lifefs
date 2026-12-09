@@ -1,6 +1,7 @@
 //! The retention of a process's dump folder: one folder per call, failed job or panic, each
 //! holding recorder dumps and, for a call, its metrics. The process that owns the dump folder
-//! prunes it, at start and after each dump it writes, as `log_file` prunes the daily files.
+//! prunes it at start and then on its own schedule: the desktop when a call with a problem ends
+//! and hourly, the server after each failed job it dumps.
 //!
 //! A folder last written more than 14 days ago is deleted. Past 1 GB in all, the folders last
 //! written longest ago are deleted until the rest fit, except those written in the last day: a

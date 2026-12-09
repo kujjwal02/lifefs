@@ -269,7 +269,7 @@ pub fn dump_recorder_in_dump_folder(
 }
 
 /// Prunes the dump folder `init` was given, when it was given one. The process that owns the dump
-/// folder calls it at start and after each dump it writes. It reads every folder's size, so call
+/// folder calls it at start and on its own schedule. It reads every folder's size, so call
 /// it off the async runtime.
 pub fn prune_own_dump_folder() {
     if let Some(dump_dir) = INSTALLED
