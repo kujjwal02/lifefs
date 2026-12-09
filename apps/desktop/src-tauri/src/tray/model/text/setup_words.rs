@@ -7,11 +7,11 @@ pub(in crate::tray::model) const EXTENSION_SILENT: &str =
 pub(in crate::tray::model) const EXTENSION_PROTOCOL_DIFFERS: &str =
     "Chrome extension: update it or lifefs, their versions differ";
 pub(in crate::tray::model) const MICROPHONE_REFUSED: &str =
-    "Microphone is off: calls record without your voice";
+    "Microphone access is off: calls record without your voice";
 pub(in crate::tray::model) const SYSTEM_AUDIO_REFUSED: &str =
-    "System Audio Recording is off: calls record without the others";
+    "System Audio Recording access is off: calls record without the other people";
 pub(in crate::tray::model) const ACCESSIBILITY_REFUSED: &str =
-    "Accessibility is off: huddle captions are not read; Meet tab video needs a click";
+    "Accessibility access is off: huddle captions are not read; Meet tab video needs a click";
 pub(in crate::tray::model) const SOURCE_SIGN_IN_AGAIN: &str = " (Sign in again)";
 
 pub(in crate::tray::model) fn calendar_account(email: &str) -> String {
