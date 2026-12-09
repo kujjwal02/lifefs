@@ -7,7 +7,6 @@
 //! future and fires the step's cancellation token, so work the step handed to a thread or a
 //! child process stops too. Another worker may lease the job from then on.
 
-use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
@@ -15,7 +14,7 @@ use std::time::Duration;
 
 use futures::FutureExt as _;
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet, JobKind, PipelineVersion, StepFailure};
+use lifefs_core::{ClosedSet, Job, JobKind, PipelineVersion, StepFailure};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
@@ -168,11 +167,20 @@ impl Worker {
         error_text: &str,
     ) -> Result<(), StoreError> {
         log_step_failed(failure);
-        dump_failed_job_recorder(lease);
-        self.store
+        let job = self
+            .store
             .fail(lease, failure, error_text, &self.pipeline_version)
-            .await
-            .map(|_job| ())
+            .await?;
+        // A try the schedule retries is routine; its dump would crowd out the failures that end a job.
+        match job {
+            Job::Failed { .. } => dump_failed_job_recorder(lease),
+            Job::Queued
+            | Job::Leased { .. }
+            | Job::WaitingRetry { .. }
+            | Job::Succeeded
+            | Job::Cancelled => {}
+        }
+        Ok(())
     }
 
     /// Runs the step beside the lease keeper. When the keeper loses the lease, the step's
@@ -181,11 +189,11 @@ impl Worker {
         // The step reads its own copy, so renewals can update `expires_at` on this one.
         let step_lease = lease.clone();
         let lease_lost = CancellationToken::new();
-        // A panic fails this one job at once, with the panic text as its error, so the worker
+        // A panic fails this one job at once, with the panic place as its error, so the worker
         // keeps serving and the sweeper does not queue the same panic again five times.
         let step = AssertUnwindSafe(handler.run(&step_lease, &lease_lost))
             .catch_unwind()
-            .map(|outcome| outcome.unwrap_or_else(|panic| Err(panicked_step(panic.as_ref()))));
+            .map(|outcome| outcome.unwrap_or_else(|_payload| Err(panicked_step())));
         let keeper = self.keep_lease(lease, &lease_lost);
         tokio::select! {
             outcome = step => RunEnd::Finished(outcome),
@@ -238,15 +246,16 @@ impl Worker {
     }
 }
 
-fn panicked_step(panic: &(dyn Any + Send)) -> StepError {
-    let message = panic
-        .downcast_ref::<&str>()
-        .map(|text| (*text).to_owned())
-        .or_else(|| panic.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "the step panicked".to_owned());
+/// The stored error names the panic's place and never its message: a message can quote the
+/// content a step was handling, such as the string a slice cut.
+fn panicked_step() -> StepError {
+    let error_text = match telemetry::take_panic_place() {
+        Some(place) => format!("the step panicked at {place}"),
+        None => "the step panicked".to_owned(),
+    };
     StepError {
         failure: StepFailure::NeedsCodeFix,
-        error_text: format!("the step panicked: {message}"),
+        error_text,
     }
 }
 

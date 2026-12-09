@@ -10,7 +10,7 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::retry_schedule;
+use super::retry_schedule::{self, RetryDelayOverride};
 use crate::{Error, Result, clock};
 
 /// Every `jobs` column the store reads. Queries list the columns in this order.
@@ -148,7 +148,12 @@ struct StateColumns {
     failure_pipeline_version: Option<String>,
 }
 
-fn state_columns(job: &Job, run_after: OffsetDateTime, now: Timestamp) -> Result<StateColumns> {
+fn state_columns(
+    job: &Job,
+    run_after: OffsetDateTime,
+    now: Timestamp,
+    retry_delay: Option<RetryDelayOverride>,
+) -> Result<StateColumns> {
     let mut columns = StateColumns {
         lease_token: None,
         leased_at: None,
@@ -175,6 +180,7 @@ fn state_columns(job: &Job, run_after: OffsetDateTime, now: Timestamp) -> Result
                 clock::to_db(*due_at, "run_after")?,
                 run_after,
                 now,
+                retry_delay,
             )?;
         }
         Job::Failed {
@@ -198,6 +204,18 @@ pub(crate) async fn apply(
     now: Timestamp,
     error_note: ErrorNote<'_>,
 ) -> Result<JobProgress> {
+    apply_with_retry_delay(connection, row, event, now, error_note, None).await
+}
+
+/// [`apply`] where a new wait takes the dev-run `retry_delay` in place of the schedule's.
+pub(crate) async fn apply_with_retry_delay(
+    connection: &mut PgConnection,
+    row: &JobRow,
+    event: &JobEvent,
+    now: Timestamp,
+    error_note: ErrorNote<'_>,
+    retry_delay: Option<RetryDelayOverride>,
+) -> Result<JobProgress> {
     let current = row.progress()?;
     let next = step(&current, event)?;
     let last_error = match error_note {
@@ -205,7 +223,7 @@ pub(crate) async fn apply(
         ErrorNote::Record(text) => Some(text),
         ErrorNote::Clear => None,
     };
-    write_progress(&mut *connection, row, &next, now, last_error).await?;
+    write_progress(&mut *connection, row, &next, now, last_error, retry_delay).await?;
     let at = clock::to_db(now, "now")?;
     sqlx::query!(
         "INSERT INTO job_transitions (job_id, at, from_state, to_state, cause, event, input_revision)
@@ -230,7 +248,7 @@ pub(crate) async fn overwrite(
     progress: &JobProgress,
 ) -> Result<()> {
     let now = clock::now(&mut *connection).await?;
-    write_progress(connection, row, progress, now, row.last_error.as_deref()).await
+    write_progress(connection, row, progress, now, row.last_error.as_deref(), None).await
 }
 
 async fn write_progress(
@@ -239,8 +257,9 @@ async fn write_progress(
     next: &JobProgress,
     now: Timestamp,
     last_error: Option<&str>,
+    retry_delay: Option<RetryDelayOverride>,
 ) -> Result<()> {
-    let columns = state_columns(&next.state, row.run_after, now)?;
+    let columns = state_columns(&next.state, row.run_after, now, retry_delay)?;
     let state = next.state.kind().as_str();
     let wait_kind = columns.wait_kind.map(WaitKind::as_str);
     let failure_kind = columns.failure_kind.map(FailureKind::as_str);
@@ -310,7 +329,7 @@ pub(crate) async fn insert_imported(
     let at = clock::to_db(now, "now")?;
     let mut columns = ImportedColumns::default();
     for job in jobs {
-        let state = state_columns(&job.progress.state, at, now)?;
+        let state = state_columns(&job.progress.state, at, now, None)?;
         let counts = StoredCounts::new(job.progress.retry_counts)?;
         columns.meetings.push(job.meeting.as_uuid());
         columns.kinds.push(job.kind.as_str());
