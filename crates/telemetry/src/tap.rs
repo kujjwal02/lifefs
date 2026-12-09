@@ -90,3 +90,26 @@ pub(crate) fn tap_line(attributes: &Map<String, Value>, encoded: &[u8]) {
         tap.take(encoded.to_vec());
     }
 }
+
+/// Copies a line read from another process's log file to the tap when it wants the line's
+/// `event.name`, so the reader gets the lines of both processes through one channel. A line
+/// that does not parse as a log line is not wanted. Drops count as the layer's do.
+pub fn offer_line(line: Vec<u8>) {
+    let Some(tap) = INSTALLED_TAP.get() else {
+        return;
+    };
+    let is_wanted = match crate::parsed::parse_line(&line) {
+        Ok(parsed) => match &parsed.entry {
+            crate::parsed::Entry::Log(entry) => entry
+                .event_name()
+                .is_some_and(|event_name| tap.wants_event(event_name)),
+            crate::parsed::Entry::Resource(_)
+            | crate::parsed::Entry::Dump { .. }
+            | crate::parsed::Entry::Span(_) => false,
+        },
+        Err(_unparsed) => false,
+    };
+    if is_wanted {
+        tap.take(line);
+    }
+}

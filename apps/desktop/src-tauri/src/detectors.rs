@@ -4,7 +4,8 @@
 //! their own copy of call state.
 //!
 //! The telemetry tap copies each detector line into a bounded channel as the log layer writes
-//! it. Once a second the tick drains the channel into the host and steps every detector's
+//! it. The native host logs from its own process, so `host_log_lines` follows its log file and
+//! offers the host's detector lines to the same channel. Once a second the tick drains the channel into the host and steps every detector's
 //! deadline, so a timer fires with no new line. A tick that finds the wall clock far ahead of
 //! the monotonic clock logs `host.suspended` first, so the detectors skip the sleep.
 #![expect(
@@ -18,6 +19,8 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use lifefs_detectors::{CallPhase, CallSnapshot, Host, HostOutput, TraceKey, problem_lines};
 use tauri::{AppHandle, Manager};
+
+use crate::state::DesktopState;
 use telemetry::TappedLines;
 use telemetry::parsed::Line;
 use tokio::sync::broadcast;
@@ -101,6 +104,7 @@ pub fn start(app: &AppHandle) {
     match telemetry::install_line_tap(lifefs_detectors::is_detector_line, TAP_CAPACITY) {
         Ok(lines) => {
             tauri::async_runtime::spawn(run(feed.clone(), lines));
+            crate::host_log_lines::start(app.state::<DesktopState>().dirs().logs());
         }
         Err(error) => tracing::error!(
             exception.message = %error,
@@ -206,7 +210,7 @@ fn log_host_suspended(asleep: Duration) {
 /// Whether a kind of failure was logged in this run. Only the first is: a broken emitter would
 /// otherwise log once a second.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum FirstReport {
+pub(crate) enum FirstReport {
     #[default]
     Owed,
     Logged,
@@ -214,7 +218,7 @@ enum FirstReport {
 
 impl FirstReport {
     /// Whether this failure is the first, which marks it logged.
-    fn take(&mut self) -> bool {
+    pub(crate) fn take(&mut self) -> bool {
         let is_first = *self == Self::Owed;
         *self = Self::Logged;
         is_first
@@ -237,7 +241,7 @@ impl TickReports {
             self.tap_drops_seen = tap_drops;
             tracing::warn!(
                 telemetry.dropped.tap_lines = tap_drops,
-                "the detector tap was full and dropped lines"
+                "the detector tap was full and dropped lines, the app's or the native host's"
             );
         }
     }
