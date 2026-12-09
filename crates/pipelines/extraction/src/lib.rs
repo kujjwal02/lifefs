@@ -28,6 +28,7 @@ pub use notes::{
 };
 pub use prompt::{CallContext, Prompt};
 pub use quotes::{QuoteCheck, QuoteVerdict, check_quotes};
+pub use reply::judge_saved_reply;
 pub use run::extract;
 pub use standing::{StandingNotes, standing_notes};
 pub use stored::{

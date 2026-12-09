@@ -1,5 +1,6 @@
-//! `lifefs reprocess <meeting> [--discard-edits] [--json]`: extraction and render again on the
-//! meeting's current input, in this process. A note with no stored path goes to the settings'
+//! `lifefs reprocess <meeting> [--from-transcript] [--discard-edits] [--json]`: extraction and
+//! render again on the meeting's current input, in this process. `--from-transcript` runs
+//! transcribe and calendar match first. A note with no stored path goes to the settings'
 //! `notes.folder`. A complete extraction of an equal transcript is reused, so a second run writes
 //! 0 bytes (E8). An edit inside a section lifefs owns stops the write unless `--discard-edits`
 //! is given. Exits 1 when the extraction failed; the note is then partial.
@@ -9,7 +10,7 @@ use std::process::ExitCode;
 
 use anyhow::Context as _;
 use lifefs_core::{MeetingId, PipelineVersion};
-use lifefs_meetings::{EditPolicy, MeetingPipeline, StepSettings, notes_folder};
+use lifefs_meetings::{EditPolicy, MeetingPipeline, ReprocessScope, StepSettings, notes_folder};
 use lifefs_settings::{Settings, SettingsRepository as _};
 
 use crate::registry::{Context, RunCommand};
@@ -22,6 +23,10 @@ pub(crate) struct Reprocess {
     /// made in the lifefs editor are applied again; a file lifefs did not write is never replaced.
     #[arg(long)]
     discard_edits: bool,
+    /// Run speech-to-text and the calendar match again first, so a new transcript reaches the
+    /// note. Without it the stored transcript is used.
+    #[arg(long)]
+    from_transcript: bool,
     /// Print `{"bytes_written":N}` only, for scripts.
     #[arg(long)]
     json: bool,
@@ -47,8 +52,13 @@ impl RunCommand for Reprocess {
         } else {
             EditPolicy::Keep
         };
+        let scope = if self.from_transcript {
+            ReprocessScope::FromTranscribe
+        } else {
+            ReprocessScope::FromExtract
+        };
         let report = pipeline
-            .reprocess(self.meeting, &step_settings, edit_policy)
+            .reprocess(self.meeting, &step_settings, edit_policy, scope)
             .await?;
         let mut out = std::io::stdout().lock();
         if self.json {

@@ -1,4 +1,4 @@
-//! `lifefs reprocess`: extraction and render again on the meeting's current input revision,
+//! `lifefs reprocess`: transcribe and calendar match (when asked), extraction and render again on the meeting's current input revision,
 //! run in the caller's process and outside the job rows. A complete extraction of an equal
 //! transcript is reused and an equal note is not written, so a second run writes 0 bytes (E8).
 
@@ -7,7 +7,18 @@ use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, StepTarget, Store}
 
 use crate::extract::{self, ExtractionUse};
 use crate::fault::StepFault;
-use crate::{EditPolicy, LeaseCheck, LeaseLost, MeetingPipeline, StepSettings, render};
+use crate::{
+    EditPolicy, LeaseCheck, LeaseLost, MeetingPipeline, StepSettings, calendar, render, transcribe,
+};
+
+/// Where a reprocess starts. The steps after it always run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReprocessScope {
+    /// Transcribe and calendar match first, then extraction and render.
+    FromTranscribe,
+    /// Extraction and render on the stored transcript.
+    FromExtract,
+}
 
 /// What a reprocess did.
 #[derive(Debug, Clone)]
@@ -93,7 +104,29 @@ async fn take_hold(
 }
 
 impl MeetingPipeline {
-    /// Runs extraction and render again for `meeting`. A failed extraction still writes a
+    /// Runs the transcribe step and the calendar match in this process. Neither queues a
+    /// successor: `JobsPending` would fail the same run, and the caller runs the later steps.
+    async fn rerun_transcribe_and_match(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+        step_settings: &StepSettings,
+    ) -> Result<(), ReprocessError> {
+        transcribe::run(
+            &self.store,
+            &self.pipeline_version,
+            meeting,
+            revision,
+            &step_settings.settings,
+        )
+        .await
+        .map_err(ReprocessError::Step)?;
+        calendar::run(&self.store, meeting, revision)
+            .await
+            .map_err(ReprocessError::Step)
+    }
+
+    /// Runs `scope`'s steps, extraction and render again for `meeting`. A failed extraction still writes a
     /// partial note, as the job would (decision 18). `EditPolicy::Overwrite` replaces the note
     /// file with the render where `Keep` refuses an edited section; the stored corrections are
     /// replayed under both (decision 76).
@@ -108,12 +141,20 @@ impl MeetingPipeline {
         meeting: MeetingId,
         step_settings: &StepSettings,
         edit_policy: EditPolicy,
+        scope: ReprocessScope,
     ) -> Result<ReprocessReport, ReprocessError> {
         let pending_count = self.store.pending_job_count(meeting).await?;
         if pending_count > 0 {
             return Err(ReprocessError::JobsPending(pending_count));
         }
         let revision = current_target(&self.store, meeting).await?;
+        match scope {
+            ReprocessScope::FromTranscribe => {
+                self.rerun_transcribe_and_match(meeting, revision, step_settings)
+                    .await?;
+            }
+            ReprocessScope::FromExtract => {}
+        }
         if self
             .store
             .transcript_sha256(meeting, revision)

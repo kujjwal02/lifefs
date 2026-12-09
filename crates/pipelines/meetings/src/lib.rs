@@ -42,7 +42,7 @@ use crate::transcribe::Transcribed;
 pub use extract::ExtractionUse;
 pub use fault::StepFault;
 pub use lifefs_projector::EditPolicy;
-pub use reprocess::{ReprocessError, ReprocessReport};
+pub use reprocess::{ReprocessError, ReprocessReport, ReprocessScope};
 pub use short_call::MIN_CAPTION_SEGMENTS;
 pub use title::generate_title;
 pub use transcribe::unreadable_count;
