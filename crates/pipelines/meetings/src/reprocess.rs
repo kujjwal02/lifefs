@@ -1,8 +1,10 @@
-//! `lifefs reprocess`: transcribe and calendar match (when asked), extraction and render again on the meeting's current input revision,
-//! run in the caller's process and outside the job rows. A complete extraction of an equal
+//! `lifefs reprocess` and `POST /meetings/{id}/reprocess`: transcribe and calendar match (when
+//! the scope asks), extraction and render again on the meeting's current input revision, run in
+//! the caller's process and outside the job rows. A complete extraction of an equal
 //! transcript is reused and an equal note is not written, so a second run writes 0 bytes (E8).
 
 use lifefs_core::{InputRevision, MeetingId};
+use lifefs_settings::Settings;
 use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, StepTarget, Store};
 
 use crate::extract::{self, ExtractionUse};
@@ -53,6 +55,8 @@ pub enum ReprocessError {
     /// The owner deleted the meeting: its content is hidden, then erased.
     #[error("the meeting is deleted")]
     Deleted,
+    #[error("no home folder is known; set notes.folder in the settings")]
+    NoNotesFolder,
     #[error(transparent)]
     Store(#[from] lifefs_store::Error),
     #[error("{0}")]
@@ -126,12 +130,14 @@ impl MeetingPipeline {
             .map_err(ReprocessError::Step)
     }
 
-    /// Runs `scope`'s steps, extraction and render again for `meeting`. A failed extraction still writes a
-    /// partial note, as the job would (decision 18). `EditPolicy::Overwrite` replaces the note
+    /// Runs `scope`'s steps, then extraction and render again for `meeting`, with the notes
+    /// folder `settings` name. The CLI and the server route both call it. A failed extraction
+    /// still writes a partial note, as the job would (decision 18). `EditPolicy::Overwrite` replaces the note
     /// file with the render where `Keep` refuses an edited section; the stored corrections are
     /// replayed under both (decision 76).
     ///
     /// # Errors
+    /// [`ReprocessError::NoNotesFolder`] when no notes folder is known,
     /// [`ReprocessError::NoTranscript`] when the current revision has no stored transcript,
     /// [`ReprocessError::JobsPending`] while a job of the meeting may run,
     /// [`ReprocessError::InputChanged`] when a call ended during the model run, and
@@ -139,10 +145,11 @@ impl MeetingPipeline {
     pub async fn reprocess(
         &self,
         meeting: MeetingId,
-        step_settings: &StepSettings,
+        settings: Settings,
         edit_policy: EditPolicy,
         scope: ReprocessScope,
     ) -> Result<ReprocessReport, ReprocessError> {
+        let step_settings = StepSettings::of(settings).ok_or(ReprocessError::NoNotesFolder)?;
         let pending_count = self.store.pending_job_count(meeting).await?;
         if pending_count > 0 {
             return Err(ReprocessError::JobsPending(pending_count));
@@ -150,7 +157,7 @@ impl MeetingPipeline {
         let revision = current_target(&self.store, meeting).await?;
         match scope {
             ReprocessScope::FromTranscribe => {
-                self.rerun_transcribe_and_match(meeting, revision, step_settings)
+                self.rerun_transcribe_and_match(meeting, revision, &step_settings)
                     .await?;
             }
             ReprocessScope::FromExtract => {}
@@ -171,7 +178,7 @@ impl MeetingPipeline {
             &self.pipeline_version,
             meeting,
             revision,
-            step_settings,
+            &step_settings,
             edit_policy,
             &HeldMeeting,
         )

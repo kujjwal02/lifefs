@@ -65,6 +65,15 @@ pub struct NewNoteWrite {
     pub pipeline_version: PipelineVersion,
 }
 
+/// A render the owner's edits refused. It wrote nothing, so the note's hashes stay.
+#[derive(Debug, Clone)]
+pub struct RefusedNoteWrite {
+    pub meeting: MeetingId,
+    pub input_revision: InputRevision,
+    pub status: NoteStatus,
+    pub pipeline_version: PipelineVersion,
+}
+
 /// The hashes a finished write leaves to store.
 #[derive(Debug, Clone)]
 pub enum NoteHashes {
@@ -97,6 +106,9 @@ pub enum NoteState {
     /// A person cancelled a job and no chain runs: the meeting waits for their retry, and new
     /// input queues nothing.
     Cancelled,
+    /// The newest render was refused: the owner edited sections it cannot place. The owner
+    /// fixes the note and retries, or overwrites the edits (decision 141).
+    EditsBlockNote,
 }
 
 impl NoteState {
@@ -110,6 +122,7 @@ impl NoteState {
             Self::SummaryFailed => "summary_failed",
             Self::NoteFailed => "note_failed",
             Self::Cancelled => "cancelled",
+            Self::EditsBlockNote => "edits_block_note",
         }
     }
 
@@ -121,6 +134,7 @@ impl NoteState {
             "summary_failed" => Ok(Self::SummaryFailed),
             "note_failed" => Ok(Self::NoteFailed),
             "cancelled" => Ok(Self::Cancelled),
+            "edits_block_note" => Ok(Self::EditsBlockNote),
             _ => Err(Error::Corrupt {
                 field: "note_state",
             }),
@@ -223,6 +237,26 @@ impl Store {
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
+        Ok(())
+    }
+
+    /// Records a render the owner's edits refused, so the note state reads `edits_block_note`
+    /// until a later render on the revision writes.
+    ///
+    /// # Errors
+    /// [`Error::Database`].
+    pub async fn record_note_refused_for_edits(&self, refusal: &RefusedNoteWrite) -> Result<()> {
+        sqlx::query!(
+            "INSERT INTO note_writes (meeting_id, input_revision, note_status, outcome,
+                                      bytes_written, pipeline_version)
+             VALUES ($1, $2, $3, 'refused_for_edits', 0, $4)",
+            refusal.meeting.as_uuid(),
+            refusal.input_revision.as_i64(),
+            refusal.status.as_str(),
+            refusal.pipeline_version.as_str(),
+        )
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 }

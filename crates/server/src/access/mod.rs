@@ -88,6 +88,8 @@ pub enum ApiRoute {
     RenameMeeting,
     GetMeetingNote,
     EditMeetingNote,
+    /// The tray's "Overwrite my edits" (decision 141).
+    ReprocessMeeting,
     Notes(NotesRoute),
     ExportMeetingNote,
 }
@@ -188,6 +190,7 @@ impl ApiRoute {
             | Self::CreateBackup
             | Self::VerifyBackup
             | Self::RestoreMeeting
+            | Self::ReprocessMeeting
             | Self::MediaPurgeDue => "POST",
             Self::RenamePerson | Self::RenameMeeting => "PATCH",
             Self::DeleteMeeting
@@ -256,6 +259,7 @@ impl ApiRoute {
             Self::MeetingTranscript => "/meetings/{meeting_id}/transcript",
             Self::GetMeetingNote => "/meetings/{meeting_id}/note",
             Self::EditMeetingNote => "/meetings/{meeting_id}/note/edits",
+            Self::ReprocessMeeting => "/meetings/{meeting_id}/reprocess",
             Self::Notes(route) => route.template(),
             Self::ExportMeetingNote => "/meetings/{meeting_id}/export",
         }
@@ -284,7 +288,10 @@ impl ApiRoute {
             // Server log lines: the owner's device and admin, never an agent.
             | Self::DebugBundle
             // The delete list: the owner's device and admin, never an agent.
-            | Self::MediaPurgeDue => &[TokenScope::Device],
+            | Self::MediaPurgeDue
+            // It can discard the owner's hand edits: the tray, after the owner confirms, and
+            // admin, never an agent.
+            | Self::ReprocessMeeting => &[TokenScope::Device],
             // A chat turn spends the owner's model budget, and the main window shows file
             // names, people and speaker names: never an agent, which reads meetings through
             // `/mcp`. A delete hides the owner's meeting, an undo shows it again, an export

@@ -4471,6 +4471,115 @@
         ]
       }
     },
+    "/meetings/{meeting_id}/reprocess": {
+      "post": {
+        "tags": ["meetings"],
+        "summary": "Runs extraction and render again on the meeting's current input. A stored extraction of an\nequal transcript is reused. A failed extraction still writes the transcript-only note, and\nthe note state then reads `summary_failed`.",
+        "operationId": "reprocess_meeting",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingReprocess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The note is written"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting, or it is deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A job of the meeting runs, the input changed, there is no transcript or notes folder, or the owner's edits refused the write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The render failed in a way only a code change fixes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or the note folder failed; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/meetings/{meeting_id}/restore": {
       "post": {
         "tags": ["meetings"],
@@ -8967,6 +9076,17 @@
         },
         "additionalProperties": false
       },
+      "MeetingReprocess": {
+        "type": "object",
+        "required": ["discard_edits"],
+        "properties": {
+          "discard_edits": {
+            "type": "boolean",
+            "description": "Replace the note file with the new render, also where the owner edited it by hand.\nCorrections made in the lifefs editor are applied again; a file lifefs did not write is\nnever replaced. `false` keeps the owner's edits and refuses the write as a render does."
+          }
+        },
+        "additionalProperties": false
+      },
       "MeetingSummaryView": {
         "type": "object",
         "required": ["meeting_id", "source", "title_source", "started_at", "attendees", "media"],
@@ -9078,7 +9198,7 @@
       },
       "NoteState": {
         "type": "string",
-        "description": "How far a call's note got: open, or one of the tray's six note states.",
+        "description": "How far a call's note got: open, or one of the tray's seven note states.",
         "enum": [
           "call_open",
           "writing_note",
@@ -9086,7 +9206,8 @@
           "too_short",
           "summary_failed",
           "note_failed",
-          "cancelled"
+          "cancelled",
+          "edits_block_note"
         ]
       },
       "NoteView": {
@@ -9761,7 +9882,7 @@
           "failed_job_id": {
             "type": ["integer", "null"],
             "format": "int64",
-            "description": "The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is\n`summary_failed`, `note_failed` or `cancelled`."
+            "description": "The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is\n`summary_failed`, `note_failed`, `cancelled` or `edits_block_note`."
           },
           "meeting_id": {
             "type": ["string", "null"],

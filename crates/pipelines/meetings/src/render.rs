@@ -6,26 +6,28 @@
 //! A whole-note write refuses a note the owner edited inside a section. When the fresh render
 //! then changes one section only, such as the recording links after an upload, that section is
 //! spliced in and every other section stays as the owner left it. A render that changes no
-//! section writes nothing.
+//! section writes nothing. A render that changes several sections, or meets an edit it cannot
+//! place, records the refusal and fails for the owner (decision 141).
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
+use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion};
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
-    EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate,
-    ProjectorError, WriteOutcome, changes_only_section_text,
+    EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, ProjectorError,
+    changes_only_section_text,
 };
 use lifefs_settings::Settings;
 use lifefs_store::{
-    MeetingTitleSource, NewNoteWrite, NoteHashes, NoteStatus, NoteWriteOutcome, RenderedNote,
-    RenderedNoteOutcome, Store, StoredCorrection,
+    MeetingTitleSource, NoteStatus, NoteWriteOutcome, RenderedNote, RenderedNoteOutcome, Store,
+    StoredCorrection,
 };
 
 use crate::extract::note_extraction;
 use crate::fault::StepFault;
 use crate::note_plan::{NoteWrite, keeping_edits};
+use crate::note_record::{WriteTarget, path_text, record_kept, record_refusal, write_planned};
 use crate::{LeaseCheck, StepSettings, imported, note_model, note_template, recording, transcribe};
 
 /// What a render wrote.
@@ -79,6 +81,9 @@ pub(crate) async fn run<L: LeaseCheck>(
             rendered_markdown,
             note_path,
         } => record_kept(&target, &note_path, rendered_markdown).await?,
+        NoteWrite::RefusedForEdits(refusal) => {
+            return Err(record_refusal(&target, &refusal, lease).await);
+        }
     };
     record_revisions(store, meeting, &written.rendered_markdown, &corrections).await?;
     let report = RenderReport {
@@ -88,139 +93,6 @@ pub(crate) async fn run<L: LeaseCheck>(
     };
     log_rendered(report);
     Ok(report)
-}
-
-/// The note a write goes to, and the facts its record keeps.
-struct WriteTarget<'run> {
-    store: &'run Store,
-    pipeline_version: &'run PipelineVersion,
-    meeting: MeetingId,
-    revision: InputRevision,
-    status: NoteStatus,
-}
-
-/// What the render left on disk, and the render to record as the note's revision.
-struct WrittenNote {
-    outcome: NoteWriteOutcome,
-    bytes_written: u64,
-    rendered_markdown: String,
-}
-
-/// Records a render that wrote nothing, so the note state reads the revision as written.
-async fn record_kept(
-    target: &WriteTarget<'_>,
-    note_path: &std::path::Path,
-    rendered_markdown: String,
-) -> Result<WrittenNote, StepFault> {
-    target
-        .store
-        .record_note_write(&NewNoteWrite {
-            meeting: target.meeting,
-            input_revision: target.revision,
-            note_path: path_text(note_path)?,
-            hashes: NoteHashes::Kept,
-            status: target.status,
-            outcome: NoteWriteOutcome::Unchanged,
-            bytes_written: 0,
-            pipeline_version: target.pipeline_version.clone(),
-        })
-        .await
-        .map_err(|error| StepFault::store(&error))?;
-    Ok(WrittenNote {
-        outcome: NoteWriteOutcome::Unchanged,
-        bytes_written: 0,
-        rendered_markdown,
-    })
-}
-
-/// Stores the pending hash, confirms the lease, writes the plan and records the write.
-async fn write_planned<L: LeaseCheck>(
-    target: &WriteTarget<'_>,
-    plan: NotePlan,
-    lease: &L,
-) -> Result<WrittenNote, StepFault> {
-    let store = target.store;
-    let rendered_markdown = plan.uncorrected_contents().to_owned();
-    let note_path = path_text(plan.note_path())?;
-    if let Some(note_sha256) = plan.pending_note_sha256() {
-        store
-            .add_pending_note_sha256(target.meeting, &note_path, note_sha256)
-            .await
-            .map_err(|error| StepFault::store(&error))?;
-    }
-    lease.confirm().await.map_err(|lost| StepFault {
-        failure: StepFailure::Transient,
-        error_text: lost.to_string(),
-    })?;
-    let on_disk = commit(plan)?;
-    store
-        .record_note_write(&NewNoteWrite {
-            meeting: target.meeting,
-            input_revision: target.revision,
-            note_path,
-            hashes: on_disk.hashes,
-            status: target.status,
-            outcome: on_disk.outcome,
-            bytes_written: on_disk.bytes_written,
-            pipeline_version: target.pipeline_version.clone(),
-        })
-        .await
-        .map_err(|error| StepFault::store(&error))?;
-    Ok(WrittenNote {
-        outcome: on_disk.outcome,
-        bytes_written: on_disk.bytes_written,
-        rendered_markdown,
-    })
-}
-
-struct NoteOnDisk {
-    outcome: NoteWriteOutcome,
-    bytes_written: u64,
-    hashes: NoteHashes,
-}
-
-/// Writes the planned note and returns what to record.
-fn commit(plan: NotePlan) -> Result<NoteOnDisk, StepFault> {
-    let projection = plan.commit().map_err(|error| projector_fault(&error))?;
-    let outcome = match projection.outcome {
-        WriteOutcome::Created => NoteWriteOutcome::Created,
-        WriteOutcome::Updated => NoteWriteOutcome::Updated,
-        WriteOutcome::Unchanged => NoteWriteOutcome::Unchanged,
-    };
-    let bytes_written = match outcome {
-        NoteWriteOutcome::Unchanged => 0,
-        NoteWriteOutcome::Created | NoteWriteOutcome::Updated => {
-            std::fs::metadata(&projection.note_path)
-                .map_err(|error| {
-                    StepFault::of_kind(
-                        FailureKind::Transient,
-                        format!("reading the written note's size: {error}"),
-                    )
-                })?
-                .len()
-        }
-    };
-    let hashes = match projection.ownership_update {
-        OwnershipUpdate::WholeNote {
-            note_sha256,
-            section_sha256s,
-        } => NoteHashes::WholeNote {
-            note_sha256,
-            section_sha256s,
-        },
-        OwnershipUpdate::OneSection {
-            name,
-            section_sha256,
-        } => NoteHashes::OneSection {
-            name: name.to_owned(),
-            section_sha256,
-        },
-    };
-    Ok(NoteOnDisk {
-        outcome,
-        bytes_written,
-        hashes,
-    })
 }
 
 async fn note(
@@ -319,12 +191,6 @@ async fn ownership(
         section_sha256s: stored.section_sha256s,
         paths_held_by_other_notes: BTreeSet::new(),
     })
-}
-
-fn path_text(path: &std::path::Path) -> Result<String, StepFault> {
-    path.to_str()
-        .map(str::to_owned)
-        .ok_or_else(|| StepFault::needs_user("the note path is not valid UTF-8".to_owned()))
 }
 
 /// An edit inside a marked section waits for the user; a failed read or write may pass. A

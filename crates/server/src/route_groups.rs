@@ -17,7 +17,8 @@ use crate::routes::{
     session_stop, settings, source_pause, sources, stt_proxy,
 };
 use crate::routes::{
-    export, meeting_notes, meeting_writes, meetings, notes, owner_notes, owner_settings,
+    export, meeting_notes, meeting_reprocess, meeting_writes, meetings, notes, owner_notes,
+    owner_settings,
 };
 use crate::routes::{people, speakers};
 
@@ -271,6 +272,10 @@ fn library_routes() -> OpenApiRouter<AppState> {
         .merge(guarded(
             ApiRoute::RenameMeeting,
             routes!(meeting_writes::rename_meeting),
+        ))
+        .merge(guarded(
+            ApiRoute::ReprocessMeeting,
+            routes!(meeting_reprocess::reprocess_meeting),
         ))
         .merge(guarded(ApiRoute::GetMeetingNote, routes!(notes::get_note)))
         .merge(guarded(

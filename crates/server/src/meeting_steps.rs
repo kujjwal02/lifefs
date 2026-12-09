@@ -6,7 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use lifefs_core::{ClosedSet as _, JobKind};
-use lifefs_meetings::{LeaseCheck, LeaseLost, MeetingPipeline, StepSettings, notes_folder};
+use lifefs_meetings::{LeaseCheck, LeaseLost, MeetingPipeline, StepSettings};
 use lifefs_settings::SettingsService;
 use lifefs_store::Store;
 use tokio_util::sync::CancellationToken;
@@ -45,17 +45,11 @@ impl MeetingStep {
             failure: lifefs_core::StepFailure::Transient,
             error_text: format!("settings: {error}"),
         })?;
-        let Some(notes_folder) = notes_folder(&settings) else {
-            return Err(StepError {
-                failure: lifefs_core::StepFailure::NeedsUser,
-                error_text: "no notes folder: the server has no home folder and the settings set \
-                             no notes.folder"
-                    .to_owned(),
-            });
-        };
-        Ok(StepSettings {
-            settings,
-            notes_folder,
+        StepSettings::of(settings).ok_or_else(|| StepError {
+            failure: lifefs_core::StepFailure::NeedsUser,
+            error_text: "no notes folder: the server has no home folder and the settings set no \
+                         notes.folder"
+                .to_owned(),
         })
     }
 }

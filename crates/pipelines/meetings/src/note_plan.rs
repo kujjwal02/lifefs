@@ -20,11 +20,15 @@ pub(crate) enum NoteWrite {
         rendered_markdown: String,
         note_path: std::path::PathBuf,
     },
+    /// The owner edited sections this render cannot place. Nothing is written; the render
+    /// records the refusal so the owner can overwrite the edits (decision 141).
+    RefusedForEdits(ProjectorError),
 }
 
 /// The whole-note plan, or, when the owner's edits refuse it, the plan for the one section the
 /// render changes (as meeting-capture wrote a new recording link into an edited note). A render
-/// that changes several sections of an edited note is refused, and waits for the owner.
+/// that changes several sections of an edited note, or meets an edit it cannot place, is refused,
+/// and waits for the owner.
 pub(crate) fn keeping_edits(
     model: &mut NoteModel,
     ownership: &NoteOwnership,
@@ -48,23 +52,26 @@ pub(crate) fn keeping_edits(
         }
     };
     let correct = |note: &str| reapply_corrections(note, corrections, &changes_only_section_text);
-    let change = section_change(model, ownership, Timestamp::now(), &correct)
-        .map_err(|error| projector_fault(&error))?;
+    let change = match section_change(model, ownership, Timestamp::now(), &correct) {
+        Ok(change) => change,
+        Err(error) => return refused_or_fault(error),
+    };
     match change {
-        SectionChange::One(name) => plan(
+        SectionChange::One(name) => match plan(
             model,
             ownership,
             corrections,
             notes_folder,
             edit_policy,
             WriteScope::OneSection(name),
-        )
-        .map(NoteWrite::Plan)
-        .map_err(|error| projector_fault(&error)),
+        ) {
+            Ok(plan) => Ok(NoteWrite::Plan(plan)),
+            Err(error) => refused_or_fault(error),
+        },
         SectionChange::NoSection => {
             // Only a note on disk can hold edits, and only a note lifefs wrote has a path.
             let Some(note_path) = ownership.note_path.clone() else {
-                return Err(projector_fault(&refusal));
+                return Ok(NoteWrite::RefusedForEdits(refusal));
             };
             Ok(NoteWrite::NothingChanged {
                 rendered_markdown: render_note(model, Timestamp::now())
@@ -72,7 +79,22 @@ pub(crate) fn keeping_edits(
                 note_path,
             })
         }
-        SectionChange::Several => Err(projector_fault(&refusal)),
+        SectionChange::Several => Ok(NoteWrite::RefusedForEdits(refusal)),
+    }
+}
+
+/// An edit the one-section path cannot place is a refusal like the whole note's; any other
+/// error fails the step as before.
+fn refused_or_fault(error: ProjectorError) -> Result<NoteWrite, StepFault> {
+    match error {
+        ProjectorError::NoteEdited { .. } => Ok(NoteWrite::RefusedForEdits(error)),
+        ProjectorError::NoteNameTaken { .. }
+        | ProjectorError::ReadNote { .. }
+        | ProjectorError::WriteNote { .. }
+        | ProjectorError::EraseNote { .. }
+        | ProjectorError::Template(_)
+        | ProjectorError::TemplateMarkers(_)
+        | ProjectorError::Frontmatter(_) => Err(projector_fault(&error)),
     }
 }
 

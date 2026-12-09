@@ -18,6 +18,7 @@ mod commands;
 mod detectors;
 mod device_pauses;
 mod drive_copy;
+mod edit_overwrite;
 mod extension_call_status;
 mod google_links;
 mod host_log_lines;
