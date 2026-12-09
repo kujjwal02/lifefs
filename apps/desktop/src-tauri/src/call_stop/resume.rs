@@ -64,7 +64,7 @@ pub async fn resume(app: &AppHandle, press: ResumePress) {
         MacResume::Resumed => tracing::info!("a menu Resume restarted a call's capture"),
         MacResume::NotResumed => {}
     }
-    crate::live_calls::read_soon(app);
+    crate::server_watch::read_soon(app);
 }
 
 /// Tells each stopped session of `stop` to record again.

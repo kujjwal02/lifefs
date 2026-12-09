@@ -1,24 +1,22 @@
-//! The server's live calls, read in one place. The menu's call row and the capture driver both
-//! follow this read, so the app sends one `GET /calls/live` per read, not one each, at the pace
-//! `server_pace` sets: every 30 s with no call, every 10 s in one. It runs apart
-//! from the menu's other reads in `server_watch`, which run in sequence, so a slow notes read
-//! never delays the capture's view of a call the server ended. One task does every read, so reads
-//! never overlap and an older read can never land after a newer one.
+//! The server's live calls, shared in one place. The menu's call row and the capture driver both
+//! follow the live calls of the tray summary that `server_watch` reads at the pace `server_pace`
+//! sets: every 30 s with no call, every 10 s in one. That poll hands each read here before it
+//! redraws the rest of the menu, so the capture hears a call the server ended first. One task
+//! does every read, so reads never overlap and an older read can never land after a newer one.
 //!
 //! A second task reads the detector feed's snapshot of each live call every second, with no
 //! server read, so the menu's caption and problem rows stay current while it is open. With no
 //! call row to watch it skips the redraw.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_detectors::TraceKey;
 use tauri::{AppHandle, Manager as _};
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
-use crate::DesktopState;
 use crate::call_stop::StopTarget;
 use crate::capture::CaptureDriver;
 use crate::detectors::DetectorFeed;
@@ -42,19 +40,17 @@ pub enum LiveCallsRead {
     },
 }
 
-/// Holds the newest read for every follower, and the wake for a read now. Managed state, so the
-/// followers and the loop share it.
+/// Holds the newest read for every follower. Managed state, so the followers and the poll share
+/// it.
 #[derive(Debug)]
 pub struct LiveCalls {
     newest: watch::Sender<Arc<LiveCallsRead>>,
-    wake: Notify,
 }
 
 impl Default for LiveCalls {
     fn default() -> Self {
         Self {
             newest: watch::Sender::new(Arc::new(LiveCallsRead::NotRead)),
-            wake: Notify::new(),
         }
     }
 }
@@ -67,25 +63,9 @@ impl LiveCalls {
     }
 }
 
-/// Reads at the `server_pace` interval, or at once when woken, until the app quits. Reads the
-/// detector feed every second beside it.
-pub async fn run(app: AppHandle) {
+/// Starts the detector watch of the live calls. The live calls themselves arrive through `show`.
+pub fn start_watch(app: &AppHandle) {
     tauri::async_runtime::spawn(watch_calls(app.clone()));
-    loop {
-        let read_at = Instant::now();
-        read(&app).await;
-        let live_calls = app.state::<LiveCalls>();
-        tokio::select! {
-            () = crate::server_pace::wait_for_next_read(&app, read_at) => {}
-            () = live_calls.wake.notified() => {}
-        }
-    }
-}
-
-/// Asks the loop to read now. A menu action that stops a call calls this, so the menu and the
-/// capture hear the end at once. A wake during a read is kept, so one more read follows it.
-pub fn read_soon(app: &AppHandle) {
-    app.state::<LiveCalls>().wake.notify_one();
 }
 
 /// Reads each live call's detector snapshot every second until the app quits. A call with no
@@ -116,10 +96,9 @@ fn watch_of(feed: Option<&DetectorFeed>, traces: &[TraceKey], now: Timestamp) ->
     CallWatch::of(traces.iter().filter_map(|trace| feed.snapshot(trace)), now)
 }
 
-/// Reads the live calls once, hands the read to every follower and redraws the menu's call row.
-async fn read(app: &AppHandle) {
-    let at = Timestamp::now();
-    let calls = app.state::<DesktopState>().server().live_calls().await;
+/// Hands one read of the live calls, sent at `at`, to every follower and redraws the menu's call
+/// row.
+pub fn show(app: &AppHandle, at: Timestamp, calls: Result<Vec<CallView>, ServerError>) {
     // With call audio off there is no driver: no audio row, and no detector trace of the call.
     let capture = app.try_state::<Arc<CaptureDriver>>();
     let feed = app.try_state::<DetectorFeed>();

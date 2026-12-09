@@ -1,4 +1,4 @@
-//! The zone the Mac shows times in (decision 127). Each server poll reads the server's
+//! The zone the Mac shows times in (decision 127). Each tray summary carries the server's
 //! `time_zone_in_effect`. A new zone is written to the settings file, where the native host reads
 //! it for the Meet popup, and goes to the menu and to every window. A server that does not answer
 //! leaves the cached zone, so times keep their zone while it is down.
@@ -9,7 +9,6 @@ use tauri::{AppHandle, Manager as _};
 use tauri_specta::Event as _;
 
 use crate::DesktopState;
-use crate::server::ServerClient;
 use crate::tray::{self, Rebuild};
 
 /// An IANA zone name this app's zone database knows. The webview checks it again against its
@@ -54,25 +53,22 @@ pub fn show_cached(app: &AppHandle) -> ZoneRead {
     }
 }
 
-/// Reads the server's zone and, when it differs from the cached one, caches and shows it.
-pub async fn refresh(app: &AppHandle, server: &ServerClient, last: ZoneRead) -> ZoneRead {
-    let name = match server.owner_settings().await {
-        Ok(settings) => settings.time_zone_in_effect,
-        Err(error) => {
-            crate::log::debug(error.kind(), "the server's time zone did not load");
-            return last;
-        }
-    };
+/// Caches and shows the server's zone `name` when it differs from the cached one. The poll skips
+/// this when the summary did not load, so the cached zone stays.
+pub fn follow(app: &AppHandle, name: &str, last: &ZoneRead) -> ZoneRead {
     // The one entry check: the menu, the windows and the host then take the zone as valid.
-    let Ok(zone) = ServerZone::parse("time_zone_in_effect", &name) else {
-        if last != (ZoneRead::Refused { name: name.clone() }) {
+    let Ok(zone) = ServerZone::parse("time_zone_in_effect", name) else {
+        let refused = ZoneRead::Refused {
+            name: name.to_owned(),
+        };
+        if *last != refused {
             warn_refused(
                 "the server's time_zone_in_effect",
-                &name,
+                name,
                 "times keep the cached zone",
             );
         }
-        return ZoneRead::Refused { name };
+        return refused;
     };
     let state = app.state::<DesktopState>();
     if state.settings().time_zone == CachedZone::Known(zone.clone()) {

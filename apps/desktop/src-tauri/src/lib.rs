@@ -175,6 +175,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(windows::MainDraft::default())
         .manage(purge_retry::PurgeWake::default())
         .manage(live_calls::LiveCalls::default())
+        .manage(server_watch::PollWake::default())
         .manage(tray::menu_reads::PermissionReads::default())
         .manage(permission_rows::HelperAudioAnswer::default())
         .manage(updater::Updates::default())
@@ -331,7 +332,7 @@ fn setup(
     notifications::clicks::route(&handle);
     notifications::reminders::start(&handle);
     tauri::async_runtime::spawn(server_watch::run(handle.clone(), zone_read));
-    tauri::async_runtime::spawn(live_calls::run(handle.clone()));
+    live_calls::start_watch(&handle);
     call_stop::owed_stops::start(&handle);
     call_stop::mac_sessions::start(&handle);
     start_drainer(&handle);

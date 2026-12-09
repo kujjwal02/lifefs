@@ -1,19 +1,22 @@
-//! Polls the server for what the menu bar shows: a notification when a note is written or its
-//! summary fails, and the menu's recent notes, sources and pause item. The call status row comes
-//! from `live_calls`, which owns that read. Each poll also reads the server's time zone for
-//! `shown_zone`. This loop keeps only which notes it has announced; the server holds the rest.
+//! Polls the server for what the menu bar shows, with one `GET /tray/summary` per poll: a
+//! notification when a note is written or its summary fails, and the menu's recent notes,
+//! sources, Google accounts, jobs and pause item. The live calls in the same answer go to
+//! `live_calls` for the call row and the capture, and the server's time zone to `shown_zone`.
+//! This loop keeps only what it has announced and warned about; the server holds the rest.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
 
+use jiff::Timestamp;
 use tauri::{AppHandle, Manager as _};
+use tokio::sync::Notify;
 
 use crate::DesktopState;
 use crate::job_watch::{self, JobWatch};
 use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
 use crate::server::{
-    CallMeeting, NoteProgress, RecentCalls, RecentNote, ServerClient, ServerError,
+    CallMeeting, NoteProgress, RecentNote, ServerClient, ServerMenuRows, TraySummary,
 };
 use crate::shown_zone::ZoneRead;
 use crate::tray::model::{Feed, NoteRow, ReadFailure};
@@ -101,37 +104,91 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
     }
 }
 
-/// Polls at the `server_pace` interval until the app quits. `zone_read` is how the cached zone
-/// read at start. The permission rows have their own slower loop in `menu_reads`.
-pub async fn run(app: AppHandle, mut zone_read: ZoneRead) {
-    let mut watch = NoteWatch::Unprimed;
-    let mut jobs = JobWatch::Unprimed;
+/// The wake for a poll now. Managed state, so menu actions, the capture and the poll share it.
+#[derive(Debug, Default)]
+pub struct PollWake {
+    wake: Notify,
+}
+
+/// What the poll keeps from one read to the next.
+struct PollMemory {
+    notes: NoteWatch,
+    jobs: JobWatch,
+    zone: ZoneRead,
+    /// The recent calls whose meeting id was not a UUID at the last answered read, so each is
+    /// logged once, not at every poll.
+    warned_meeting_calls: BTreeSet<String>,
+}
+
+/// Polls at the `server_pace` interval, or at once when woken, until the app quits. `zone_read` is
+/// how the cached zone read at start. One task does every read, so reads never overlap. The
+/// permission rows have their own slower loop in `menu_reads`.
+pub async fn run(app: AppHandle, zone_read: ZoneRead) {
+    let mut memory = PollMemory {
+        notes: NoteWatch::Unprimed,
+        jobs: JobWatch::Unprimed,
+        zone: zone_read,
+        warned_meeting_calls: BTreeSet::new(),
+    };
     loop {
         let read_at = Instant::now();
-        let server = app.state::<DesktopState>().server();
-        zone_read = crate::shown_zone::refresh(&app, &server, zone_read).await;
-        let recent = server.recent_calls(RECENT_NOTE_COUNT).await;
-        watch = announce_notes(&app, &recent, watch).await;
-        jobs = job_watch::announce_failed_jobs(&app, &server, &recent, jobs).await;
-        refresh_menu(&app, &server, recent).await;
-        crate::server_pace::wait_for_next_read(&app, read_at).await;
+        memory = poll(&app, memory).await;
+        let wake = app.state::<PollWake>();
+        tokio::select! {
+            () = crate::server_pace::wait_for_next_read(&app, read_at) => {}
+            () = wake.wake.notified() => {}
+        }
     }
 }
 
-/// Reads the server and the outbox once and redraws the menu, after a menu action changed them.
-/// The live calls are read again too, so a stopped call leaves the menu and the capture at once.
-pub async fn refresh(app: &AppHandle) {
-    crate::live_calls::read_soon(app);
+/// Asks the poll to read the server and the outbox now and redraw the menu, after a menu action
+/// or a new capture session changed them. A stopped call leaves the menu and the capture at once.
+/// A wake during a read is kept, so one more read follows it.
+pub fn read_soon(app: &AppHandle) {
+    app.state::<PollWake>().wake.notify_one();
+}
+
+/// One read of the tray summary, shown everywhere it goes. A failed read keeps what was announced
+/// and the cached zone.
+async fn poll(app: &AppHandle, memory: PollMemory) -> PollMemory {
+    let sent_at = Timestamp::now();
     let server = app.state::<DesktopState>().server();
-    let recent = server.recent_calls(RECENT_NOTE_COUNT).await;
-    refresh_menu(app, &server, recent).await;
+    let (server_rows, live_calls) = match server.tray_summary(RECENT_NOTE_COUNT).await {
+        Ok(TraySummary { live_calls, menu }) => (Ok(menu), Ok(live_calls)),
+        Err(error) => {
+            crate::log::debug(error.kind(), "the tray summary did not load");
+            (Err(ReadFailure::of(&error)), Err(error))
+        }
+    };
+    // First, so the capture hears a call the server ended before the other rows redraw.
+    crate::live_calls::show(app, sent_at, live_calls);
+    let rows = match server_rows {
+        Ok(rows) => rows,
+        Err(failure) => {
+            refresh_menu(app, Err(failure), &[]).await;
+            return memory;
+        }
+    };
+    let zone = crate::shown_zone::follow(app, &rows.time_zone_in_effect, &memory.zone);
+    let notes = announce_notes(app, &rows.recent.notes, memory.notes).await;
+    let jobs =
+        job_watch::announce_failed_jobs(app, &rows.failed_jobs, &rows.recent.notes, memory.jobs)
+            .await;
+    let (meetings, warned_meeting_calls) = call_meetings(&rows, &memory.warned_meeting_calls);
+    refresh_menu(app, Ok(&rows), &meetings).await;
+    PollMemory {
+        notes,
+        jobs,
+        zone,
+        warned_meeting_calls,
+    }
 }
 
 /// Reads the token files again after the user or the app's server wrote them, wakes the
 /// drainer, and redraws the menu from the new server.
-pub async fn reconnect(app: &AppHandle) {
+pub fn reconnect(app: &AppHandle) {
     if reconnect_now(app).is_some() {
-        refresh(app).await;
+        read_soon(app);
     }
 }
 
@@ -154,18 +211,7 @@ pub fn reconnect_now(app: &AppHandle) -> Option<ServerClient> {
     }
 }
 
-async fn announce_notes(
-    app: &AppHandle,
-    recent: &Result<RecentCalls, ServerError>,
-    watch: NoteWatch,
-) -> NoteWatch {
-    let notes = match recent {
-        Ok(recent) => &recent.notes,
-        Err(error) => {
-            crate::log::debug(error.kind(), "recent notes did not load");
-            return watch;
-        }
-    };
+async fn announce_notes(app: &AppHandle, notes: &[RecentNote], watch: NoteWatch) -> NoteWatch {
     let (next, fresh) = watch.step(notes);
     if app.state::<DesktopState>().notifies_note_ready() {
         for (found, title) in fresh {
@@ -176,28 +222,60 @@ async fn announce_notes(
     next
 }
 
+/// Each recent call's meeting, for its Recent calls row, and the calls whose meeting id is not a
+/// UUID. Only a call that was not in `warned` is logged, so a bad id is logged once.
+fn call_meetings(
+    rows: &ServerMenuRows,
+    warned: &BTreeSet<String>,
+) -> (Vec<(String, MeetingId)>, BTreeSet<String>) {
+    let mut invalid = BTreeSet::new();
+    let meetings = rows
+        .recent
+        .meetings
+        .iter()
+        .filter_map(|listed| {
+            let meeting = call_meeting(listed);
+            if meeting.is_none() {
+                invalid.insert(listed.call_id.clone());
+            }
+            meeting
+        })
+        .collect();
+    if invalid.iter().any(|call_id| !warned.contains(call_id)) {
+        crate::log::warn(
+            "tray.call_meeting_id_invalid",
+            "the server sent a recent call whose meeting id is not a UUID",
+        );
+    }
+    (meetings, invalid)
+}
+
+/// Redraws the menu's notes, call meetings, sources, Google, job and local rows from one summary
+/// read. On a failed read the notes, sources and calendar accounts show the failure, and the
+/// other server rows keep the last answer: an ended call keeps a meeting it was shown with.
 async fn refresh_menu(
     app: &AppHandle,
-    server: &ServerClient,
-    recent: Result<RecentCalls, ServerError>,
+    server_rows: Result<&ServerMenuRows, ReadFailure>,
+    meetings: &[(String, MeetingId)],
 ) {
-    let sources = feed(server.sources_health().await, |listed| {
-        listed
-            .into_iter()
-            .map(|health| (health.source, health.connection))
-            .collect()
-    });
-    let (notes, meetings) = match recent {
-        Ok(recent) => (
-            Feed::Read(recent.notes.into_iter().filter_map(note_row).collect()),
-            recent
-                .meetings
-                .into_iter()
-                .filter_map(call_meeting)
-                .collect(),
+    let (sources, notes) = match server_rows {
+        Ok(rows) => (
+            Feed::Read(
+                rows.sources
+                    .iter()
+                    .map(|health| (health.source, health.connection))
+                    .collect(),
+            ),
+            Feed::Read(
+                rows.recent
+                    .notes
+                    .iter()
+                    .cloned()
+                    .filter_map(note_row)
+                    .collect(),
+            ),
         ),
-        // An ended call keeps a meeting it was shown with, so a failed read changes no row.
-        Err(error) => (Feed::Failed(ReadFailure::of(&error)), Vec::new()),
+        Err(failure) => (Feed::Failed(failure), Feed::Failed(failure)),
     };
     let uploads = crate::uploads::status(app)
         .await
@@ -205,19 +283,11 @@ async fn refresh_menu(
     tray::update(app, Rebuild::WhenChanged, |state| {
         state.sources = sources;
         state.notes = notes;
-        state.show_call_meetings(&meetings);
+        state.show_call_meetings(meetings);
         state.uploads = uploads;
     });
-    tray::menu_reads::refresh(app, server).await;
+    tray::menu_reads::refresh(app, server_rows);
     crate::pause_menu::refresh(app).await;
-}
-
-/// A server read as the menu shows it: the reply through `row`, or why it failed.
-fn feed<T, R>(read: Result<T, ServerError>, row: impl FnOnce(T) -> R) -> Feed<R> {
-    match read {
-        Ok(reply) => Feed::Read(row(reply)),
-        Err(error) => Feed::Failed(ReadFailure::of(&error)),
-    }
 }
 
 /// A note's menu row. The meeting id is checked here, once, so the row opens a valid view.
@@ -238,13 +308,8 @@ fn note_row(note: RecentNote) -> Option<NoteRow> {
 
 /// A call and its meeting, for the call's Recent calls row. The meeting id is checked here, once,
 /// so the row opens a valid view.
-fn call_meeting(listed: CallMeeting) -> Option<(String, MeetingId)> {
-    let Ok(meeting_id) = MeetingId::try_from(listed.meeting_id) else {
-        crate::log::warn(
-            "tray.call_meeting_id_invalid",
-            "the server sent a recent call whose meeting id is not a UUID",
-        );
-        return None;
-    };
-    Some((listed.call_id, meeting_id))
+/// `None` when the meeting id is not a UUID; the caller logs it once.
+fn call_meeting(listed: &CallMeeting) -> Option<(String, MeetingId)> {
+    let meeting_id = MeetingId::try_from(listed.meeting_id.clone()).ok()?;
+    Some((listed.call_id.clone(), meeting_id))
 }

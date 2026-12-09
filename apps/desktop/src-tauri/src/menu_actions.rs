@@ -23,17 +23,17 @@ pub fn run(app: &AppHandle, action: TrayAction) {
         TrayAction::StopCall(press) => {
             spawn(app, span.clone(), move |app| async move {
                 call_stop::stop(&app, press).await;
-                server_watch::refresh(&app).await;
+                server_watch::read_soon(&app);
             });
         }
         TrayAction::ResumeCall(press) => {
             spawn(app, span.clone(), move |app| async move {
                 call_stop::resume(&app, press).await;
-                server_watch::refresh(&app).await;
+                server_watch::read_soon(&app);
             });
         }
         TrayAction::Reconnect => spawn(app, span.clone(), move |app| async move {
-            server_watch::reconnect(&app).await;
+            server_watch::reconnect(&app);
         }),
         TrayAction::RetryUploads => spawn(app, span.clone(), retry_uploads),
         TrayAction::RetryFailedJobs => spawn(app, span.clone(), move |app| async move {
@@ -83,7 +83,7 @@ async fn retry_uploads(app: AppHandle) {
             "the rejected uploads could not be queued again",
         );
     }
-    server_watch::refresh(&app).await;
+    server_watch::read_soon(&app);
 }
 
 /// Retries one failed job through `POST /jobs/{id}/retry`, then reads the jobs and the notes
@@ -106,7 +106,7 @@ async fn retry_one_job(app: &AppHandle, job_id: i64) {
         crate::log::warn(error.kind(), "a failed job was not retried");
     }
     job_retry::show_failed(app, &server).await;
-    server_watch::refresh(app).await;
+    server_watch::read_soon(app);
 }
 
 fn spawn<Work>(app: &AppHandle, span: Span, work: impl FnOnce(AppHandle) -> Work)
