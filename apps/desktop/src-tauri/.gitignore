@@ -1,3 +1,5 @@
 binaries/
 # stage-pgvector.sh output.
 pgvector/
+# Tauri writes the host platform schema on each build.
+gen/schemas/linux-schema.json
