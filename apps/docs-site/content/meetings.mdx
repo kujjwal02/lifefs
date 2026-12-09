@@ -166,22 +166,21 @@ CLI command sends Cancel in phase 2.
 
 ## Reprocess
 
-`lifefs reprocess <meeting>` runs extract and render on the current revision, in the CLI process.
-It refuses while a job of the meeting is queued, running or waiting, and when the revision has no
-stored transcript. It does not change job rows. Before the transcribe step, after it and after the calendar match, it
-checks that the meeting has no pending job and still has the same input revision. A job leased in
-between fails the run with `JobsPending`, and a changed revision fails it with `InputChanged`. No
-row lock spans a model run.
-The first check claims the meeting in `meeting_reprocess_runs` for this run, and each later check
-renews the claim for 30 min. A second reprocess of the meeting fails with `AlreadyRunning` before
-its model call, and the transcript-only queue leaves the meeting due until the claim ends. The run
-deletes the claim when it ends. A claim whose process died lapses after 30 min.
-It locks the meeting row after the model run, for the note's plan, the file write and the note
-record. A worker render that finished before the lock is then part of the plan, and call intake
-does not wait on the model.
-`--json` prints `{"bytes_written":N}`. Jobs always render with `EditPolicy::Keep`.
-`POST /meetings/{meeting_id}/reprocess` runs the same reprocess on the server, through
-`MeetingPipeline::reprocess`, and answers 204 when the note is written.
+`lifefs reprocess <meeting>` runs extract and render on the current revision, in the CLI process. It
+refuses while a job of the meeting is queued, running or waiting, and when the revision has no
+stored transcript. It does not change job rows. Before the transcribe step, after it and after the
+calendar match, it checks that the meeting has no pending job and still has the same input revision.
+A job leased in between fails the run with `JobsPending`, and a changed revision fails it with
+`InputChanged`. No row lock spans a model run. The first check claims the meeting in
+`meeting_reprocess_runs` for this run, and each later check renews the claim for 30 min. A second
+reprocess of the meeting fails with `AlreadyRunning` before its model call, and the transcript-only
+queue leaves the meeting due until the claim ends. The run deletes the claim when it ends. A claim
+whose process died lapses after 30 min. It locks the meeting row after the model run, for the note's
+plan, the file write and the note record. A worker render that finished before the lock is then part
+of the plan, and call intake does not wait on the model. `--json` prints `{"bytes_written":N}`. Jobs
+always render with `EditPolicy::Keep`. `POST /meetings/{meeting_id}/reprocess` runs the same
+reprocess on the server, through `MeetingPipeline::reprocess`, and answers 204 when the note is
+written.
 
 An edit inside a section lifefs owns stops a whole-note write under `Keep`. The render then
 compares the fresh sections with the stored hashes. When exactly one section changed, it writes
@@ -199,12 +198,13 @@ pure render. Your notes come from the store, so they survive.
 
 A refused render shows as `edits_block_note` (decision 141). The Mac's lifefs menu then shows
 "Overwrite my edits…" in the meeting's submenu, beside Retry. After a confirm, the app sends
-`POST /meetings/{meeting_id}/reprocess` with `{"discard_edits": true}` using its device token.
-The server renders with `EditPolicy::Overwrite`, and the next write on the revision ends the
-state. The server enforces the rule for every caller, the CLI included: under the meeting row
-lock, it answers 409 to a discard unless the newest `note_writes` row on the current revision is
-`refused_for_edits`. A click on a stale menu row, after a later write, is refused. Retry renders again under `Keep`, for an owner who undid the edits by hand. Only the device
-token and admin open the route: it can discard what the owner typed, so no agent can call it.
+`POST /meetings/{meeting_id}/reprocess` with `{"discard_edits": true}` using its device token. The
+server renders with `EditPolicy::Overwrite`, and the next write on the revision ends the state. The
+server enforces the rule for every caller, the CLI included: under the meeting row lock, it answers
+409 to a discard unless the newest `note_writes` row on the current revision is `refused_for_edits`.
+A click on a stale menu row, after a later write, is refused. Retry renders again under `Keep`, for
+an owner who undid the edits by hand. Only the device token and admin open the route: it can discard
+what the owner typed, so no agent can call it.
 
 ## The sweep
 
