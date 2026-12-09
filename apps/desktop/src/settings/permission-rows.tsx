@@ -13,13 +13,13 @@ export type ListedPermission = Exclude<PermissionKind, "input_monitoring" | "cal
 function permissionName(permission: ListedPermission): string {
   switch (permission) {
     case "microphone":
-      return "Microphone";
+      return "Microphone access";
     case "system_audio":
-      return "System audio";
+      return "System Audio Recording access";
     case "screen_recording":
-      return "Screen recording";
+      return "Screen Recording access";
     case "accessibility":
-      return "Accessibility";
+      return "Accessibility access";
     case "notifications":
       return "Notifications";
   }
@@ -33,9 +33,9 @@ function refusedReason(permission: ListedPermission): string {
     case "system_audio":
       return "The other people in a call are not recorded. Turn on lifefs in System Settings.";
     case "screen_recording":
-      return "Calls record audio only. Turn on lifefs in System Settings.";
+      return "Call window video is not recorded; Meet tab video still records. Turn on lifefs in System Settings.";
     case "accessibility":
-      return "lifefs cannot press keys for you. Turn on lifefs in System Settings.";
+      return "Huddle captions are not read, and Meet tab video needs a click. Turn on lifefs in System Settings.";
     case "notifications":
       return "macOS hides lifefs alerts. Turn them on in System Settings.";
   }
