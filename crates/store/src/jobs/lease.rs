@@ -1,5 +1,8 @@
 //! Leases. A worker takes the oldest due job with `FOR UPDATE SKIP LOCKED`, so two workers never
-//! take the same row. Every later write is fenced by job id, lease token and an unexpired lease:
+//! take the same row. A meeting runs one job at a time, as with one worker: a job is not due
+//! while another job of its meeting holds a lease, and the lease is taken under the meeting's
+//! row lock, so two workers never lease two jobs of one meeting at once. The chain relies on
+//! this: a step and its successor may be queued together, and the successor must run after. Every later write is fenced by job id, lease token and an unexpired lease:
 //! a row that no longer matches means [`Error::LeaseLost`]. Lease length and renewal come from
 //! core (`LEASE_DURATION` 2 min, `LEASE_RENEW_INTERVAL` 30 s, decision 25).
 
@@ -9,6 +12,7 @@ use lifefs_core::{
     StepFailure,
 };
 use sqlx::PgConnection;
+use uuid::Uuid;
 
 use super::row::{ErrorNote, JobRow, apply};
 use super::{JobLease, select_jobs};
@@ -34,19 +38,27 @@ impl Store {
             return Ok(None);
         }
         let kinds: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
+        // Meetings another transaction holds, skipped for the rest of this call.
+        let mut busy_meetings: Vec<Uuid> = Vec::new();
         for _ in 0..MAX_CANDIDATES_PER_CALL {
             let mut transaction = self.pool.begin().await?;
             let now = clock::now(&mut transaction).await?;
             let now_db = clock::to_db(now, "now")?;
             let Some(row) = select_jobs!(
                 "WHERE kind = ANY($2)
+                   AND meeting_id <> ALL($3)
                    AND ((state IN ('queued', 'waiting_retry') AND run_after <= $1)
                         OR (state = 'leased' AND lease_expires_at <= $1))
+                   AND NOT EXISTS (
+                     SELECT 1 FROM jobs AS running
+                     WHERE running.meeting_id = jobs.meeting_id
+                       AND running.state = 'leased' AND running.lease_expires_at > $1)
                  ORDER BY run_after, id
                  LIMIT 1
                  FOR UPDATE SKIP LOCKED",
                 now_db,
                 &kinds as &[&str],
+                &busy_meetings,
             )
             .fetch_optional(&mut *transaction)
             .await?
@@ -54,6 +66,11 @@ impl Store {
                 transaction.commit().await?;
                 return Ok(None);
             };
+            if !is_meeting_free(&mut transaction, row.meeting_id, now_db).await? {
+                transaction.rollback().await?;
+                busy_meetings.push(row.meeting_id);
+                continue;
+            }
             let leased = take(&mut transaction, row, now, version).await?;
             transaction.commit().await?;
             if let Some(lease) = leased {
@@ -169,6 +186,38 @@ impl Store {
         transaction.commit().await?;
         Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX))
     }
+}
+
+/// Locks the meeting row without waiting, then reports whether no job of the meeting holds a
+/// live lease. The check is a statement after the lock, so it sees every lease committed
+/// before: each lease is taken under this lock. `false` when another transaction holds the
+/// meeting; a cancel, an advance or another lease ends in moments, and a later poll comes back.
+/// No wait, so a lease never queues behind a cancel that waits for the job row it holds.
+async fn is_meeting_free(
+    connection: &mut PgConnection,
+    meeting: Uuid,
+    now: time::OffsetDateTime,
+) -> Result<bool> {
+    let locked = sqlx::query_scalar!(
+        "SELECT id FROM meetings WHERE id = $1 FOR UPDATE SKIP LOCKED",
+        meeting,
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
+    if locked.is_none() {
+        return Ok(false);
+    }
+    let is_running = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+             SELECT 1 FROM jobs
+             WHERE meeting_id = $1 AND state = 'leased' AND lease_expires_at > $2
+           ) AS "is_running!""#,
+        meeting,
+        now,
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(!is_running)
 }
 
 /// Brings a due row to `Queued` and leases it. `None` when lease expiry failed the job.
