@@ -251,7 +251,8 @@ model {
   lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin, the extension folder\'s version'
   lifefs.desktop -> lifefs.projector 'the owner template\'s path and check for the Note template row'
   lifefs.desktop -> lifefs.outbox 'drains rows, writes stop requests and source pauses, reads click requests and counts presses'
-  lifefs.desktop -> lifefs.telemetry 'logs and crash dumps'
+  lifefs.desktop -> lifefs.telemetry 'logs and crash dumps, host metrics every 10 s, env rows'
+  lifefs.desktop -> lifefs.detectors 'problem_dumps: recorder dumps at a raised problem'
   lifefs.desktop -> lifefs.ui 'tokens and components'
   lifefs.desktop -> lifefs.api-client 'error shape'
   lifefs.check -> lifefs.desktop 'clippy, tsc, eslint, knip' { #runtime }

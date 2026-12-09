@@ -92,8 +92,10 @@ Stop of the call that recorded it: the call of the key that started last before 
 window keeps its time, length and speech spans. Every call audio line takes the call book lock, so a
 call that opens at the same moment cannot change the answer.
 
-`CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue` and
-`ResumeDue`. A start or resume the supervisor refuses is tried again after 5 s, 30 s, then every
+`CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `HeldUnstarted`,
+`StartDue` and `ResumeDue`. A call whose first read says hold goes to `HeldUnstarted`: it logs
+`call.started` and `call.recording_stopped` once and starts no helper. A record read then sends the
+start; the call's end goes to `Absent`. A start or resume the supervisor refuses is tried again after 5 s, 30 s, then every
 2 min while the call wants to record. A pause the call thread did not answer in time counts as a
 pause: the supervisor killed the helper, and the next resume writes into the same folder.
 
@@ -214,6 +216,11 @@ change writes the row and one line in `call_media_job_transitions`: the state be
 JSON, the event and the UTC time. A new row's first line comes from `none`. The error behind a
 failure is in the host log under the same `job.id`. `lifefs-jobs history --queue <file> --job <id>`
 prints the lines of one job, oldest first.
+
+A panic in a step fails the job for good as `Local`. The queue keeps a failure kind, not text, and
+the log line carries `error.kind=step_panicked` only. The finalize step has a 20 min limit: the
+mux runs on a thread, and a run past the limit fails as `Mp4Write`. A mux inside AVFoundation
+cannot be cancelled, so the host stores the failure and exits, and the app starts a new host.
 
 At start the app queues every call folder with audio. When the supervisor's reports were dropped,
 it queues every folder no capture holds. The queue ignores a folder it already has.

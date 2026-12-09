@@ -166,14 +166,18 @@ shows `VID` and a notification asks for the click. Chrome grants the tab's strea
 icon, its "Record this tab's video" menu entry, or the `record-tab-video` shortcut (Command+Shift+U
 on a Mac, Alt+Shift+U elsewhere, changed in chrome://extensions/shortcuts). On the Mac the desktop
 app presses that shortcut itself when it can (decision 91, see Native messaging host); the
-notification stays for when it cannot. The offscreen capture
+notification stays for when it cannot. While any capture waits for a press, a press only arms tab
+video (decision 133). At other times the shortcut stops a recording call, resumes a stopped one,
+and, pressed away from a Meet call, stops every live call (decision 131). The offscreen capture
 steps through `running`, `stopping` (it sends what the encoder still holds) and `torn_down` in
 `capture-step.ts`. A tab that leaves Meet goes straight to `torn_down`, so its last frames, which
 may show another page, are dropped. The tab keeps the newest 1000 chat ids of a session; a replay of
 an older one is judged by when it arrives.
 
 The desktop's Stop arrives as `stop_session` with a request id. It also stops a session whose
-page is away (a reload): the session keeps the stop, and the tab hears it when it resumes. The
+page is away (a reload): the session keeps the stop, and the tab hears it when it resumes. A popup
+Stop pressed while the page is away reaches the tab as `recording_changed: stopped`, so the tab
+writes the `recording_stopped` line and the Mac stops its audio. The
 session stores the newest id it applied (`stopRequestId`), and a request with that id or an older
 one changes nothing, so a stop the next host sends again after a closed port never stops a session
 the user resumed in the popup since. After the worker stores the book, it answers `stop_applied`

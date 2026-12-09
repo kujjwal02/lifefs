@@ -29,7 +29,7 @@ model {
       }
       host-caption-events = module 'Caption events' {
         technology 'Rust, tracing'
-        description 'Logs each event of a tab\'s telemetry frame under its event.name, with the meet.caption.* fields and the session id as meet.session.id. A page can forge a frame, so only one of 10 known names is logged, and each attribute only as a flag, a count or a code from a closed list. The counters are dropped, and telemetry_frames, frame_failed and page_snapshot are skipped. No caption text reaches a log.'
+        description 'Logs each event of a tab\'s telemetry frame under its event.name, with the meet.caption.* fields and the session id as meet.session.id. A page can forge a frame, so only one of 10 known names is logged, and each attribute only as a flag, a count or a code from a closed list. The counters become caption channel metric rows, and telemetry_frames, frame_failed and page_snapshot are skipped. No caption text reaches a log.'
         summary 'Caption telemetry to the log'
       }
       host-call-status = module 'Call status' {
