@@ -15,6 +15,7 @@ import type {
   LiveCall,
   NotesSettings,
   OwnerSettings,
+  PurgeKeptReason,
   SettingChange,
   SourceHealth,
 } from "./schema";
@@ -60,7 +61,7 @@ function populatedSources(): SourceHealth[] {
 function keptMock(
   callKey: string,
   daysOld: number,
-  reason: KeptRecording["reason"],
+  reason: PurgeKeptReason,
   title?: string,
 ): KeptRecording {
   return {
@@ -73,6 +74,20 @@ function keptMock(
     marked_at: minutesAgo(60),
     reason,
     kept_at: minutesAgo(40),
+    kept_fragments: { state: "none_kept" },
+  };
+}
+
+/** A call whose purge is not due, kept only for its video fragments. */
+function fragmentsKeptMock(callKey: string, daysOld: number, title: string): KeptRecording {
+  return {
+    local_files: "on_disk",
+    call_id: crypto.randomUUID(),
+    call_key: callKey,
+    title,
+    media_at: minutesAgo(60 * 24 * daysOld),
+    state: "archived",
+    kept_fragments: { state: "retrying", reason: "call_file_short", kept_at: minutesAgo(30) },
   };
 }
 
@@ -80,6 +95,7 @@ function populatedKept(): KeptRecording[] {
   return [
     keptMock("abc-defg-hij", 95, "archive_not_verified", "Weekly design sync"),
     keptMock("huddle-T0123-C0456", 92, "job_open"),
+    fragmentsKeptMock("klm-nopq-rst", 2, "Hiring loop debrief"),
   ];
 }
 
@@ -100,6 +116,8 @@ function changedOwner(owner: OwnerSettings, change: SettingChange): OwnerSetting
       };
     case "media_purge_enabled":
       return { ...owner, media_purge_enabled: change.value };
+    case "drive_root_folder":
+      return { ...owner, drive_root_folder: change.value };
   }
 }
 
@@ -111,6 +129,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
   let owner: OwnerSettings = {
     llm: { provider: null },
     media_purge_enabled: false,
+    drive_root_folder: "Meeting capture",
     time_zone_in_effect: "Asia/Kolkata",
     default_time_zone: "Asia/Kolkata",
   };

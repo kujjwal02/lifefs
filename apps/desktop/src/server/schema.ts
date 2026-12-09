@@ -68,8 +68,14 @@ export type RefusalReason = Schemas["RefusalReasonView"];
 /** Why the media purge kept a call's files on this Mac. */
 export type PurgeKeptReason = Schemas["PurgeKeptView"]["reason"];
 
-/** A call whose files the last purge kept on this Mac, and why (decision 79). */
-export type KeptRecording = Extract<Schemas["CallMediaView"], { local_files: "kept" }>;
+/** Why a fragment release kept a call's video fragments on this Mac (decision 128). */
+export type FragmentsKeptReason = Schemas["FragmentsKeptView"]["reason"];
+
+/**
+ * A call whose files the last purge kept on this Mac (decision 79), or whose video fragments a
+ * release kept (decision 128). `keptNotes` gives every reason.
+ */
+export type KeptRecording = CallMediaView;
 
 /** One call's media record, as the server lists it. */
 export type CallMediaView = Schemas["CallMediaView"];

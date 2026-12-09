@@ -1,4 +1,5 @@
 // The server API of the tray, Settings and the inspector, through the generated client.
+import { keptNotes } from "../media-kept";
 import { ServerFailure, type ServerApi } from "./api";
 import type { InspectorCall } from "./inspector-schema";
 import { googleHttp } from "./google-http";
@@ -29,19 +30,10 @@ function liveCallOf(view: CallView): LiveCall {
   }
 }
 
-/** The kept list holds kept records only; any other is a broken reply, not a row to show. */
+/** The kept list holds records with a kept reason only; any other is a broken reply, not a row to show. */
 function keptRecordingOf(view: CallMediaView): KeptRecording {
-  switch (view.local_files) {
-    case "kept":
-      return view;
-    case "on_disk":
-    case "delete_due":
-    case "deleted":
-    case "video_deleted":
-    case "erase_due":
-    case "erased":
-      throw new ServerFailure("bad_reply", "The server listed a recording it did not keep.");
-  }
+  if (keptNotes(view).length > 0) return view;
+  throw new ServerFailure("bad_reply", "The server listed a recording it did not keep.");
 }
 
 /** The inspector names a job by its number as text, from its window URL. */
