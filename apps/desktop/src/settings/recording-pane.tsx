@@ -34,7 +34,7 @@ function needsOf(source: RecordedSource): readonly PermissionNeed[] {
       return [
         {
           permission: "accessibility",
-          purpose: "Turns on captions when a huddle starts",
+          purpose: "Reads the huddle captions, and opens the Captions tab when a huddle starts",
           importance: "optional",
         },
       ];
@@ -124,11 +124,10 @@ export function RecordingPane() {
               {source === "slack-huddle" ? (
                 <LoadedPreferenceSwitch
                   setting="slack_auto_start_captions"
-                  label="Start captions automatically"
+                  label="Start huddle captions automatically"
                   hint={
-                    "lifefs opens a huddle's Captions tab when the huddle starts. It needs " +
-                    "Accessibility and Slack's \"Automatically turn on captions when you're in a " +
-                    'huddle" (Slack preferences, Audio & video). Applies from the next huddle.'
+                    "Needs Slack's \"Automatically turn on captions when you're in a huddle\" " +
+                    "(Slack preferences, Audio & video). Applies from the next huddle."
                   }
                 />
               ) : null}
