@@ -63,6 +63,7 @@ pub use debug_bundle::{BundledCall, BundledJob, DebugSnapshot};
 pub use echo_judgements::{EchoJudgementKey, NewEchoJudgement};
 pub use error::{Error, Result};
 pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
+pub use jobs::retry_schedule::{RETRY_DELAY_VARIABLE, RetryDelayOverride};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use library::{
@@ -113,6 +114,7 @@ pub enum Recorded<T> {
 pub struct Store {
     pool: PgPool,
     call_limits: CallLimits,
+    retry_delay: Option<RetryDelayOverride>,
 }
 
 impl Store {
@@ -129,6 +131,7 @@ impl Store {
         Ok(Self {
             pool,
             call_limits: CallLimits::default(),
+            retry_delay: None,
         })
     }
 
@@ -137,6 +140,14 @@ impl Store {
     #[must_use]
     pub fn with_call_limits(mut self, call_limits: CallLimits) -> Self {
         self.call_limits = call_limits;
+        self
+    }
+
+    /// Sets the dev-run delay that replaces each new job retry wait. The server reads it once at
+    /// start; a store left alone keeps the retry schedule.
+    #[must_use]
+    pub fn with_retry_delay(mut self, retry_delay: Option<RetryDelayOverride>) -> Self {
+        self.retry_delay = retry_delay;
         self
     }
 

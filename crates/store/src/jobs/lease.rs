@@ -14,7 +14,7 @@ use lifefs_core::{
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::row::{ErrorNote, JobRow, apply};
+use super::row::{ErrorNote, JobRow, apply, apply_with_retry_delay};
 use super::{JobLease, select_jobs};
 use crate::{Error, Result, Store, clock};
 
@@ -157,7 +157,9 @@ impl Store {
             at: now,
         };
         let note = ErrorNote::Record(error_text);
-        let progress = apply(&mut transaction, &row, &event, now, note).await?;
+        let progress =
+            apply_with_retry_delay(&mut transaction, &row, &event, now, note, self.retry_delay)
+                .await?;
         transaction.commit().await?;
         Ok(progress.state)
     }
