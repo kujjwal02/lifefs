@@ -11,144 +11,23 @@
 //! Behaviour from meeting-capture `crates/app/src/browser_calls.rs:85-150` and
 //! `crates/app/src/call_status.rs:255-300,729-775` at 9ea7e3a.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use jiff::Timestamp;
-use lifefs_source_meet::{CallEvent, HealthSource};
+use lifefs_source_meet::CallEvent;
 use telemetry::CallLogKey;
 
 use crate::event::EventReading;
 use crate::last_logged::LastLogged;
+use crate::meet_call::{Call, CaptionsShown, MeetHealth};
 
-/// A call whose captions moved on logs `call.captions` at most this often.
-const CAPTION_LINE_INTERVAL: Duration = Duration::from_secs(5);
+/// Ended and no-meeting sessions kept so a replay of them joins nothing. The oldest go first.
+const MAX_SETTLED_SESSIONS: usize = 256;
 
-/// What Meet's captions button says, from the tab's health report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CaptionsShown {
-    On,
-    Off,
-    /// Meet refuses captions: the button is disabled or says they are unavailable.
-    Unavailable,
-}
-
-impl CaptionsShown {
-    const fn code(self) -> &'static str {
-        match self {
-            Self::On => "on",
-            Self::Off => "off",
-            Self::Unavailable => "unavailable",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct MeetHealth {
-    captions: CaptionsShown,
-    source: HealthSource,
-    is_caption_frames_failing: bool,
-}
-
-/// What a call's `call.captions` lines said, and what has come since.
-#[derive(Default)]
-struct CaptionCount {
-    /// One entry per utterance: a revised caption does not count again.
-    lines_seen: HashSet<(String, String)>,
-    last_at: Option<Timestamp>,
-    logged_count: u64,
-    logged_last_at: Option<Timestamp>,
-    logged_when: Option<Instant>,
-}
-
-impl CaptionCount {
-    fn has_news(&self) -> bool {
-        self.lines_seen.len() as u64 > self.logged_count || self.last_at > self.logged_last_at
-    }
-
-    fn is_due(&self, now: Instant) -> bool {
-        self.logged_when
-            .is_none_or(|when| now.saturating_duration_since(when) >= CAPTION_LINE_INTERVAL)
-    }
-}
-
-struct Call {
-    log_id: String,
-    health: LastLogged<MeetHealth>,
-    is_port_held: LastLogged<bool>,
-    is_pages_away: LastLogged<bool>,
-    captions: CaptionCount,
-}
-
-impl Call {
-    fn new(log_id: String) -> Self {
-        Self {
-            log_id,
-            health: LastLogged::Never,
-            is_port_held: LastLogged::Never,
-            is_pages_away: LastLogged::Never,
-            captions: CaptionCount::default(),
-        }
-    }
-
-    fn log_port_held(&mut self, is_held: bool) {
-        if self.is_port_held.changes_to(is_held) {
-            tracing::info!(
-                event.name = "meet.port_held",
-                call.id = self.log_id,
-                meet.is_port_held = is_held,
-                "meet port hold changed"
-            );
-        }
-    }
-
-    fn log_pages_away(&mut self, is_away: bool) {
-        if self.is_pages_away.changes_to(is_away) {
-            tracing::info!(
-                event.name = "meet.pages_away",
-                call.id = self.log_id,
-                meet.is_pages_away = is_away,
-                "meet pages away changed"
-            );
-        }
-    }
-
-    fn log_health(&mut self, health: MeetHealth) {
-        if self.health.changes_to(health) {
-            tracing::info!(
-                event.name = "meet.health",
-                call.id = self.log_id,
-                meet.captions = health.captions.code(),
-                meet.caption_source = health.source.as_str(),
-                meet.is_caption_frames_failing = health.is_caption_frames_failing,
-                "meet health changed"
-            );
-        }
-    }
-
-    fn log_captions(&mut self, now: Instant) {
-        let captions = &mut self.captions;
-        let count = captions.lines_seen.len() as u64;
-        tracing::info!(
-            event.name = "call.captions",
-            call.id = self.log_id,
-            call.caption_count = count,
-            caption.last_at = captions.last_at.map(|at| at.to_string()),
-            caption.is_backlog = false,
-            "call captions counted"
-        );
-        captions.logged_count = count;
-        captions.logged_last_at = captions.last_at;
-        captions.logged_when = Some(now);
-    }
-
-    fn log_captions_if_due(&mut self, now: Instant) {
-        if self.captions.has_news() && self.captions.is_due(now) {
-            self.log_captions(now);
-        }
-    }
-}
+/// A call whose every page has been away this long has lost its tab with no `call_ended` (a crash
+/// or a killed tab), so the host ends it.
+const ABANDONED_CALL_LIMIT: Duration = Duration::from_secs(600);
 
 /// What this port knows of a session's call.
 enum SessionCall {
@@ -167,6 +46,8 @@ pub(crate) struct MeetLines {
     log_key: Option<CallLogKey>,
     /// The call of each session this port carries, by call log id.
     session_calls: HashMap<String, SessionCall>,
+    /// Sessions in `session_calls` that left or joined no call, oldest first, capped.
+    settled_sessions: VecDeque<String>,
     calls: HashMap<String, Call>,
     extension: LastLogged<bool>,
 }
@@ -187,6 +68,7 @@ impl MeetLines {
         Self {
             log_key,
             session_calls: HashMap::new(),
+            settled_sessions: VecDeque::new(),
             calls: HashMap::new(),
             extension: LastLogged::Never,
         }
@@ -221,9 +103,27 @@ impl MeetLines {
 
     /// The session's start names no meeting, so it joins no call.
     pub(crate) fn note_session_without_code(&mut self, session_id: &str) {
-        self.session_calls
-            .entry(session_id.to_owned())
-            .or_insert(SessionCall::NoMeetingCode);
+        if !self.session_calls.contains_key(session_id) {
+            self.settle_session(session_id, SessionCall::NoMeetingCode);
+        }
+    }
+
+    /// Records that the session joins no live call, and drops the oldest such record past the cap.
+    fn settle_session(&mut self, session_id: &str, settled: SessionCall) {
+        self.session_calls.insert(session_id.to_owned(), settled);
+        self.settled_sessions.retain(|known| known != session_id);
+        self.settled_sessions.push_back(session_id.to_owned());
+        while self.settled_sessions.len() > MAX_SETTLED_SESSIONS {
+            let Some(oldest) = self.settled_sessions.pop_front() else {
+                break;
+            };
+            if matches!(
+                self.session_calls.get(&oldest),
+                Some(SessionCall::Ended | SessionCall::NoMeetingCode)
+            ) {
+                self.session_calls.remove(&oldest);
+            }
+        }
     }
 
     /// The tab's `call_started` named its meeting, as the tab sent it or as the outbox holds it.
@@ -233,11 +133,12 @@ impl MeetLines {
             return;
         }
         let log_id = key.log_id(meeting_code);
+        self.settled_sessions.retain(|known| known != session_id);
         self.session_calls
             .insert(session_id.to_owned(), SessionCall::Joined(log_id.clone()));
         self.calls
             .entry(log_id.clone())
-            .or_insert_with(|| Call::new(log_id));
+            .or_insert_with(|| Call::start(log_id));
     }
 
     /// The host stored one event of `session_id`.
@@ -274,11 +175,7 @@ impl MeetLines {
                 utterance_id,
                 ..
             } => {
-                let counted = &mut call.captions;
-                counted
-                    .lines_seen
-                    .insert((device_id.clone(), utterance_id.clone()));
-                counted.last_at = counted.last_at.max(Some(*at));
+                call.count_caption(device_id, utterance_id, *at);
                 call.log_captions_if_due(now);
             }
             CallEvent::CallEnded { .. } => self.end_session(session_id, now),
@@ -295,24 +192,19 @@ impl MeetLines {
 
     /// The session's call ended: the session leaves, and the call with its last session.
     fn end_session(&mut self, session_id: &str, now: Instant) {
-        let Some(SessionCall::Joined(log_id)) = self
-            .session_calls
-            .insert(session_id.to_owned(), SessionCall::Ended)
-        else {
-            return;
-        };
+        let log_id = self.log_id_of(session_id).map(str::to_owned);
+        self.settle_session(session_id, SessionCall::Ended);
+        let Some(log_id) = log_id else { return };
         if !self.sessions_of_call(&log_id).is_empty() {
             return;
         }
-        if let Some(mut call) = self.calls.remove(&log_id)
-            && call.captions.has_news()
-        {
-            call.log_captions(now);
+        if let Some(call) = self.calls.remove(&log_id) {
+            call.end(now);
         }
     }
 
     /// The worker's list of sessions whose tab is away.
-    pub(crate) fn note_pages_away(&mut self, away_sessions: &[String]) {
+    pub(crate) fn note_pages_away(&mut self, away_sessions: &[String], now: Instant) {
         let away_calls: HashSet<&str> = away_sessions
             .iter()
             .filter_map(|session_id| self.log_id_of(session_id))
@@ -339,7 +231,7 @@ impl MeetLines {
             .collect();
         for (log_id, is_away) in verdicts {
             if let Some(call) = self.calls.get_mut(&log_id) {
-                call.log_pages_away(is_away);
+                call.log_pages_away(is_away, now);
             }
         }
     }
@@ -349,14 +241,23 @@ impl MeetLines {
         for call in self.calls.values_mut() {
             call.log_captions_if_due(now);
         }
+        let abandoned: Vec<String> = self
+            .calls
+            .values()
+            .filter(|call| call.is_abandoned(now, ABANDONED_CALL_LIMIT))
+            .map(|call| call.log_id().to_owned())
+            .collect();
+        for log_id in abandoned {
+            for session_id in self.sessions_of_call(&log_id) {
+                self.end_session(&session_id, now);
+            }
+        }
     }
 
     /// The port closed, so no tab reaches the host any more.
     pub(crate) fn note_closed(&mut self, now: Instant) {
         for call in self.calls.values_mut() {
-            if call.captions.has_news() {
-                call.log_captions(now);
-            }
+            call.log_captions_if_news(now);
             call.log_port_held(false);
         }
         self.log_extension(false);

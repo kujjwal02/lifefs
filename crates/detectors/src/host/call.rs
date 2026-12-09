@@ -120,10 +120,11 @@ impl CallSlot {
         if let Some(platform) = about.platform {
             self.rules.learn_platform(platform, self.opened_at);
         }
+        let was_ended = matches!(self.phase, CallPhase::Ended { .. });
         if let CallSignal::Moment(moment) = signal {
             self.move_phase(key, *moment, at, output);
         }
-        self.take_captions(signal, at);
+        self.take_captions(signal, at, was_ended);
         let context = CallContext {
             facts: &self.facts,
             global,
@@ -137,10 +138,12 @@ impl CallSlot {
         }
     }
 
-    fn take_captions(&mut self, signal: &CallSignal, at: Timestamp) {
+    fn take_captions(&mut self, signal: &CallSignal, at: Timestamp, was_ended: bool) {
         match signal {
             CallSignal::Captions(report) => self.captions.take(report),
             CallSignal::Moment(CallMoment::Resumed) => self.captions.wait_again(at),
+            // A start on an ended call is a new meeting of the same code: it waits as a rejoin.
+            CallSignal::Moment(CallMoment::Started) if was_ended => self.captions.wait_again(at),
             // A resume after the user's stop waits for a fresh caption, as a rejoin does.
             CallSignal::Moment(CallMoment::RecordingResumed) => {
                 if self.facts.recording == UserRecording::StoppedByUser {
@@ -171,14 +174,10 @@ impl CallSlot {
         at: Timestamp,
         output: &mut HostOutput,
     ) {
-        match self.phase.step(moment, at) {
-            Ok((phase, effects)) => {
-                self.phase = phase;
-                for effect in effects {
-                    self.run_effect(key, effect, at, output);
-                }
-            }
-            Err(refusal) => self.log_phase_refusal(refusal.from, refusal.moment),
+        let (phase, effects) = self.phase.step(moment, at);
+        self.phase = phase;
+        for effect in effects {
+            self.run_effect(key, effect, at, output);
         }
     }
 
@@ -204,16 +203,6 @@ impl CallSlot {
             }
             PhaseEffect::ForgetOutages => self.notices.call_resumed(),
         }
-    }
-
-    fn log_phase_refusal(&self, from: &'static str, moment: &'static str) {
-        tracing::error!(
-            call.id = self.call_id.as_ref().map(CallLogId::as_str),
-            lifecycle.name = "call_phase",
-            lifecycle.from = from,
-            lifecycle.event = moment,
-            "a call phase refused a moment"
-        );
     }
 
     pub(crate) fn notice(&self, key: &TraceKey, at: Timestamp, notice: Notice) -> CallNotice {
