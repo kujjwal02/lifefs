@@ -271,10 +271,6 @@ impl ServerStore for DrillStore {
         self.inner.expire_leases(version).await
     }
 
-    async fn queue_transcript_only_notes(&self) -> Result<u64, StoreError> {
-        self.inner.queue_transcript_only_notes().await
-    }
-
     async fn fail(
         &self,
         lease: &JobLease,
