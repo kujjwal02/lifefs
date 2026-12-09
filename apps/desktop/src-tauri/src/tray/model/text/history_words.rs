@@ -3,6 +3,7 @@
 use lifefs_core::{JobKind, SourceKind};
 
 use super::super::note_rows::FailureCause;
+use super::super::overwrite_rows::OverwriteRefusal;
 use super::super::recent_calls::CallOutcome;
 
 pub(in crate::tray::model) const RECENT_CALLS: &str = "Recent calls";
@@ -10,10 +11,19 @@ pub(in crate::tray::model) const OPEN_NOTE: &str = "Open note";
 pub(in crate::tray::model) const RETRY: &str = "Retry";
 pub(in crate::tray::model) const OVERWRITE_EDITS: &str = "Overwrite my edits…";
 pub(in crate::tray::model) const OVERWRITING: &str = "Overwriting…";
-pub(in crate::tray::model) const OVERWRITE_REFUSED: &str =
-    "Not overwritten: the note changed. Open it to check.";
 pub(in crate::tray::model) const OVERWRITE_FAILED: &str =
     "Not overwritten: the server did not write the note";
+
+/// The disabled row under a refused overwrite. The notice says what to do next.
+pub(in crate::tray::model) const fn overwrite_refused(refusal: OverwriteRefusal) -> &'static str {
+    match refusal {
+        OverwriteRefusal::Busy => "Not overwritten: lifefs is still working on this note",
+        OverwriteRefusal::NoteChanged => "Not overwritten: the note changed. Open it to check.",
+        OverwriteRefusal::NoTranscript => "Not overwritten: the meeting has no transcript",
+        OverwriteRefusal::NoNotesFolder => "Not overwritten: no notes folder is set",
+        OverwriteRefusal::NeedsYou => "Not overwritten: a problem needs you first",
+    }
+}
 
 /// What one Recent calls row says. `started` is a day and time with its zone.
 pub(in crate::tray::model) struct RecentCallWords<'a> {

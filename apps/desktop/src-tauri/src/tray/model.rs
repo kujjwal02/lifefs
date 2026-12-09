@@ -34,7 +34,7 @@ pub use self::drive_row::{ArchiveTally, DriveCopy, DriveRow, KeeperGrant};
 pub use self::feed::{Feed, ReadFailure};
 pub use self::mac_rows::{ExtensionShown, PermissionAnswers};
 pub use self::note_rows::WaitingJobRow;
-pub use self::overwrite_rows::EditOverwrite;
+pub use self::overwrite_rows::{EditOverwrite, OverwriteRefusal};
 pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;
 pub use self::source_rows::CalendarAccount;

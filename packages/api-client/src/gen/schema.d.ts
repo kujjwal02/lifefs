@@ -2689,6 +2689,19 @@ export interface components {
             revoke: components["schemas"]["RevokeView"];
         };
         /**
+         * @description Why the server refused a reprocess with 409. A client words each cause on its own: a busy
+         *     meeting clears by waiting, a changed note by opening it, a missing notes folder in Settings.
+         * @enum {string}
+         */
+        ReprocessRefusal: "jobs_pending" | "already_running" | "input_changed" | "overwrite_not_refused" | "no_transcript" | "no_notes_folder" | "needs_user";
+        /** @description The 409 body: `ApiError`'s fields, `code` always `conflict`, and the closed cause. */
+        ReprocessRefused: {
+            code: components["schemas"]["ErrorCode"];
+            /** @description A sentence a client can show as is. */
+            message: string;
+            refusal: components["schemas"]["ReprocessRefusal"];
+        };
+        /**
          * @description How the revoke at Google went.
          * @enum {string}
          */
@@ -6667,13 +6680,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description A job or another reprocess of the meeting runs, the input changed, there is no transcript or notes folder, the owner's edits refused the write, or `discard_edits` targets a note whose newest render was not refused for edits */
+            /** @description A job or another reprocess of the meeting runs, the input changed, there is no transcript or notes folder, the owner's edits refused the write, or `discard_edits` targets a note whose newest render was not refused for edits. `refusal` names the cause */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReprocessRefused"];
                 };
             };
             /** @description The body is invalid */

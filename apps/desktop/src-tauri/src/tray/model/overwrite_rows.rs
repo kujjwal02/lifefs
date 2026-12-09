@@ -11,10 +11,23 @@ use crate::server::NoteProgress;
 pub enum EditOverwrite {
     /// The reprocess is on its way or running.
     Sent,
-    /// The server answered 409: the note's newest render was no longer one the edits refused.
-    Refused,
+    /// The server answered 409 and named why.
+    Refused(OverwriteRefusal),
     /// The server could not be reached or did not write the note.
     Failed,
+}
+
+/// Why the server refused an overwrite, in the causes the owner acts on differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverwriteRefusal {
+    /// A job or another reprocess of the meeting runs; a later press can go through.
+    Busy,
+    /// The note's input or newest render changed after the menu offered the row.
+    NoteChanged,
+    NoTranscript,
+    NoNotesFolder,
+    /// The render stopped on a fault only the owner fixes. The server's sentence names it.
+    NeedsYou,
 }
 
 impl TrayState {
@@ -87,8 +100,8 @@ pub(super) fn overwrite_entries(row: &NoteRow, overwrite: Option<EditOverwrite>)
     match overwrite {
         None => vec![overwrite_action()],
         Some(EditOverwrite::Sent) => vec![MenuEntry::Status(text::OVERWRITING.to_owned())],
-        Some(EditOverwrite::Refused) => vec![
-            MenuEntry::Status(text::OVERWRITE_REFUSED.to_owned()),
+        Some(EditOverwrite::Refused(refusal)) => vec![
+            MenuEntry::Status(text::overwrite_refused(refusal).to_owned()),
             overwrite_action(),
         ],
         Some(EditOverwrite::Failed) => vec![
