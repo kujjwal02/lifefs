@@ -34,6 +34,10 @@ journey check.
   flight recorder, and never in daily logs.
 - `device.uid` is a `Text` key and stays local-only (decision 63).
 - No titles, names, emails or channel names in shipped records. They become hashed ids.
+- `jobs.last_error` is stored error text, held to the same rule. A note fault stores a closed
+  kind (`note_edited`, `read_note`, ...) and the I/O error kind, never the note path, which
+  carries the meeting title, or text quoted from the note. Older rows may still hold content, so
+  no bundle or upload carries `last_error`.
 - `gen_ai.*` spans carry model, token counts, duration and schema id, never prompts or replies.
 - Minidumps never leave the device. Only module-plus-offset frames are uploaded.
 - Consent at first run: `off`, `crash`, `error` or `all`.

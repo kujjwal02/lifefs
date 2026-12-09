@@ -196,19 +196,49 @@ async fn ownership(
 /// An edit inside a marked section waits for the user; a failed read or write may pass. A
 /// template fault is in the built-in template: `plan` falls back to it from a failing owner
 /// template, and `commit` renders nothing.
+///
+/// The fault text is a fixed sentence per variant, plus the I/O error kind. The error's own text
+/// holds the note path, which carries the meeting title, and reasons that quote the owner's note
+/// (section names, tag values). The text goes to `jobs.last_error` and the reprocess route's
+/// body, and content never reaches either. The note on disk holds the detail.
 pub(crate) fn projector_fault(error: &ProjectorError) -> StepFault {
-    let kind = match error {
-        ProjectorError::NoteEdited { .. } | ProjectorError::NoteNameTaken { .. } => {
-            FailureKind::NeedsUser
-        }
-        ProjectorError::ReadNote { .. }
-        | ProjectorError::WriteNote { .. }
-        | ProjectorError::EraseNote { .. } => FailureKind::Transient,
-        ProjectorError::Template(_)
-        | ProjectorError::TemplateMarkers(_)
-        | ProjectorError::Frontmatter(_) => FailureKind::NeedsCodeFix,
+    let (kind, text) = match error {
+        ProjectorError::NoteEdited { .. } => (
+            FailureKind::NeedsUser,
+            "note_edited: the owner's edits refused the note write".to_owned(),
+        ),
+        ProjectorError::NoteNameTaken { .. } => (
+            FailureKind::NeedsUser,
+            "note_name_taken: other files hold the note's plain name and its name with the \
+             meeting id"
+                .to_owned(),
+        ),
+        ProjectorError::ReadNote { source, .. } => (
+            FailureKind::Transient,
+            format!("read_note: the note could not be read ({})", source.kind()),
+        ),
+        ProjectorError::WriteNote { source, .. } => (
+            FailureKind::Transient,
+            format!("write_note: the note could not be written ({})", source.kind()),
+        ),
+        ProjectorError::EraseNote { source, .. } => (
+            FailureKind::Transient,
+            format!("erase_note: the note could not be deleted ({})", source.kind()),
+        ),
+        ProjectorError::Template(_) => (
+            FailureKind::NeedsCodeFix,
+            "template: the note template did not render".to_owned(),
+        ),
+        ProjectorError::TemplateMarkers(_) => (
+            FailureKind::NeedsCodeFix,
+            "template_markers: the note template's section markers do not pair up".to_owned(),
+        ),
+        ProjectorError::Frontmatter(_) => (
+            FailureKind::NeedsCodeFix,
+            "frontmatter: the note's frontmatter could not be written".to_owned(),
+        ),
     };
-    StepFault::of_kind(kind, error.to_string())
+    StepFault::of_kind(kind, text)
 }
 
 /// The note as revisions: the render, then each correction it replayed.
