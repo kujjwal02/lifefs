@@ -14,8 +14,8 @@ pub const SCHEMA: u32 = 1;
 pub enum HuddleEndCause {
     /// The person left the huddle, or turned reading off.
     WindowClosed,
-    /// The reader lost the huddle: Slack quit or crashed and came back without its window, or
-    /// the Accessibility permission went away and the window did not show again.
+    /// The reader lost the huddle: Slack quit or crashed, the Accessibility permission went
+    /// away, or a huddle from an earlier run did not show again.
     Lost,
 }
 

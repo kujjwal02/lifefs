@@ -159,8 +159,9 @@ pub enum Notice {
     },
     /// The outbox took lines. Store this value: it is what `spawn` takes after a restart.
     StateAdvanced(ReaderState),
-    /// The huddle window closed and Slack offers no huddle, or reading stopped. Its `ended` line
-    /// is sent or waiting for the outbox.
+    /// The huddle window closed and Slack offers no huddle, Slack quit, the Accessibility
+    /// permission went away, or reading stopped. Its `ended` line is sent or waiting for the
+    /// outbox.
     HuddleEnded {
         huddle_id: HuddleId,
     },
