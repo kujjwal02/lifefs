@@ -1,7 +1,7 @@
 // A feature's macOS permissions, listed under the feature that needs them (decision 109).
 import { Button, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
-import type { PermissionAnswer, PermissionKind, PermissionRow } from "../gen/bindings";
+import type { PermissionKind, PermissionRow, PermissionState } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { usePermissionRows, useRequestPermission } from "./permissions-query";
 import { type PermissionImportance, permissionStatus, type RowStatus } from "./row-status";
@@ -42,7 +42,7 @@ function refusedReason(permission: ListedPermission): string {
 }
 
 /** The button names what a click does: a first ask shows the macOS prompt. */
-function actionWords(answer: PermissionAnswer): string | null {
+function actionWords(answer: PermissionState): string | null {
   switch (answer) {
     case "granted":
       return null;

@@ -6,8 +6,8 @@ import type {
   ChosenServer,
   ExtensionStatus,
   ModelSetInstall,
-  PermissionAnswer,
   PermissionKind,
+  PermissionState,
 } from "../gen/bindings";
 import type {
   AgentHealth,
@@ -173,7 +173,7 @@ export type PermissionImportance = "required" | "optional";
  */
 export function permissionStatus(
   permission: PermissionKind,
-  answer: PermissionAnswer,
+  answer: PermissionState,
   importance: PermissionImportance,
 ): RowStatus {
   switch (answer) {
