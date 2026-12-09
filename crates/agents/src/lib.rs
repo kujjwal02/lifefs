@@ -15,7 +15,7 @@ use tokio::time::Instant;
 
 pub use claude_code::{ClaudeCode, ClaudeEffort, ClaudeModel, ClaudeProfile, UnknownClaudeModel};
 pub use failure::{AgentFailure, EnvironmentFailure, Failure};
-pub use health::{HealthOutcome, RunnerHealth, check};
+pub use health::{ClaudeBilling, HealthOutcome, RunnerHealth, check};
 
 /// The runners lifefs has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

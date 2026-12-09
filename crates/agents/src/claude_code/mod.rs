@@ -162,13 +162,27 @@ impl ClaudeCode {
         self
     }
 
-    fn command(
-        &self,
-        environment: &LoginEnvironment,
-        work_dir: &Path,
-        system: &str,
-        schema: &str,
-    ) -> Result<Command, Failure> {
+    /// Who pays for this runner's runs, read from `claude auth status` with its login
+    /// environment and profile. It makes no model call.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Failure::Environment` when the login environment cannot be read,
+    /// `Failure::NotInstalled` when no `claude` is on its path, and the failures of
+    /// `claude_billing`.
+    pub async fn billing(&self) -> Result<crate::health::ClaudeBilling, Failure> {
+        let environment = self
+            .environment
+            .current()
+            .await
+            .map_err(Failure::Environment)?;
+        let mut command = self.claude(&environment)?;
+        command.args(["auth", "status"]);
+        crate::health::claude_billing(command).await
+    }
+
+    /// `claude` with the login environment, no routing variables and this runner's profile.
+    fn claude(&self, environment: &LoginEnvironment) -> Result<Command, Failure> {
         let binary = environment::locate(environment, "claude").ok_or(Failure::NotInstalled)?;
         let mut command = Command::new(binary);
         environment.apply(&mut command);
@@ -181,6 +195,17 @@ impl ClaudeCode {
                 command.env("CLAUDE_CONFIG_DIR", folder);
             }
         }
+        Ok(command)
+    }
+
+    fn command(
+        &self,
+        environment: &LoginEnvironment,
+        work_dir: &Path,
+        system: &str,
+        schema: &str,
+    ) -> Result<Command, Failure> {
+        let mut command = self.claude(environment)?;
         command
             .args(["-p", "--model", self.model.as_str()])
             .args(["--tools", "", "--safe-mode", "--setting-sources", ""])
