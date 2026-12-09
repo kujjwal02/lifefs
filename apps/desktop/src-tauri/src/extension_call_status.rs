@@ -4,8 +4,8 @@
 //! the calls from `DetectorFeed::snapshot` at each feed output and every `REPUBLISH_EVERY`, and
 //! keeps only the calls it last wrote. It writes the file when the calls differ from those, and
 //! `REPUBLISH_EVERY` after the last write while a call is published: that heartbeat keeps the
-//! extension's tab video running. With no open Meet call the file is left alone, so an idle app
-//! does not rewrite it.
+//! extension's tab video running. With no open Meet call the file is left alone and the heartbeat
+//! is off, so an idle app wakes only on feed outputs.
 //! Behaviour from meeting-capture `crates/app/src/browser_calls.rs:727-760` at 9ea7e3a.
 
 use std::time::Duration;
@@ -47,8 +47,9 @@ pub async fn run(app: AppHandle, feed: DetectorFeed) {
     let mut republish = tokio::time::interval(REPUBLISH_EVERY);
     let mut written = Written::Unknown;
     loop {
+        let heartbeat = heartbeat_of(&written);
         let wake = tokio::select! {
-            _ = republish.tick() => Wake::Heartbeat,
+            _ = republish.tick(), if heartbeat == Heartbeat::Armed => Wake::Heartbeat,
             output = outputs.recv() => match output {
                 Ok(_) | Err(RecvError::Lagged(_)) => Wake::FeedOutput,
                 Err(RecvError::Closed) => return,
@@ -63,6 +64,24 @@ pub async fn run(app: AppHandle, feed: DetectorFeed) {
     }
 }
 
+/// Whether the loop wakes every `REPUBLISH_EVERY`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Heartbeat {
+    Armed,
+    Off,
+}
+
+/// The heartbeat runs while the file holds calls, which age out at the host, and while the file
+/// is unknown, so a failed write is retried. Turning it back on always follows a write, which
+/// resets the interval, so no missed tick fires at once.
+fn heartbeat_of(written: &Written) -> Heartbeat {
+    match written {
+        Written::Unknown => Heartbeat::Armed,
+        Written::Calls(calls) if calls.calls.is_empty() => Heartbeat::Off,
+        Written::Calls(_) => Heartbeat::Armed,
+    }
+}
+
 /// What woke the loop.
 #[derive(Clone, Copy)]
 enum Wake {
@@ -72,12 +91,19 @@ enum Wake {
 }
 
 fn published_calls(app: &AppHandle, feed: &DetectorFeed) -> PublishedCalls {
-    let zone = app.state::<DesktopState>().settings().time_zone.shown();
-    let calls = feed
+    let snapshots: Vec<CallSnapshot> = feed
         .calls()
         .iter()
         .filter_map(|key| feed.snapshot(key))
-        .filter_map(|snapshot| published_call(&snapshot, &zone))
+        .collect();
+    // The settings read clones every setting; with no call there is no time to show.
+    if snapshots.is_empty() {
+        return PublishedCalls { calls: Vec::new() };
+    }
+    let zone = app.state::<DesktopState>().settings().time_zone.shown();
+    let calls = snapshots
+        .iter()
+        .filter_map(|snapshot| published_call(snapshot, &zone))
         .collect();
     PublishedCalls { calls }
 }

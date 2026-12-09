@@ -119,7 +119,8 @@ pub fn publish(data_dir: &Path, published: &PublishedCalls) -> std::io::Result<(
         .mode(0o600)
         .open(&staging)?;
     staged.write_all(&serde_json::to_vec(published).map_err(std::io::Error::other)?)?;
-    staged.sync_all()?;
+    // No fsync: the file is a heartbeat the host rejects after 15 s, so a copy lost to a crash
+    // is stale anyway. The rename alone keeps a reader from seeing half a file.
     fs::rename(&staging, &file)
 }
 
