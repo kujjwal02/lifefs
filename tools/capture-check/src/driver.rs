@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use capture_protocol::report_lines::{log_audio_level, log_audio_report};
 use capture_protocol::{
-    AudioCommand, AudioReport, MicMoment, Platform, Stem, VideoCommand, VideoErrorKind, VideoReport,
-    WindowHint,
+    AudioCommand, AudioReport, MicMoment, Platform, Stem, VideoCommand, VideoErrorKind,
+    VideoReport, WindowHint,
 };
 use jiff::Timestamp;
 use lifefs_capture_supervisor::MicFloor;

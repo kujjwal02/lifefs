@@ -23,9 +23,7 @@ use crate::job::{DesktopJobId, JobStep};
 use crate::language::{CallSpeech, pinned_speech};
 use crate::queue::ClaimedJob;
 use crate::stems::{CaptureSpan, StemWindow, call_windows};
-use crate::step_record::{
-    TRANSCRIPT_RECORD_FILE_NAME, save_record, saved_record,
-};
+use crate::step_record::{TRANSCRIPT_RECORD_FILE_NAME, save_record, saved_record};
 
 /// Runs the check the transcribe step left pending, and sends each window it finds not English
 /// as heard by Deepgram in `multi`. The server merges those lines over the window's local words.

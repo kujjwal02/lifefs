@@ -183,7 +183,11 @@ pub(super) fn refusal_entries(
     refused_in_use(answers, paused_here, call_audio)
         .map(|permission| {
             let fix = SettingsPlace::Row(permission.settings_row());
-            action(permission.refusal_words(), TrayAction::OpenSettingsAt(fix), None)
+            action(
+                permission.refusal_words(),
+                TrayAction::OpenSettingsAt(fix),
+                None,
+            )
         })
         .collect()
 }

@@ -48,9 +48,7 @@ use crate::job::{DesktopJobId, JobStep};
 use crate::language::{CallSpeech, pinned_speech};
 use crate::queue::ClaimedJob;
 use crate::stems::{CaptureSpan, StemWindow, call_windows};
-use crate::step_record::{
-    TRANSCRIPT_RECORD_FILE_NAME, save_record, saved_record,
-};
+use crate::step_record::{TRANSCRIPT_RECORD_FILE_NAME, save_record, saved_record};
 pub(crate) use language_step::{check_spoken_language_again, language_check, settle_as_english};
 use window_run::{Heard, WindowRun};
 

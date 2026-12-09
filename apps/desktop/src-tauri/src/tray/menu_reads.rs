@@ -9,8 +9,8 @@ use lifefs_permissions::PermissionState;
 use tauri::{AppHandle, Manager as _};
 
 use super::model::{
-    ArchiveTally, CalendarAccount, CallAudioHere, DriveCopy, DriveRow, ExtensionShown, Feed, KeeperGrant,
-    PermissionAnswers, ReadFailure, WaitingJobRow,
+    ArchiveTally, CalendarAccount, CallAudioHere, DriveCopy, DriveRow, ExtensionShown, Feed,
+    KeeperGrant, PermissionAnswers, ReadFailure, WaitingJobRow,
 };
 use super::{Rebuild, update};
 use crate::capture::CaptureDriver;

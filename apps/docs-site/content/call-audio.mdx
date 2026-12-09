@@ -95,9 +95,10 @@ call that opens at the same moment cannot change the answer.
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `HeldUnstarted`,
 `StartDue` and `ResumeDue`. A call whose first read says hold goes to `HeldUnstarted`: it logs
 `call.started` and `call.recording_stopped` once and starts no helper. A record read then sends the
-start; the call's end goes to `Absent`. A start or resume the supervisor refuses is tried again after 5 s, 30 s, then every
-2 min while the call wants to record. A pause the call thread did not answer in time counts as a
-pause: the supervisor killed the helper, and the next resume writes into the same folder.
+start; the call's end goes to `Absent`. A start or resume the supervisor refuses is tried again
+after 5 s, 30 s, then every 2 min while the call wants to record. A pause the call thread did not
+answer in time counts as a pause: the supervisor killed the helper, and the next resume writes into
+the same folder.
 
 The first huddle that records reads Screen Recording. When the user never answered, the app asks
 macOS once. With it denied, no huddle video starts and the app posts one notification, logged as

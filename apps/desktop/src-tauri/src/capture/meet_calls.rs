@@ -290,7 +290,12 @@ impl MeetCalls {
                 meeting_code,
                 title,
                 ..
-            } => self.started(row.stream_key, meeting_code, title.as_deref(), line.received_at),
+            } => self.started(
+                row.stream_key,
+                meeting_code,
+                title.as_deref(),
+                line.received_at,
+            ),
             CallEvent::CallEnded { .. } => {
                 self.sessions.remove(&row.stream_key);
             }

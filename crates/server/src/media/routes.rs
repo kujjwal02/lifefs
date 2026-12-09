@@ -16,8 +16,7 @@ use uuid::Uuid;
 
 use super::manifest_view::MediaManifestView;
 use super::{
-    CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, KeptFragments,
-    LocalFiles,
+    CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, KeptFragments, LocalFiles,
 };
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
