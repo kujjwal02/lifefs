@@ -105,7 +105,9 @@ pub fn offer_line(line: Vec<u8>) {
                 .is_some_and(|event_name| tap.wants_event(event_name)),
             crate::parsed::Entry::Resource(_)
             | crate::parsed::Entry::Dump { .. }
-            | crate::parsed::Entry::Span(_) => false,
+            | crate::parsed::Entry::Span(_)
+            | crate::parsed::Entry::Metric(_)
+            | crate::parsed::Entry::Env(_) => false,
         },
         Err(_unparsed) => false,
     };

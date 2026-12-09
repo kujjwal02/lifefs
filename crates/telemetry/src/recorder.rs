@@ -40,8 +40,6 @@ pub enum DumpReason {
     HelperFailed,
     /// The app asked a helper process for its lines: a capture fault, or the user's debug report.
     AppRequest,
-    /// The detectors raised a problem on a call.
-    CallProblem,
 }
 
 impl DumpReason {
@@ -53,7 +51,6 @@ impl DumpReason {
             Self::JobFailed => "job_failed",
             Self::HelperFailed => "helper_failed",
             Self::AppRequest => "app_request",
-            Self::CallProblem => "call_problem",
         }
     }
 }
