@@ -88,17 +88,14 @@ impl CaptionAlert {
             ),
             Self::Trouble(problem) => (
                 format!("No captions from {name}"),
-                format!(
-                    "{}. Audio and video have their own notices.",
-                    problem_sentence(problem)
-                ),
+                format!("{}.", problem_sentence(problem)),
             ),
             Self::RecordingAgain => (
-                format!("Recording again {name}"),
+                format!("Recording {name} again"),
                 format!("Captions arrive from {source} again."),
             ),
             Self::NoCaptions => (
-                format!("No captions captured for {name}"),
+                format!("No captions recorded for {name}"),
                 format!(
                     "{} ended with no caption. Any audio this Mac recorded of it is still \
                      transcribed.",
@@ -181,12 +178,13 @@ fn show(app: &AppHandle, titles: &CallTitles, notice: &CallNotice) {
     }
 }
 
-/// "Meet <title>" or "Slack huddle <title>", the title cut to `TITLE_GRAPHEMES`.
+/// "Standup (Meet)", as the menu's Recent calls rows name a call, the title cut to
+/// `TITLE_GRAPHEMES`. The brackets keep the kind apart from a title.
 fn call_name(platform: Option<CallPlatform>, call_title: Option<&str>) -> String {
-    let call_title = shortened(call_title.unwrap_or("call"));
+    let call_title = shortened(call_title.unwrap_or("Untitled call"));
     match platform {
-        Some(CallPlatform::Meet) => format!("Meet {call_title}"),
-        Some(CallPlatform::SlackHuddle) => format!("Slack huddle {call_title}"),
+        Some(CallPlatform::Meet) => format!("{call_title} (Meet)"),
+        Some(CallPlatform::SlackHuddle) => format!("{call_title} (Slack huddle)"),
         None => call_title,
     }
 }
