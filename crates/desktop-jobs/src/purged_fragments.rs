@@ -17,8 +17,11 @@
 //! manifest to say what `call.mp4` held, so all of its fragments stay.
 //!
 //! The pass has two runs. [`plan_purged_fragments`] is the dry run: it lists, by call folder and
-//! byte count, what it would delete, and deletes nothing. [`delete_planned_fragments`] takes that
-//! plan and deletes exactly it: a folder that no longer qualifies, or holds other fragments than
+//! byte count, what it would delete, and deletes nothing. It reads local records only. A receipt
+//! says what Drive held on the day of the archive, not today: the owner may have trashed the
+//! copy since. So [`delete_planned_fragments`] asks Drive, under the folder's locks, that it
+//! holds the manifest's `call.mp4` now, before it deletes exactly the plan. A folder that no
+//! longer qualifies, whose `call.mp4` Drive no longer holds, or that holds other fragments than
 //! the plan measured, keeps every file.
 
 mod mc_drive_record;
@@ -31,10 +34,13 @@ use call_finalize::{
 };
 use jiff::Timestamp;
 use lifefs_core::{FragmentsKept, MediaManifest};
-use lifefs_media_archive::{ArchiveLock, ArchiveReceipt, DriveForm, PurgeRecord};
+use lifefs_media_archive::{
+    ArchiveError, ArchiveLock, ArchiveReceipt, DriveError, DriveForm, PurgeRecord,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
+use crate::purge_gate::{ArchiveCheck, PurgeRefusal};
 use crate::step_record::{MANIFEST_FILE_NAME, RECEIPT_FILE_NAME, saved_record};
 use mc_drive_record::{McVideoCopy, mc_video_copy};
 
@@ -54,6 +60,9 @@ pub enum FragmentsStay {
     NotPurged,
     /// The media went, and no record proves a verified Drive copy of `call.mp4`.
     NoVerifiedCopy,
+    /// The receipt named a verified copy, and Drive no longer holds `call.mp4` with the
+    /// manifest's size and SHA-256: it is gone, in the trash or differs.
+    DriveCopyGone,
     /// Drive holds a verified copy of `call.mp4`, and no segment folder is one it held every
     /// frame of.
     NotInCallFile,
@@ -102,7 +111,8 @@ pub enum PlannedDelete {
     NoLongerQualifies { reason: FragmentsStay },
     /// The folder's job, the app or a capture holds it; nothing went.
     Busy,
-    /// The folder changed since the plan, or a delete failed. `kind` is the `error.kind`.
+    /// The folder changed since the plan, a delete failed, or Drive could not be asked. `kind`
+    /// is the `error.kind`.
     Refused { kind: &'static str },
 }
 
@@ -148,8 +158,8 @@ pub fn plan_purged_fragments(calls_dir: &Path) -> Result<FragmentsPlan, DesktopJ
 
 /// The segment folders of `folder` the delete run removes, or why every folder stays.
 fn planned_fragments(folder: &Path) -> Result<HeldFragments, FragmentsStay> {
-    let manifest = verified_call_file(folder)?;
-    match held_fragments(folder, Some(&manifest)) {
+    let copy = verified_call_file(folder)?;
+    match held_fragments(folder, Some(&copy.manifest)) {
         Ok(fragments) if fragments.segments.is_empty() => match fragments.placement {
             CallFilePlacement::Untold { reason } => Err(FragmentsStay::PlacementUntold(reason)),
             CallFilePlacement::Told | CallFilePlacement::NotChecked => {
@@ -161,23 +171,26 @@ fn planned_fragments(folder: &Path) -> Result<HeldFragments, FragmentsStay> {
     }
 }
 
-/// The media manifest whose `call.mp4` Drive holds a verified copy of, or why the fragments stay.
-fn verified_call_file(folder: &Path) -> Result<MediaManifest, FragmentsStay> {
+/// The media manifest whose `call.mp4` the archive receipt verified, with that receipt, or why
+/// the fragments stay.
+fn verified_call_file(folder: &Path) -> Result<ReceiptCopy, FragmentsStay> {
     match verified_video_copy(folder)? {
-        ProvenCopy::ArchiveReceipt(manifest) => Ok(manifest),
+        ProvenCopy::ArchiveReceipt(copy) => Ok(copy),
         ProvenCopy::McDriveRecord => Err(FragmentsStay::PlacementUnrecorded),
     }
 }
 
 /// Deletes the fragments of each call `plan` lists, and nothing else. Each folder is checked
-/// again under its locks: it must still qualify by the archive receipt, and hold the segment
-/// folders, files and bytes the plan measured, with the same folders to keep.
+/// again under its locks: it must still qualify by the archive receipt, Drive must hold the
+/// manifest's `call.mp4` now (`drive` asks it), and the folder must hold the segment folders,
+/// files and bytes the plan measured, with the same folders to keep.
 ///
 /// # Errors
 ///
 /// `UnreadableRecord` for a plan of another version.
-pub fn delete_planned_fragments(
+pub async fn delete_planned_fragments(
     plan: &FragmentsPlan,
+    drive: &ArchiveCheck,
 ) -> Result<Vec<(String, PlannedDelete)>, DesktopJobError> {
     if plan.schema_version != PLAN_SCHEMA_VERSION {
         return Err(DesktopJobError::UnreadableRecord {
@@ -188,17 +201,15 @@ pub fn delete_planned_fragments(
             ),
         });
     }
-    Ok(plan
-        .calls
-        .iter()
-        .map(|call| {
-            let folder = plan.calls_dir.join(&call.call_folder);
-            (call.call_folder.clone(), delete_call(&folder, call))
-        })
-        .collect())
+    let mut outcomes = Vec::with_capacity(plan.calls.len());
+    for call in &plan.calls {
+        let folder = plan.calls_dir.join(&call.call_folder);
+        outcomes.push((call.call_folder.clone(), delete_call(&folder, call, drive).await));
+    }
+    Ok(outcomes)
 }
 
-fn delete_call(folder: &Path, call: &PlannedCall) -> PlannedDelete {
+async fn delete_call(folder: &Path, call: &PlannedCall, drive: &ArchiveCheck) -> PlannedDelete {
     if !is_real_folder(folder) {
         return PlannedDelete::NoLongerQualifies {
             reason: FragmentsStay::Unreadable,
@@ -222,13 +233,83 @@ fn delete_call(folder: &Path, call: &PlannedCall) -> PlannedDelete {
             };
         }
     };
-    let manifest = match verified_call_file(held.folder()) {
-        Ok(manifest) => manifest,
+    let copy = match verified_call_file(held.folder()) {
+        Ok(copy) => copy,
         Err(reason) => return PlannedDelete::NoLongerQualifies { reason },
     };
-    match purge_purged_call_fragments(held.folder(), &manifest, &call.fragments, Timestamp::now()) {
+    if let Some(kept) = refuse_without_drive_copy(held.folder(), &copy, drive).await {
+        return kept;
+    }
+    match purge_purged_call_fragments(
+        held.folder(),
+        &copy.manifest,
+        &call.fragments,
+        Timestamp::now(),
+    ) {
         Ok(freed) => PlannedDelete::Deleted { freed },
         Err(refusal) => PlannedDelete::Refused {
+            kind: refusal.kind(),
+        },
+    }
+}
+
+/// Asks Drive that it holds the manifest's `call.mp4` now, in the receipt's folder and account,
+/// with the manifest's size and SHA-256. Only the video is asked for: the fragments hold video
+/// frames alone, so a trashed stem copy does not keep them. `None` when Drive holds it; else
+/// what the run does with the folder, which keeps every fragment.
+async fn refuse_without_drive_copy(
+    folder: &Path,
+    copy: &ReceiptCopy,
+    drive: &ArchiveCheck,
+) -> Option<PlannedDelete> {
+    let Some(video) = copy
+        .manifest
+        .files
+        .iter()
+        .find(|file| file.relative_path.as_str() == OUTPUT_FILE_NAME)
+    else {
+        return Some(PlannedDelete::NoLongerQualifies {
+            reason: FragmentsStay::NoVerifiedCopy,
+        });
+    };
+    let video_only = MediaManifest {
+        files: vec![video.clone()],
+        duration_ms: copy.manifest.duration_ms,
+        video: copy.manifest.video,
+    };
+    let checked = drive
+        .verify(
+            folder,
+            &video_only,
+            &copy.receipt.drive_folder_id,
+            copy.receipt.drive_account.as_ref(),
+        )
+        .await;
+    match checked {
+        Ok(()) => None,
+        Err(refusal) => Some(drive_refusal_outcome(&refusal)),
+    }
+}
+
+/// A Drive that answers that the copy is gone, trashed or different makes the folder no longer
+/// qualify. Any other refusal, as a network fault or a sign-in with no Drive access, says
+/// nothing of the copy: the run keeps the folder as refused, and a later run may delete.
+fn drive_refusal_outcome(refusal: &PurgeRefusal) -> PlannedDelete {
+    match refusal {
+        PurgeRefusal::Drive(
+            ArchiveError::Drive(DriveError::NotFound { .. } | DriveError::Trashed)
+            | ArchiveError::VerificationFailed { .. }
+            | ArchiveError::ReceiptIncomplete,
+        )
+        | PurgeRefusal::OtherDriveFolder => PlannedDelete::NoLongerQualifies {
+            reason: FragmentsStay::DriveCopyGone,
+        },
+        PurgeRefusal::Drive(_)
+        | PurgeRefusal::Grant(_)
+        | PurgeRefusal::CopyLanded
+        | PurgeRefusal::JobNotDone
+        | PurgeRefusal::SpeakersWaiting
+        | PurgeRefusal::Job(_) => PlannedDelete::Refused {
             kind: refusal.kind(),
         },
     }
@@ -261,8 +342,15 @@ fn is_real_folder(path: &Path) -> bool {
 enum ProvenCopy {
     /// lifefs's purge record and archive receipt, with the media manifest whose `call.mp4` the
     /// receipt verified.
-    ArchiveReceipt(MediaManifest),
+    ArchiveReceipt(ReceiptCopy),
     McDriveRecord,
+}
+
+/// The media manifest, and the archive receipt that names its `call.mp4` with its size and
+/// SHA-256 in the Drive folder Drive is asked about.
+struct ReceiptCopy {
+    manifest: MediaManifest,
+    receipt: ArchiveReceipt,
 }
 
 /// The record that proves a verified Drive copy of the folder's gone `call.mp4`, or why the
@@ -287,9 +375,9 @@ fn verified_video_copy(folder: &Path) -> Result<ProvenCopy, FragmentsStay> {
     }
 }
 
-/// The media manifest, when the archive receipt names its `call.mp4` in its own form with the
-/// manifest's size and SHA-256.
-fn receipt_proves_video(folder: &Path) -> Result<MediaManifest, FragmentsStay> {
+/// The media manifest and receipt, when the receipt names the manifest's `call.mp4` in its own
+/// form with the manifest's size and SHA-256.
+fn receipt_proves_video(folder: &Path) -> Result<ReceiptCopy, FragmentsStay> {
     let unreadable = |_| FragmentsStay::Unreadable;
     let manifest = saved_record::<MediaManifest>(folder, MANIFEST_FILE_NAME)
         .map_err(unreadable)?
@@ -309,7 +397,7 @@ fn receipt_proves_video(folder: &Path) -> Result<MediaManifest, FragmentsStay> {
             && archived.drive_form == DriveForm::Original
     });
     if is_verified {
-        Ok(manifest)
+        Ok(ReceiptCopy { manifest, receipt })
     } else {
         Err(FragmentsStay::NoVerifiedCopy)
     }

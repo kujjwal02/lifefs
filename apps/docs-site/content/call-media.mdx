@@ -195,16 +195,22 @@ Any failed check keeps every fragment and steps to `Kept` with one reason: `not_
 
 A call purged before the release pass existed can still hold its `NNN-video` folders. `lifefs-jobs
 purged-fragments plan --calls-dir <calls> --plan <file>` lists each such folder with its bytes, file
-count and what verified it, plus the folders that stay, and writes the plan. `lifefs-jobs
-purged-fragments delete --plan <file>` deletes exactly that list (decision 119). A folder qualifies
-when `media-purge.json` and an archive receipt name `call.mp4` in its original form with the
-manifest's size and SHA-256 (`plan_purged_fragments`), or when an mc `drive.json` records the
-video deleted with an equal hash (`mc_drive_record`). A Mac read of mc's files needs no Drive call.
-Every segment folder of a qualifying call goes, also one `call.mp4` did not fully hold. A folder
-whose fragment record is already `Purged` stays, so the segments decision 126 kept stay. `delete`
-checks each folder again under `finalize.lock` and `archive.lock`, and a folder that changed keeps
-every file. A call whose Drive copy is verified but whose segment folders the finalize record
-and manifest cannot place stays in the plan's stay list with the release pass's reason, not as "not in the call file".
+count and what verified it, plus the folders that stay, and writes the plan. The plan reads local
+records only. `lifefs-jobs purged-fragments delete --plan <file> --server <url>
+--device-token-file <file>` deletes exactly that list (decision 119). A folder qualifies when
+`media-purge.json` and an archive receipt name `call.mp4` in its original form with the manifest's
+size and SHA-256 (`plan_purged_fragments`). An mc folder whose `drive.json` records the video
+deleted with an equal hash (`mc_drive_record`) stays: no media manifest says which segments its
+`call.mp4` held. Only the segment folders `call.mp4` fully held go, by the release pass's checks
+against the finalize record and the manifest. A folder whose fragment record is already `Purged`
+stays, so the segments decision 126 kept stay. `delete` checks each folder again under
+`finalize.lock` and `archive.lock`. It then asks Drive, with a grant for the receipt's account,
+that the receipt's Drive folder holds `call.mp4` now with the manifest's size and SHA-256
+(`ArchiveCheck::verify` on the video alone). A copy that is gone, in the trash or different keeps
+every file as `drive_copy_gone`; a network or grant fault keeps them as refused. A folder that
+changed since the plan keeps every file. A call whose Drive copy is verified but whose segment
+folders the finalize record and manifest cannot place stays in the plan's stay list with the
+release pass's reason, not as "not in the call file".
 
 ## The media record
 
