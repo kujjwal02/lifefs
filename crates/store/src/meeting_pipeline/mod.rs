@@ -28,7 +28,7 @@ use chain::{Queue, cancel, is_held, lock_meeting, queue_on, retry, submit};
 pub(crate) use chain::{cancel_active_jobs, submit_input_in};
 pub(crate) use rerender::{rerender_note_in, rerender_note_of_call_in};
 
-pub use guard::MeetingHold;
+pub use guard::{MeetingHold, ReprocessRun};
 pub use mc_imported::{ImportedNoteSource, InputOrigin};
 pub use notes::{
     NewNoteWrite, NoteHashes, NoteState, NoteStatus, NoteWriteOutcome, RefusedNoteWrite,
@@ -255,21 +255,6 @@ impl Store {
         let change = retry(&mut transaction, job).await?;
         transaction.commit().await?;
         Ok(change)
-    }
-
-    /// Jobs of the meeting that are queued, leased or waiting, on any revision.
-    ///
-    /// # Errors
-    /// [`Error::Database`].
-    pub async fn pending_job_count(&self, meeting: MeetingId) -> Result<u64> {
-        let count = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "count!" FROM jobs
-               WHERE meeting_id = $1 AND state IN ('queued', 'leased', 'waiting_retry')"#,
-            meeting.as_uuid(),
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(u64::try_from(count).unwrap_or(0))
     }
 
     /// Meetings whose `step` job ended in one of `step_states` on the current revision while

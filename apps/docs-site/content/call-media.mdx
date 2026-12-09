@@ -256,20 +256,22 @@ also when its bytes differ from a line stored before. `media_purged` moves a `pu
 `purge_kept` record to `purged`. `media_purge_kept` moves it to `purge_kept` and stores why the
 desktop kept the files and when its pass ran (decision 79). `GET /calls/{call_id}/media` then shows
 `local_files: kept` with the reason, and `GET /media/purge-kept` lists those records for Settings,
-each with `title` (the meeting's title, else the call's, absent when it has none). A
-`media_fragments` line stores why the release pass kept the call's video fragments and whether it
-will try again. `GET /calls/{call_id}/media` returns it as `kept_fragments`, tagged by `state`:
-`none_kept`, `retrying` or `gave_up`, the last two with `reason` and `kept_at`.
-`GET /media/purge-kept` also lists the call, once, even with the purge switch off. The report stops
-showing once the video leaves the Mac or a restore comes after it. `media_restored` moves a record
-back to `archived` with its files on disk, and the retention counts again from the restore.
-`media_erased` moves an `erase_due` record to `erased`. Each of these lines carries `reported_at`,
-the Mac's time of the report, and its external id holds the capture end and that time, so each
-report is a new observation. A `media_purged` line from a desktop older than this field has none; it
-keeps its old id and the server's time. The store compares only Mac times with Mac times: it keeps
-the newest keep report and the newest restore. A keep or delete report no newer than the last
-restore changes nothing, and nor does a restore no newer than the last keep or delete report. A body
-that differs from the stored line under the same id changes nothing.
+each with `title` (the meeting's title, else the call's, absent when it has none). A `media_fragments`
+line stores why the release pass kept the call's video fragments and whether it will try again.
+`GET /calls/{call_id}/media` returns it as `kept_fragments`, tagged by `state`: `none_kept`,
+`retrying` or `gave_up`, the last two with `reason` and `kept_at`. `GET /media/purge-kept` also lists
+the call, once, even with the purge switch off. The report stops showing once the video leaves the
+Mac or a restore comes after it. `media_restored`
+moves a record back to `archived` with its files on disk, and the retention counts again from the
+restore. `media_erased` moves an `erase_due` record to `erased`. Each of these lines carries
+`reported_at`, the Mac's time of the report, and its external id holds the capture end and that
+time, so each report is a new observation. A `media_purged` line from a desktop older than this
+field has none; it keeps its old id and the server's time. The store compares only Mac times with
+Mac times: it keeps the newest keep report and the newest restore. A keep or delete report no newer
+than the last restore changes nothing, and nor does a restore no newer than the last keep or delete
+report. A body that differs from the stored line under the same id changes nothing. Intake
+refuses, with a 422 that names `payload.reported_at`, a report line whose `reported_at` is more
+than 24 h after the server's clock: as the newest report it would hide every later real one.
 
 The server's replay job runs every hour. It applies the stored `media_finalize_failed`,
 `media_finalized`, `media_archived`, `media_restored` and `media_erased` lines that their record has

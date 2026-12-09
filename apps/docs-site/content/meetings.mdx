@@ -112,12 +112,14 @@ default, in the profile `llm.claude_config_dir` names. Any other provider fails 
 A complete extraction is reused when its prompt version matches and its transcript sha256 equals
 the current one. So a rerun of an unchanged call makes no model call and writes 0 bytes.
 
-When the owner sets a model provider in Settings (`PATCH /settings` with an `llm` provider), the
-server queues the extract job of every transcript-only note with
+When the owner sets a model provider in Settings where none was set (`PATCH /settings` with an
+`llm` provider), the server queues the extract job of every transcript-only note with
 `Store::queue_transcript_only_notes` (`routes/owner_settings.rs`), from a spawned task, so the
 save returns at once. A note is transcript-only when its meeting is not deleted, its
-current revision has a kept transcript with no complete extraction, and its extract job on that
-revision succeeded, as one that ran with no model does. A failed extract job waits for the owner's
+current revision has a kept transcript with no complete or `empty` extraction of it, and its
+extract job on that revision succeeded, as one that ran with no model does. An `empty` extraction
+found no spoken line, so it is not queued again. A save that keeps the provider, or changes another
+field, queues nothing. A failed extract job waits for the owner's
 retry instead. A held meeting, or one whose extract job is running, stays due for the pipeline
 sweep. A failure to queue them is logged; the setting stays saved.
 
@@ -170,6 +172,10 @@ stored transcript. It does not change job rows. Before the transcribe step, afte
 checks that the meeting has no pending job and still has the same input revision. A job leased in
 between fails the run with `JobsPending`, and a changed revision fails it with `InputChanged`. No
 row lock spans a model run.
+The first check claims the meeting in `meeting_reprocess_runs` for this run, and each later check
+renews the claim for 30 min. A second reprocess of the meeting fails with `AlreadyRunning` before
+its model call, and the transcript-only queue leaves the meeting due until the claim ends. The run
+deletes the claim when it ends. A claim whose process died lapses after 30 min.
 It locks the meeting row after the model run, for the note's plan, the file write and the note
 record. A worker render that finished before the lock is then part of the plan, and call intake
 does not wait on the model.
@@ -195,7 +201,9 @@ A refused render shows as `edits_block_note` (decision 141). The Mac's lifefs me
 "Overwrite my edits…" in the meeting's submenu, beside Retry. After a confirm, the app sends
 `POST /meetings/{meeting_id}/reprocess` with `{"discard_edits": true}` using its device token.
 The server renders with `EditPolicy::Overwrite`, and the next write on the revision ends the
-state. Retry renders again under `Keep`, for an owner who undid the edits by hand. Only the device
+state. The server enforces the rule for every caller, the CLI included: under the meeting row
+lock, it answers 409 to a discard unless the newest `note_writes` row on the current revision is
+`refused_for_edits`. A click on a stale menu row, after a later write, is refused. Retry renders again under `Keep`, for an owner who undid the edits by hand. Only the device
 token and admin open the route: it can discard what the owner typed, so no agent can call it.
 
 ## The sweep

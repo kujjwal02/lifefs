@@ -48,7 +48,7 @@ without a matching scope gets 403.
 | `GET /settings/notes` | 200 with the absolute notes folder and the file name pattern |
 | `PUT /settings/notes` | 200 after storing `{ folder }`. 422 when the folder is not absolute. Notes already written stay put |
 | `GET /settings` | 200 with the owner's settings for notes, storage and the owner (see Settings). Device or admin token |
-| `PATCH /settings` | 200 with the settings after one closed `SettingChange` (`drive_root_folder` included). 409 on a stale write. 422 names the field that does not validate. A change that sets an `llm` provider also marks every transcript-only note due for extraction (see [Meetings](/meetings)) |
+| `PATCH /settings` | 200 with the settings after one closed `SettingChange` (`drive_root_folder` included). 409 on a stale write. 422 names the field that does not validate. A change that sets an `llm` provider where none was set also marks every transcript-only note due for extraction (see [Meetings](/meetings)) |
 | `GET /settings/api-keys` | 200 with `set`, `not_set` or `unreadable` per API key. Never a value |
 | `PUT /settings/api-keys/{api_key}` | 200 with the key states after storing `{ value }`. 422 for a blank key or one with whitespace inside |
 | `DELETE /settings/api-keys/{api_key}` | 200 with the key states after the delete |

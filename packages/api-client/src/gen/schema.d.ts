@@ -2291,7 +2291,9 @@ export interface components {
             /**
              * @description Replace the note file with the new render, also where the owner edited it by hand.
              *     Corrections made in the lifefs editor are applied again; a file lifefs did not write is
-             *     never replaced. `false` keeps the owner's edits and refuses the write as a render does.
+             *     never replaced. `true` is refused unless the newest render on the meeting's current
+             *     input was refused for the owner's edits (decision 141). `false` keeps the owner's edits
+             *     and refuses the write as a render does.
              */
             discard_edits: boolean;
         };
@@ -6614,7 +6616,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The token lacks the scope */
+            /** @description The token has no device scope */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6632,7 +6634,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description A job of the meeting runs, the input changed, there is no transcript or notes folder, or the owner's edits refused the write */
+            /** @description A job or another reprocess of the meeting runs, the input changed, there is no transcript or notes folder, the owner's edits refused the write, or `discard_edits` targets a note whose newest render was not refused for edits */
             409: {
                 headers: {
                     [name: string]: unknown;

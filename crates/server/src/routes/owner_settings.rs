@@ -235,16 +235,18 @@ pub async fn change_owner_setting(
         body.map_err(|rejection| body_refused_among(&rejection, &closed_inputs()))?;
     let changes_runner = matches!(change, SettingChange::Llm(_));
     let command = command(change).map_err(|error| settings_failure(&error))?;
-    let saved = app
+    let executed = app
         .settings
         .execute(command)
         .await
-        .map_err(|error| settings_failure(&error))?
-        .settings;
+        .map_err(|error| settings_failure(&error))?;
+    let saved = executed.settings;
     if changes_runner {
         app.agent_health.reset();
     }
-    if saved.llm.provider.is_some() {
+    // Only a provider set where none was: notes written before it hold the transcript alone.
+    // Any other save would start one model call per such note again.
+    if executed.replaced.llm.provider.is_none() && saved.llm.provider.is_some() {
         // Off the request: the queue takes one transaction per meeting. The sweep owns the work,
         // so it stops with the server.
         app.pipeline_sweep.wake_for_transcript_only_notes();

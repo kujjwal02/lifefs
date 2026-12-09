@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM meeting_reprocess_runs WHERE meeting_id = $1 AND run_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "844f20f3aa438c173706b9fc4c2666f5d1adb10aede4fb2a506a9146f8af87c6"
+}

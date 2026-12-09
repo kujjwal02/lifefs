@@ -280,7 +280,8 @@ impl ApiRoute {
             // The delete list: the owner's device and admin, never an agent.
             | Self::MediaPurgeDue
             // It can discard the owner's hand edits: the tray, after the owner confirms, and
-            // admin, never an agent.
+            // admin, never an agent. The route itself refuses a discard unless the owner's edits
+            // refused the newest render (decision 141).
             | Self::ReprocessMeeting
             // It carries the owner settings and the Google accounts, which only the device reads.
             | Self::TraySummary => &[TokenScope::Device],

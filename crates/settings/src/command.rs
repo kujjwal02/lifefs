@@ -118,23 +118,28 @@ impl Settings {
                 next.google.client_id = client_id;
                 (next, SecretEdits { dropped, stored })
             }
-            SettingsCommand::SetField(change) => (self.with_field(change), SecretEdits::default()),
+            SettingsCommand::SetField(change) => (self.with_field(change)?, SecretEdits::default()),
         };
         next.validate()?;
-        next.notes.ensure_folder_exists()?;
         Ok((next, edits))
     }
 
-    fn with_field(&self, change: FieldChange) -> Self {
+    fn with_field(&self, change: FieldChange) -> Result<Self, SettingsError> {
         let mut next = self.clone();
         match change {
             FieldChange::MyName(name) => next.my_name = name,
             FieldChange::TimeZone(zone) => next.time_zone = zone,
-            FieldChange::NotesFolder(folder) => next.notes.folder = Some(folder),
+            FieldChange::NotesFolder(folder) => {
+                next.notes.folder = Some(folder);
+                // Only the folder choice reads the disk: with the stored folder on an unplugged
+                // drive, every other save, turning media purge off included, must still go
+                // through.
+                next.notes.ensure_folder_exists()?;
+            }
             FieldChange::MediaPurgeEnabled(is_enabled) => next.media.purge_enabled = is_enabled,
             FieldChange::DriveRootFolder(folder) => next.drive.root_folder = folder,
         }
-        next
+        Ok(next)
     }
 
     fn with_llm_endpoint(

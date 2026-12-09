@@ -80,7 +80,7 @@ impl NotesSettings {
 
     /// Checks that a folder the user chose exists. It reads the disk, so `validate` (which also
     /// runs when settings load) cannot hold it: a folder on a drive that is unplugged must not
-    /// stop the server from starting. Only a save calls this. An unset folder is left to the
+    /// stop the server from starting. Only a save that chooses the folder calls this. An unset folder is left to the
     /// projector, which creates the default one.
     ///
     /// # Errors

@@ -4513,7 +4513,7 @@
             }
           },
           "403": {
-            "description": "The token lacks the scope",
+            "description": "The token has no device scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -4533,7 +4533,7 @@
             }
           },
           "409": {
-            "description": "A job of the meeting runs, the input changed, there is no transcript or notes folder, or the owner's edits refused the write",
+            "description": "A job or another reprocess of the meeting runs, the input changed, there is no transcript or notes folder, the owner's edits refused the write, or `discard_edits` targets a note whose newest render was not refused for edits",
             "content": {
               "application/json": {
                 "schema": {
@@ -9224,7 +9224,7 @@
         "properties": {
           "discard_edits": {
             "type": "boolean",
-            "description": "Replace the note file with the new render, also where the owner edited it by hand.\nCorrections made in the lifefs editor are applied again; a file lifefs did not write is\nnever replaced. `false` keeps the owner's edits and refuses the write as a render does."
+            "description": "Replace the note file with the new render, also where the owner edited it by hand.\nCorrections made in the lifefs editor are applied again; a file lifefs did not write is\nnever replaced. `true` is refused unless the newest render on the meeting's current\ninput was refused for the owner's edits (decision 141). `false` keeps the owner's edits\nand refuses the write as a render does."
           }
         },
         "additionalProperties": false

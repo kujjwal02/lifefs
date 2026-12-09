@@ -23,15 +23,17 @@ enum RerunStep {
     Settled,
     /// A person's cancel holds the meeting. The row stays for a later sweep.
     Held,
-    /// The extract job runs now and may have read the settings from before the save. The row
-    /// stays, so a later sweep queues it again once the run ends.
+    /// The extract job, or a reprocess that runs extraction, runs now and may have read the
+    /// settings from before the save. The row stays, so a later sweep queues it again once the
+    /// run ends.
     Running,
 }
 
 impl Store {
     /// Queues the extract job of every transcript-only note: each meeting not deleted whose
-    /// current revision has a kept transcript, no complete extraction of that transcript, and an
-    /// extract job that succeeded on that revision, as one that ran with no model does. A failed
+    /// current revision has a kept transcript, no complete or `empty` extraction of that
+    /// transcript, and an extract job that succeeded on that revision, as one that ran with no
+    /// model does. An `empty` extraction found no spoken line, so another run finds none either. A failed
     /// job waits for the owner's retry instead. Each meeting is recorded as due first, so a held
     /// meeting stays due for the pipeline sweep. Returns how many jobs it queued.
     /// Behaviour from meeting-capture `crates/jobs/src/lib.rs:556-569` and
@@ -53,7 +55,8 @@ impl Store {
                   AND j.input_revision = m.input_revision
              WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
                AND NOT EXISTS (SELECT 1 FROM extractions e
-                               WHERE e.meeting_id = m.id AND e.status = 'complete'
+                               WHERE e.meeting_id = m.id
+                                 AND e.status IN ('complete', 'empty')
                                  AND e.transcript_sha256 = t.transcript_sha256)
              ON CONFLICT DO NOTHING
              RETURNING meeting_id",
@@ -121,6 +124,10 @@ async fn rerun_step(connection: &mut PgConnection, meeting: MeetingId) -> Result
     if is_held(&mut *connection, meeting).await? {
         return Ok(RerunStep::Held);
     }
+    if is_reprocessing(&mut *connection, meeting).await? {
+        // A job queued now would fail that run at its last check, after its model call.
+        return Ok(RerunStep::Running);
+    }
     let row: Option<JobRow> = select_jobs!(
         "WHERE meeting_id = $1 AND kind = $2 FOR UPDATE",
         meeting.as_uuid(),
@@ -154,6 +161,18 @@ async fn rerun_step(connection: &mut PgConnection, meeting: MeetingId) -> Result
         JobState::Queued | JobState::WaitingRetry | JobState::Failed => RerunStep::Settled,
         JobState::Cancelled => RerunStep::Held,
     })
+}
+
+/// A reprocess claim on the meeting that has not lapsed. Read under the meeting lock, which the
+/// claim is also taken under.
+async fn is_reprocessing(connection: &mut PgConnection, meeting: MeetingId) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM meeting_reprocess_runs
+                          WHERE meeting_id = $1 AND leased_until >= now()) AS "is_reprocessing!""#,
+        meeting.as_uuid(),
+    )
+    .fetch_one(connection)
+    .await?)
 }
 
 async fn remove_due(connection: &mut PgConnection, meeting: Uuid) -> Result<()> {

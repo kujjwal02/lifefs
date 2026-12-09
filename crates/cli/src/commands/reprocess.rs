@@ -2,8 +2,8 @@
 //! render again on the meeting's current input, in this process. `--from-transcript` runs
 //! transcribe and calendar match first. A note with no stored path goes to the settings'
 //! `notes.folder`. A complete extraction of an equal transcript is reused, so a second run writes
-//! 0 bytes (E8). An edit inside a section lifefs owns stops the write unless `--discard-edits`
-//! is given. Exits 1 when the extraction failed; the note is then partial.
+//! 0 bytes (E8). An edit inside a section lifefs owns stops the write. `--discard-edits` then
+//! replaces the note, and only while that refused render is the note's newest (decision 141). Exits 1 when the extraction failed; the note is then partial.
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -20,6 +20,7 @@ pub(crate) struct Reprocess {
     meeting: MeetingId,
     /// Replace the note file with the new render, also where you edited it by hand. Corrections
     /// made in the lifefs editor are applied again; a file lifefs did not write is never replaced.
+    /// Runs only after a reprocess without it was refused for your edits.
     #[arg(long)]
     discard_edits: bool,
     /// Run speech-to-text and the calendar match again first, so a new transcript reaches the

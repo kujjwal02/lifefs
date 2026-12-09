@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM meeting_reprocess_runs\n                          WHERE meeting_id = $1 AND leased_until >= now()) AS \"is_reprocessing!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_reprocessing!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "424827f10f8e9438b6154d8844235a2d4456e58ce1bccbb75c4127bcb96831c3"
+}
