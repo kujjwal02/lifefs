@@ -69,7 +69,9 @@ pub struct PublishedCall {
     pub title: Option<String>,
     pub state: StatusWord,
     pub reason: Option<String>,
-    pub reason_text: Option<String>,
+    /// Text for the state: the problem's text while `state` is `problem`, else a
+    /// phrase for the state.
+    pub reason_text: String,
     /// RFC 3339 UTC.
     pub started_at: String,
     pub started_at_label: String,

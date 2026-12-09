@@ -80,9 +80,7 @@ function AppProblem({ appCall }: { readonly appCall: CallStatus | undefined }) {
   return (
     <div className="flex flex-col gap-1.5">
       <LiveBadge tone="warning">Captions problem</LiveBadge>
-      {appCall.reason_text !== null && (
-        <p className="text-caption text-muted">{sentenceOf(appCall.reason_text)}.</p>
-      )}
+      <p className="text-caption text-muted">{sentenceOf(appCall.reason_text)}.</p>
     </div>
   );
 }

@@ -52,14 +52,14 @@ const problemStatusSchema = z.object({
 
 /** One open Meet call as the desktop app reports it: the app's view of its state and problems.
  * `state` is the call's caption state only: "problem" means captions fail, while audio and tab
- * video may still record. Each `reason_text` is the detectors' lower-case text for its problem. */
+ * video may still record. `reason_text` is the detectors' text for the problem, else a phrase for the state. */
 const callStatusSchema = z.object({
   session_ids: z.array(z.string()),
   call_id: z.string(),
   title: z.string().nullable(),
   state: z.enum(["waiting", "recording", "problem", "stopped"]),
   reason: z.string().nullable(),
-  reason_text: z.string().nullable(),
+  reason_text: z.string(),
   started_at: z.string(),
   started_at_label: z.string(),
   recording_since_label: z.string().nullable(),

@@ -23,8 +23,9 @@ use crate::video::{VideoFragmentFrame, VideoStateFrame};
 /// Version 11 (decisions 69 and 113): the extension sends `pages_away`, and the host sends
 /// `call_status`, which the popup and the toolbar icon show and which carries the call's video
 /// wish; while a call wants video, the host repeats it every 5 s and the extension stops tab
-/// video after 10 s without one.
-pub const PROTOCOL_VERSION: u32 = 11;
+/// video after 10 s without one. Version 12 (decision 69): `call_status` always carries
+/// `reason_text`.
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]
