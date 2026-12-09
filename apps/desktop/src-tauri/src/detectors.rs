@@ -7,10 +7,6 @@
 //! it. Once a second the tick drains the channel into the host and steps every detector's
 //! deadline, so a timer fires with no new line. A tick that finds the wall clock far ahead of
 //! the monotonic clock logs `host.suspended` first, so the detectors skip the sleep.
-#![expect(
-    dead_code,
-    reason = "the mc port's detectors stream starts the feed; the alerts and tray streams read it"
-)]
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};

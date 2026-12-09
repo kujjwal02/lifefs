@@ -110,7 +110,7 @@ fn published_call(snapshot: &CallSnapshot, zone: &ServerZone) -> Option<Publishe
 fn recent_problems(history: &[ProblemSpan], zone: &ServerZone) -> Vec<ProblemStatus> {
     let mut caption_spans: Vec<&ProblemSpan> = history
         .iter()
-        .filter(|span| !span.problem.is_capture())
+        .filter(|span| !is_capture_problem(span.problem))
         .collect();
     caption_spans.sort_by_key(|span| span.raised_at);
     let skipped = caption_spans.len().saturating_sub(KEPT_PROBLEMS);
@@ -124,6 +124,33 @@ fn recent_problems(history: &[ProblemSpan], zone: &ServerZone) -> Vec<ProblemSta
             at_label: zone.clock(span.raised_at),
         })
         .collect()
+}
+
+/// Capture problems belong to the app's own alerts. The popup lists only what the user can fix in
+/// the browser.
+const fn is_capture_problem(problem: Problem) -> bool {
+    match problem {
+        Problem::MicPermissionRefused
+        | Problem::MicLost
+        | Problem::MicDigitalSilence
+        | Problem::AudioCapturePermissionRefused
+        | Problem::RemoteLost
+        | Problem::RemoteDigitalSilence
+        | Problem::AudioHelperDown
+        | Problem::AudioNotResumed
+        | Problem::ScreenRecordingRefused
+        | Problem::VideoHelperDown
+        | Problem::VideoStreamLost => true,
+        Problem::MeetCaptionsOff
+        | Problem::MeetCaptionsUnavailable
+        | Problem::CaptionParseFailures
+        | Problem::CaptionsSilent
+        | Problem::NoCaptions
+        | Problem::ExtensionDisconnected
+        | Problem::MeetPageAway
+        | Problem::HuddleCaptionsOff
+        | Problem::HuddleCaptionsUnreadable => false,
+    }
 }
 
 /// What the popup says of a problem. A switch with no default arm: a new problem needs a text.
