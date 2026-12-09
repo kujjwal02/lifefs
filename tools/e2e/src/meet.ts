@@ -1,5 +1,7 @@
 import { fakeMicScript, renderSpeechParts } from "./audio";
 import { sleep, step, until } from "./log";
+import { sendChat, stopThenResume, hasPressTypedText } from "./meet-app-steps";
+import type { ChatSend } from "./meet-app-checks";
 import { Browser } from "./patchrome";
 import { SCRIPT_PARTS } from "./script";
 
@@ -8,16 +10,22 @@ export interface MeetOptions {
   readonly hostProfile: string;
   readonly botProfile: string;
   readonly workFolder: string;
+  // Set for a run on the run's own dev app: the id of the loaded lifefs extension, and the text
+  // the bot sends as chat.
+  readonly ownApp?: { readonly extensionId: string; readonly chatText: string };
 }
 
 export interface MeetCall {
   readonly callCode: string;
   readonly callEndedAtUtc: string;
   readonly rejoinCount: number;
+  readonly chat?: ChatSend;
+  readonly hasPressTypedText?: boolean;
 }
 
 const CALL_CODE = /\b[a-z]{3}-[a-z]{4}-[a-z]{3}\b/;
 const CAPTION_FLUSH_MS = 8000;
+const SHORTCUT_WAIT_MS = 20_000;
 
 async function dismissTips(browser: Browser): Promise<void> {
   // A late "Got it" tip covers the join button, and the media prompt strips control names.
@@ -108,8 +116,18 @@ export async function driveMeet(options: MeetOptions): Promise<MeetCall> {
       "Page.addScriptToEvaluateOnNewDocument",
       JSON.stringify({ source: micScript }),
     );
+    let chat: ChatSend | undefined;
+    let hasTypedText: boolean | undefined;
     for (const partIndex of SCRIPT_PARTS.keys()) {
       await joinCall(bot, host, url);
+      if (options.ownApp && partIndex === 0) {
+        chat = await sendChat(bot, options.ownApp.chatText);
+        // The host's Meet tab is the active tab, so the app presses the video shortcut now. The
+        // press is in the app's log, which the checks read; this wait lets it land first.
+        await sleep(SHORTCUT_WAIT_MS);
+        hasTypedText = await hasPressTypedText(host);
+        await stopThenResume(host, options.ownApp.extensionId);
+      }
       await speakPart(bot, partIndex);
       await leaveCall(bot);
       step(`bot left after part ${String(partIndex)}`);
@@ -119,6 +137,8 @@ export async function driveMeet(options: MeetOptions): Promise<MeetCall> {
       callCode,
       callEndedAtUtc: new Date().toISOString(),
       rejoinCount: SCRIPT_PARTS.length - 1,
+      ...(chat ? { chat } : {}),
+      ...(hasTypedText === undefined ? {} : { hasPressTypedText: hasTypedText }),
     };
   } finally {
     await Promise.all([host.close(), bot.close()]);

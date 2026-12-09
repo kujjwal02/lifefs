@@ -27,3 +27,18 @@ npx -y patchrome@latest --profile lifefs-host login https://meet.google.com --un
 
 Reports go to `.scratch/<UTC date>-e2e/<kind>-<run>.json`. Console times are IST.
 Known Meet traps: `docs/port/meeting-capture-spec.md` F28.
+
+## Meet on the run's own app
+
+`just e2e meet-app --extension-id <id> --browser-data-dir <folder>` builds the dev app, copies it to
+the work folder, signs it with the `lifefs Dev` certificate (or `LIFEFS_DEV_SIGNING_IDENTITY`) and
+starts it with its own `LIFEFS_DATA_DIR`. It points the native host manifest in the host Chrome's
+data folder at a wrapper that sets the same folder. Besides the `meet` checks it checks:
+
+- the chat line arrives within 15 s of the send;
+- popup Stop then Resume log `recording_stopped` and `recording_resumed`, and captions return;
+- the app presses the tab video shortcut with no click, nothing is typed into the page, and video
+  fragments are written;
+- Meet's caption box never shows in a `health` line.
+
+Needs the host profile's Chrome open on its data folder and the owner's server reachable from the app.
