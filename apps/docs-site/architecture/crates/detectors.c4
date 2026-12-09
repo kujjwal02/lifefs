@@ -3,13 +3,15 @@ model {
     detectors = module 'detectors' {
       #crate
       technology 'Rust'
-      description 'The rules that decide whether a call records, over parsed telemetry lines only. The host reads each line once into a closed signal, gives it to the call\'s detectors (Meet captions, huddle captions, mic, remote audio, audio helper, video), steps the clock through their deadlines, and returns each change of a problem as an edge with the notices to show. Codes a line holds are read as the owning crates\' closed types. The verdict names the layer that failed a call. It makes no OS call and has no clock of its own. No process runs it yet.'
+      description 'The rules that decide whether a call records, over parsed telemetry lines only. The host reads each line once into a closed signal, gives it to the call\'s detectors (Meet captions, huddle captions, mic, remote audio, audio helper, video), steps the clock through their deadlines, and returns each change of a problem as an edge with the notices to show. Codes a line holds are read as the owning crates\' closed types. The verdict names the layer that failed a call. It makes no OS call and has no clock of its own. The desktop\'s detector feed runs it on the app\'s own lines.'
       summary 'Call problems and verdict from telemetry lines'
       metadata { cargo 'lifefs-detectors' }
     }
   }
 
   lifefs.check -> lifefs.detectors 'clippy, cargo deny' { #runtime }
+  lifefs.desktop -> lifefs.detectors 'DetectorFeed: tapped lines, a 1 s tick, host.suspended after a wake'
+  lifefs.desktop -> lifefs.telemetry 'install_line_tap: detector lines on a bounded channel'
   lifefs.detectors -> lifefs.telemetry 'the parsed line type it reads'
   lifefs.detectors -> lifefs.core 'SourceKind of a call\'s platform'
   lifefs.detectors -> lifefs.capture-protocol 'DeviceChangeCause, VideoGapCause, VideoErrorKind and AudioOutageEnd codes'
@@ -22,7 +24,7 @@ views {
   view detectors of lifefs.detectors {
     title 'detectors'
     description 'The call rules and the telemetry line type they read.'
-    include *, lifefs.telemetry, lifefs.core, lifefs.capture-protocol, lifefs.stem-timing
+    include *, lifefs.telemetry, lifefs.core, lifefs.capture-protocol, lifefs.stem-timing, lifefs.desktop
     autoLayout LeftRight
   }
 }

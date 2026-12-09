@@ -32,6 +32,16 @@ model {
         description 'Logs each event of a tab\'s telemetry frame under its event.name, with the meet.caption.* fields and the session id as meet.session.id. A page can forge a frame, so only one of 10 known names is logged, and each attribute only as a flag, a count or a code from a closed list. The counters are dropped, and telemetry_frames, frame_failed and page_snapshot are skipped. No caption text reaches a log.'
         summary 'Caption telemetry to the log'
       }
+      host-call-status = module 'Call status' {
+        technology 'Rust, serde'
+        description 'Reads extension-call-status.json, which the desktop rewrites at least every 5 s. A file older than 15 s reads as no calls, so a closed app leaves no stale recording on the icon. It joins each call with the sessions this host saw start and sends the extension call_status (protocol 11). It keeps no call state of its own.'
+        summary 'call_status from the desktop file'
+      }
+      host-meet-lines = module 'Meet lines' {
+        technology 'Rust, tracing'
+        description 'Logs extension.connection, meet.port_held, meet.pages_away, meet.health and call.captions for the detectors, each only when its value changes (call.captions at most every 5 s). Each line carries call.id, the keyed hash of the meeting code, which the capture lines also use.'
+        summary 'Caption and port lines for the detectors'
+      }
       host-serve = module 'Serve loop' {
         technology 'Rust'
         description 'Maps each message to a reply. An event gets its ack only after the outbox commit returned. An outbox failure ends the port, so the extension resends what it holds. A known frame that does not decode is skipped, and an event is answered rejected. A hello on another protocol version is answered protocol_mismatch with the folder_version, so an older extension can reload from the new folder, and the host ends. Stop requests go out only for sessions this host holds, once per host, and are removed when the worker confirms it stored the stop. A session is judged once, at its call_started (decision 72): a call that started while Meet was paused is declined, stored as declined in the outbox, and every event of it is answered rejected; a call that started before the pause is stored to its end.'
@@ -54,6 +64,9 @@ model {
   lifefs.native-host.host-serve -> lifefs.outbox.outbox-store 'enqueues events into' { #runtime }
   lifefs.native-host.host-serve -> lifefs.native-host.host-continuation 'judges a paused start by' { #runtime }
   lifefs.native-host.host-serve -> lifefs.outbox.click-requests 'asks for a shortcut press while the tab video needs a click' { #runtime }
+  lifefs.native-host.host-serve -> lifefs.native-host.host-call-status 'sends call_status on the port' { #runtime }
+  lifefs.native-host.host-serve -> lifefs.native-host.host-meet-lines 'port and session events' { #runtime }
+  lifefs.native-host -> lifefs.telemetry 'logs the Meet lines with CallLogKey'
   lifefs.native-host.host-continuation -> lifefs.outbox.source-pauses 'recorded sessions of the meeting' { #runtime }
 }
 

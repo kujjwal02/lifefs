@@ -28,7 +28,7 @@ journey check.
 ## Privacy rules
 
 - Every log field is in a closed registry in the `telemetry` crate. Each key has a class: `Id`,
-  `Code`, `Count`, `DurationMs`, `Bytes`, `Version`, `Timestamp`, `PathRedacted`, `Text`.
+  `Code`, `Count`, `DurationMs`, `Bytes`, `Version`, `Timestamp`, `Measure`, `PathRedacted`, `Text`.
 - A key not in the registry is dropped and counted. Debug builds fail on it.
 - `Text` values go only to a local `debug/<scope>/text.jsonl`. They are never uploaded, never in the
   flight recorder, and never in daily logs.
@@ -66,6 +66,9 @@ journey check.
 ## Detectors
 
 - Port meeting-capture's `detectors` and `capture-check` (fault injection) unchanged.
+- The desktop runs the detectors live. The telemetry tap copies each detector line into a
+  bounded channel of 2048 lines; a full channel drops the line and counts it in
+  `telemetry.dropped.tap_lines`. A 1 s tick feeds the host and logs `host.suspended` after a wake.
 - Add layers: `native_host`, `outbox`, `server_ingest`, `pipeline`, `projector`, `ui`.
 - The server runs a call journey check for each ended call. A stage past its deadline raises
   `meeting_note_missing` with the last stage reached.
