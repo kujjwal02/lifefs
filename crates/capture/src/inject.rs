@@ -9,7 +9,8 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use capture::{CallAudioSource, HalChanges, PermissionState, PowerEvent, RemoteSource, SleepAck};
+use capture::inject::{Injection, detached_sleep_ack, inject};
+use capture::{CallAudioSource, HalChanges, PermissionState, PowerEvent, RemoteSource};
 use video_capture::mac::stream::StreamEvent;
 
 mod events;
@@ -137,9 +138,11 @@ fn send_power_events(power: Vec<(Instant, PowerInjection)>, on_power: &impl Fn(P
         std::thread::sleep(at.saturating_duration_since(Instant::now()));
         tracing::info!(inject.event = %event, "inject.power");
         match event {
-            PowerInjection::Sleep => on_power(PowerEvent::WillSleep(SleepAck::detached())),
+            PowerInjection::Sleep => on_power(PowerEvent::WillSleep(detached_sleep_ack())),
             PowerInjection::Wake => on_power(PowerEvent::Woke),
-            PowerInjection::DarkWake => capture::inject_powered_on(false),
+            PowerInjection::DarkWake => inject(Injection::PoweredOn {
+                has_graphics: false,
+            }),
         }
     }
 }
@@ -169,15 +172,15 @@ pub(crate) fn apply_due_audio_events(source: &mut CallAudioSource) {
 
 fn apply_audio_event(event: DeviceEvent, source: &mut CallAudioSource) {
     match event {
-        DeviceEvent::DefaultInput => capture::inject_hal_changes(HalChanges {
+        DeviceEvent::DefaultInput => inject(Injection::HalChanged(HalChanges {
             default_input: true,
             ..HalChanges::default()
-        }),
-        DeviceEvent::DefaultOutput => capture::inject_hal_changes(OUTPUT_CHANGED),
-        DeviceEvent::DeviceList => capture::inject_hal_changes(HalChanges {
+        })),
+        DeviceEvent::DefaultOutput => inject(Injection::HalChanged(OUTPUT_CHANGED)),
+        DeviceEvent::DeviceList => inject(Injection::HalChanged(HalChanges {
             device_list: true,
             ..HalChanges::default()
-        }),
+        })),
         DeviceEvent::MicLost => {
             if let Some(mic) = source.mic() {
                 mic.mark_lost();
@@ -199,7 +202,7 @@ fn apply_audio_event(event: DeviceEvent, source: &mut CallAudioSource) {
                 remote.destroy_aggregate_for_test();
             }
         }
-        DeviceEvent::HalProbe => capture::probe_device_list_listener(),
+        DeviceEvent::HalProbe => inject(Injection::DeviceListProbe),
         DeviceEvent::VideoStall | DeviceEvent::VideoStill | DeviceEvent::VideoResume => {
             tracing::warn!(inject.event = %event, "inject.not_for_audio");
         }
@@ -213,7 +216,7 @@ fn apply_tap_event(event: DeviceEvent, remote: &mut RemoteSource) {
         DeviceEvent::TapFormat => remote.mark_format_changed(),
         DeviceEvent::TapStall => {
             remote.stall_for_test();
-            capture::inject_hal_changes(OUTPUT_CHANGED);
+            inject(Injection::HalChanged(OUTPUT_CHANGED));
         }
         DeviceEvent::TapStallQuiet => remote.stall_for_test(),
         DeviceEvent::DefaultInput

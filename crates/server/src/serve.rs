@@ -10,7 +10,7 @@ use jiff::Timestamp;
 use lifefs_core::{LEASE_RENEW_INTERVAL, ObservationId, PipelineVersion, SWEEP_INTERVAL};
 use lifefs_meetings::MeetingPipeline;
 use lifefs_settings::{SecretKey, SettingsService};
-use lifefs_store::Store;
+use lifefs_store::{RETRY_DELAY_VARIABLE, RetryDelayOverride, Store};
 use telemetry::{LogSink, Service, TelemetryConfig};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -35,6 +35,8 @@ pub enum ServeError {
     Telemetry(#[from] telemetry::InitError),
     #[error("the store did not open: {0}")]
     Store(#[from] lifefs_store::Error),
+    #[error("the dev retry delay was not read: {0}")]
+    RetryDelay(lifefs_store::Error),
     #[error("cannot listen on the configured address: {0}")]
     Listen(std::io::Error),
     #[error("the server stopped with an error: {0}")]
@@ -143,7 +145,8 @@ fn start_telemetry(config: &ServerConfig) -> Result<(), ServeError> {
 async fn open_store(config: &ServerConfig, database: &ServerDatabase) -> Result<Store, ServeError> {
     let store = Store::connect(database.url())
         .await?
-        .with_call_limits(config.calls.limits());
+        .with_call_limits(config.calls.limits())
+        .with_retry_delay(dev_retry_delay()?);
     for unreadable in store.migrate().await? {
         log_unpinned_call(&unreadable);
     }
@@ -153,6 +156,20 @@ async fn open_store(config: &ServerConfig, database: &ServerDatabase) -> Result<
         ServerDatabase::Embedded(_) => store.update_vector_extension().await?,
     }
     Ok(store)
+}
+
+/// The dev-run retry delay from `LIFEFS_RETRY_DELAY_S`. A release build ignores the variable so an
+/// installed app always keeps the retry schedule. A bad value stops the start, naming the variable,
+/// before any job can fail on it.
+fn dev_retry_delay() -> Result<Option<RetryDelayOverride>, ServeError> {
+    if !cfg!(debug_assertions) {
+        return Ok(None);
+    }
+    std::env::var(RETRY_DELAY_VARIABLE)
+        .ok()
+        .map(|seconds| RetryDelayOverride::from_seconds_text(&seconds))
+        .transpose()
+        .map_err(ServeError::RetryDelay)
 }
 
 /// A confirmed call the naming pin backfill left open (decision 98): one of its stored lines

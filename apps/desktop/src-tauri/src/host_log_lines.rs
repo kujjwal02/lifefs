@@ -38,7 +38,9 @@ fn follow(log_dir: PathBuf) {
     let mut read_failure = FirstReport::default();
     loop {
         match follower.read_new_lines(Timestamp::now()) {
-            Ok(lines) => lines.into_iter().for_each(telemetry::offer_line),
+            Ok(lines) => lines
+                .into_iter()
+                .for_each(|line| telemetry::offer_line(&line)),
             Err(error) => {
                 if read_failure.take() {
                     tracing::warn!(

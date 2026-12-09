@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::state::DesktopState;
 use telemetry::TappedLines;
-use telemetry::parsed::Line;
+use telemetry::parsed::{Line, LineError};
 use tokio::sync::broadcast;
 
 /// Slow subscribers lag and skip outputs rather than hold up the feed; each one reads the
@@ -124,7 +124,7 @@ async fn run(feed: DetectorFeed, lines: TappedLines) {
         }
         clock = TickClock::After { last: now };
         reports.note_tap_drops();
-        let parsed = parse_lines(&lines.drain(), &mut reports);
+        let parsed = keep_parsed_lines(lines.drain(), &mut reports);
         let output = feed.take(&parsed, now.timestamp);
         reports.note_refused(&output);
         feed.publish(output);
@@ -149,12 +149,14 @@ fn forget_old_ended_calls(host: &mut Host) {
     }
 }
 
-fn parse_lines(raw_lines: &[Vec<u8>], reports: &mut TickReports) -> Vec<Line> {
-    raw_lines
-        .iter()
-        .filter_map(|raw| {
-            telemetry::parsed::parse_line(raw)
-                .inspect_err(|error| reports.note_parse_failure(error))
+fn keep_parsed_lines(
+    tapped_lines: Vec<Result<Line, LineError>>,
+    reports: &mut TickReports,
+) -> Vec<Line> {
+    tapped_lines
+        .into_iter()
+        .filter_map(|line| {
+            line.inspect_err(|error| reports.note_parse_failure(error))
                 .ok()
         })
         .collect()
@@ -242,7 +244,7 @@ impl TickReports {
         }
     }
 
-    fn note_parse_failure(&mut self, error: &telemetry::parsed::LineError) {
+    fn note_parse_failure(&mut self, error: &LineError) {
         if self.parse_failure.take() {
             tracing::warn!(
                 exception.message = %error,
