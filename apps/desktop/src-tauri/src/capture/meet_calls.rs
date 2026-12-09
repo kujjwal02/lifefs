@@ -290,7 +290,7 @@ impl MeetCalls {
                 meeting_code,
                 title,
                 ..
-            } => self.started(row.stream_key, meeting_code, title, line.received_at),
+            } => self.started(row.stream_key, meeting_code, title.as_deref(), line.received_at),
             CallEvent::CallEnded { .. } => {
                 self.sessions.remove(&row.stream_key);
             }
@@ -336,7 +336,7 @@ impl MeetCalls {
         &mut self,
         session_id: String,
         meeting_code: String,
-        title: Option<String>,
+        title: Option<&str>,
         at: Timestamp,
     ) {
         match CallKey::parse(&meeting_code) {
@@ -346,7 +346,6 @@ impl MeetCalls {
                     MeetSession {
                         call_key,
                         title: title
-                            .as_deref()
                             .and_then(clean_title)
                             .unwrap_or(meeting_code),
                         tab: TabRecording::Recording,
