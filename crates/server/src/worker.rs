@@ -1,5 +1,6 @@
 //! The job worker: lease the next due job through the store, run its step while renewing the
-//! lease, then report success or failure. One job at a time.
+//! lease, then report success or failure. One job at a time; the server runs two workers, and
+//! the store leases one job per meeting at a time.
 //!
 //! The step stops the moment the lease is lost: when a renewal is refused, or when the lease
 //! runs past its `expires_at` because renewals kept failing. The worker then drops the step's

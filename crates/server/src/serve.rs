@@ -1,4 +1,4 @@
-//! The composition root: telemetry, the store, the router, the job worker with the meeting
+//! The composition root: telemetry, the store, the router, the job workers with the meeting
 //! steps, the lease sweeper, the idle call sweeper and the pipeline sweep under one shutdown
 //! signal.
 
@@ -174,7 +174,14 @@ fn log_unpinned_call(unreadable: &lifefs_store::call_audio::UnreadablePinLine) {
     }
 }
 
-/// Runs the deploy check, then serves until a stop with the job worker, the lease sweeper, the
+/// Job workers, each running one job at a time. Two, so one slow step (a long transcription, an
+/// extraction that waits on the model) does not hold up every other meeting. Not more: a settings
+/// save can queue every old note's extraction at once, and that many model calls together hit
+/// the provider's rate limit together. A meeting still runs one job at a time
+/// (`Store::lease_next`).
+const PIPELINE_WORKERS: usize = 2;
+
+/// Runs the deploy check, then serves until a stop with the job workers, the lease sweeper, the
 /// idle call sweeper and the pipeline sweep beside it.
 async fn serve(
     config: ServerConfig,
@@ -218,18 +225,22 @@ async fn serve(
         store: store.clone(),
     }
     .register(StepHandlers::none());
-    let worker = Worker {
-        store,
-        handlers,
-        pipeline_version,
-        poll_interval: Duration::from_millis(config.worker.poll_interval_ms),
-        renew_interval: LEASE_RENEW_INTERVAL,
-    };
-    let worker_task = tokio::spawn(worker.run(stopping));
+    let worker_tasks: Vec<JoinHandle<()>> = (0..PIPELINE_WORKERS)
+        .map(|_| {
+            let worker = Worker {
+                store: store.clone(),
+                handlers: handlers.clone(),
+                pipeline_version: pipeline_version.clone(),
+                poll_interval: Duration::from_millis(config.worker.poll_interval_ms),
+                renew_interval: LEASE_RENEW_INTERVAL,
+            };
+            tokio::spawn(worker.run(stopping.clone()))
+        })
+        .collect();
     let served = serve_http(config.listen_addr, app, shutdown).await;
     let _was_stopping = stop.send(true);
-    let mut is_clean_stop = worker_task.await.is_ok();
-    for task in sweeper_tasks {
+    let mut is_clean_stop = true;
+    for task in worker_tasks.into_iter().chain(sweeper_tasks) {
         is_clean_stop &= task.await.is_ok();
     }
     log_stopped(is_clean_stop);
