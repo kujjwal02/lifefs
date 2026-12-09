@@ -7,9 +7,8 @@
 use std::io::Write as _;
 use std::process::ExitCode;
 
-use anyhow::Context as _;
 use lifefs_core::{MeetingId, PipelineVersion};
-use lifefs_meetings::{EditPolicy, MeetingPipeline, StepSettings, notes_folder};
+use lifefs_meetings::{EditPolicy, MeetingPipeline};
 use lifefs_settings::{Settings, SettingsRepository as _};
 
 use crate::registry::{Context, RunCommand};
@@ -34,21 +33,15 @@ impl RunCommand for Reprocess {
             Some(row) => Settings::parse(row.document)?,
             None => Settings::default(),
         };
-        let notes_folder = notes_folder(&settings)
-            .context("no home folder is known; set notes.folder in the settings")?;
         let version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
         let pipeline = MeetingPipeline::new(store, version);
-        let step_settings = StepSettings {
-            settings,
-            notes_folder,
-        };
         let edit_policy = if self.discard_edits {
             EditPolicy::Overwrite
         } else {
             EditPolicy::Keep
         };
         let report = pipeline
-            .reprocess(self.meeting, &step_settings, edit_policy)
+            .reprocess_with_settings(self.meeting, settings, edit_policy)
             .await?;
         let mut out = std::io::stdout().lock();
         if self.json {

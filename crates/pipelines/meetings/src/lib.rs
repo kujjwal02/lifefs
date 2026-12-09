@@ -6,7 +6,8 @@
 //! kinds that start after it ([`JobKind::starts_after`]) on the same input revision.
 //!
 //! [`MeetingPipeline::run_step`] is the server worker's entry; [`MeetingPipeline::reprocess`] is
-//! the CLI's, and the only one that takes the owner's [`EditPolicy`]. Both read the store only
+//! the CLI's and the server's reprocess route's, and the only one that takes the owner's
+//! [`EditPolicy`]. Both read the store only
 //! through `lifefs-store` and the note folder only through the projector.
 
 mod calendar;
@@ -18,6 +19,7 @@ mod fault;
 mod imported;
 mod note_model;
 mod note_plan;
+mod note_record;
 mod note_template;
 mod recording;
 mod render;
@@ -64,6 +66,19 @@ pub fn notes_folder(settings: &Settings) -> Option<PathBuf> {
 pub struct StepSettings {
     pub settings: Settings,
     pub notes_folder: PathBuf,
+}
+
+impl StepSettings {
+    /// The settings with their [`notes_folder`]. `None` when the settings name no folder and no
+    /// home folder is known.
+    #[must_use]
+    pub fn of(settings: Settings) -> Option<Self> {
+        let notes_folder = notes_folder(&settings)?;
+        Some(Self {
+            settings,
+            notes_folder,
+        })
+    }
 }
 
 /// The lease a render confirms between recording the note's hash and writing the note, so a

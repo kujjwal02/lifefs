@@ -1,8 +1,9 @@
-//! `lifefs reprocess`: extraction and render again on the meeting's current input revision,
-//! run in the caller's process and outside the job rows. A complete extraction of an equal
+//! `lifefs reprocess` and `POST /meetings/{id}/reprocess`: extraction and render again on the
+//! meeting's current input revision, run in the caller's process and outside the job rows. A complete extraction of an equal
 //! transcript is reused and an equal note is not written, so a second run writes 0 bytes (E8).
 
 use lifefs_core::{InputRevision, MeetingId};
+use lifefs_settings::Settings;
 use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, StepTarget, Store};
 
 use crate::extract::{self, ExtractionUse};
@@ -42,6 +43,8 @@ pub enum ReprocessError {
     /// The owner deleted the meeting: its content is hidden, then erased.
     #[error("the meeting is deleted")]
     Deleted,
+    #[error("no home folder is known; set notes.folder in the settings")]
+    NoNotesFolder,
     #[error(transparent)]
     Store(#[from] lifefs_store::Error),
     #[error("{0}")]
@@ -93,6 +96,22 @@ async fn take_hold(
 }
 
 impl MeetingPipeline {
+    /// [`MeetingPipeline::reprocess`] with the notes folder `settings` name, for the CLI and the
+    /// server route alike.
+    ///
+    /// # Errors
+    /// [`ReprocessError::NoNotesFolder`] when no notes folder is known, else as
+    /// [`MeetingPipeline::reprocess`].
+    pub async fn reprocess_with_settings(
+        &self,
+        meeting: MeetingId,
+        settings: Settings,
+        edit_policy: EditPolicy,
+    ) -> Result<ReprocessReport, ReprocessError> {
+        let step_settings = StepSettings::of(settings).ok_or(ReprocessError::NoNotesFolder)?;
+        self.reprocess(meeting, &step_settings, edit_policy).await
+    }
+
     /// Runs extraction and render again for `meeting`. A failed extraction still writes a
     /// partial note, as the job would (decision 18). `EditPolicy::Overwrite` replaces the note
     /// file with the render where `Keep` refuses an edited section; the stored corrections are
