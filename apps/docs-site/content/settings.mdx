@@ -130,9 +130,9 @@ no value for it. It writes only when a field was filled, and the merged settings
   Google until the owner revokes lifefs at `myaccount.google.com/connections`.
 - The import cannot tell a default the owner chose from one never touched, so it fills both from
   mc. It runs once, onto a fresh lifefs, where no default was chosen yet.
-- No route or command edits `llm.glossary`, `llm.effort`, `llm.claude_config_dir`,
-  `transcription` or `slack.min_huddle_seconds`. `drive_root_folder` is a `SettingChange`: the server
-  trims it, and `DriveSettings::validate` refuses a blank name or one with `/`, with a 422 that names
+- No route or command edits `llm.glossary`, `llm.effort`, `llm.claude_config_dir`, `transcription`
+  or `slack.min_huddle_seconds`. `drive_root_folder` is a `SettingChange`: the server trims it, and
+  `DriveSettings::validate` refuses a blank name or one with `/`, with a 422 that names
   `drive.root_folder`. The next archive uses the new folder; `GET /settings` returns it as
   `drive_root_folder`, default `Meeting capture`.
 - Choosing Claude Code does not re-run notes written before the choice. A call summarised with no

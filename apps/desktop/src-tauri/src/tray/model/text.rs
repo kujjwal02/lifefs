@@ -5,11 +5,11 @@
 mod history_words;
 mod setup_words;
 
+pub use self::history_words::step_name;
 pub(super) use self::history_words::{
     OPEN_NOTE, OVERWRITE_EDITS, RECENT_CALLS, RETRY, RecentCallWords, job_failed, job_waiting,
     recent_call,
 };
-pub use self::history_words::step_name;
 pub(super) use self::setup_words::{
     ACCESSIBILITY_REFUSED, EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS, EXTENSION_SILENT,
     MICROPHONE_REFUSED, SOURCE_SIGN_IN_AGAIN, SYSTEM_AUDIO_REFUSED, calendar_account,
@@ -37,8 +37,7 @@ pub(super) const RESUME_RECORDING: &str = "Resume recording";
 pub(super) const SLACK_HUDDLE: &str = "Slack huddle";
 pub(super) const RECONNECT: &str = "Reconnect to server";
 // Meet tab video comes from the extension and needs no Screen Recording.
-pub(super) const SCREEN_RECORDING_REFUSED: &str =
-    "Screen Recording access is off: call window video is not recorded; Meet tab video \
+pub(super) const SCREEN_RECORDING_REFUSED: &str = "Screen Recording access is off: call window video is not recorded; Meet tab video \
      still records";
 pub(super) const OPEN_LIFEFS: &str = "Open lifefs";
 pub(super) const RECENT_NOTES: &str = "Recent notes";

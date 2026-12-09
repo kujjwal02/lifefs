@@ -74,7 +74,10 @@ function DriveFolderField({ savedFolder }: { readonly savedFolder: string }) {
       }
       detail={
         <>
-          <SettingError id={errorId} message={change.isError ? failureMessage(change.error) : null} />
+          <SettingError
+            id={errorId}
+            message={change.isError ? failureMessage(change.error) : null}
+          />
           {/* The live region stays in the tree so its text is announced; while empty, sr-only
               takes it out of the row's flow so it adds no gap. */}
           <p role="status" className={isSaved ? "text-caption text-muted" : "sr-only"}>

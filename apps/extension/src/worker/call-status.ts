@@ -46,7 +46,5 @@ export function liveAppCalls(
 /** The sessions the app wants tab video of, or none while the app is silent. */
 export async function videoWantedSessionIds(nowMs: number): Promise<ReadonlySet<string>> {
   const calls = liveAppCalls(await readCallStatus(), nowMs);
-  return new Set(
-    calls.filter((call) => call.is_video_wanted).flatMap((call) => call.session_ids),
-  );
+  return new Set(calls.filter((call) => call.is_video_wanted).flatMap((call) => call.session_ids));
 }

@@ -46,12 +46,18 @@ fn intake_routes() -> OpenApiRouter<AppState> {
 
 fn job_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .merge(guarded(ApiRoute::Jobs(JobRoute::List), routes!(jobs::list_jobs)))
+        .merge(guarded(
+            ApiRoute::Jobs(JobRoute::List),
+            routes!(jobs::list_jobs),
+        ))
         .merge(guarded(
             ApiRoute::Jobs(JobRoute::Transitions),
             routes!(jobs::job_transitions),
         ))
-        .merge(guarded(ApiRoute::Jobs(JobRoute::Retry), routes!(jobs::retry_job)))
+        .merge(guarded(
+            ApiRoute::Jobs(JobRoute::Retry),
+            routes!(jobs::retry_job),
+        ))
         .merge(guarded(
             ApiRoute::Jobs(JobRoute::Sweep),
             routes!(pipeline_sweep::pipeline_sweep),
