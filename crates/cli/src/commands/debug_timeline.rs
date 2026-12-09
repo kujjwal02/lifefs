@@ -1,5 +1,7 @@
 //! `lifefs debug timeline`: log lines of every service on one clock, in the server zone.
 
+mod by_minute;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -34,6 +36,10 @@ pub(crate) struct DebugTimeline {
     /// Only the lines of this call's trace, by call id.
     #[arg(long)]
     call: Option<String>,
+    /// One row per minute instead of one per line: lines logged, speech, stem levels, caption
+    /// lines and problems. Levels and speech show only when the log files hold DEBUG lines.
+    #[arg(long)]
+    by_minute: bool,
 }
 
 impl RunCommand for DebugTimeline {
@@ -74,7 +80,13 @@ impl RunCommand for DebugTimeline {
                 .await
                 .context("the log reader stopped")??;
         let shown_at = |at| zone.shown(at, "%Y-%m-%d %H:%M:%S%.3f");
-        match timeline.write(shown_at, std::io::stdout().lock()) {
+        let stdout = std::io::stdout().lock();
+        let written = if self.by_minute {
+            by_minute::write_by_minute(&timeline.lines, &zone, stdout)
+        } else {
+            timeline.write(shown_at, stdout)
+        };
+        match written {
             // A pager or `head` that stops reading has all it wanted.
             Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
             other => other?,
