@@ -247,8 +247,8 @@ impl CaptureDriver {
 
     /// Whether a call folder of `call_key` exists, from this run or an earlier one. An unread
     /// folder list reads as none. A Meet code names every meeting of a series, so a new meeting
-    /// of a series reads as reopened: `call.resumed` opens a call the detectors hold as ended,
-    /// where `call.started` would be refused, and on a call they do not hold it is a start.
+    /// of a series reads as reopened. The detectors reopen an ended call on either `call.resumed`
+    /// or `call.started`, and on a call they do not hold both are a start.
     fn has_folder_of(&self, call_key: &CallKey) -> bool {
         let Ok(folders) = std::fs::read_dir(&self.call_media) else {
             return false;
