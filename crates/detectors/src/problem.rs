@@ -115,13 +115,14 @@ impl Problem {
         }
     }
 
-    /// What the user reads about the problem, lower case, in meeting-capture's words. The tray
-    /// and the notifications show the same words for one problem.
+    /// What the user reads about the problem, lower case unless it starts with a name. The tray,
+    /// the notifications and the extension's popup and toolbar show the same words for one
+    /// problem.
     #[must_use]
     pub const fn describe(self) -> &'static str {
         match self {
             Self::MeetCaptionsOff | Self::HuddleCaptionsOff => "captions are off",
-            Self::MeetCaptionsUnavailable => "Meet captions unavailable (Google)",
+            Self::MeetCaptionsUnavailable => "Meet refuses captions in this call",
             Self::CaptionParseFailures => "captions arrive but cannot be read",
             Self::CaptionsSilent => "no caption for 2 min while captions are on",
             Self::NoCaptions => "no caption for 2 min",

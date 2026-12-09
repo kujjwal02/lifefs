@@ -88,7 +88,7 @@ fn published_call(snapshot: &CallSnapshot, zone: &ServerZone) -> Option<Publishe
         title: None,
         state,
         reason: problem.map(|problem| problem.code().to_owned()),
-        reason_text: problem.map(|problem| reason_text(problem).to_owned()),
+        reason_text: problem.map(reason_text),
         started_at: snapshot.opened_at.to_string(),
         started_at_label: zone.clock(snapshot.opened_at),
         recording_since_label: Some(zone.clock(snapshot.opened_at)),
@@ -119,7 +119,7 @@ fn recent_problems(history: &[ProblemSpan], zone: &ServerZone) -> Vec<ProblemSta
         .skip(skipped)
         .map(|span| ProblemStatus {
             reason: span.problem.code().to_owned(),
-            reason_text: reason_text(span.problem).to_owned(),
+            reason_text: reason_text(span.problem),
             at: span.raised_at.to_string(),
             at_label: zone.clock(span.raised_at),
         })
@@ -153,27 +153,8 @@ const fn is_capture_problem(problem: Problem) -> bool {
     }
 }
 
-/// What the popup says of a problem. A switch with no default arm: a new problem needs a text.
-const fn reason_text(problem: Problem) -> &'static str {
-    match problem {
-        Problem::MeetCaptionsOff | Problem::HuddleCaptionsOff => "Captions are off in Meet",
-        Problem::MeetCaptionsUnavailable => "Meet refuses captions in this call",
-        Problem::CaptionParseFailures => "The captions in this call cannot be read",
-        Problem::CaptionsSilent => "No captions for a while",
-        Problem::NoCaptions => "No captions yet",
-        Problem::ExtensionDisconnected => "The extension is not connected to the app",
-        Problem::MeetPageAway => "The Meet tab is closed or reloading",
-        Problem::HuddleCaptionsUnreadable => "The huddle's captions cannot be read",
-        Problem::MicPermissionRefused
-        | Problem::MicLost
-        | Problem::MicDigitalSilence
-        | Problem::AudioCapturePermissionRefused
-        | Problem::RemoteLost
-        | Problem::RemoteDigitalSilence
-        | Problem::AudioHelperDown
-        | Problem::AudioNotResumed
-        | Problem::ScreenRecordingRefused
-        | Problem::VideoHelperDown
-        | Problem::VideoStreamLost => "The app has a capture problem in this call",
-    }
+/// The detectors' own text, lower case, so the popup, the toolbar and the tray word one problem
+/// alike. The popup starts it with a capital where it stands alone.
+fn reason_text(problem: Problem) -> String {
+    problem.describe().to_owned()
 }
