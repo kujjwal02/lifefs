@@ -20,6 +20,7 @@ mod device_pauses;
 mod drive_copy;
 mod extension_call_status;
 mod google_links;
+mod host_log_lines;
 pub mod host_mode;
 mod huddle;
 mod job_host;
