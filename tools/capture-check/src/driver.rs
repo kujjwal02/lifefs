@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use capture_protocol::report_lines::{log_audio_level, log_audio_report};
 use capture_protocol::{
-    AudioCommand, AudioReport, MicMoment, Platform, Stem, VideoCommand, VideoErrorKind, VideoReport,
-    WindowHint,
+    AudioCommand, AudioReport, MicMoment, Platform, Stem, VideoCommand, VideoErrorKind,
+    VideoReport, WindowHint,
 };
 use jiff::Timestamp;
 use lifefs_capture_supervisor::MicFloor;
@@ -295,8 +295,8 @@ impl CaseDriver<'_> {
         let lines: Vec<_> = setup
             .lines
             .drain()
-            .iter()
-            .filter_map(|raw| telemetry::parsed::parse_line(raw).ok())
+            .into_iter()
+            .filter_map(Result::ok)
             .collect();
         let output = setup.host.feed(&lines, Timestamp::now());
         for edge in output
