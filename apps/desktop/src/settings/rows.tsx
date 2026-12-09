@@ -124,11 +124,18 @@ export function SettingCell({ children }: { readonly children: ReactNode }) {
   return <div className="px-3 py-2.5">{children}</div>;
 }
 
-/** A failed save or read, shown under the group it belongs to. */
-export function SettingError({ message }: { readonly message: string | null }) {
+/** A failed save or read, shown under the group it belongs to. Give it an `id` when a control
+ * names it in `aria-describedby`, so the control stays marked after the alert is spoken. */
+export function SettingError({
+  message,
+  id,
+}: {
+  readonly message: string | null;
+  readonly id?: string;
+}) {
   if (message === null) return null;
   return (
-    <p role="alert" className="text-caption text-danger">
+    <p id={id} role="alert" className="text-caption text-danger">
       {message}
     </p>
   );
