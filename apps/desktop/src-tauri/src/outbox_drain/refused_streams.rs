@@ -1,4 +1,4 @@
-//! "Part of a Meet call not recorded" and "Part of a Slack huddle not recorded" (decision 134):
+//! "Part of a Meet call not saved" and "Part of a Slack huddle not saved" (decision 134):
 //! one notification for each Meet or huddle stream with a row the server refuses for good.
 //! meeting-capture told it when it could not store a finished call log; lifefs has no such logs
 //! (decision 8), and a refused row is the one way a call's captions never reach the server. One
@@ -35,18 +35,18 @@ impl CallStream {
 
     const fn heading(self) -> &'static str {
         match self {
-            Self::Meet => "Part of a Meet call not recorded",
-            Self::SlackHuddle => "Part of a Slack huddle not recorded",
+            Self::Meet => "Part of a Meet call not saved",
+            Self::SlackHuddle => "Part of a Slack huddle not saved",
         }
     }
 }
 
 /// Why the server refused a row, as the user reads it. `None` for a conflict: the server holds
-/// other bytes under the row's key, so that part has a record and "not recorded" would be false.
+/// other bytes under the row's key, so that part has a record and "not saved" would be false.
 const fn refusal_words(fault: RowFault) -> Option<&'static str> {
     match fault {
-        RowFault::Invalid => Some("The server refused some of its captions as invalid."),
-        RowFault::TooLarge => Some("The server refused some of its captions as too large."),
+        RowFault::Invalid => Some("The server rejected some of its captions as invalid."),
+        RowFault::TooLarge => Some("The server rejected some of its captions as too large."),
         RowFault::Conflict => None,
     }
 }
@@ -82,7 +82,7 @@ impl RefusedStreams {
         log_told(upload.source, fault);
         let alert = NoteAlert {
             title: stream.heading().to_owned(),
-            body: format!("{words} The refused rows stay in this Mac's outbox."),
+            body: format!("{words} They stay on this Mac."),
             click_target: CAPTURE_ALERT_ID.to_owned(),
         };
         let app = self.app.clone();

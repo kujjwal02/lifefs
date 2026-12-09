@@ -363,9 +363,9 @@ missing-permission notice opens Settings on Recording, and a call job that waits
 Setup. One failed reminder does not stop the others in the same poll, and a failed outcome report is
 sent once more.
 
-The outbox drainer posts two upload notices. "Part of a Meet call not recorded" or "Part of a
-Slack huddle not recorded" shows once for a call stream when the server refuses some of its rows
-for good as invalid or too large (decision 134). One refused row loses only that row. The rows stay
+The outbox drainer posts two upload notices. "Part of a Meet call not saved" or "Part of a
+Slack huddle not saved" shows once for a call stream when the server rejects some of its rows
+for good as invalid or too large (decision 134). One rejected row loses only that row. The rows stay
 in the Mac's outbox. A click opens the menu. A refusal as a conflict shows nothing, since the server
 holds the call. "Waiting for the server" shows once when the server does not answer for 3 failed
 batches in a row, which counts a server that answers with its database down (decision 140). Only a
@@ -373,10 +373,11 @@ batches in a row, which counts a server that answers with its database down (dec
 
 Call notices follow the detector feed (`notifications/call_notices.rs`). A notice names the call by
 the server's live title, matched on `call.id`. The 64 newest titles are kept, so an end notice
-still names its call. With call audio off the name falls back to "Meet call". A call that records shows "Recording", named by the server's
-title for it. A call with no captions for a while shows "No captions", and a call that ended with no
+still names its call. A notice writes the name as the menu does, "Standup (Meet)". With call audio
+off the name falls back to "Untitled call (Meet)". A call that records shows "Recording", named by
+the server's title for it. A call with no captions for a while shows "No captions", and a call that ended with no
 caption says so. A call window that records again after a video outage shows "Call video back", but only after
-"Call video stopped" or "Screen recording is off" showed for that call (decision 136). A
+"Call video stopped" or "Screen Recording access is off" showed for that call (decision 136). A
 Slack huddle the app cannot read for want of Accessibility asks for the permission and opens
 Settings on Recording.
 
