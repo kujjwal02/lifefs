@@ -278,6 +278,7 @@ static FIELDS: &[FieldSpec] = &[
     field("video.encoder_id", FieldClass::Code, "Id of the encoder VideoToolbox chose"),
     field("video.first_host_time_ns", FieldClass::Count, "Host clock time of the first frame of a segment, in ns"),
     field("video.fragment_count", FieldClass::Count, "Fragments in a video segment"),
+    field("video.fragments_dropped", FieldClass::Count, "Tab video fragments the host frame queue dropped because it was full"),
     field("video.frames_captured", FieldClass::Count, "Frames the stream delivered in a segment"),
     field("video.frames_dropped", FieldClass::Count, "Frames dropped in a segment"),
     field("video.frames_encoded", FieldClass::Count, "Frames the encoder returned in a segment"),
