@@ -9,7 +9,7 @@
 
 mod session;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -120,9 +120,15 @@ impl MeetCalls {
             .collect()
     }
 
-    /// Whether any Meet session is live or still kept.
-    pub(super) fn has_sessions(&self) -> bool {
-        !self.sessions.is_empty()
+    /// The calls of the sessions whose tab was heard within `SILENT_SESSION_AFTER`. A session
+    /// kept only so a late Resume finds it is left out: its Resume arrives as an outbox row,
+    /// which wakes the reconcile on its own.
+    pub(super) fn live_call_keys(&self, now: Timestamp) -> BTreeSet<CallKey> {
+        self.sessions
+            .values()
+            .filter(|session| session.silence(now) < SILENT_SESSION_AFTER)
+            .map(|session| session.call_key.clone())
+            .collect()
     }
 
     /// The call key the tab of `session_id` captures, while the driver follows it.

@@ -58,7 +58,7 @@ and `call.started` and `call.ended` for each Meet call. It cannot tell a new mee
 from a first one, so a start on an ended call reopens it.
 The huddle reader logs `call.captions` and `huddle.health`. The desktop reads the host's lines from
 `native-host-<date>.jsonl`, from the end of the current UTC day's file, every 1 s while a call is
-open and every 5 s otherwise. A byte search for the wanted `event.name` skips the parse of the
+live on this Mac and every 5 s otherwise. A call that opens wakes the reader at once. A byte search for the wanted `event.name` skips the parse of the
 other lines.
 
 ## Detectors

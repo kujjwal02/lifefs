@@ -1,11 +1,13 @@
 //! Publishes the open Meet calls for the Chrome extension. The native host is another process, so
 //! the app writes what the detector feed says into a file in the data folder, and the host reads
 //! it and sends `call_status` (protocol 11). The feed owns the call state: this module rebuilds
-//! the calls from `DetectorFeed::snapshot` at each feed output and every `REPUBLISH_EVERY`, and
-//! keeps only the calls it last wrote. It writes the file when the calls differ from those, and
-//! `REPUBLISH_EVERY` after the last write while a call is published: that heartbeat keeps the
-//! extension's tab video running. With no open Meet call the file is left alone and the heartbeat
-//! is off, so an idle app wakes only on feed outputs.
+//! the calls from `DetectorFeed::snapshot` at each feed output, at each change of `MacCalls`, and
+//! every `REPUBLISH_EVERY`, and keeps only the calls it last wrote. The feed sends an output when
+//! a call opens, so a new call reaches the file within one detector tick of its start. The file
+//! is written when the calls differ from those last written, and `REPUBLISH_EVERY` after the last
+//! write while a call is published: that heartbeat keeps the extension's tab video running. With
+//! no call in the file and none live on this Mac the heartbeat is off, so an idle app wakes only
+//! on feed outputs and call changes.
 //! Behaviour from meeting-capture `crates/app/src/browser_calls.rs:727-760` at 9ea7e3a.
 
 use std::time::Duration;
@@ -25,6 +27,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::DesktopState;
 use crate::detectors::DetectorFeed;
+use crate::mac_calls::{CallPresence, MacCallsFollower};
 use crate::notifications::call_notices::problem_sentence;
 
 /// The extension stops tab video after 10 s without a status, and the host repeats the last file
@@ -42,18 +45,25 @@ enum Written {
 }
 
 /// Runs until the app exits.
-pub async fn run(app: AppHandle, feed: DetectorFeed) {
+pub async fn run(app: AppHandle, feed: DetectorFeed, mut mac_calls: MacCallsFollower) {
     let mut outputs = feed.subscribe();
     let mut republish = tokio::time::interval(REPUBLISH_EVERY);
+    // A heartbeat that was off for an hour owes no burst of missed ticks.
+    republish.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut written = Written::Unknown;
+    let mut presence = mac_calls.presence();
+    let mut heartbeat = heartbeat_of(&written, presence);
     loop {
-        let heartbeat = heartbeat_of(&written);
         let wake = tokio::select! {
             _ = republish.tick(), if heartbeat == Heartbeat::Armed => Wake::Heartbeat,
             output = outputs.recv() => match output {
-                Ok(_) | Err(RecvError::Lagged(_)) => Wake::FeedOutput,
+                Ok(_) | Err(RecvError::Lagged(_)) => Wake::Change,
                 Err(RecvError::Closed) => return,
             },
+            now = mac_calls.changed() => {
+                presence = now;
+                Wake::Change
+            }
         };
         let published = published_calls(&app, &feed);
         if is_write_due(&written, &published, wake) {
@@ -61,6 +71,12 @@ pub async fn run(app: AppHandle, feed: DetectorFeed) {
             // The heartbeat counts from the last write, so a write on a change defers it.
             republish.reset();
         }
+        let next_heartbeat = heartbeat_of(&written, presence);
+        if (heartbeat, next_heartbeat) == (Heartbeat::Off, Heartbeat::Armed) {
+            // Counted from now, so the first beat waits a full interval.
+            republish.reset();
+        }
+        heartbeat = next_heartbeat;
     }
 }
 
@@ -71,13 +87,15 @@ enum Heartbeat {
     Off,
 }
 
-/// The heartbeat runs while the file holds calls, which age out at the host, and while the file
-/// is unknown, so a failed write is retried. Turning it back on always follows a write, which
-/// resets the interval, so no missed tick fires at once.
-fn heartbeat_of(written: &Written) -> Heartbeat {
-    match written {
-        Written::Calls(calls) if calls.calls.is_empty() => Heartbeat::Off,
-        Written::Unknown | Written::Calls(_) => Heartbeat::Armed,
+/// The heartbeat runs while the file holds calls, which age out at the host, while the file is
+/// unknown, so a failed write is retried, and while a call is live on this Mac, so a call the
+/// feed has not opened yet still reaches the file within `REPUBLISH_EVERY`.
+fn heartbeat_of(written: &Written, presence: CallPresence) -> Heartbeat {
+    match (written, presence) {
+        (Written::Calls(calls), CallPresence::NoCall) if calls.calls.is_empty() => Heartbeat::Off,
+        (Written::Unknown | Written::Calls(_), CallPresence::NoCall | CallPresence::CallLive) => {
+            Heartbeat::Armed
+        }
     }
 }
 
@@ -86,7 +104,8 @@ fn heartbeat_of(written: &Written) -> Heartbeat {
 enum Wake {
     /// `REPUBLISH_EVERY` passed since the last write.
     Heartbeat,
-    FeedOutput,
+    /// A feed output, or a call that opened or ended on this Mac.
+    Change,
 }
 
 fn published_calls(app: &AppHandle, feed: &DetectorFeed) -> PublishedCalls {
@@ -113,11 +132,11 @@ fn published_calls(app: &AppHandle, feed: &DetectorFeed) -> PublishedCalls {
 /// age.
 fn is_write_due(written: &Written, published: &PublishedCalls, wake: Wake) -> bool {
     match (written, wake) {
-        (Written::Unknown, Wake::Heartbeat | Wake::FeedOutput) => true,
+        (Written::Unknown, Wake::Heartbeat | Wake::Change) => true,
         (Written::Calls(calls), Wake::Heartbeat) => {
             calls != published || !published.calls.is_empty()
         }
-        (Written::Calls(calls), Wake::FeedOutput) => calls != published,
+        (Written::Calls(calls), Wake::Change) => calls != published,
     }
 }
 

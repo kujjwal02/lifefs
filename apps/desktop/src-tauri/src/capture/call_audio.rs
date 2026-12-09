@@ -158,6 +158,21 @@ impl CallAudio {
         }
     }
 
+    /// Whether the call's audio records now. A held capture records nothing, so it does not
+    /// keep the call live on its own.
+    #[must_use]
+    pub(super) const fn is_recording(self) -> bool {
+        match self {
+            Self::Recording => true,
+            Self::Absent
+            | Self::HeldUnstarted
+            | Self::Held
+            | Self::StartDue { .. }
+            | Self::HeldStartDue { .. }
+            | Self::ResumeDue { .. } => false,
+        }
+    }
+
     #[must_use]
     pub(super) const fn name(self) -> &'static str {
         match self {

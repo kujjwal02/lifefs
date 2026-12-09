@@ -64,8 +64,9 @@ Metric rows are JSONL with the same trace ids as log lines. A call's rows go to
 by `audio.stem`, `audio.self_speaking`, `video.frames` by `video.frame.kind`, the helpers' CPU and
 memory) and `env.jsonl` (one row at call start and one at each default input change). The folder's
 writers share 50 MB, and each scope holds the file open between rows. The desktop writes
-`metrics-<UTC date>.jsonl` into the log folder every 60 s while no call records and every 10 s
-while one does, from one thread that samples only the app and the helpers it spawned
+`metrics-<UTC date>.jsonl` into the log folder every 60 s while no call is live on the Mac and
+every 10 s while one is, from one thread that samples only the app and the helpers the capture
+supervisor lists in its `HostGauges` book
 (`process.cpu.utilization`, `process.memory.usage`, `system.filesystem.free`, power source, battery,
 low power mode, thermal state), 50 MB a day, and `env-<UTC date>.jsonl` with an `app_start` row.
 Both daily files are kept 14 days. The native host adds `meet.captions.frames` and
