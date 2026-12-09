@@ -73,8 +73,8 @@ hello.
 
 After `hello`, the host checks the outbox every second for stop requests of the sessions it holds
 (those in `hello` and in events, until the tab's `call_ended` is stored; a session whose call the
-host ended as abandoned stays held) and sends `stop_session` with the request's id for each, once per
-host. The request stays in the outbox until the worker answers `stop_applied` with that id, so a
+host ended as abandoned stays held) and sends `stop_session` with the request's id for each, once
+per host. The request stays in the outbox until the worker answers `stop_applied` with that id, so a
 host that starts after a closed port sends it again. The worker applies each id once and confirms a
 repeat without acting, so a repeat never stops a session the user resumed in the popup since.
 
@@ -108,16 +108,17 @@ at or after an open desktop Stop of its session is `rejected` with reason `stopp
 
 A host that starts after a closed port holds no session joins. At each `hello`, for every held
 session, and before it stores an event of a session it does not know, the host reads the session's
-meeting code from its stored judgement (`Outbox::session_meeting_code`, `session_join.rs`) and
-joins the session to its call again, so the caption and health lines of the call keep logging and
-the extension keeps its video. The judgement lives 7 days, longer than a sent row lasts. A declined
-or unjudged session has no code and joins nothing. A stored `call_ended` drops the session, writes
-the call's pending caption counts, and drops the call with its last session. A call exists from its
+meeting code from its stored judgement (`Outbox::session_meeting_code`, `session_join.rs`) and joins
+the session to its call again, so the caption and health lines of the call keep logging and the
+extension keeps its video. The judgement lives 7 days, longer than a sent row lasts. A declined or
+unjudged session has no code and joins nothing. A stored `call_ended` drops the session, writes the
+call's pending caption counts, and drops the call with its last session. A call exists from its
 first joined session: `meet_call.rs` logs `call.started` (`source.kind` `meet`) then, and
-`call.ended` when the last session ends. A call whose pages have been away 600 s ends the same
-way, but its sessions stay held, since no tab ended them: a tab that comes back joins its call again
-with its next stored event, and the desktop's Stop and Resume still reach it. The host keeps at most 256 ended or code-less sessions. A session that ended
-joins nothing again, so a replay does not reopen it.
+`call.ended` when the last session ends. A call whose pages have been away 600 s ends the same way,
+but its sessions stay held, since no tab ended them: a tab that comes back joins its call again with
+its next stored event, and the desktop's Stop and Resume still reach it. The host keeps at most 256
+ended or code-less sessions. A session that ended joins nothing again, so a replay does not reopen
+it.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. The host decodes the body with
@@ -229,10 +230,11 @@ The host reads `extension-call-status.json`, which the desktop writes, and sends
 the extension. Its types, `MeetCallStatus`, `ProblemStatus` and `PublishedCall`, are exported to
 TypeScript, and the extension checks its own schema against them. The reader refuses a file with a
 field it does not know. `reason_text` is always set: the problem's text while the state is
-`problem`, else a phrase for the state ("Waiting for captions", "Recording captions", "Stopped"). The desktop creates the file with mode 0600.
-It writes the file on a change, and every 5 s only while the file holds calls. A write goes to a
-temporary file and a rename, with no fsync: a file older than 15 s reads as no calls anyway. The caption counters' dump
-folder is the app's `dumps` folder; `run_in` takes it from the caller.
+`problem`, else a phrase for the state ("Waiting for captions", "Recording captions", "Stopped").
+The desktop creates the file with mode 0600. It writes the file on a change, and every 5 s only
+while the file holds calls. A write goes to a temporary file and a rename, with no fsync: a file
+older than 15 s reads as no calls anyway. The caption counters' dump folder is the app's `dumps`
+folder; `run_in` takes it from the caller.
 
 ## Logs
 

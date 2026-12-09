@@ -169,7 +169,9 @@ pub struct SourceHealthView {
     pub accounts: Vec<AccountHealthView>,
 }
 
-pub(crate) fn source_health(connections: &[(ConnectionKey, StoredConnection)]) -> Vec<SourceHealthView> {
+pub(crate) fn source_health(
+    connections: &[(ConnectionKey, StoredConnection)],
+) -> Vec<SourceHealthView> {
     let mut sources: Vec<SourceHealthView> = Vec::new();
     for (key, stored) in connections {
         let connection = ConnectionName::of(ConnectionStatus::from(stored.state));

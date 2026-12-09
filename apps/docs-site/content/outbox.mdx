@@ -35,8 +35,8 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   rows claimed behind it and returns their ids, which the drainer must not send. Other sessions go
   on. A claim first looks for one due row in a read transaction and returns at once when none is
   due, so the drainer's idle poll never takes the write lock; it then selects again under the write
-  lock, so two claimers cannot take the same row. `stuck_sessions` lists the sessions held behind a failed row, with the rows waiting and when
-  the oldest was enqueued, for the menu's upload rows.
+  lock, so two claimers cannot take the same row. `stuck_sessions` lists the sessions held behind a
+  failed row, with the rows waiting and when the oldest was enqueued, for the menu's upload rows.
 - `mark_rejected(id, RowFault)` records a row the server refused for good. `RowFault` is `Invalid`,
   `Conflict` or `TooLarge`; the file stores its name and a read of any other name is `CorruptRow`.
   A rejected row is not `Pending`, so `claim_batch` and `stuck_sessions` skip it and the rows behind

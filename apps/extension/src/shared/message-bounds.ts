@@ -4,9 +4,9 @@
 import { z } from "zod";
 
 /** A caption, chat line or other free text. Meet splits long speech, so a real line is far shorter. */
-export const MAX_TEXT_CHARS = 16 * 1024;
+const MAX_TEXT_CHARS = 16 * 1024;
 /** A name, id, label or time string. */
-export const MAX_NAME_CHARS = 256;
+const MAX_NAME_CHARS = 256;
 /** People in one roster. Meet caps a call at 1,000. */
 export const MAX_ROSTER_ENTRIES = 2000;
 /** The largest frame the page reports raw bytes of in a `frame_failed` notice. */

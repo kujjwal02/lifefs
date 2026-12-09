@@ -5,6 +5,7 @@ use cidre::ns;
 mod frames;
 mod mix_track;
 mod mp4;
+mod reader_start;
 mod transcode;
 
 pub(crate) use mp4::write_call_mp4;
