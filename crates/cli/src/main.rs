@@ -1,8 +1,11 @@
 //! `lifefs`: the command line for the job queue, search, agent checks and debug readers.
 
+mod call_folder;
 mod commands;
 mod config;
+mod drive_grant;
 mod registry;
+mod server_client;
 mod shown_zone;
 mod when;
 

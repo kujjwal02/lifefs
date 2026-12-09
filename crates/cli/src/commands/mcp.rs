@@ -6,8 +6,7 @@
 //! Token bytes in the environment or on argv are refused: an MCP client config would store them
 //! as plain text and every child process would inherit them.
 
-use std::fs::File;
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -17,7 +16,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 use url::Url;
 
-use crate::config::{SERVER_URL_VARIABLE, TOKEN_FILE_VARIABLE};
+use crate::config::SERVER_URL_VARIABLE;
 use crate::registry::{Context, RunCommand};
 
 /// JSON-RPC's server-defined range: the relay could not get an answer from lifefs-server.
@@ -66,7 +65,7 @@ impl RelayFailure {
 impl RunCommand for Mcp {
     async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
         let target = context.config.require_server()?;
-        let authorization = authorization(&target.token_file)?;
+        let authorization = crate::server_client::authorization(&target.token_file)?;
         let client = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)
@@ -88,43 +87,6 @@ impl RunCommand for Mcp {
         }
         Ok(ExitCode::SUCCESS)
     }
-}
-
-/// The `Authorization` header value, marked sensitive so no debug output prints it. The file
-/// is opened once and checked on the open handle, so a file swapped in after the check is never
-/// read. The errors name the variable and never the token.
-fn authorization(token_path: &std::path::Path) -> anyhow::Result<HeaderValue> {
-    let unreadable = || anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read");
-    let mut file = File::open(token_path).map_err(|_unreadable| unreadable())?;
-    let metadata = file.metadata().map_err(|_unreadable| unreadable())?;
-    if is_exposed(&metadata) {
-        anyhow::bail!(
-            "the file in {TOKEN_FILE_VARIABLE} is open to group or others, or another user owns it; \
-             run `chmod 600` on it as its owner"
-        );
-    }
-    let mut token = String::new();
-    file.read_to_string(&mut token)
-        .map_err(|_unreadable| unreadable())?;
-    let mut value =
-        HeaderValue::from_str(&format!("Bearer {}", token.trim())).map_err(|_invalid| {
-            anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} holds a character a header cannot")
-        })?;
-    value.set_sensitive(true);
-    Ok(value)
-}
-
-/// Whether another local user can read or replace the token file, as ssh checks a private key.
-#[cfg(unix)]
-fn is_exposed(metadata: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    const GROUP_OR_OTHERS: u32 = 0o077;
-    metadata.mode() & GROUP_OR_OTHERS != 0 || metadata.uid() != rustix::process::geteuid().as_raw()
-}
-
-#[cfg(not(unix))]
-fn is_exposed(_metadata: &std::fs::Metadata) -> bool {
-    false
 }
 
 /// Sends one JSON-RPC line and returns the messages the server sent back, in order. None is a

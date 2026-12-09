@@ -1,8 +1,9 @@
 //! The CLI's settings, read once from the environment at start.
 //!
 //! A few variables, so no config file: `DATABASE_URL` for the store commands, `LIFEFS_LOG_DIR`
-//! for the log folder, and `LIFEFS_SERVER_URL` with `LIFEFS_TOKEN_FILE` for `lifefs mcp`. Each
-//! is checked by the command that needs it, so a bad value fails that command only.
+//! for the log folder, `LIFEFS_CALLS_DIR` for the call folders, and `LIFEFS_SERVER_URL` with
+//! `LIFEFS_TOKEN_FILE` for the commands that call the server. Each is checked by the command
+//! that needs it, so a bad value fails that command only.
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -15,6 +16,8 @@ const APP_DATA_FOLDER: &str = "app.lifefs.dev.desktop";
 pub(crate) struct CliConfig {
     /// The daily log files of every service.
     pub log_dir: PathBuf,
+    /// The desktop app's folder of call folders, for the commands that read recorded media.
+    pub calls_dir: PathBuf,
     pub database: DatabaseSetting,
     pub server: ServerSetting,
 }
@@ -25,6 +28,7 @@ pub(crate) const SERVER_URL_VARIABLE: &str = "LIFEFS_SERVER_URL";
 pub(crate) const TOKEN_FILE_VARIABLE: &str = "LIFEFS_TOKEN_FILE";
 /// Refused when set: it would hold token bytes, which every child process inherits.
 const TOKEN_BYTES_VARIABLE: &str = "LIFEFS_TOKEN";
+const CALLS_DIR_VARIABLE: &str = "LIFEFS_CALLS_DIR";
 
 /// The variables `lifefs mcp` reads, as the environment had them at start.
 pub(crate) struct ServerSetting {
@@ -38,8 +42,11 @@ enum TokenBytesVariable {
     Unset,
 }
 
-/// Where `lifefs mcp` sends requests, and the file that holds its token.
+/// Where the server commands send requests, and the file that holds their token.
 pub(crate) struct ServerTarget {
+    /// The server's base URL, always with a trailing slash so a relative join keeps its path.
+    pub base: Url,
+    /// The `/mcp` endpoint, for `lifefs mcp`.
     pub endpoint: Url,
     pub token_file: PathBuf,
 }
@@ -75,7 +82,11 @@ impl CliConfig {
     pub(crate) fn from_env() -> Result<Self, ConfigError> {
         let log_dir = match std::env::var_os("LIFEFS_LOG_DIR") {
             Some(dir) => PathBuf::from(dir),
-            None => default_log_dir()?,
+            None => app_data_dir("set it, or set LIFEFS_LOG_DIR")?.join("logs"),
+        };
+        let calls_dir = match std::env::var_os(CALLS_DIR_VARIABLE) {
+            Some(dir) => PathBuf::from(dir),
+            None => app_data_dir("set it, or set LIFEFS_CALLS_DIR")?.join("calls"),
         };
         let database = match std::env::var("DATABASE_URL") {
             Ok(text) => DatabaseSetting::Url(DatabaseUrl::parse(&text)?),
@@ -98,6 +109,7 @@ impl CliConfig {
         };
         Ok(Self {
             log_dir,
+            calls_dir,
             database,
             server,
         })
@@ -153,6 +165,7 @@ impl CliConfig {
             .join("mcp")
             .map_err(|error| invalid(error.to_string()))?;
         Ok(ServerTarget {
+            base,
             endpoint,
             token_file,
         })
@@ -186,12 +199,12 @@ fn is_loopback(host: Option<&Host<&str>>) -> bool {
     }
 }
 
-fn default_log_dir() -> Result<PathBuf, ConfigError> {
+fn app_data_dir(hint: &'static str) -> Result<PathBuf, ConfigError> {
     let base = directories::BaseDirs::new().ok_or(ConfigError::Missing {
         variable: "HOME",
-        hint: "set it, or set LIFEFS_LOG_DIR",
+        hint,
     })?;
-    Ok(base.data_dir().join(APP_DATA_FOLDER).join("logs"))
+    Ok(base.data_dir().join(APP_DATA_FOLDER))
 }
 
 impl DatabaseUrl {
