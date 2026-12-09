@@ -131,6 +131,7 @@ static FIELDS: &[FieldSpec] = &[
     field("inject.valid_events", FieldClass::Code, "Every fault name LIFEFS_CAPTURE_INJECT accepts"),
     field("input.revision", FieldClass::Id, "Input revision a pipeline run reads"),
     field("iokit.status", FieldClass::Code, "Status an IOKit power call returned"),
+    field("is_panic", FieldClass::Code, "Whether a failed background task ended in a panic"),
     field("job.attempt", FieldClass::Count, "Attempt number of a job, from 1"),
     field("job.count", FieldClass::Count, "Jobs a deploy, a lease sweep, the pipeline sweep, the archive sweep, the Drive copy check or the menu's Retry failed moved"),
     field("job.id", FieldClass::Id, "Job row id"),

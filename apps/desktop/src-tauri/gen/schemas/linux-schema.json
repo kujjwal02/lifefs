@@ -543,6 +543,12 @@
           "markdownDescription": "Enables the note_template_row command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_chrome_extensions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-chrome-extensions",
+          "markdownDescription": "Enables the open_chrome_extensions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_drive_copy command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-drive-copy",
@@ -805,6 +811,12 @@
           "type": "string",
           "const": "deny-note-template-row",
           "markdownDescription": "Denies the note_template_row command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_chrome_extensions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-chrome-extensions",
+          "markdownDescription": "Denies the open_chrome_extensions command without any pre-configured scope."
         },
         {
           "description": "Denies the open_drive_copy command without any pre-configured scope.",
