@@ -1307,6 +1307,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tray/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everything the tray reads on a poll, from one database snapshot. */
+        get: operations["tray_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2990,6 +3007,22 @@ export interface components {
              * @description Lines in the whole transcript.
              */
             total_lines: number;
+        };
+        TraySummaryView: {
+            /** @description As `GET /jobs?state=failed&limit=200`. */
+            failed_jobs: components["schemas"]["JobView"][];
+            /** @description As `GET /google/accounts`. */
+            google: components["schemas"]["GoogleAccountsView"];
+            /** @description As `GET /calls/live`. */
+            live_calls: components["schemas"]["CallView"][];
+            /** @description As `GET /calls/recent?limit=20`. The tray's notes and call meetings come from this list. */
+            recent_calls: components["schemas"]["RecentCallView"][];
+            /** @description As `GET /settings`. */
+            settings: components["schemas"]["OwnerSettingsView"];
+            /** @description As `GET /sources/health`. */
+            sources: components["schemas"]["SourceHealthView"][];
+            /** @description As `GET /jobs?state=waiting_retry&limit=200`. */
+            waiting_retry_jobs: components["schemas"]["JobView"][];
         };
         TurnStateView: {
             /** @description `idle`, `running`, `cancelling` or `failed`. */
@@ -8274,6 +8307,53 @@ export interface operations {
             };
             /** @description Deepgram did not answer in time */
             504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    tray_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tray's poll */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraySummaryView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
