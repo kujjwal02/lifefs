@@ -24,26 +24,6 @@ pub struct MetricPoint {
     pub start: Option<Timestamp>,
 }
 
-impl MetricPoint {
-    #[must_use]
-    pub fn value_f64(&self) -> f64 {
-        self.value.as_f64().unwrap_or_default()
-    }
-
-    /// The attribute's text: a string as is, any other value in JSON.
-    #[must_use]
-    pub fn attribute(&self, key: &str) -> Option<String> {
-        self.attributes.get(key).map(|value| match value {
-            Value::String(text) => text.clone(),
-            Value::Null
-            | Value::Bool(_)
-            | Value::Number(_)
-            | Value::Array(_)
-            | Value::Object(_) => value.to_string(),
-        })
-    }
-}
-
 /// The row in a `metric` line's fields, which it takes `points` from.
 ///
 /// # Errors

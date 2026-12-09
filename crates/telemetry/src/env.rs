@@ -20,9 +20,9 @@ use crate::line::encode;
 use crate::private_file::{create_folder, open_append, redacted_path};
 
 /// The file name in a call's dump folder.
-pub const ENV_FILE_NAME: &str = "env.jsonl";
+const ENV_FILE_NAME: &str = "env.jsonl";
 /// Starts the name of the daily files in the log folder, `env-<UTC date>.jsonl`.
-pub const DAILY_FILE_PREFIX: &str = "env";
+const DAILY_FILE_PREFIX: &str = "env";
 const DAILY_RETENTION_DAYS: i32 = 14;
 
 /// Why a row was written.

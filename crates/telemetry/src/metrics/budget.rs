@@ -10,9 +10,9 @@ use jiff::civil::Date;
 use crate::private_file::redacted_path;
 
 /// What one call's dump folder may hold before its metrics stop.
-pub const DUMP_FOLDER_MAX_BYTES: u64 = 50 * 1024 * 1024;
+const DUMP_FOLDER_MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// What one day's metrics file may hold before its rows stop until the next UTC day.
-pub const DAILY_FILE_MAX_BYTES: u64 = 50 * 1024 * 1024;
+const DAILY_FILE_MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// Other writers grow the folder too, so its size is read again this often.
 const FOLDER_MEASURE_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -132,8 +132,7 @@ pub(super) fn day_has_room(
 }
 
 /// The bytes the files under `folder` hold. A folder that cannot be read counts as empty.
-#[must_use]
-pub fn folder_size_bytes(folder: &Path) -> u64 {
+fn folder_size_bytes(folder: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return 0;
     };
