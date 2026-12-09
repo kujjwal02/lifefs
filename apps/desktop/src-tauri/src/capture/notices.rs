@@ -1,9 +1,12 @@
 //! The notification for each capture report the user can act on. The supervisor sends each one
 //! when its condition starts, so a notice never repeats while the condition lasts.
 
+use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
+
 use lifefs_capture_supervisor::PermissionService;
 use lifefs_core::SourceKind;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager as _};
 
 use super::CaptureDriver;
 use crate::notifications::{self, NoteAlert};
@@ -22,7 +25,7 @@ pub(super) enum CaptureNotice {
     AudioDown,
     /// The call's audio has recorded steadily again after an `AudioDown`.
     AudioBack,
-    /// The call window records again after a video outage the detectors announced.
+    /// The call window records again after a video outage the user was told of.
     VideoBack,
     /// A resume is not in the call folder, and the job queue keeps it for the call's job.
     ResumeNotNoted,
@@ -72,6 +75,27 @@ impl CaptureNotice {
             | Self::ResumeNotNoted
             | Self::ResumeNotKept
             | Self::StopNotKept => notifications::CAPTURE_ALERT_ID,
+        }
+    }
+
+    /// Whether the notice tells the user the call window does not record.
+    const fn stops_video(self) -> bool {
+        match self {
+            Self::VideoFailed | Self::PermissionMissing(PermissionService::ScreenRecording) => true,
+            Self::PermissionMissing(
+                PermissionService::Microphone | PermissionService::AudioCapture,
+            )
+            | Self::BothStemsSilent
+            | Self::SystemAudioSilent
+            | Self::MicMissing
+            | Self::SystemAudioMissing
+            | Self::MicUnavailable
+            | Self::AudioDown
+            | Self::AudioBack
+            | Self::VideoBack
+            | Self::ResumeNotNoted
+            | Self::ResumeNotKept
+            | Self::StopNotKept => false,
         }
     }
 
@@ -172,9 +196,13 @@ fn permission_text(service: PermissionService) -> (&'static str, &'static str) {
 
 impl CaptureDriver {
     /// The call window of the call whose lines carry `log_id` records again. The detector feed
-    /// tells it, since the supervisor reports only the video's failure.
+    /// tells it, since the supervisor reports only the video's failure. Only a call whose user
+    /// read that its video stopped hears it is back (decision 136): a short outage the
+    /// supervisor never told recovers silently.
     pub fn notify_video_back(&self, log_id: &str) {
-        notify(&self.app, CaptureNotice::VideoBack, log_id);
+        if told_video_outages(&self.app).end(log_id) == VideoOutage::Told {
+            notify(&self.app, CaptureNotice::VideoBack, log_id);
+        }
     }
 
     /// The `call.id` the capture lines of each session's call carry, for a notice that names the
@@ -191,6 +219,9 @@ impl CaptureDriver {
 /// failure.
 pub(super) fn notify(app: &AppHandle, notice: CaptureNotice, log_id: &str) {
     log_notice(notice, log_id);
+    if notice.stops_video() {
+        told_video_outages(app).tell(log_id);
+    }
     if notice == CaptureNotice::PermissionMissing(PermissionService::AudioCapture) {
         crate::permission_rows::note_system_audio_refused(app);
     }
@@ -247,4 +278,50 @@ fn log_capture_recovered(kind: &str, log_id: &str) {
         call.id = log_id,
         "a capture recovery reached the user"
     );
+}
+
+/// Whether the user of a call was told its video stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VideoOutage {
+    Told,
+    Untold,
+}
+
+/// Calls up to this many keep a told video outage, so one that ends without a return does not
+/// grow the list for the app's whole run.
+const KEPT_VIDEO_OUTAGES: usize = 64;
+
+/// The `call.id` of each call whose user read that its video stopped, and not yet that it is
+/// back. Newest last.
+#[derive(Default)]
+struct ToldVideoOutages(Mutex<VecDeque<String>>);
+
+impl ToldVideoOutages {
+    fn tell(&self, log_id: &str) {
+        let mut told = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        told.retain(|known| known != log_id);
+        told.push_back(log_id.to_owned());
+        while told.len() > KEPT_VIDEO_OUTAGES {
+            told.pop_front();
+        }
+    }
+
+    /// Ends the call's outage and says whether the user was told of it.
+    fn end(&self, log_id: &str) -> VideoOutage {
+        let mut told = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = told.len();
+        told.retain(|known| known != log_id);
+        if told.len() == count {
+            VideoOutage::Untold
+        } else {
+            VideoOutage::Told
+        }
+    }
+}
+
+/// The app's one list. Both callers hold only the app, so the list lives in its state; `manage`
+/// keeps a list already there.
+fn told_video_outages(app: &AppHandle) -> tauri::State<'_, ToldVideoOutages> {
+    app.manage(ToldVideoOutages::default());
+    app.state::<ToldVideoOutages>()
 }
