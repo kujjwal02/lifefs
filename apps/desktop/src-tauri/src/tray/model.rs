@@ -89,6 +89,10 @@ pub struct TrayState {
     /// This Mac's Screen Recording answer. A refusal records calls without video and says so
     /// nowhere else.
     pub screen_recording: PermissionState,
+    /// This Mac's Microphone and Accessibility answers. A refusal turns the icon amber, since
+    /// the next call may not record (decision 138).
+    pub microphone: PermissionState,
+    pub accessibility: PermissionState,
     pub update: UpdateOffer,
     /// The app's own server, so a failed read says it is starting rather than unreachable.
     pub own_server: OwnServerShown,
@@ -111,6 +115,8 @@ impl Default for TrayState {
             paused_here: BTreeSet::new(),
             pause: PauseLabel::PauseAll,
             screen_recording: PermissionState::Unknown,
+            microphone: PermissionState::Unknown,
+            accessibility: PermissionState::Unknown,
             update: UpdateOffer::Off,
             own_server: OwnServerShown::NotRun,
             time_zone: ServerZone::utc(),

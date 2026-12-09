@@ -18,7 +18,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager as _};
 
 use self::icon::{CallIndicator, IDLE_ICON, MenuBarPicture};
-use self::model::{CallNow, Feed, MenuEntry, TrayAction, TrayState};
+use self::model::{MenuEntry, TrayAction, TrayState};
 use self::native::BuiltItem;
 use crate::windows;
 
@@ -138,7 +138,7 @@ pub fn update(app: &AppHandle, rebuild: Rebuild, change: impl FnOnce(&mut TraySt
                 shown_items: shown.items.clone(),
             }),
         };
-        (call_indicator(&shown.state), tooltip, rows)
+        (CallIndicator::of(&shown.state), tooltip, rows)
     };
     if let Some(call) = call {
         menu.picture.show_call(call);
@@ -172,19 +172,6 @@ pub fn update(app: &AppHandle, rebuild: Rebuild, change: impl FnOnce(&mut TraySt
         }
     }
     rebuild_menu(app, &menu, rows.entries);
-}
-
-/// The menu bar dot for `state`. `None` keeps the dot as it was: a server that goes down
-/// mid-call does not stop Meet capturing into the outbox.
-fn call_indicator(state: &TrayState) -> Option<CallIndicator> {
-    match &state.call {
-        Feed::Read(CallNow::Live { .. }) if state.has_call_problem() => {
-            Some(CallIndicator::Problem)
-        }
-        Feed::Read(CallNow::Live { .. }) => Some(CallIndicator::Live),
-        Feed::Loading | Feed::Read(CallNow::Idle) => Some(CallIndicator::Idle),
-        Feed::Failed(_) => None,
-    }
 }
 
 /// Builds a new menu for `entries` and shows it in place of the old one.
