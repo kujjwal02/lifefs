@@ -17,18 +17,27 @@ pub struct DriveConnectionWrite {
     pub after: SourceConnection,
 }
 
+/// [`Store::google_drive_connections`] on a connection the caller holds, for one transaction over
+/// many tables.
+pub(crate) async fn google_drive_connections_in(
+    connection: &mut sqlx::PgConnection,
+) -> Result<Vec<(String, SourceConnection)>> {
+    let rows = sqlx::query!("SELECT email, state FROM google_drive_connections")
+        .fetch_all(connection)
+        .await?;
+    rows.into_iter()
+        .map(|row| Ok((row.email, serde_json::from_value(row.state)?)))
+        .collect()
+}
+
 impl Store {
     /// Every account's Drive connection. An account with no row has had no Drive token request.
     ///
     /// # Errors
     /// [`crate::Error::Json`] for a stored state that does not parse, or [`crate::Error::Database`].
     pub async fn google_drive_connections(&self) -> Result<Vec<(String, SourceConnection)>> {
-        let rows = sqlx::query!("SELECT email, state FROM google_drive_connections")
-            .fetch_all(&self.pool)
-            .await?;
-        rows.into_iter()
-            .map(|row| Ok((row.email, serde_json::from_value(row.state)?)))
-            .collect()
+        let mut connection = self.pool.acquire().await?;
+        google_drive_connections_in(&mut connection).await
     }
 
     /// The Drive connection of `email`. `None` when no Drive token was asked for it yet.

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT source_kind, account, state, cursor, last_attempt_at, last_success_at\n             FROM source_connections ORDER BY source_kind, account",
+  "query": "SELECT source_kind, account, state, cursor, last_attempt_at, last_success_at\n         FROM source_connections ORDER BY source_kind, account",
   "describe": {
     "columns": [
       {
@@ -82,5 +82,5 @@
       true
     ]
   },
-  "hash": "5b7bfeb53a1ce659e3c4e14521fcbcf0b86eea1d449a01898d15ac0fb2a09890"
+  "hash": "4f6269b6585379371ed83bcca0cb778a3413be21dea18ee03339c72b5f023da5"
 }

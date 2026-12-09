@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT grants.email, grants.token_kind, grants.scopes, grants.scopes_source\n             FROM google_account_grants AS grants\n             JOIN secrets ON secrets.kind = grants.token_kind AND secrets.subject = grants.email",
+  "query": "SELECT grants.email, grants.token_kind, grants.scopes, grants.scopes_source\n         FROM google_account_grants AS grants\n         JOIN secrets ON secrets.kind = grants.token_kind AND secrets.subject = grants.email",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       false
     ]
   },
-  "hash": "161f10e00063c16a6cee63feecbc95a3ad2f085c3cc4e81e1706948ba55c3fbd"
+  "hash": "a7f13cc6e3fa17fbd298318c9893dcb53a1603669a9fcb6631180357372519db"
 }

@@ -306,6 +306,7 @@ fn app_state(
             crate::ask::runners::AskRunners::new(),
         )),
         speaker_store: meetings.clone(),
+        tray_store: meetings.clone(),
         drive_tokens: Arc::default(),
         drive_stream,
         pipeline_sweep: Arc::new(PipelineSweep::new(

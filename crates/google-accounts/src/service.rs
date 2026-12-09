@@ -5,14 +5,14 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    AuthProblem, DriveCopy, GoogleEmail, GoogleUse, GrantToken, SourceConnectionEvent, SourceKind,
-    UseSwitch,
+    AuthProblem, DriveCopy, GoogleEmail, GoogleUse, GrantToken, SourceConnection,
+    SourceConnectionEvent, SourceKind, UseSwitch,
 };
 use lifefs_google_oauth::{OAuthClient, RevokeEndpoint};
 use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
-use lifefs_source_sdk::SourceRepository as _;
-use lifefs_store::Store;
+use lifefs_source_sdk::{ConnectionKey, SourceRepository as _, StoredConnection};
 use lifefs_store::google_accounts::{DriveConnectionWrite, GoogleAccount, GrantSharing};
+use lifefs_store::{Store, TrayRows};
 use tokio::sync::watch;
 
 use crate::AccountsError;
@@ -106,59 +106,45 @@ impl GoogleAccounts {
         let calendar_connections = self.store.connections().await?;
         let drive_connections = self.store.google_drive_connections().await?;
         let drive_copy = self.store.drive_copy().await?;
-        let drive_of = |account: &GoogleAccount| {
-            drive_connections
-                .iter()
-                .find(|(email, _)| account.email.is_spelled(email))
-                .map(|(_, connection)| *connection)
-        };
-        let copy_health = match drive_copy {
-            DriveCopy::Off => DriveCopyHealth::Off,
-            DriveCopy::On { keeper } => {
-                let stored = accounts.iter().find(|account| account.email == keeper);
-                DriveCopyHealth::On {
-                    health: under_client(
-                        &client,
-                        stored.map_or(
-                            UseHealth::NeedsSignIn(AuthProblem::NotSignedIn),
-                            |account| keeper_health(account, drive_of(account)),
-                        ),
-                    ),
-                    keeper,
+        Ok(health_of(
+            &client,
+            &accounts,
+            &calendar_connections,
+            &drive_connections,
+            drive_copy,
+        ))
+    }
+
+    /// [`Self::accounts`] over rows the caller read in one transaction with the other rows it
+    /// shows, so the accounts agree with them.
+    ///
+    /// # Errors
+    /// [`AccountsError::Settings`] when the stored settings or the client secret do not open.
+    pub fn accounts_in(
+        &self,
+        rows: &TrayRows,
+    ) -> Result<(Vec<AccountHealth>, DriveCopyHealth), AccountsError> {
+        let settings = SettingsService::<Store>::settings_of(rows.settings_row.clone())?;
+        let client = match settings.google.client_id {
+            None => OAuthClientState::NotSet,
+            Some(client_id) => {
+                let secret = self.settings.open_sealed(
+                    &SecretSlot::GoogleClientSecret,
+                    rows.google_client_secret.clone(),
+                )?;
+                match secret {
+                    Some(_) => OAuthClientState::Set { client_id },
+                    None => OAuthClientState::SecretMissing { client_id },
                 }
             }
         };
-        let healths = accounts
-            .iter()
-            .map(|account| {
-                let calendar = calendar_connections.iter().find(|(key, _)| {
-                    key.kind == SourceKind::GoogleCalendar && account.email.is_spelled(&key.account)
-                });
-                let drive = drive_of(account);
-                AccountHealth {
-                    calendar: under_client(
-                        &client,
-                        use_health(
-                            account,
-                            GoogleUse::Calendar,
-                            calendar.map(|(_, stored)| stored.state),
-                        ),
-                    ),
-                    drive_playback: under_client(
-                        &client,
-                        use_health(account, GoogleUse::DrivePlayback, drive),
-                    ),
-                    calendar_synced_at: calendar.and_then(|(_, stored)| stored.last_success_at),
-                    can_keep_recordings: holds_scope(account, KEEPER_SCOPE),
-                    shares_grant_with_meeting_capture: match account.sharing {
-                        GrantSharing::SharedWithMeetingCapture => !account.grants.is_empty(),
-                        GrantSharing::NotShared => false,
-                    },
-                    account: account.clone(),
-                }
-            })
-            .collect();
-        Ok((healths, copy_health))
+        Ok(health_of(
+            &client,
+            &rows.google_accounts,
+            &rows.source_connections,
+            &rows.google_drive_connections,
+            rows.drive_copy.clone(),
+        ))
     }
 
     /// The accounts the calendar source pulls and the match order: Calendar on, in order.
@@ -297,4 +283,67 @@ pub(crate) const fn token_slot(token: GrantToken, account: String) -> SecretSlot
         GrantToken::Account => SecretSlot::GoogleRefreshToken { account },
         GrantToken::SplitDrive => SecretSlot::DriveRefreshToken { account },
     }
+}
+
+/// The health of each account and of the Drive copy, from rows already read.
+fn health_of(
+    client: &OAuthClientState,
+    accounts: &[GoogleAccount],
+    calendar_connections: &[(ConnectionKey, StoredConnection)],
+    drive_connections: &[(String, SourceConnection)],
+    drive_copy: DriveCopy,
+) -> (Vec<AccountHealth>, DriveCopyHealth) {
+    let drive_of = |account: &GoogleAccount| {
+        drive_connections
+            .iter()
+            .find(|(email, _)| account.email.is_spelled(email))
+            .map(|(_, connection)| *connection)
+    };
+    let copy_health = match drive_copy {
+        DriveCopy::Off => DriveCopyHealth::Off,
+        DriveCopy::On { keeper } => {
+            let stored = accounts.iter().find(|account| account.email == keeper);
+            DriveCopyHealth::On {
+                health: under_client(
+                    client,
+                    stored.map_or(
+                        UseHealth::NeedsSignIn(AuthProblem::NotSignedIn),
+                        |account| keeper_health(account, drive_of(account)),
+                    ),
+                ),
+                keeper,
+            }
+        }
+    };
+    let healths = accounts
+        .iter()
+        .map(|account| {
+            let calendar = calendar_connections.iter().find(|(key, _)| {
+                key.kind == SourceKind::GoogleCalendar && account.email.is_spelled(&key.account)
+            });
+            let drive = drive_of(account);
+            AccountHealth {
+                calendar: under_client(
+                    client,
+                    use_health(
+                        account,
+                        GoogleUse::Calendar,
+                        calendar.map(|(_, stored)| stored.state),
+                    ),
+                ),
+                drive_playback: under_client(
+                    client,
+                    use_health(account, GoogleUse::DrivePlayback, drive),
+                ),
+                calendar_synced_at: calendar.and_then(|(_, stored)| stored.last_success_at),
+                can_keep_recordings: holds_scope(account, KEEPER_SCOPE),
+                shares_grant_with_meeting_capture: match account.sharing {
+                    GrantSharing::SharedWithMeetingCapture => !account.grants.is_empty(),
+                    GrantSharing::NotShared => false,
+                },
+                account: account.clone(),
+            }
+        })
+        .collect();
+    (healths, copy_health)
 }

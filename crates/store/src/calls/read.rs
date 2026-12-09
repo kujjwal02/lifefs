@@ -91,7 +91,7 @@ pub(super) async fn record(connection: &mut PgConnection, id: CallId) -> Result<
         .record()
 }
 
-pub(super) async fn live(connection: &mut PgConnection) -> Result<Vec<CallRecord>> {
+pub(crate) async fn live(connection: &mut PgConnection) -> Result<Vec<CallRecord>> {
     select_records!("WHERE c.state <> 'ended' ORDER BY c.started_at DESC, c.id DESC")
         .fetch_all(connection)
         .await?
@@ -178,7 +178,7 @@ pub(crate) async fn open_and_recent(
 
 /// The `limit` newest calls, each with the meeting its end made and how far its note got. One
 /// statement, so the note state and the stopped job come from one snapshot.
-pub(super) async fn recent(connection: &mut PgConnection, limit: u32) -> Result<Vec<RecentCall>> {
+pub(crate) async fn recent(connection: &mut PgConnection, limit: u32) -> Result<Vec<RecentCall>> {
     if limit == 0 || limit > MAX_RECENT_CALLS {
         return Err(Error::Invalid {
             field: "limit",

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE ($1::text IS NULL OR state = $1) AND ($2::text IS NULL OR kind = $2)\n             ORDER BY updated_at DESC, id DESC LIMIT $3",
+  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE ($1::text IS NULL OR state = $1) AND ($2::text IS NULL OR kind = $2)\n         ORDER BY updated_at DESC, id DESC LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -242,5 +242,5 @@
       false
     ]
   },
-  "hash": "83f3c7d497a0b4fac6f7809c0aa1143c378203e62378443737c32df1259fa62f"
+  "hash": "0fb9df442af4c805b196db0c071034bf05b3db152f8ea2cc1ac60856a6770a7c"
 }

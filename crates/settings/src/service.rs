@@ -7,7 +7,9 @@ use crate::command::{SecretEdits, SettingsCommand};
 use crate::document::Settings;
 use crate::import_merge::{self, SettingsImport};
 use crate::key_file::SecretKey;
-use crate::repository::{SecretWrites, SettingsRepository, SettingsRevision, SettingsWrite};
+use crate::repository::{
+    SecretWrites, SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite,
+};
 use crate::secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
 
 /// How many times `execute` runs a rerunnable command again after losing a race. Two lost
@@ -228,6 +230,19 @@ impl<R: SettingsRepository> SettingsService<R> {
             .sealed_secret(slot)
             .await
             .map_err(SettingsError::repository)?;
+        self.open_sealed(slot, sealed)
+    }
+
+    /// Opens a secret a caller read itself, such as inside one transaction over many tables.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Seal` when the bytes do not open under this key and slot.
+    pub fn open_sealed(
+        &self,
+        slot: &SecretSlot,
+        sealed: Option<SealedSecret>,
+    ) -> Result<Option<SecretValue>, SettingsError> {
         sealed
             .map(|sealed| self.key.open(slot, &sealed))
             .transpose()
@@ -260,9 +275,22 @@ impl<R: SettingsRepository> SettingsService<R> {
             .settings_row()
             .await
             .map_err(SettingsError::repository)?;
+        Ok((
+            row.as_ref().map(|row| row.revision),
+            Self::settings_of(row)?,
+        ))
+    }
+
+    /// The settings a stored row holds: the defaults before the first write. For a caller that
+    /// read the row itself, such as inside one transaction over many tables.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Invalid` when the stored row no longer parses.
+    pub fn settings_of(row: Option<SettingsRow>) -> Result<Settings, SettingsError> {
         match row {
-            None => Ok((None, Settings::default())),
-            Some(row) => Ok((Some(row.revision), Settings::parse(row.document)?)),
+            None => Ok(Settings::default()),
+            Some(row) => Ok(Settings::parse(row.document)?),
         }
     }
 

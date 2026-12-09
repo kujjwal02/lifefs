@@ -14,7 +14,7 @@ use crate::guard::guard;
 use crate::routes::drive_token;
 use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, pipeline_sweep, reminders, search,
-    session_stop, settings, source_pause, sources, stt_proxy,
+    session_stop, settings, source_pause, sources, stt_proxy, tray_summary,
 };
 use crate::routes::{
     export, meeting_notes, meeting_reprocess, meeting_writes, meetings, notes, owner_notes,
@@ -67,6 +67,10 @@ fn call_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(guarded(ApiRoute::LiveCalls, routes!(calls::live_calls)))
         .merge(guarded(ApiRoute::RecentCalls, routes!(calls::recent_calls)))
+        .merge(guarded(
+            ApiRoute::TraySummary,
+            routes!(tray_summary::tray_summary),
+        ))
         .merge(guarded(
             ApiRoute::CallTransitions,
             routes!(calls::call_transitions),

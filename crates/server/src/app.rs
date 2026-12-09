@@ -44,6 +44,8 @@ pub struct AppState {
     pub ask: Arc<crate::ask::AskService>,
     /// The pool the speakers pipeline reads and writes people and speakers through.
     pub speaker_store: Store,
+    /// The pool the tray summary reads through, in one transaction.
+    pub tray_store: Store,
     pub backups: Arc<crate::routes::backups::ServerBackups>,
     pub drive_tokens: Arc<drive_token::DriveTokenLimit>,
     pub drive_stream: Arc<crate::drive_stream::DriveStream>,

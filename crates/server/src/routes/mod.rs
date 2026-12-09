@@ -35,6 +35,7 @@ pub mod source_pause;
 pub mod sources;
 pub mod speakers;
 pub mod stt_proxy;
+pub mod tray_summary;
 
 use lifefs_core::{ClosedSet, SourceKind};
 use utoipa::openapi::schema::{ObjectBuilder, Type};
