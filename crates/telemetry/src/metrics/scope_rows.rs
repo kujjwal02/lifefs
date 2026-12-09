@@ -1,6 +1,8 @@
 //! How a scope's rows reach their file: the sampler's grid, the row's line, and the target's cap.
 
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,9 +15,9 @@ use serde_json::{Map, Value};
 use super::budget::{DayBudget, FolderBudget, day_has_room, folder_has_room};
 use super::points::Instrument;
 use super::{DAILY_FILE_PREFIX, METRICS_FILE_NAME};
-use crate::env::{append, append_daily, daily_path, utc_date};
+use crate::env::{append_daily, daily_path, utc_date};
 use crate::line::encode;
-use crate::private_file::{create_folder, redacted_path};
+use crate::private_file::{create_folder, open_append, redacted_path};
 use crate::trace::TraceId;
 
 pub(super) struct ScopeShared {
@@ -30,12 +32,39 @@ pub(super) enum RowTarget {
         folder: PathBuf,
         trace_id: TraceId,
         budget: Arc<Mutex<FolderBudget>>,
+        /// Held open between rows: a call writes one a second, and an open per row costs a
+        /// `mkdir` check, a `symlink_metadata` and an `open`.
+        file: Mutex<HeldRowFile>,
     },
     /// `metrics-<UTC date>.jsonl` in the log folder, under the day's size cap.
     Daily {
         log_dir: PathBuf,
         budget: Mutex<DayBudget>,
     },
+}
+
+/// A call folder's `metrics.jsonl` as one scope holds it. A failed write closes it, so the next
+/// row opens the file afresh.
+pub(super) enum HeldRowFile {
+    Closed,
+    Open(File),
+}
+
+impl HeldRowFile {
+    fn append(&mut self, folder: &Path, path: &Path, line: &[u8]) -> std::io::Result<()> {
+        if let Self::Closed = self {
+            create_folder(folder)?;
+            *self = Self::Open(open_append(path)?);
+        }
+        let written = match self {
+            Self::Open(file) => file.write_all(line),
+            Self::Closed => Ok(()),
+        };
+        if written.is_err() {
+            *self = Self::Closed;
+        }
+        written
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -155,12 +184,20 @@ impl ScopeShared {
         };
         let line_bytes = u64::try_from(line.len()).unwrap_or(u64::MAX);
         let (path, written) = match &self.target {
-            RowTarget::CallFolder { folder, budget, .. } => {
+            RowTarget::CallFolder {
+                folder,
+                budget,
+                file,
+                ..
+            } => {
                 let path = folder.join(METRICS_FILE_NAME);
                 if !folder_has_room(budget, folder, line_bytes) {
                     return;
                 }
-                let written = create_folder(folder).and_then(|()| append(&path, &line));
+                let written = file
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .append(folder, &path, &line);
                 (path, written)
             }
             RowTarget::Daily { log_dir, budget } => {

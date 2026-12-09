@@ -92,8 +92,9 @@ struct Ring {
 struct RingLine {
     kept_at: Instant,
     seq: u64,
-    /// Exactly the line's bytes, so the byte cap counts what the heap holds. A dump shares them.
-    text: Arc<[u8]>,
+    /// The line's bytes, shrunk to fit so the byte cap counts what the heap holds. A dump shares
+    /// them. The layer's own `Vec` is kept, not copied into an `Arc<[u8]>`.
+    text: Arc<Vec<u8>>,
 }
 
 impl Ring {
@@ -103,7 +104,7 @@ impl Ring {
             if !is_too_old && self.total_bytes <= MAX_BYTES {
                 break;
             }
-            self.total_bytes -= oldest.text.len();
+            self.total_bytes -= oldest.text.capacity();
             self.lines.pop_front();
         }
     }
@@ -129,7 +130,7 @@ impl FlightRecorder {
         let (lines, last_seq) = {
             let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
             ring.drop_expired(Instant::now());
-            let lines: Vec<Arc<[u8]>> = ring
+            let lines: Vec<Arc<Vec<u8>>> = ring
                 .lines
                 .iter()
                 .filter(|line| after_seq.is_none_or(|after| line.seq > after))
@@ -162,7 +163,7 @@ impl FlightRecorder {
         &self,
         path: &Path,
         reason: DumpReason,
-        lines: &[Arc<[u8]>],
+        lines: &[Arc<Vec<u8>>],
     ) -> std::io::Result<usize> {
         if let Some(folder) = path.parent() {
             create_folder(folder)?;
@@ -217,13 +218,15 @@ impl FlightRecorder {
 }
 
 impl LineSink for FlightRecorder {
-    fn take_line(&self, _at: Timestamp, line: Vec<u8>) {
+    fn take_line(&self, _at: Timestamp, mut line: Vec<u8>) {
+        // Outside the lock: a shrink may reallocate.
+        line.shrink_to_fit();
         let now = Instant::now();
         let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
         let seq = ring.next_seq;
         ring.next_seq += 1;
-        let text: Arc<[u8]> = Arc::from(line);
-        ring.total_bytes += text.len();
+        let text = Arc::new(line);
+        ring.total_bytes += text.capacity();
         ring.lines.push_back(RingLine {
             kept_at: now,
             seq,

@@ -41,7 +41,7 @@ use budget::{DayBudget, folder_budget};
 pub use gauge_set::{GaugeAttributes, GaugeSample, GaugeSet};
 pub use points::RowPoints;
 use points::{CounterCell, GaugeCell, Instrument, InstrumentKind, point_key};
-use scope_rows::{RowTarget, ScopeShared, run_sampler};
+use scope_rows::{HeldRowFile, RowTarget, ScopeShared, run_sampler};
 
 use crate::trace::TraceId;
 
@@ -109,6 +109,7 @@ impl MetricsScope {
             folder: folder.to_path_buf(),
             trace_id: TraceId::for_call(call_log_id),
             budget: folder_budget(folder),
+            file: Mutex::new(HeldRowFile::Closed),
         }
     }
 
