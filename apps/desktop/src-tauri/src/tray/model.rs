@@ -12,6 +12,7 @@ mod own_server;
 mod pause_label;
 mod recent_calls;
 mod source_rows;
+mod stopped_rows;
 mod text;
 mod upload_rows;
 
@@ -176,7 +177,7 @@ fn action(text: &str, action: TrayAction, accelerator: Option<&'static str>) -> 
 #[must_use]
 pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     let mut entries = status_entries(state);
-    entries.extend(call_rows::stopped_entries(state));
+    entries.extend(stopped_rows::stopped_entries(state));
     entries.extend(call_rows::call_entries(state));
     entries.extend(mac_rows::extension_entry(state.extension));
     entries.extend(refusal_entries(state));

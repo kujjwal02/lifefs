@@ -10,9 +10,9 @@ use super::{
 };
 use crate::call_permissions::CallPermission;
 use crate::call_stop::mac_sessions::{MacRecording, MacSession};
-use crate::call_stop::owed_stops::{MenuStop, PressedIn};
+use crate::call_stop::owed_stops::MenuStop;
 use crate::call_stop::server_stop::ServerStop;
-use crate::call_stop::{ResumePress, StopKey, StopPress, StopTarget};
+use crate::call_stop::{StopKey, StopPress, StopTarget};
 use crate::server::FailedJob;
 use crate::server_pace::CallPresence;
 use crate::uploads::{UploadsNow, UploadsStatus};
@@ -245,65 +245,14 @@ fn detail_rows<'a>(
     })
 }
 
-/// For each call stopped here: a disabled row while the server owes or refused the Stop, or
-/// while the source still holds the session, then Resume while it does. meeting-capture offered
-/// Resume for as long as the stopped call lasted (`crates/app/src/tray.rs:228-247` at 9ea7e3a).
-/// A Stop pressed before an app restart offers no Resume (decision 124). A recorded Stop of a
-/// call that is gone needs no row.
-pub(super) fn stopped_entries(state: &TrayState) -> Vec<MenuEntry> {
-    let resumable: Vec<&MenuStop> = state
-        .stopped_here
-        .values()
-        .filter(|stopped| match stopped.pressed_in {
-            PressedIn::ThisRun => is_held_here(stopped, &state.mac_sessions),
-            PressedIn::EarlierRun => false,
-        })
-        .collect();
-    let is_named = resumable.len() > 1;
-    let mut entries = Vec::new();
-    for stopped in state.stopped_here.values() {
-        let title = shorten(title_of_stop(stopped), STATUS_TITLE_CHARS);
-        let is_resumable = resumable.contains(&stopped);
-        let status = match (stopped.server, is_resumable) {
-            (ServerStop::Owed { .. }, _) => Some(text::stop_owed(&title)),
-            (ServerStop::Refused, _) => Some(text::stop_refused(&title)),
-            (ServerStop::Recorded, true) => Some(text::stop_recorded(&title)),
-            (ServerStop::Resumed, true) => Some(text::resume_failed(&title)),
-            (ServerStop::Recorded | ServerStop::Resumed, false) => None,
-        };
-        entries.extend(status.map(MenuEntry::Status));
-        if is_resumable {
-            entries.push(MenuEntry::Action {
-                text: if is_named {
-                    text::resume_recording_of(&title)
-                } else {
-                    text::RESUME_RECORDING.to_owned()
-                },
-                action: TrayAction::ResumeCall(ResumePress {
-                    stop: stopped.clone(),
-                }),
-                accelerator: None,
-            });
-        }
-    }
-    entries
-}
-
 /// Whether the source on this Mac still holds a session the Stop stopped.
-fn is_held_here(stopped: &MenuStop, sessions: &[MacSession]) -> bool {
+pub(super) fn is_held_here(stopped: &MenuStop, sessions: &[MacSession]) -> bool {
     sessions.iter().any(|session| {
         session.source == stopped.source && stopped.session_ids.contains(&session.session_id)
     })
 }
 
-fn title_of_stop(stopped: &MenuStop) -> &str {
-    stopped
-        .title
-        .as_deref()
-        .unwrap_or_else(|| untitled(stopped.source))
-}
-
-const fn untitled(source: SourceKind) -> &'static str {
+pub(super) const fn untitled(source: SourceKind) -> &'static str {
     match source {
         SourceKind::SlackHuddle => text::SLACK_HUDDLE,
         SourceKind::Meet
