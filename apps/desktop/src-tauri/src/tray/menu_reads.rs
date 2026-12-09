@@ -2,7 +2,8 @@
 //! copy and the jobs that wait for a retry, from the same tray summary, then this Mac's archive
 //! steps, the Chrome extension's state, and the permissions a call needs, read here. Each read
 //! replaces the last; a failed summary keeps the waiting jobs and the Drive row of the last
-//! answer, since the status row already says the server is not answering. The
+//! answer, since the status row already says the server is not answering. A failed part keeps
+//! its own rows of the last answer the same way. The
 //! permissions are read apart from the server poll: when the menu opens, when the main window
 //! gains focus, after a call meets a refused permission, and every 10 min.
 
@@ -36,20 +37,17 @@ pub fn refresh(app: &AppHandle, server_rows: Result<&ServerMenuRows, ReadFailure
     update(app, Rebuild::WhenChanged, |state| {
         match server_rows {
             Ok(rows) => {
-                state.calendar_accounts = Feed::Read(
-                    rows.google
-                        .accounts
-                        .iter()
-                        .map(CalendarAccount::of)
-                        .collect(),
-                );
-                state.drive = DriveRow::of(&drive_copy_of(&rows.google.drive_copy), archive);
-                state.show_waiting_jobs(
-                    rows.waiting_retry_jobs
-                        .iter()
-                        .map(WaitingJobRow::of)
-                        .collect(),
-                );
+                state.calendar_accounts = Feed::of_part(&rows.google, |google| {
+                    google.accounts.iter().map(CalendarAccount::of).collect()
+                });
+                // A failed part keeps the Drive row and the waiting jobs of the last answer, as a
+                // failed summary does: the calendar accounts row already says the part failed.
+                if let Ok(google) = &rows.google {
+                    state.drive = DriveRow::of(&drive_copy_of(&google.drive_copy), archive);
+                }
+                if let Ok(waiting) = &rows.waiting_retry_jobs {
+                    state.show_waiting_jobs(waiting.iter().map(WaitingJobRow::of).collect());
+                }
             }
             Err(failure) => state.calendar_accounts = Feed::Failed(failure),
         }

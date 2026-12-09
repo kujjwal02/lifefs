@@ -15,9 +15,7 @@ use url::Url;
 use lifefs_device_token::{DeviceToken, DeviceTokenProblem};
 use lifefs_outbox::RowFault;
 
-use crate::server_replies::{
-    ApiError, CallView, ErrorCode, GoogleAccountsView, JobView, SourceHealthView, TraySummaryView,
-};
+use crate::server_replies::{ApiError, CallView, ErrorCode};
 
 mod notes_settings;
 mod recent_calls;
@@ -25,8 +23,10 @@ mod remote_tokens;
 mod reply_read;
 mod setup_reads;
 mod token_file;
+mod tray_summary;
 pub use remote_tokens::{forget_remote_tokens, holds_both_remote_tokens, store_remote_tokens};
 pub use reply_read::ReplyFailure;
+pub use tray_summary::{PartFailure, PartRead, ServerMenuRows, TraySummary};
 use token_file::{ReadToken, TokenPlace};
 pub use token_file::{TokenFile, TokenStore, external_token_dir};
 
@@ -64,26 +64,6 @@ impl ServerError {
             Self::TokenFileExposed => "server.token_file_exposed",
         }
     }
-}
-
-/// One read of `GET /tray/summary`. The live calls go to `live_calls`, which hands them to the
-/// capture as well; the menu rows go to the menu.
-#[derive(Debug)]
-pub struct TraySummary {
-    pub live_calls: Vec<CallView>,
-    pub menu: ServerMenuRows,
-}
-
-/// The server rows the menu shows beside the live calls, all from the same snapshot.
-#[derive(Debug)]
-pub struct ServerMenuRows {
-    /// The server's `time_zone_in_effect`, unchecked: `shown_zone` checks it.
-    pub time_zone_in_effect: String,
-    pub recent: RecentCalls,
-    pub failed_jobs: Vec<FailedJob>,
-    pub waiting_retry_jobs: Vec<JobView>,
-    pub sources: Vec<SourceHealthView>,
-    pub google: GoogleAccountsView,
 }
 
 /// The server's recent calls: the last notes for Recent notes, and each listed call's meeting
@@ -276,27 +256,6 @@ impl ServerClient {
     pub async fn live_calls(&self) -> Result<Vec<CallView>, ServerError> {
         Self::read_reply(Self::send(self.request(reqwest::Method::GET, "/calls/live")?).await?)
             .await
-    }
-
-    /// `GET /tray/summary`, with the last `note_limit` notes kept.
-    ///
-    /// # Errors
-    ///
-    /// `ServerError` when the server cannot answer.
-    pub async fn tray_summary(&self, note_limit: u8) -> Result<TraySummary, ServerError> {
-        let request = self.request(reqwest::Method::GET, "/tray/summary")?;
-        let summary: TraySummaryView = Self::read_reply(Self::send(request).await?).await?;
-        Ok(TraySummary {
-            live_calls: summary.live_calls,
-            menu: ServerMenuRows {
-                time_zone_in_effect: summary.settings.time_zone_in_effect,
-                recent: recent_calls::recent_of(summary.recent_calls, note_limit),
-                failed_jobs: summary.failed_jobs,
-                waiting_retry_jobs: summary.waiting_retry_jobs,
-                sources: summary.sources,
-                google: summary.google,
-            },
-        })
     }
 
     /// Failed jobs, up to 200, the most recently changed first.

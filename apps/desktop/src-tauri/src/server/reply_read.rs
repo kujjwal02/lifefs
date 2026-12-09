@@ -26,11 +26,29 @@ impl ServerClient {
     pub(crate) async fn read_reply<T: DeserializeOwned>(
         response: reqwest::Response,
     ) -> Result<T, ServerError> {
-        let body = response
+        Self::parse_reply(&Self::read_body(response).await?)
+    }
+
+    /// The body of a successful answer, unparsed, for a reply read in more than one step.
+    ///
+    /// # Errors
+    ///
+    /// `ServerError::Reply` when the body does not arrive.
+    pub(crate) async fn read_body(response: reqwest::Response) -> Result<Vec<u8>, ServerError> {
+        response
             .bytes()
             .await
-            .map_err(|error| ServerError::Reply(ReplyFailure::Body(error)))?;
-        let mut json = serde_json::Deserializer::from_slice(&body);
+            .map(|body| body.to_vec())
+            .map_err(|error| ServerError::Reply(ReplyFailure::Body(error)))
+    }
+
+    /// `body` as `T`.
+    ///
+    /// # Errors
+    ///
+    /// `ServerError::Reply` when `body` is not a `T`.
+    pub(crate) fn parse_reply<T: DeserializeOwned>(body: &[u8]) -> Result<T, ServerError> {
+        let mut json = serde_json::Deserializer::from_slice(body);
         let reply = serde_path_to_error::deserialize(&mut json)
             .map_err(|error| ServerError::Reply(ReplyFailure::Shape(error)))?;
         json.end()
