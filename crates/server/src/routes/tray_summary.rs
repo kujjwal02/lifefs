@@ -239,12 +239,14 @@ pub async fn tray_summary(State(app): State<AppState>) -> Result<Json<TraySummar
         ),
         settings: tray_part(
             TrayPartName::Settings,
-            settings.as_ref().map(owner_view).map_err(|failure| *failure),
+            settings
+                .as_ref()
+                .map(owner_view)
+                .map_err(|failure| *failure),
         ),
         recent_calls: tray_part(
             TrayPartName::RecentCalls,
-            stored(rows.recent_calls)
-                .map(|calls| calls.iter().map(RecentCallView::from).collect()),
+            stored(rows.recent_calls).map(|calls| calls.iter().map(RecentCallView::from).collect()),
         ),
         failed_jobs: tray_part(
             TrayPartName::FailedJobs,
@@ -256,8 +258,7 @@ pub async fn tray_summary(State(app): State<AppState>) -> Result<Json<TraySummar
         ),
         sources: tray_part(
             TrayPartName::Sources,
-            source_connections
-                .map(|connections| source_health(&with_desktop_sources(connections))),
+            source_connections.map(|connections| source_health(&with_desktop_sources(connections))),
         ),
         google: tray_part(TrayPartName::Google, google),
     }))

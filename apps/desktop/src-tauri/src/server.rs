@@ -26,9 +26,9 @@ mod token_file;
 mod tray_summary;
 pub use remote_tokens::{forget_remote_tokens, holds_both_remote_tokens, store_remote_tokens};
 pub use reply_read::ReplyFailure;
-pub use tray_summary::{PartFailure, PartRead, ServerMenuRows, TraySummary};
 use token_file::{ReadToken, TokenPlace};
 pub use token_file::{TokenFile, TokenStore, external_token_dir};
+pub use tray_summary::{PartFailure, PartRead, ServerMenuRows, TraySummary};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Names a server the app does not run, on another port or behind a tunnel. Unset, the app runs
