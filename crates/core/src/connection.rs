@@ -64,7 +64,8 @@ pub enum AuthProblem {
     Revoked,
     /// The grant lacks a scope the source needs.
     MissingScope,
-    /// The provider refused the OAuth client, or its secret is not stored.
+    /// The provider refused the OAuth client. A Google account's use health reports it too while
+    /// the client id is stored without its secret.
     ClientRefused,
 }
 
