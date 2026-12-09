@@ -17,6 +17,7 @@ pub mod imported_recording;
 pub mod jobs;
 pub mod journey;
 pub mod meeting_notes;
+pub mod meeting_reprocess;
 pub mod meeting_views;
 pub mod meeting_writes;
 pub mod meetings;

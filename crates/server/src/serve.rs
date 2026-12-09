@@ -209,18 +209,17 @@ async fn serve(
         .await
         .map_err(ServeError::ChatRecovery)?;
     let (stop, stopping) = watch::channel(false);
-    let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());
     let sweeper_tasks = spawn_sweepers(
         &config,
         &store,
         meetings,
         &app,
-        &pipeline,
+        &app.pipeline,
         &pipeline_version,
         &stop,
     );
     let handlers = MeetingStep {
-        pipeline,
+        pipeline: app.pipeline.clone(),
         settings,
         store: store.clone(),
     }
@@ -285,6 +284,7 @@ fn app_state(
         settings: settings.clone(),
         library: store.clone(),
         pipeline_version: pipeline_version.clone(),
+        pipeline: MeetingPipeline::new(meetings.clone(), pipeline_version.clone()),
         started_at: Timestamp::now(),
         agent_health: Arc::default(),
         logs: config.logs.clone(),

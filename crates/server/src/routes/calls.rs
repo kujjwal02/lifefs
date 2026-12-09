@@ -104,7 +104,7 @@ impl From<&CallRecord> for CallView {
     }
 }
 
-/// How far a call's note got: open, or one of the tray's six note states.
+/// How far a call's note got: open, or one of the tray's seven note states.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteState {
@@ -122,6 +122,10 @@ pub enum NoteState {
     /// A person cancelled a job of the meeting. Nothing runs, and new input queues nothing,
     /// until the job is retried.
     Cancelled,
+    /// The newest render was refused: the owner edited sections it cannot place. A retry tries
+    /// again keeping the edits; `POST /meetings/{meeting_id}/reprocess` with `discard_edits`
+    /// overwrites them.
+    EditsBlockNote,
 }
 
 impl From<NoteProgress> for NoteState {
@@ -134,6 +138,7 @@ impl From<NoteProgress> for NoteState {
             NoteProgress::Note(StoredNoteState::SummaryFailed) => Self::SummaryFailed,
             NoteProgress::Note(StoredNoteState::NoteFailed) => Self::NoteFailed,
             NoteProgress::Note(StoredNoteState::Cancelled) => Self::Cancelled,
+            NoteProgress::Note(StoredNoteState::EditsBlockNote) => Self::EditsBlockNote,
         }
     }
 }
@@ -148,7 +153,7 @@ pub struct RecentCallView {
     /// The note file, when one exists.
     pub note_path: Option<String>,
     /// The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is
-    /// `summary_failed`, `note_failed` or `cancelled`.
+    /// `summary_failed`, `note_failed`, `cancelled` or `edits_block_note`.
     pub failed_job_id: Option<i64>,
 }
 
