@@ -1,6 +1,6 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::{self, RecvTimeoutError, TrySendError};
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
@@ -17,6 +17,12 @@ use crate::presence::{note_alive, note_hello};
 /// How often the host looks for stop requests the desktop wrote. A timer sets
 /// it, not an idle port: a tab in a busy call sends frames faster than once a second.
 const STOP_POLL: Duration = Duration::from_secs(1);
+
+/// Frames that may wait between the reading thread and the serving loop: about 96 s of video, as
+/// mc's tab video sink. A fuller queue means the disk or the outbox stalls. The reading thread
+/// then drops the newest video fragment, as mc does, and waits for room for any other frame:
+/// events are acked only after storage, so none is lost.
+const FRAME_QUEUE_DEPTH: usize = 48;
 
 #[derive(serde::Deserialize)]
 struct Envelope {
@@ -65,13 +71,19 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
     outbox: &Outbox,
     data_dir: &Path,
 ) -> Result<(), HostError> {
-    let (frames, incoming) = mpsc::channel();
+    let (frames, incoming) = mpsc::sync_channel(FRAME_QUEUE_DEPTH);
     std::thread::spawn(move || {
         let mut from_extension = from_extension;
         loop {
             let frame = read_frame(&mut from_extension, FrameFlow::FromExtension);
             let is_last = !matches!(frame, Ok(Some(_)));
-            if frames.send(frame).is_err() || is_last {
+            let is_sent = if is_droppable_video(&frame) {
+                // A full queue drops the fragment; only a closed one ends the thread.
+                !matches!(frames.try_send(frame), Err(TrySendError::Disconnected(_)))
+            } else {
+                frames.send(frame).is_ok()
+            };
+            if !is_sent || is_last {
                 return;
             }
         }
@@ -81,6 +93,16 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
     // The detectors read the close as the extension and every call's port going away.
     port.lines.note_closed(Instant::now());
     ended
+}
+
+/// Whether the frame is a video fragment: the host sends no answer for one, and a lost one costs
+/// two seconds of video.
+fn is_droppable_video(frame: &io::Result<Option<Vec<u8>>>) -> bool {
+    let Ok(Some(bytes)) = frame else {
+        return false;
+    };
+    serde_json::from_slice::<Envelope>(bytes)
+        .is_ok_and(|envelope| envelope.kind == "video_fragment")
 }
 
 fn serve_port<W: Write>(
