@@ -26,7 +26,9 @@ pub enum FragmentsKept {
     CallFileChanged,
     /// The media manifest says `call.mp4` holds no video, yet the plan places video parts.
     NoVideoInCallFile,
-    /// A placed video part ends after the length finalize recorded for `call.mp4`.
+    /// A placed video part ends after the length finalize recorded for `call.mp4`. Stored
+    /// reports and records may hold it; no pass gives it, since a part the mux wrote short keeps
+    /// its segment folder as unplaced.
     CallFileShort,
     /// The media manifest lists fragments, as for a call imported from mc: the archive and the
     /// retention purge own them.

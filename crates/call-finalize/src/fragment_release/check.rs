@@ -8,12 +8,18 @@
 //! 3. `call.mp4` is a regular file, not a symlink, and not empty. Its size equals the finalize
 //!    record's `call_file_bytes` and the media manifest's, and its SHA-256 equals the media
 //!    manifest's: the file is the one finalize wrote and measured.
-//! 4. The media manifest says `call.mp4` holds video, and every placed part ends within the
-//!    `duration_ms` finalize recorded for it.
-//! 5. A segment is released only when the plan places a part of it and has no skip entry for it
-//!    but `Empty`: every fragment of it reached `call.mp4`.
+//! 4. The media manifest says `call.mp4` holds video.
+//! 5. A segment is released only when the plan places a part of it, has no skip entry for it
+//!    but `Empty`, and the finalize record shows each of its placed parts written whole: the mux
+//!    appended frames from the part's first frame to within one frame of its planned length. A
+//!    reader that ends a part early with no error writes a short span, and the segment stays.
+//!    A part the mux encoded again, into the first part's codec and size, also keeps its
+//!    segment: `call.mp4` holds only a lossy copy of those frames.
 //! 6. Each file to delete is a placed part's init or fragment, a regular file directly in a real
 //!    `NNN-video` folder directly in the call folder.
+//! 7. Each `video.json` segment names the folder of its own number, and no two name one folder.
+//!    The plan keys segments by record number and the purge keys folders by name, so a record
+//!    whose folder and number disagree could make the purge delete another segment's frames.
 
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -24,14 +30,14 @@ use lifefs_core::call_media::{MediaFile, MediaManifest, MediaRole, Sha256Hex, Vi
 use sha2::{Digest as _, Sha256};
 
 use super::FragmentsKept;
-use crate::plan::{CallTimeline, SkipReason, plan_folder};
+use super::segment_placement::{
+    Placement, check_segment_folder_names, placement, unplace_fragment_folders,
+};
+use crate::OUTPUT_FILE_NAME;
+use crate::plan::{CallTimeline, plan_folder};
 use crate::record::WrittenRun;
-use crate::{InputTrack, OUTPUT_FILE_NAME};
 
 const HASH_BLOCK_BYTES: usize = 1 << 20;
-
-/// `duration_ms` is rounded from the written length, so a part may end up to half a ms past it.
-const DURATION_ROUNDING_NS: u64 = 1_000_000;
 
 /// The files a pass may delete, by segment folder.
 #[derive(Debug)]
@@ -81,44 +87,6 @@ pub(super) fn releasable(
     })
 }
 
-/// The segments of a plan, by whether `call.mp4` holds every fragment of them.
-struct Placement {
-    /// The plan places a part of the segment and skips none of its video but as empty.
-    released: BTreeSet<u32>,
-    /// The plan skips some of the segment's video as more than empty.
-    unplaced: BTreeSet<u32>,
-    /// The plan places no part of the segment and skips its video only as empty: it holds no
-    /// frame. A release pass leaves its folder; the media purge deletes it.
-    frameless: BTreeSet<u32>,
-}
-
-fn placement(timeline: &CallTimeline) -> Placement {
-    let unplaced: BTreeSet<u32> = timeline
-        .skipped
-        .iter()
-        .filter(|skip| skip.track == InputTrack::Video && skip.reason != SkipReason::Empty)
-        .map(|skip| skip.segment)
-        .collect();
-    let released: BTreeSet<u32> = timeline
-        .parts
-        .iter()
-        .map(|part| part.segment)
-        .filter(|segment| !unplaced.contains(segment))
-        .collect();
-    let frameless = timeline
-        .skipped
-        .iter()
-        .filter(|skip| skip.track == InputTrack::Video)
-        .map(|skip| skip.segment)
-        .filter(|segment| !unplaced.contains(segment) && !released.contains(segment))
-        .collect();
-    Placement {
-        released,
-        unplaced,
-        frameless,
-    }
-}
-
 /// The plan of a folder whose `call.mp4`, as the finalize record and `manifest` describe it,
 /// holds every frame of the `released` segments.
 struct CallFileHolds {
@@ -136,23 +104,23 @@ fn call_file_holds(
     manifest: &MediaManifest,
 ) -> Result<CallFileHolds, FragmentsKept> {
     let run = crate::record::written_run(folder).ok_or(FragmentsKept::NotFinalized)?;
-    holds_of_run(folder, manifest, run)
+    holds_of_run(folder, manifest, &run)
 }
 
 /// [`call_file_holds`] for the `run` that wrote `call.mp4`.
 fn holds_of_run(
     folder: &Path,
     manifest: &MediaManifest,
-    run: WrittenRun,
+    run: &WrittenRun,
 ) -> Result<CallFileHolds, FragmentsKept> {
+    check_segment_folder_names(folder)?;
     let timeline = plan_folder(folder).map_err(|_| FragmentsKept::LocalFault)?;
-    let placement = placement(&timeline);
+    let placement = unplace_fragment_folders(folder, placement(&timeline, &run.written_video));
     if !placement.released.is_empty() {
         if manifest.video == VideoPresence::None {
             return Err(FragmentsKept::NoVideoInCallFile);
         }
         check_recorded_size(manifest, run.call_file_bytes)?;
-        check_duration(&timeline, manifest)?;
     }
     Ok(CallFileHolds {
         timeline,
@@ -187,7 +155,7 @@ pub(super) fn segments_in_deleted_call_file(
 ) -> Result<BTreeSet<u32>, FragmentsKept> {
     let run = crate::record::written_run_of_deleted_call_file(folder)
         .ok_or(FragmentsKept::NotFinalized)?;
-    holds_of_run(folder, manifest, run).map(held_segments)
+    holds_of_run(folder, manifest, &run).map(held_segments)
 }
 
 fn held_segments(holds: CallFileHolds) -> BTreeSet<u32> {
@@ -249,23 +217,6 @@ fn sha256_of(path: &Path) -> std::io::Result<Sha256Hex> {
         hasher.update(block.get(..read_bytes).unwrap_or_default());
     }
     Ok(Sha256Hex::of_digest(&hasher.finalize().into()))
-}
-
-/// Every placed part ends within the length finalize recorded for `call.mp4`.
-fn check_duration(timeline: &CallTimeline, manifest: &MediaManifest) -> Result<(), FragmentsKept> {
-    let recorded_ns = manifest
-        .duration_ms
-        .saturating_mul(1_000_000)
-        .saturating_add(DURATION_ROUNDING_NS);
-    let is_covered = timeline
-        .parts
-        .iter()
-        .all(|part| part.start_ns.saturating_add(part.length_ns) <= recorded_ns);
-    if is_covered {
-        Ok(())
-    } else {
-        Err(FragmentsKept::CallFileShort)
-    }
 }
 
 /// The init and fragment files of each released segment's placed parts.

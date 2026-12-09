@@ -17,6 +17,7 @@ use cidre::{arc, av, cf, cm, ns, os};
 
 use super::exception_reason;
 use super::transcode::{TrackFormat, Transcoder, decoded_frame_settings};
+use crate::outcome::{PartEncoding, WrittenVideoPart};
 use crate::plan::PlacedPart;
 use crate::{FinalizeError, JOINED_PART_PREFIX};
 
@@ -34,6 +35,10 @@ pub(super) struct VideoFrames<'a> {
     reader: Option<PartReader>,
     /// The next frame and its timeline time in nanoseconds.
     pub(super) pending: Option<(arc::R<cm::SampleBuf>, u64)>,
+    /// The part, timeline time and duration of the `pending` frame.
+    pending_place: Option<FramePlace>,
+    /// The frames appended so far, by part, in timeline order.
+    pub(super) written_parts: Vec<WrittenVideoPart>,
     last_pts_ns: Option<u64>,
     /// Where the last frame stops showing.
     pub(super) end_ns: u64,
@@ -49,6 +54,8 @@ impl<'a> VideoFrames<'a> {
             next_part: 0,
             reader: None,
             pending: None,
+            pending_place: None,
+            written_parts: Vec::new(),
             last_pts_ns: None,
             end_ns: 0,
             track_format: None,
@@ -58,6 +65,7 @@ impl<'a> VideoFrames<'a> {
     /// Loads the next frame into `pending`, or leaves it empty after the last part.
     pub(super) fn advance(&mut self) -> Result<(), FinalizeError> {
         self.pending = None;
+        self.pending_place = None;
         loop {
             if self.reader.is_none() {
                 let Some(part) = self.parts.get(self.next_part) else {
@@ -79,14 +87,61 @@ impl<'a> VideoFrames<'a> {
             }
             self.last_pts_ns = Some(pts_ns);
             self.end_ns = self.end_ns.max(pts_ns + duration_ns);
+            self.pending_place = Some(FramePlace {
+                segment: reader.segment,
+                part: reader.part,
+                encoding: if reader.transcoder.is_some() {
+                    PartEncoding::ReEncoded
+                } else {
+                    PartEncoding::Copied
+                },
+                pts_ns,
+                duration_ns,
+            });
             self.pending = Some((retimed, pts_ns));
             return Ok(());
         }
     }
+
+    /// Counts the frame just taken from `pending` into its part's written span. The writer
+    /// calls it once the frame is appended, so the span holds what `call.mp4` holds.
+    pub(super) fn count_appended(&mut self) {
+        let Some(place) = self.pending_place.take() else {
+            return;
+        };
+        let end_ns = place.pts_ns + place.duration_ns;
+        match self.written_parts.last_mut() {
+            Some(written) if written.segment == place.segment && written.part == place.part => {
+                written.last_pts_ns = place.pts_ns;
+                written.end_ns = written.end_ns.max(end_ns);
+                written.frame_count += 1;
+            }
+            Some(_) | None => self.written_parts.push(WrittenVideoPart {
+                segment: place.segment,
+                part: place.part,
+                first_pts_ns: place.pts_ns,
+                last_pts_ns: place.pts_ns,
+                end_ns,
+                frame_count: 1,
+                encoding: place.encoding,
+            }),
+        }
+    }
+}
+
+/// Where one frame went on the call timeline, and from which part.
+struct FramePlace {
+    segment: u32,
+    part: u32,
+    encoding: PartEncoding,
+    pts_ns: u64,
+    duration_ns: u64,
 }
 
 /// One part's joined file, open for reading. The file goes when the reader does.
 struct PartReader {
+    segment: u32,
+    part: u32,
     joined: PathBuf,
     part_start_ns: u64,
     /// The part's first frame time as its file states it.
@@ -129,6 +184,8 @@ impl PartReader {
         let track = load_video_track(&asset).map_err(read_error)?;
         let (output, reader) = start_reader(&asset, &track.0, None).map_err(read_error)?;
         let mut part_reader = Self {
+            segment: part.segment,
+            part: part.part,
             joined: joined.clone(),
             part_start_ns: part.start_ns,
             first_file_pts: None,

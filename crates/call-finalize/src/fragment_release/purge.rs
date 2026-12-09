@@ -63,7 +63,7 @@ impl FragmentPurgeError {
 /// [`UnplacedVideo::Keep`] each folder `call.mp4` does not fully hold stays, by the checks the
 /// release pass makes against `manifest`, the manifest the purge's gate verified. Every folder
 /// stays when those checks cannot say which segments `call.mp4` holds: the record or plan does
-/// not read or match, the manifest has no video, or `call.mp4` is shorter than its placed parts. A folder whose fragments
+/// not read or match, or the manifest has no video. A folder whose fragments
 /// are purged already is left as it is, unless the purge kept folders and may now delete them.
 /// The caller holds the folder's `archive.lock`, so no release pass, archive or restore works in
 /// it meanwhile. Every folder to delete is checked before the first delete, so an unsafe entry
@@ -147,15 +147,17 @@ pub(super) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> FragmentPu
 }
 
 /// The real `NNN-video` folders directly in `folder`, with their segment numbers. A symlink
-/// with such a name is no segment folder and stays.
+/// with such a name is no segment folder and stays. So does a folder whose name is not the one
+/// the writer gives its number, as `0001-video`: two folders of one number would both count as
+/// that segment's.
 pub(super) fn segment_folders(folder: &Path) -> Result<Vec<(u32, PathBuf)>, FragmentPurgeError> {
     let mut segment_folders = Vec::new();
     for entry in std::fs::read_dir(folder).map_err(io_error(folder))? {
         let entry = entry.map_err(io_error(folder))?;
-        let segment = entry
-            .file_name()
-            .to_str()
-            .and_then(video_capture::segment_number_of_folder);
+        let segment = entry.file_name().to_str().and_then(|name| {
+            video_capture::segment_number_of_folder(name)
+                .filter(|number| name == video_capture::segment_folder_name(*number))
+        });
         if let Some(segment) = segment
             && entry.file_type().map_err(io_error(folder))?.is_dir()
         {

@@ -117,6 +117,15 @@ through as it was encoded. The mic and remote stems become one mixed AAC track. 
 at its place in time. A call with no video gets a `call.mp4` with the mix alone. AVFoundation
 writes the file, with no ffmpeg.
 
+The video track writer records, per placed part, the span of frames it appended to `call.mp4`:
+segment, part, first and last presentation time, where the last frame ends, the frame count, and
+`encoding`: `copied`, or `re_encoded` for a part whose codec or size differs from the first part's.
+`finalize.json` keeps the list in `written_video` on the `written` run. A part counts as written
+whole when its span is at least its planned length less one frame (the last frame's duration).
+An `AVAssetReader` that ends a part early with status `Completed` leaves a short span. A
+`finalize.json` with no `written_video` counts no part as whole. A re-encoded part's fragments
+are the only copy of its frames as captured, so the release keeps its segment folder.
+
 Finalize deletes no input. The WAV stems and the video fragments stay in the call folder. The
 step returns a `MediaManifest`: `call.mp4`, every stem and the finalize record, each with its
 bytes and SHA-256. The job writes the manifest into one `media_finalized` line in the outbox.
@@ -160,13 +169,14 @@ pass asks, with the record's manifest the gate verified: checks 1, 4 and 5 below
 half of check 3. The gate's Drive check already hashed `call.mp4` against that manifest. While the
 switch `media_video_purge_without_drive_copy` is off, the purge keeps each such folder and lists it
 in `kept_unplaced_segments` (decision 126). It keeps every folder when a check fails: the finalize
-record or plan does not read or match, the manifest says `call.mp4` has no video, or `call.mp4` is
-shorter than its placed parts. A segment the plan skips only as empty holds no frame, so its folder
-goes. A folder `video.json` does not list stays, and counts as unplaced. With the switch on, every
-folder goes. The desktop reads the switch under the `archive.lock`. A later purge of the call, after
-a restore, deletes the kept folders if the switch is on by then. The purge checks every folder it
-deletes first and deletes nothing when one holds a symlink or a folder: the record is kept as
-`unsafe_fragment_path`. The log carries `media.unplaced_segment_count` with the kept folders.
+record or plan does not read or match, or the manifest says `call.mp4` has no video. A segment the
+plan skips only as empty holds no frame, so its folder goes, unless the folder holds a `.m4s` file:
+then it counts as unplaced. A folder `video.json` does not list stays, and counts as unplaced. With
+the switch on, every folder goes. The desktop reads the switch under the `archive.lock`. A later
+purge of the call, after a restore, deletes the kept folders if the switch is on by then. The purge
+checks every folder it deletes first and deletes nothing when one holds a symlink or a folder: the
+record is kept as `unsafe_fragment_path`. The log carries `media.unplaced_segment_count` with the
+kept folders.
 
 A pass runs on `Held` once 1 h has passed since the finalize run's `recorded_at`, and on `Kept`
 6 h after `kept_at`, because each try may hash the whole `call.mp4`. It deletes a file only when
@@ -177,16 +187,19 @@ all of these hold:
 2. The media manifest lists no video fragment.
 3. `call.mp4` is a regular file, not a symlink, with bytes. Its size equals the finalize record's
    and the manifest's, and its SHA-256 equals the manifest's.
-4. The manifest has video, and every placed part ends within the length AVFoundation reported for
-   the written file, plus 1 ms.
-5. The finalize plan places a part of the segment and skips no video of it except as empty. A
-   segment skipped as still open, with no clock or with no part record keeps its folder whole and
-   is listed in `unplaced_segments`.
+4. The manifest has video.
+5. The finalize plan places a part of the segment and skips no video of it except as empty, and
+   the finalize record shows each placed part of it copied whole. A segment skipped as still
+   open, with no clock or with no part record, or with a part written short or re-encoded, keeps
+   its folder whole and is listed in `unplaced_segments`.
 6. The file is a placed part's init or fragment file, directly in a real `NNN-video` directory
    directly in the call folder. The playlist and the directory go only when nothing else is left.
+7. Each `video.json` segment names the folder of its own number (`segment_folder_name`), and no
+   two segments share a number. Else every fragment stays as `unsafe_path`. The purge counts a
+   folder as a segment's only under that exact name.
 
 Any failed check keeps every fragment and steps to `Kept` with one reason: `not_finalized`,
-`call_file_not_regular`, `call_file_changed`, `no_video_in_call_file`, `call_file_short`,
+`call_file_not_regular`, `call_file_changed`, `no_video_in_call_file`,
 `fragments_in_manifest`, `unsafe_path`, `delete_failed` or `local_fault`. A release logs
 `media.fragment_bytes_freed`, and a refusal logs a warning with `media.fragments_kept`.
 
@@ -194,16 +207,26 @@ Any failed check keeps every fragment and steps to `Kept` with one reason: `not_
 
 A call purged before the release pass existed can still hold its `NNN-video` folders. `lifefs-jobs
 purged-fragments plan --calls-dir <calls> --plan <file>` lists each such folder with its bytes, file
-count and what verified it, plus the folders that stay, and writes the plan. `lifefs-jobs
-purged-fragments delete --plan <file>` deletes exactly that list (decision 119). A folder qualifies
-when `media-purge.json` and an archive receipt name `call.mp4` in its original form with the
-manifest's size and SHA-256 (`plan_purged_fragments`), or when an mc `drive.json` records the
-video deleted with an equal hash (`mc_drive_record`). A Mac read of mc's files needs no Drive call.
-Every segment folder of a qualifying call goes, also one `call.mp4` did not fully hold. A folder
-whose fragment record is already `Purged` stays, so the segments decision 126 kept stay. `delete`
-checks each folder again under `finalize.lock` and `archive.lock`, and a folder that changed keeps
-every file. A call whose Drive copy is verified but whose segment folders the finalize record
-and manifest cannot place stays in the plan's stay list with the release pass's reason, not as "not in the call file".
+count and what verified it, plus the folders that stay, and writes the plan. The plan reads local
+records only. `lifefs-jobs purged-fragments delete --calls-dir <calls> --plan <file> --server
+<url> --device-token-file <file>` deletes exactly that list (decision 119). The plan is a file the
+owner's account can edit, so `delete` trusts none of its paths: `--calls-dir` must resolve to the
+plan's `calls_dir`, each `call_folder` parses as one path component (`CallFolderName`), and a name
+that does not resolve to a real folder directly in the calls folder keeps its files as
+`outside_calls_folder`. A folder qualifies when
+`media-purge.json` and an archive receipt name `call.mp4` in its original form with the manifest's
+size and SHA-256 (`plan_purged_fragments`). An mc folder whose `drive.json` records the video
+deleted with an equal hash (`mc_drive_record`) stays: no media manifest says which segments its
+`call.mp4` held. Only the segment folders `call.mp4` fully held go, by the release pass's checks
+against the finalize record and the manifest. A folder whose fragment record is already `Purged`
+stays, so the segments decision 126 kept stay. `delete` checks each folder again under
+`finalize.lock` and `archive.lock`. It then asks Drive, with a grant for the receipt's account,
+that the receipt's Drive folder holds `call.mp4` now with the manifest's size and SHA-256
+(`ArchiveCheck::verify` on the video alone). A copy that is gone, in the trash or different keeps
+every file as `drive_copy_gone`; a network or grant fault keeps them as refused. A folder that
+changed since the plan keeps every file. A call whose Drive copy is verified but whose segment
+folders the finalize record and manifest cannot place stays in the plan's stay list with the
+release pass's reason, not as "not in the call file".
 
 ## The media record
 

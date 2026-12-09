@@ -14,6 +14,7 @@ use cidre::{arc, av, cm, ns};
 use super::exception_reason;
 use super::frames::VideoFrames;
 use super::mix_track::{MixTrack, aac_settings};
+use crate::outcome::WrittenVideoPart;
 use crate::plan::CallTimeline;
 use crate::{FinalizeError, PARTIAL_FILE_NAME, remove_if_present};
 
@@ -27,6 +28,8 @@ const STALL_LIMIT: Duration = Duration::from_secs(60);
 pub(crate) struct WrittenTracks {
     /// The file's length: the timeline's, or longer when a shifted part ends past it.
     pub length_ns: u64,
+    /// The span of frames appended from each placed part that gave a frame, in timeline order.
+    pub video_parts: Vec<WrittenVideoPart>,
 }
 
 /// Writes the timeline to a partial file beside `output`, then renames it into place.
@@ -59,7 +62,10 @@ pub(crate) fn write_call_mp4(
     // A shifted part may end past the timeline.
     let end_ns = timeline.length_ns.max(video.end_ns);
     close_writer(&mut writer.writer, folder, &partial, output, end_ns)?;
-    Ok(WrittenTracks { length_ns: end_ns })
+    Ok(WrittenTracks {
+        length_ns: end_ns,
+        video_parts: video.written_parts,
+    })
 }
 
 /// Appends every frame and the whole mix, the earlier track first, until both are done.
@@ -105,6 +111,7 @@ fn write_tracks(
             {
                 if let Some((sample, _)) = video.pending.take() {
                     append(input, &sample, &writer.writer).map_err(mp4_error)?;
+                    video.count_appended();
                 }
                 video.advance()?;
                 is_appended = true;

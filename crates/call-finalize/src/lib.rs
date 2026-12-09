@@ -318,6 +318,7 @@ fn write_mp4(folder: &Path, timeline: &CallTimeline) -> Result<outcome::Mp4Summa
         file: output,
         length_ms,
         skipped: timeline.skipped.clone(),
+        written_video: written.video_parts,
     })
 }
 
