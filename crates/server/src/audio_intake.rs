@@ -5,6 +5,9 @@
 //! and moves none. A source pause never reaches here: the desktop records audio only for a call
 //! it admitted at its start (decision 72).
 
+use std::time::Duration;
+
+use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallId, ClosedSet, DriveFileId};
 use lifefs_speakers::intake::DiarizationIntake;
 use lifefs_store::call_audio::{AudioLineWrite, TranscriptRerun};
@@ -13,6 +16,11 @@ use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::call_port::call_failure;
 use crate::store_port::{NewObservation, ObservationWrite};
+
+/// How far past the server's clock a report's `reported_at` may be. The Mac's clock may run
+/// ahead, but the store shows the newest report by `reported_at`, so a time far ahead would hide
+/// every later real report.
+const MAX_REPORT_CLOCK_SKEW: Duration = Duration::from_hours(24);
 
 /// Why a rerun was asked for, for the log.
 #[derive(Debug, Clone, Copy)]
@@ -210,7 +218,45 @@ fn checked_line(observation: &NewObservation) -> Result<CallAudioLine, ApiError>
     }
     checked_diarization(&line)?;
     checked_drive_folder_id(&line)?;
+    checked_reported_at(&line, Timestamp::now())?;
     Ok(line)
+}
+
+/// A report line whose `reported_at` is more than [`MAX_REPORT_CLOCK_SKEW`] after `now` is
+/// refused with a 422, so it cannot stay the newest report of its record.
+fn checked_reported_at(line: &CallAudioLine, now: Timestamp) -> Result<(), ApiError> {
+    let reported_at = match line {
+        CallAudioLine::MediaPurged {
+            reported_at: Some(reported_at),
+            ..
+        }
+        | CallAudioLine::MediaPurgeKept { reported_at, .. }
+        | CallAudioLine::MediaRestored { reported_at, .. }
+        | CallAudioLine::MediaErased { reported_at, .. }
+        | CallAudioLine::MediaFragments { reported_at, .. } => *reported_at,
+        CallAudioLine::MediaPurged {
+            reported_at: None, ..
+        }
+        | CallAudioLine::CaptureStarted { .. }
+        | CallAudioLine::CaptureEnded { .. }
+        | CallAudioLine::TranscriptWindow { .. }
+        | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::LanguageCheckComplete { .. }
+        | CallAudioLine::MediaFinalized { .. }
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::Diarization { .. }
+        | CallAudioLine::MediaArchived { .. } => return Ok(()),
+    };
+    let latest_allowed = now
+        .checked_add(MAX_REPORT_CLOCK_SKEW)
+        .unwrap_or(Timestamp::MAX);
+    if reported_at > latest_allowed {
+        return Err(ApiError::new(
+            ErrorCode::InvalidParams,
+            "body field `payload.reported_at` must be at most 24 h after the server's clock.",
+        ));
+    }
+    Ok(())
 }
 
 /// An archive line whose folder id is no Drive id can never move its record, so it is refused

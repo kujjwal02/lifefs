@@ -247,7 +247,9 @@ time, so each report is a new observation. A `media_purged` line from a desktop 
 field has none; it keeps its old id and the server's time. The store compares only Mac times with
 Mac times: it keeps the newest keep report and the newest restore. A keep or delete report no newer
 than the last restore changes nothing, and nor does a restore no newer than the last keep or delete
-report. A body that differs from the stored line under the same id changes nothing.
+report. A body that differs from the stored line under the same id changes nothing. Intake
+refuses, with a 422 that names `payload.reported_at`, a report line whose `reported_at` is more
+than 24 h after the server's clock: as the newest report it would hide every later real one.
 
 The server's replay job runs every hour. It applies the stored `media_finalize_failed`,
 `media_finalized`, `media_archived`, `media_restored` and `media_erased` lines that their record has
