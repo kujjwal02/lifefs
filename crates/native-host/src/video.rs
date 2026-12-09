@@ -6,7 +6,7 @@
 //! start before the supervisor makes that folder, so early fragments wait for it. A video fault is
 //! logged and never ends the port, because the port also carries the call's captions.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -158,6 +158,8 @@ pub struct TabVideos {
     /// When each session's call started, from its `call_started` on this port. A session
     /// resumed on a new port has none; its call folder exists by then.
     call_starts: HashMap<String, Timestamp>,
+    /// Sessions whose capture reported its end; a pending Stop refuses their later fragments.
+    ended_captures: HashSet<String>,
 }
 
 impl TabVideos {
@@ -167,6 +169,7 @@ impl TabVideos {
             calls_dir: data_dir.join(CALLS_FOLDER),
             sessions: HashMap::new(),
             call_starts: HashMap::new(),
+            ended_captures: HashSet::new(),
         }
     }
 
@@ -190,7 +193,11 @@ impl TabVideos {
         outbox: &Outbox,
         frame: &VideoFragmentFrame,
     ) -> Result<(), OutboxError> {
-        let is_stopped = stop_gate::is_stopped(outbox, frame)?;
+        let is_stopped = stop_gate::is_stopped(
+            outbox,
+            frame,
+            self.ended_captures.contains(&frame.session_id),
+        )?;
         match (outbox.session_judgement(&frame.session_id)?, is_stopped) {
             (Some(CallAdmission::Record), false) => self.take_fragment(frame),
             (None, false) => self.hold_unjudged(frame),
@@ -255,8 +262,11 @@ impl TabVideos {
     /// Ends the session's open segment when its capture stopped or failed.
     pub fn take_state(&mut self, frame: &VideoStateFrame) {
         match frame.state {
-            VideoCaptureState::NeedsClick | VideoCaptureState::Capturing => {}
+            VideoCaptureState::NeedsClick | VideoCaptureState::Capturing => {
+                self.ended_captures.remove(&frame.session_id);
+            }
             VideoCaptureState::Stopped | VideoCaptureState::Failed => {
+                self.ended_captures.insert(frame.session_id.clone());
                 if let Some(session) = self.sessions.remove(&frame.session_id) {
                     close(session);
                 }
