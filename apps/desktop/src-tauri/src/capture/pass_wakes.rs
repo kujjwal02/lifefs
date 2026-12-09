@@ -55,23 +55,15 @@ enum SeenMark {
 
 impl OutboxWrites {
     fn open(outbox_path: &Path) -> Self {
-        match Outbox::open(outbox_path) {
-            Ok(outbox) => {
-                let mut writes = Self::Watched {
-                    outbox,
-                    seen: SeenMark::Unread,
-                };
-                writes.has_moved();
-                writes
-            }
-            Err(_) => {
-                crate::log::warn(
-                    "outbox.open_failed",
-                    "the outbox write probe did not open, so the idle reconcile runs every 500 ms",
-                );
-                Self::Unwatched
-            }
-        }
+        let Ok(outbox) = Outbox::open(outbox_path) else {
+            crate::log::warn(
+                "outbox.open_failed",
+                "the outbox write probe did not open, so the idle reconcile runs every 500 ms",
+            );
+            return Self::Unwatched;
+        };
+        let seen = read_mark(&outbox);
+        Self::Watched { outbox, seen }
     }
 
     /// Whether another connection committed since the last probe. An unreadable mark counts as
@@ -79,7 +71,7 @@ impl OutboxWrites {
     fn has_moved(&mut self) -> bool {
         match self {
             Self::Watched { outbox, seen } => {
-                let now = outbox.write_mark().map_or(SeenMark::Unread, SeenMark::Read);
+                let now = read_mark(outbox);
                 let has_moved = now != *seen || now == SeenMark::Unread;
                 *seen = now;
                 has_moved
@@ -94,6 +86,10 @@ impl OutboxWrites {
             Self::Unwatched => IN_CALL_PASS_EVERY,
         }
     }
+}
+
+fn read_mark(outbox: &Outbox) -> SeenMark {
+    outbox.write_mark().map_or(SeenMark::Unread, SeenMark::Read)
 }
 
 /// Everything that can bring the next pass forward.
