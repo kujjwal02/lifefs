@@ -202,15 +202,7 @@ fn main() -> anyhow::Result<()> {
                 anyhow::bail!("video records through ScreenCaptureKit, which only macOS has")
             }
         }
-        Command::Windows { bundle_id } => {
-            #[cfg(target_os = "macos")]
-            return print_windows(bundle_id.as_deref());
-            #[cfg(not(target_os = "macos"))]
-            {
-                let _ = bundle_id;
-                anyhow::bail!("windows lists ScreenCaptureKit windows on macOS only")
-            }
-        }
+        Command::Windows { bundle_id } => print_windows(bundle_id.as_deref()),
         Command::Repair { folder } => repair(&folder),
         Command::Devices { json: _, mic } => {
             #[cfg(target_os = "macos")]
@@ -349,8 +341,12 @@ fn print_windows(bundle_id: Option<&str>) -> anyhow::Result<()> {
         .into_iter()
         .filter(|window| bundle_id.is_none_or(|wanted| window.bundle_id.as_deref() == Some(wanted)))
         .collect();
-    println!("{}", serde_json::to_string(&windows)?);
-    Ok(())
+    print_json_line(&windows)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn print_windows(_bundle_id: Option<&str>) -> anyhow::Result<()> {
+    anyhow::bail!("windows lists ScreenCaptureKit windows on macOS only")
 }
 
 /// Reads the listeners' flag, which only a HAL callback sets, so the HAL is not polled.
