@@ -215,10 +215,14 @@ Rules:
 - When the envelope has a repair field, your previous reply failed the listed checks. Reply with the whole corrected object: fix each error, and keep every part that had no error.
 ";
 
-// Speakers name themselves in Meet, so a name must not start a line of its own.
+// Speakers name themselves in Meet, and anyone on the call speaks the text, so neither may close a
+// tag or start a line of its own. The lookalike angle brackets are not alphanumeric, so the quote
+// check reads them as spaces, the same as the brackets they replace.
 fn one_line(text: &str) -> String {
     text.chars()
         .map(|character| match character {
+            '<' => '\u{2039}',
+            '>' => '\u{203a}',
             '\n' | '\r' => ' ',
             other => other,
         })
