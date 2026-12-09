@@ -3,6 +3,8 @@
 //! declined and sends nothing (decision 72). Its lines and its cursor go into the outbox, and the
 //! cursor comes back as `resume` at the next start (E6).
 
+mod alerts;
+mod call_lines;
 mod channel_secret;
 mod cursor;
 mod cursor_on_server;
@@ -19,13 +21,15 @@ use lifefs_huddle_captions::{
 };
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
+use telemetry::CallLogKey;
 use tokio::sync::{mpsc, watch};
 
 use crate::DesktopState;
 use crate::capture::CaptureWish;
 use crate::device_pauses::{DevicePauses, DeviceSource};
+use call_lines::HuddleCallLines;
 use cursor::{CursorEvent, HuddleCursor};
-use reader_notices::ReaderMessage;
+use reader_notices::{NoticeTask, ReaderMessage};
 use reader_view::{ReaderEvent, ReaderView};
 
 /// The example's wait before it says no huddle is open, kept for the same live check.
@@ -192,10 +196,12 @@ impl HuddleControl {
         }
     }
 
-    fn settings(&self) -> WatchSettings {
+    /// `auto_start_captions` is the user's setting, read before each poll, so a change reaches
+    /// the next huddle with no restart.
+    fn settings(&self, auto_start_captions: bool) -> WatchSettings {
         WatchSettings {
             read_captions: true,
-            auto_start_captions: true,
+            auto_start_captions,
             pause: self.pauses.pause_of_now(DeviceSource::SlackHuddle),
             stopped: self.cursor.borrow().stopped_huddle(),
         }
@@ -257,10 +263,14 @@ pub fn start(
             layout_override_dir: data_dir.join("huddle-layouts"),
             channel_keys: load_channel_keys(&control, &data_dir).await,
         };
-        if !spawn_reader(&control, paths, loaded.resume(), Arc::clone(&outbox)) {
+        if !spawn_reader(&app, &control, paths, loaded.resume(), Arc::clone(&outbox)) {
             return;
         }
-        let notices = reader_notices::follow_notices(Arc::clone(&control), received);
+        let task = NoticeTask {
+            app: app.clone(),
+            call_lines: call_lines(&data_dir),
+        };
+        let notices = reader_notices::follow_notices(Arc::clone(&control), task, received);
         let cursor_on_mac = cursor::keep_on_mac(outbox, newest_on_mac);
         let cursor_on_server = cursor_on_server::store_newest(server, newest);
         tokio::join!(notices, cursor_on_mac, cursor_on_server);
@@ -301,7 +311,23 @@ fn note_key_unreadable(
     });
 }
 
+/// The huddle's detector lines carry the call id the capture's lines of the huddle carry, from
+/// the same per-install key file.
+fn call_lines(data_dir: &std::path::Path) -> Option<HuddleCallLines> {
+    match CallLogKey::load_or_create(data_dir) {
+        Ok(call_log_key) => Some(HuddleCallLines::new(call_log_key)),
+        Err(error) => {
+            tracing::error!(
+                exception.message = %error,
+                "no call log key, so the huddle logs no caption or health line"
+            );
+            None
+        }
+    }
+}
+
 fn spawn_reader(
+    app: &AppHandle,
     control: &Arc<HuddleControl>,
     paths: WatchPaths,
     resume: Option<Resume>,
@@ -309,9 +335,13 @@ fn spawn_reader(
 ) -> bool {
     let messages = control.messages.clone();
     let reader = Arc::clone(control);
+    let settings_app = app.clone();
     let started = lifefs_huddle_captions::spawn(
         paths,
-        move || reader.settings(),
+        move || {
+            let desktop = settings_app.state::<DesktopState>().settings();
+            reader.settings(desktop.slack_auto_start_captions)
+        },
         resume,
         lines::OutboxLines {
             outbox,
