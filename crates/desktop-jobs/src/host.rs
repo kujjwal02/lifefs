@@ -8,6 +8,7 @@
 //! interrupted run, and exits. A host that dies leaves its job `Running`, and the next host's
 //! `requeue_interrupted` counts it.
 
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -115,7 +116,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
             )?;
             continue;
         }
-        let mut run_with = |parakeet, detector| {
+        let run_with = |parakeet, detector, speaker_models: &mut SpeakerModels| {
             let context = JobContext {
                 parakeet,
                 detector,
@@ -125,14 +126,19 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
                 queue: &queue,
                 desktop_settings: options.desktop_settings.as_deref(),
             };
-            finished_event(&job, run_call_job(&job, &context, &mut speaker_models))
+            finished_event(&job, run_call_job(&job, &context, speaker_models))
         };
-        let event = match &local_model {
+        // A panic in a step fails this one job for good; the host keeps serving the queue.
+        let event = std::panic::catch_unwind(AssertUnwindSafe(|| match &local_model {
             LocalModel::NotInstalled => waits_for_speech_set(job.job_id),
-            LocalModel::DetectorOnly(detector) => run_with(None, detector),
-            LocalModel::Loaded { parakeet, detector } => run_with(Some(parakeet), detector),
-        };
+            LocalModel::DetectorOnly(detector) => run_with(None, detector, &mut speaker_models),
+            LocalModel::Loaded { parakeet, detector } => {
+                run_with(Some(parakeet), detector, &mut speaker_models)
+            }
+        }))
+        .unwrap_or_else(|_panic| panicked_run(job.job_id));
         finish(&queue, &slot, job.job_id, event)?;
+        stop_after_hung_finalize();
     }
 }
 
@@ -319,6 +325,36 @@ fn waits_for_speech_set(job_id: DesktopJobId) -> DesktopJobEvent {
         failure: JobFailure::ModelNotInstalled,
         unfinished: Unfinished::EarlierStep,
     }
+}
+
+/// The panic's text stays out of the log: it can quote call content. The panic hook has already
+/// written the panic to the crash dump.
+fn panicked_run(job_id: DesktopJobId) -> DesktopJobEvent {
+    tracing::error!(
+        job.id = job_id.as_i64(),
+        error.kind = "step_panicked",
+        "call media job panicked; it fails for good"
+    );
+    DesktopJobEvent::RunFailedForGood {
+        failure: JobFailure::Local,
+        unfinished: Unfinished::EarlierStep,
+    }
+}
+
+/// A finalize past its limit left a mux running that cannot be cancelled. The job's failure is
+/// stored, so the host exits and the app starts a clean one.
+fn stop_after_hung_finalize() {
+    if call_finalize::has_hung_run() {
+        log_hung_finalize();
+        std::process::exit(1);
+    }
+}
+
+fn log_hung_finalize() {
+    tracing::error!(
+        error.kind = "finalize_hung",
+        "a finalize passed its limit; the job host exits"
+    );
 }
 
 fn log_failed_run(job_id: DesktopJobId, error: &DesktopJobError) {
