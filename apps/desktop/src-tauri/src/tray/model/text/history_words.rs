@@ -18,7 +18,7 @@ pub(in crate::tray::model) const OVERWRITE_FAILED: &str =
 pub(in crate::tray::model) const fn overwrite_refused(refusal: OverwriteRefusal) -> &'static str {
     match refusal {
         OverwriteRefusal::Busy => "Not overwritten: lifefs is still working on this note",
-        OverwriteRefusal::NoteChanged => "Not overwritten: the note changed. Open it to check.",
+        OverwriteRefusal::NoteChanged => "Not overwritten: the note changed",
         OverwriteRefusal::NoTranscript => "Not overwritten: the meeting has no transcript",
         OverwriteRefusal::NoNotesFolder => "Not overwritten: no notes folder is set",
         OverwriteRefusal::NeedsYou => "Not overwritten: a problem needs you first",
