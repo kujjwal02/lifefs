@@ -16,6 +16,8 @@ export const runEvidence = z.object({
   failedQuotes: z.number().int(),
   reprocessBytesWritten: z.number().int(),
   rejoinCount: z.number().int(),
+  // A solo run has one account: the host speaks both parts and stays in the call.
+  isSolo: z.boolean().default(false),
 });
 export type RunEvidence = z.infer<typeof runEvidence>;
 
@@ -66,10 +68,16 @@ export function evaluateRun(evidence: RunEvidence): CheckOutcome[] {
       evidence.reprocessBytesWritten === 0,
       `${String(evidence.reprocessBytesWritten)} bytes`,
     ),
-    outcome(
-      "the bot left and rejoined once",
-      evidence.rejoinCount === 1,
-      `${String(evidence.rejoinCount)} rejoins`,
-    ),
+    evidence.isSolo
+      ? outcome(
+          "the solo host stayed in the call for both parts",
+          evidence.rejoinCount === 0,
+          `${String(evidence.rejoinCount)} rejoins`,
+        )
+      : outcome(
+          "the bot left and rejoined once",
+          evidence.rejoinCount === 1,
+          `${String(evidence.rejoinCount)} rejoins`,
+        ),
   ];
 }

@@ -60,9 +60,17 @@ export async function requireSubcommands(): Promise<void> {
   }
 }
 
-export const checkQuotes = (notePath: string) =>
-  lifefsJson(["check-quotes", notePath], checkQuotesReply);
-export const reprocess = (notePath: string) => lifefsJson(["reprocess", notePath], reprocessReply);
+// Both commands take the meeting id, which every note carries as `lifefs_id` in its front matter.
+export const checkQuotes = (meetingId: string) =>
+  lifefsJson(["check-quotes", meetingId], checkQuotesReply);
+export const reprocess = (meetingId: string) =>
+  lifefsJson(["reprocess", meetingId], reprocessReply);
+
+export function meetingIdOfNote(noteText: string): string {
+  const id = /^lifefs_id: ([0-9a-f-]{36})$/m.exec(noteText)?.[1];
+  if (!id) throw new Error("the note has no lifefs_id in its front matter");
+  return id;
+}
 // Counts observations of one source since the run began, and reports the highest seq among them.
 export const observationStats = (source: "meet" | "huddle", sinceUtc: string) =>
   lifefsJson(

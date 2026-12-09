@@ -2,6 +2,8 @@ import { fakeMicScript, renderSpeechParts } from "./audio";
 import { sleep, step, until } from "./log";
 import { sendChat, stopThenResume, hasPressTypedText } from "./meet-app-steps";
 import type { ChatSend } from "./meet-app-checks";
+import { resolve } from "node:path";
+import { BrowserDevTools, loadExtension, TabDevTools } from "./devtools";
 import { Browser } from "./patchrome";
 import { SCRIPT_PARTS } from "./script";
 
@@ -10,6 +12,9 @@ export interface MeetOptions {
   readonly hostProfile: string;
   readonly botProfile: string;
   readonly workFolder: string;
+  // The host speaks the script itself through the fake mic and stays in the call: for when no
+  // second account can join, as Meet refuses an unsigned-in guest from an automated browser.
+  readonly isSolo?: boolean;
   // Set for a run on the run's own dev app: the id of the loaded lifefs extension, and the text
   // the bot sends as chat.
   readonly ownApp?: { readonly extensionId: string; readonly chatText: string };
@@ -21,8 +26,10 @@ export interface MeetCall {
   readonly rejoinCount: number;
   readonly chat?: ChatSend;
   readonly hasPressTypedText?: boolean;
+  readonly isSolo?: boolean;
 }
 
+const EXTENSION_DIR = resolve(import.meta.dirname, "../../../apps/extension/dist");
 const CALL_CODE = /\b[a-z]{3}-[a-z]{4}-[a-z]{3}\b/;
 const CAPTION_FLUSH_MS = 8000;
 const SHORTCUT_WAIT_MS = 20_000;
@@ -34,14 +41,15 @@ async function dismissTips(browser: Browser): Promise<void> {
   await browser.clickIfShown(/^Not now$/).catch(() => false);
 }
 
-async function openAsHost(host: Browser): Promise<string> {
+// `goto` keeps the current tab, and with it an init script added to that tab.
+async function openAsHost(host: Browser, navigate: "open" | "goto" = "open"): Promise<string> {
   await host.run("session", "label", "lifefs e2e host");
-  await host.run("open", "https://meet.new");
+  await host.run(navigate, "https://meet.new");
   const code = await until("the host gets a meeting code", 45_000, async () => {
     await dismissTips(host);
     if (await host.find(/^Switch here$/))
       throw new Error("the host account is in a call on another device");
-    await host.clickIfShown(/^Join now$/);
+    await host.clickIfShown(/^Join now( without camera)?$/);
     const text = await host.run("text", "--inline");
     return CALL_CODE.exec(text)?.[0];
   });
@@ -69,9 +77,13 @@ async function joinCall(bot: Browser, host: Browser, url: string): Promise<void>
   await bot.run("goto", url);
   await until("the bot sees the join screen", 60_000, async () => {
     await dismissTips(bot);
-    return bot.find(/^(Ask to join|Join now)$/);
+    // A bot with no Google sign-in joins as a guest: Meet keeps "Ask to join" disabled until
+    // the guest gives a name.
+    const guestName = await bot.find(/^Your name$/, ["textbox"]);
+    if (guestName) await bot.run("fill", `@${guestName.ref}`, "lifefs bot");
+    return bot.find(/^(Ask to join|Join now( without camera)?)$/);
   });
-  await bot.clickIfShown(/^(Ask to join|Join now)$/);
+  await bot.clickIfShown(/^(Ask to join|Join now( without camera)?)$/);
   await admitWhenWaiting(host).catch(() => undefined);
   // The lobby has "Leave call" too, so only the captions button proves the bot is in the call.
   await until("the bot is in the call", 45_000, async () => {
@@ -80,16 +92,11 @@ async function joinCall(bot: Browser, host: Browser, url: string): Promise<void>
   });
 }
 
-async function speakPart(bot: Browser, partIndex: number): Promise<void> {
-  const reply = await bot.run(
-    "eval",
-    `window.__lifefsSpeak(${String(partIndex)})`,
-    "--main-world",
-    "--inline",
-  );
-  const durationMs = Number.parseInt(reply.trim(), 10);
+async function speakPart(speaker: TabDevTools, partIndex: number): Promise<void> {
+  const reply = await speaker.evaluateAsGesture(`window.__lifefsSpeak(${String(partIndex)})`);
+  const durationMs = typeof reply === "number" ? reply : Number.NaN;
   if (Number.isNaN(durationMs))
-    throw new Error(`the fake mic did not report a duration: ${reply.trim()}`);
+    throw new Error(`the fake mic did not report a duration: ${String(reply)}`);
   step(`bot speaks part ${String(partIndex)} for ${String(durationMs)} ms`);
   await sleep(durationMs + CAPTION_FLUSH_MS);
 }
@@ -103,19 +110,22 @@ async function leaveCall(browser: Browser): Promise<void> {
 export async function driveMeet(options: MeetOptions): Promise<MeetCall> {
   const wavPaths = await renderSpeechParts(options.workFolder);
   const micScript = await fakeMicScript(wavPaths);
+  if (options.isSolo) return driveSoloMeet(options, micScript);
   const host = new Browser("host", options.hostProfile, `e2e-host-${options.runId}`);
   const bot = new Browser("bot", options.botProfile, `e2e-bot-${options.runId}`);
+  // Held open for the run: the bot's fake mic lasts only as long as this connection.
+  let botDevTools: BrowserDevTools | undefined;
+  let botTab: TabDevTools | undefined;
   try {
     const callCode = await openAsHost(host);
     step(`call ${callCode}, host is in`);
     const url = `https://meet.google.com/${callCode}`;
     await bot.run("session", "label", "lifefs e2e bot");
-    await bot.run("open", "about:blank");
-    await bot.run(
-      "cdp",
-      "Page.addScriptToEvaluateOnNewDocument",
-      JSON.stringify({ source: micScript }),
-    );
+    const botMarkerUrl = `about:blank#lifefs-e2e-bot-${options.runId}`;
+    await bot.run("open", botMarkerUrl);
+    botDevTools = await BrowserDevTools.connect(options.botProfile);
+    botTab = await TabDevTools.attach(botDevTools, botMarkerUrl);
+    await botTab.addInitScript(micScript);
     let chat: ChatSend | undefined;
     let hasTypedText: boolean | undefined;
     for (const partIndex of SCRIPT_PARTS.keys()) {
@@ -128,7 +138,7 @@ export async function driveMeet(options: MeetOptions): Promise<MeetCall> {
         hasTypedText = await hasPressTypedText(host);
         await stopThenResume(host, options.ownApp.extensionId);
       }
-      await speakPart(bot, partIndex);
+      await speakPart(botTab, partIndex);
       await leaveCall(bot);
       step(`bot left after part ${String(partIndex)}`);
     }
@@ -141,6 +151,40 @@ export async function driveMeet(options: MeetOptions): Promise<MeetCall> {
       ...(hasTypedText === undefined ? {} : { hasPressTypedText: hasTypedText }),
     };
   } finally {
+    botDevTools?.close();
     await Promise.all([host.close(), bot.close()]);
+  }
+}
+
+async function driveSoloMeet(options: MeetOptions, micScript: string): Promise<MeetCall> {
+  const host = new Browser("host", options.hostProfile, `e2e-host-${options.runId}`);
+  const markerUrl = `about:blank#lifefs-e2e-${options.runId}`;
+  await host.run("open", markerUrl);
+  // Without a microphone grant Meet never asks `getUserMedia` and shows "Microphone problem".
+  // A grant lasts while the DevTools connection that made it stays open, so it is held here.
+  const devtools = await BrowserDevTools.connect(options.hostProfile);
+  try {
+    const extensionId = await loadExtension(devtools, EXTENSION_DIR);
+    step(`extension ${extensionId} loaded in the host Chrome`);
+    await devtools.grantMedia("https://meet.google.com");
+    // Meet opens the microphone as it loads, so the fake mic must be in place before that.
+    const hostTab = await TabDevTools.attach(devtools, markerUrl);
+    await hostTab.addInitScript(micScript);
+    const callCode = await openAsHost(host, "goto");
+    step(`call ${callCode}, host is in alone and speaks the script`);
+    // Each leave and rejoin of the only person ends the call, and a call that short gets no
+    // note; so the solo host stays in for both parts.
+    for (const partIndex of SCRIPT_PARTS.keys()) await speakPart(hostTab, partIndex);
+    await leaveCall(host);
+    step("host left after both parts");
+    return {
+      callCode,
+      callEndedAtUtc: new Date().toISOString(),
+      rejoinCount: 0,
+      isSolo: true,
+    };
+  } finally {
+    devtools.close();
+    await host.close();
   }
 }

@@ -43,3 +43,57 @@ data folder at a wrapper that sets the same folder. Besides the `meet` checks it
 
 Needs the host profile's Chrome open on its data folder and the owner's server reachable from the
 app.
+
+## Run on this Mac's dev app, alone
+
+1. `just dev`. With no terminal (an agent's shell), set `PC_DISABLE_TUI=true`. If process-compose
+   hangs, run the steps of `scripts/dev-stack.sh` by hand: `config`, `server`, `tokens`, `desktop`.
+2. `bun tools/e2e/src/host-setup.ts`. It builds the extension, writes the dev native host manifest
+   into the host profile's Chrome and loads the extension there. It prints the extension id and
+   whether the profile is signed in. Sign in once with the `login` line it prints.
+3. `LIFEFS_BIN=<target>/debug/lifefs DATABASE_URL=postgres://lifefs@127.0.0.1:54329/lifefs
+   just e2e meet --solo --notes-dir ~/.config/lifefs-devbuild/notes`. The CLI reads the
+   database directly for its stats and quote checks.
+
+`--solo` needs no bot account: the host speaks both parts of the script through the fake mic and
+stays in the call, so a solo run does not cover a participant who leaves and rejoins.
+
+## Traps met on live runs
+
+- Meet refuses a guest who is not signed in from an automated browser ("You can't join this video
+  call"), even after the "Your name" step. A bot needs its own Google account, or use `--solo`.
+- `patchrome cdp Page.addScriptToEvaluateOnNewDocument` lasts only for that one command's CDP
+  session, so the next page load runs without it. The driver attaches to the tab over its own
+  browser-level DevTools socket (`addInitScript` in `devtools.ts`), holds it for the run, and
+  then moves the tab with `goto`. Installing the fake mic after Meet loads does not work: Meet
+  has already opened the real (silent) mic, and mute and unmute reuse that track, so Meet makes
+  no captions and the call ends `too_short`.
+- Meet reads `navigator.permissions` before it opens media, and a "prompt" state makes it show a
+  "Do you want people to see and hear you" dialog that covers "Join now". `fake-mic.js` reports
+  microphone and camera as granted. Meet may then doubt the canvas camera and label the button
+  "Join now without camera"; the driver matches both labels.
+- On Meet, an AudioContext made at document start stays suspended, and `resume()` never settles,
+  even in a CDP user gesture. One made after the page loads runs. `fake-mic.js` makes its audio
+  at the first `getUserMedia` call, and `__lifefsSpeak` fails after 3 s if audio is suspended.
+  The driver still calls it as a user gesture (`TabDevTools.evaluateAsGesture`), as
+  `patchrome eval` gives none.
+- A permission grant through `patchrome cdp` ends with that command too. With no microphone grant
+  Meet shows "Microphone problem" and never asks `getUserMedia`. The solo driver holds a
+  browser-level DevTools socket (`devtools.ts`) open for the run and grants there.
+- `patchrome open` makes a new tab; `goto` keeps the current one.
+- `fake-mic.js` names `__SPEECH_PARTS__` in its `global` comment too: `fakeMicScript` fills only
+  the `const parts` line, and fails if that line is gone.
+- An extension loaded with `Extensions.loadUnpacked` is gone after Chrome restarts, and the patchrome
+  daemon restarts Chrome on a new release or a `login`. The solo driver loads it at every run start.
+- `patchrome cdp` talks to a tab. `Extensions.loadUnpacked` is browser-level and needs the
+  DevTools endpoint in `<user data>/DevToolsActivePort`; `host-setup.ts` does this.
+- `patchrome state import google.com` cannot read Chrome's data folder from a terminal on
+  macOS (App Data protection), and Google sessions are device-bound anyway: sign in with `login`.
+- `apps/extension/dist` is not rebuilt by `just dev`. A stale build speaks an old protocol and gets
+  `protocol_mismatch`; `host-setup.ts` rebuilds it.
+- A newer `pgvector/pgvector` image warns of a collation version mismatch on every connection.
+  Snapshot, then `REINDEX DATABASE` and `ALTER DATABASE ... REFRESH COLLATION VERSION` on
+  `lifefs`, `postgres` and `template1`.
+- The desktop frontend needs `bun install` at the repo root first (vite).
+- Disk: a debug build and its caches need about 20 GB free. Free space with
+  `rm -rf <target>/debug/incremental`, `bun pm cache rm` and the sccache folder.

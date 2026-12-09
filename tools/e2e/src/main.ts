@@ -9,7 +9,13 @@ import {
   type RunEvidence,
 } from "./checks";
 import { driveHuddle, runSpike, type HuddleOptions } from "./huddle";
-import { checkQuotes, observationStats, reprocess, requireSubcommands } from "./lifefs-cli";
+import {
+  checkQuotes,
+  meetingIdOfNote,
+  observationStats,
+  reprocess,
+  requireSubcommands,
+} from "./lifefs-cli";
 import { step } from "./log";
 import { driveMeet } from "./meet";
 import { readCallEvents, readDesktopLog, videoFragmentCount } from "./app-evidence";
@@ -37,7 +43,8 @@ options
   --browser-data-dir <p>  user data folder of the host profile's Chrome (meet-app)
   --notes-dir <path>      notes folder (default ~/Documents/lifefs/Meetings, or $LIFEFS_NOTES_DIR)
   --owner-url <url>       Slack conversation URL for the owner (huddle)
-  --bot-url <url>         Slack conversation URL for the bot (huddle)`;
+  --bot-url <url>         Slack conversation URL for the bot (huddle)
+  --solo                  meet: the host speaks the script alone (no bot account)`;
 
 const COMMANDS = ["meet", "meet-app", "huddle", "huddle-spike", "audio", "assert"] as const;
 type Command = (typeof COMMANDS)[number];
@@ -59,6 +66,7 @@ const { values, positionals } = parseArgs({
     "browser-data-dir": { type: "string" },
     "owner-url": { type: "string" },
     "bot-url": { type: "string" },
+    solo: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
 });
@@ -93,15 +101,16 @@ function huddleOptions(): HuddleOptions {
 
 async function finishRun(
   kind: "meet" | "huddle",
-  call: { callCode: string; callEndedAtUtc: string; rejoinCount: number },
+  call: { callCode: string; callEndedAtUtc: string; rejoinCount: number; isSolo?: boolean },
   extraOutcomes: () => CheckOutcome[] = () => [],
 ): Promise<boolean> {
   step("waiting for the note");
   const notes = await waitForNote(notesDir, startedAt.getTime(), NOTE_DEADLINE_MS);
   const note = notes[0];
   const stats = await observationStats(kind, startedAt.toISOString());
-  const quotes = note ? await checkQuotes(note.path) : { checked: 0, failed: 0 };
-  const rewrite = note ? await reprocess(note.path) : { bytes_written: -1 };
+  const meetingId = note ? meetingIdOfNote(note.text) : undefined;
+  const quotes = meetingId ? await checkQuotes(meetingId) : { checked: 0, failed: 0 };
+  const rewrite = meetingId ? await reprocess(meetingId) : { bytes_written: -1 };
   const evidence: RunEvidence = {
     kind,
     runId,
@@ -113,6 +122,7 @@ async function finishRun(
     lastSeq: stats.last_seq,
     failedQuotes: quotes.failed,
     reprocessBytesWritten: rewrite.bytes_written,
+    isSolo: call.isSolo ?? false,
   };
   return report(evidence, extraOutcomes());
 }
@@ -182,6 +192,7 @@ async function run(command: Command): Promise<boolean> {
           hostProfile: values["host-profile"],
           botProfile: values["bot-profile"],
           workFolder,
+          isSolo: values.solo,
         }),
       );
     case "meet-app":

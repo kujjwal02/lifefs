@@ -43,5 +43,8 @@ export async function fakeMicScript(wavPaths: readonly string[]): Promise<string
       Buffer.from(await Bun.file(path).arrayBuffer()).toString("base64"),
     ),
   );
-  return template.replace("__SPEECH_PARTS__", JSON.stringify(encoded));
+  // The name also stands in the file's `global` comment, so only the assignment is filled.
+  const slot = "const parts = __SPEECH_PARTS__;";
+  if (!template.includes(slot)) throw new Error(`fake-mic.js lost its "${slot}" line`);
+  return template.replace(slot, `const parts = ${JSON.stringify(encoded)};`);
 }
