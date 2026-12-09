@@ -203,7 +203,8 @@ video deleted with an equal hash (`mc_drive_record`). A Mac read of mc's files n
 Every segment folder of a qualifying call goes, also one `call.mp4` did not fully hold. A folder
 whose fragment record is already `Purged` stays, so the segments decision 126 kept stay. `delete`
 checks each folder again under `finalize.lock` and `archive.lock`, and a folder that changed keeps
-every file.
+every file. A call whose Drive copy is verified but whose segment folders the finalize record
+and manifest cannot place stays in the plan's stay list with the release pass's reason, not as "not in the call file".
 
 ## The media record
 

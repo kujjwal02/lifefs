@@ -70,7 +70,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `sha2` | 0.11.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-call-finalize`, `lifefs-core`, `lifefs-desktop`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry` |
 | `sherpa-onnx` | 2.0.2 | Apache-2.0 | `lifefs-diarize`, `lifefs-stt-local` |
 | `slug` | 0.1.6 | MIT/Apache-2.0 | `lifefs-projector` |
-| `specta` | 2.0.0-rc.28 | MIT | `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-settings` |
+| `specta` | 2.0.0-rc.28 | MIT | `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-permissions`, `lifefs-settings` |
 | `specta-typescript` | 0.0.15 | MIT | `lifefs-desktop` |
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-live`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
 | `strum` | 0.28.0 | MIT | `lifefs-capture-protocol`, `lifefs-core`, `lifefs-detectors`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-server`, `lifefs-settings`, `lifefs-source-meet`, `lifefs-stem-timing`, `lifefs-video-capture` |

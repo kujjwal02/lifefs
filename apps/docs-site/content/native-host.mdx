@@ -17,8 +17,10 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 10. The host and the extension must match. The export example writes it into
-the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 10 adds
+`PROTOCOL_VERSION` is 12. The host and the extension must match. The export example writes it into
+the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 12 makes
+`reason_text` required on `call_status`, so the popup and the toolbar title show the host's text
+with no fallback of their own. Version 10 adds
 `time_zone` to `settings` (decision 127). Version 9 adds the
 desktop's Resume: `resume_session` and `resume_applied`. Version 8 adds the
 host's `settings` frame, fills `welcome`'s `settings` and `folder_version`, and logs the tab's
@@ -102,7 +104,10 @@ meeting code from its stored judgement (`Outbox::session_meeting_code`, `session
 joins the session to its call again, so the caption and health lines of the call keep logging and
 the extension keeps its video. The judgement lives 7 days, longer than a sent row lasts. A declined
 or unjudged session has no code and joins nothing. A stored `call_ended` drops the session, writes
-the call's pending caption counts, and drops the call with its last session. A session that ended
+the call's pending caption counts, and drops the call with its last session. A call exists from its
+first joined session: `meet_call.rs` logs `call.started` (`source.kind` `meet`) then, and
+`call.ended` when the last session ends. A call whose pages have been away 600 s ends the same
+way. The host keeps at most 256 ended or code-less sessions. A session that ended
 joins nothing again, so a replay does not reopen it.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
@@ -204,7 +209,8 @@ another layout is logged once per session.
 The host reads `extension-call-status.json`, which the desktop writes, and sends `call_status` to
 the extension. Its types, `MeetCallStatus`, `ProblemStatus` and `PublishedCall`, are exported to
 TypeScript, and the extension checks its own schema against them. The reader refuses a file with a
-field it does not know. The desktop creates the file with mode 0600. The caption counters' dump
+field it does not know. `reason_text` is always set: the problem's text while the state is
+`problem`, else a phrase for the state ("Waiting for captions", "Recording captions", "Stopped"). The desktop creates the file with mode 0600. The caption counters' dump
 folder is the app's `dumps` folder; `run_in` takes it from the caller.
 
 ## Logs

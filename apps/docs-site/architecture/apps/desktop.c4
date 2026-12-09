@@ -144,7 +144,7 @@ model {
       }
       extension-call-status = module 'Extension call status' {
         technology 'Rust, tokio'
-        description 'Writes extension-call-status.json in the data folder from DetectorFeed::snapshot: at each feed change and every 5 s, which is the heartbeat that keeps the extension\'s tab video running. It keeps no call state. The native host reads the file and sends the extension call_status (protocol 11).'
+        description 'Writes extension-call-status.json in the data folder from DetectorFeed::snapshot: when the published calls change and 5 s after the last write, which is the heartbeat that keeps the extension\'s tab video running. It keeps no call state. The native host reads the file and sends the extension call_status (protocol 12).'
         summary 'Open Meet calls for the extension'
       }
       job-host = module 'Job host keeper' {
