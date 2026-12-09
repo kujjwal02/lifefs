@@ -185,6 +185,21 @@ async fn send_reprocess(request: reqwest::RequestBuilder) -> Result<ReprocessRep
     }
 }
 
+/// Logs how the server answered the overwrite. The reply's content never reaches the log.
+fn log_reply(sent: &Result<ReprocessReply, ServerError>) {
+    match sent {
+        Ok(ReprocessReply::Written) => tracing::info!("the menu overwrote a note's edits"),
+        Ok(ReprocessReply::Refused(_)) => {
+            crate::log::warn("server.conflict", "the server refused the overwrite");
+        }
+        Ok(ReprocessReply::NoAnswer) => crate::log::warn(
+            "server.no_answer",
+            "the overwrite got no answer; the poll shows whether the note was written",
+        ),
+        Err(error) => crate::log::warn(error.kind(), "the note's edits were not overwritten"),
+    }
+}
+
 /// Shows the press in the menu, sends the reprocess, then reads the jobs and the notes again.
 /// The menu shows "Overwriting…" until the poll shows the note written, also when no answer came;
 /// a refusal or a failure stays in the note's submenu and sends a notification.
@@ -208,17 +223,7 @@ async fn overwrite(app: AppHandle, meeting_id: MeetingId, meeting_title: String)
         Err(error) => Err(error),
     };
     let answer = OverwriteAnswer::of(&sent);
-    match &sent {
-        Ok(ReprocessReply::Written) => tracing::info!("the menu overwrote a note's edits"),
-        Ok(ReprocessReply::Refused(_)) => {
-            crate::log::warn("server.conflict", "the server refused the overwrite");
-        }
-        Ok(ReprocessReply::NoAnswer) => crate::log::warn(
-            "server.no_answer",
-            "the overwrite got no answer; the poll shows whether the note was written",
-        ),
-        Err(error) => crate::log::warn(error.kind(), "the note's edits were not overwritten"),
-    }
+    log_reply(&sent);
     let not_written = match &answer {
         OverwriteAnswer::Written => None,
         OverwriteAnswer::Refused(refusal, _) => Some(EditOverwrite::Refused(*refusal)),
