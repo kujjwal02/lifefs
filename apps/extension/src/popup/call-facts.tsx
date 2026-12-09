@@ -2,6 +2,7 @@
 // problems. Times and kinds only: no caption text reaches the popup.
 // Rows from meeting-capture `extension/popup/popup.html:9-46` and `popup.js:67-96` at 9ea7e3a.
 import { zoneLabel } from "@lifefs/ui";
+import type { CallStatus } from "../shared/native-messages";
 import type { CaptionProblem, TabStatus } from "../shared/tab-messages";
 import type { ErrorKind, ErrorRecord } from "../shared/worker-state";
 import type { TabVideo } from "./popup-state";
@@ -109,7 +110,11 @@ interface Problem {
 }
 
 /** The call's caption problems and the worker's faults since the call began, newest first. */
-function problemsOf(call: InCall, errors: readonly ErrorRecord[]): Problem[] {
+function problemsOf(
+  call: InCall,
+  appCall: CallStatus | undefined,
+  errors: readonly ErrorRecord[],
+): Problem[] {
   const caption = call.caption_problems.map((record) => ({
     atMs: record.at_ms,
     text: captionProblemLabel(record.problem),
@@ -117,17 +122,23 @@ function problemsOf(call: InCall, errors: readonly ErrorRecord[]): Problem[] {
   const faults = errors
     .filter((fault) => fault.at_ms >= call.started_ms)
     .map((fault) => ({ atMs: fault.at_ms, text: faultLabel(fault.kind) }));
-  return [...caption, ...faults].sort((a, b) => b.atMs - a.atMs).slice(0, SHOWN_PROBLEMS);
+  // The app's problems carry its own words, and a time it dated itself.
+  const app = (appCall?.problems ?? []).map((record) => ({
+    atMs: Date.parse(record.at),
+    text: record.reason_text,
+  }));
+  return [...caption, ...app, ...faults].sort((a, b) => b.atMs - a.atMs).slice(0, SHOWN_PROBLEMS);
 }
 
 interface ProblemsProps {
   readonly call: InCall;
+  readonly appCall: CallStatus | undefined;
   readonly errors: readonly ErrorRecord[];
   readonly timeZone: string;
 }
 
-export function LastProblems({ call, errors, timeZone }: ProblemsProps) {
-  const problems = problemsOf(call, errors);
+export function LastProblems({ call, appCall, errors, timeZone }: ProblemsProps) {
+  const problems = problemsOf(call, appCall, errors);
   const newest = problems[0];
   if (newest === undefined) return null;
   // The zone once in the heading keeps each row's time short in the 360 px popup.

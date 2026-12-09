@@ -17,7 +17,11 @@ use crate::continuation::continues_recorded_call;
 use crate::event::{DecodedEvent, EventContent, EventReading};
 
 pub enum Admission {
-    Store(PendingUpload),
+    /// The reading rides along for the detector lines, which read the event the host stores.
+    Store {
+        upload: PendingUpload,
+        reading: Box<EventReading>,
+    },
     Refused(Refusal),
 }
 
@@ -69,7 +73,10 @@ pub fn admit(
     if matches!(decoded.reading, EventReading::Unreadable) {
         log_unreadable();
     }
-    Ok(Admission::Store(decoded.upload))
+    Ok(Admission::Store {
+        upload: decoded.upload,
+        reading: Box::new(decoded.reading),
+    })
 }
 
 /// The judgement of a session's start: the pause, except that a start which continues a call

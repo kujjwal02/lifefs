@@ -9,7 +9,13 @@
 // chrome.storage.session key `video_capture` holds the lifecycle (capture-rules.ts `TabCapture`).
 import { MEET_ORIGIN, MEET_TABS } from "../shared/names";
 import { createAppForwarder, type TabVideoHost } from "./app-forward";
-import { type CaptureDriver, createCaptureDriver, dispatch, reconcileNow } from "./capture-driver";
+import {
+  type CaptureDriver,
+  createCaptureDriver,
+  dispatch,
+  needsClickTabId,
+  reconcileNow,
+} from "./capture-driver";
 import {
   OFFSCREEN_PATH,
   type OffscreenFragment,
@@ -17,6 +23,7 @@ import {
   offscreenToWorkerSchema,
 } from "./offscreen-messages";
 import { RECORD_TAB_COMMAND } from "./click-notice";
+import { planShortcut } from "./shortcut-plan";
 import { capturingSignature } from "./wanted-tab";
 
 const MENU_ID = "lifefs-meet-record-tab";
@@ -66,8 +73,18 @@ function onCaptureState(
   }
 }
 
+// A fragment arrives every 2 s and wakes the worker, so the 10 s silence of the app is checked
+// on it. The reconcile then finds no wanted session and stops the capture.
+function stopIfAppSilent(driver: CaptureDriver, host: TabVideoHost): void {
+  void host.isAppSilent().then((isSilent) => {
+    if (!isSilent) return;
+    driver.serially(() => reconcileNow(driver));
+  });
+}
+
 function takeOffscreenMessage(
   driver: CaptureDriver,
+  host: TabVideoHost,
   raw: unknown,
   sender: chrome.runtime.MessageSender,
 ): void {
@@ -80,6 +97,7 @@ function takeOffscreenMessage(
   switch (message.type) {
     case "video_fragment":
       onFragment(driver, message.fragment);
+      stopIfAppSilent(driver, host);
       return;
     case "capture_state":
       onCaptureState(driver, message);
@@ -87,7 +105,10 @@ function takeOffscreenMessage(
   }
 }
 
-function addRecordInvocations(onInvoked: (tabId: number) => void): void {
+function addRecordInvocations(
+  onInvoked: (tabId: number) => void,
+  onShortcut: (tabId: number) => void,
+): void {
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.removeAll(() => {
       chrome.contextMenus.create(
@@ -111,7 +132,7 @@ function addRecordInvocations(onInvoked: (tabId: number) => void): void {
     if (clicked.menuItemId === MENU_ID && tab?.id !== undefined) onInvoked(tab.id);
   });
   chrome.commands.onCommand.addListener((command, tab) => {
-    if (command === RECORD_TAB_COMMAND && tab?.id !== undefined) onInvoked(tab.id);
+    if (command === RECORD_TAB_COMMAND && tab?.id !== undefined) onShortcut(tab.id);
   });
 }
 
@@ -152,10 +173,30 @@ export function createTabVideo(host: TabVideoHost): TabVideo {
   }
 
   chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
-    takeOffscreenMessage(driver, raw, sender);
+    takeOffscreenMessage(driver, host, raw, sender);
     return undefined;
   });
-  addRecordInvocations(onInvoked);
+  function onShortcut(tabId: number): void {
+    driver.serially(async () => {
+      const plan = planShortcut({
+        isVideoWaitingForClick: (await needsClickTabId()) === tabId,
+        pressedTab: await host.pressedTab(tabId),
+      });
+      switch (plan.kind) {
+        case "arm_video":
+          await dispatch(driver, { kind: "invoked", tabId });
+          await reconcileNow(driver);
+          return;
+        case "stop_tab":
+        case "resume_tab":
+        case "stop_every_call":
+          host.applyShortcut(plan, tabId);
+          return;
+      }
+    });
+  }
+
+  addRecordInvocations(onInvoked, onShortcut);
   watchTabs(driver);
 
   function onAppWelcomed(): void {

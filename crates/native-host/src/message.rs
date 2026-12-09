@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::call_status::MeetCallStatus;
 use crate::caption_events::TelemetryFrame;
 use crate::settings::MeetSettings;
 use crate::video::{VideoFragmentFrame, VideoStateFrame};
@@ -19,7 +20,11 @@ use crate::video::{VideoFragmentFrame, VideoStateFrame};
 /// `settings` and `folder_version`, and logs the tab's `telemetry` frames. Version 9
 /// (decision 118): the menu's Resume, as `resume_session` and its answer `resume_applied`.
 /// Version 10 (decision 127): `settings` carries `time_zone`, the zone the popup shows times in.
-pub const PROTOCOL_VERSION: u32 = 10;
+/// Version 11 (decisions 69 and 113): the extension sends `pages_away`, and the host sends
+/// `call_status`, which the popup and the toolbar icon show and which carries the call's video
+/// wish; while a call wants video, the host repeats it every 5 s and the extension stops tab
+/// video after 10 s without one.
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]
@@ -75,6 +80,9 @@ pub enum ExtensionMessage {
     /// One second of a tab's caption channel counters and events. The host logs the events and
     /// sends no answer: a lost second costs nothing.
     Telemetry(TelemetryFrame),
+    /// The sessions whose tab left or reloaded and has not come back. The host logs it, so a tab
+    /// that is gone for a moment is not taken for a call that stopped recording.
+    PagesAway { session_ids: Vec<String> },
 }
 
 impl ExtensionMessage {
@@ -82,7 +90,7 @@ impl ExtensionMessage {
     /// debug material this Mac has no store for (`telemetry_frames`, `frame_failed`,
     /// `page_snapshot`), so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
     /// variant is not possible here.
-    pub const TYPES: [&'static str; 9] = [
+    pub const TYPES: [&'static str; 10] = [
         "ping",
         "hello",
         "event",
@@ -92,6 +100,7 @@ impl ExtensionMessage {
         "video_fragment",
         "video_state",
         "telemetry",
+        "pages_away",
     ];
 }
 
@@ -192,6 +201,9 @@ pub enum HostMessage {
         #[ts(type = "number")]
         request_id: i64,
     },
+    /// The open Meet calls as the desktop sees them. It replaces the last one. The host sends it
+    /// when it changes and, while a call wants its tab video, every 5 s.
+    CallStatus { calls: Vec<MeetCallStatus> },
 }
 
 /// Why the host refused an event. The worker acts on it: `declined` and `unjudged` mark the

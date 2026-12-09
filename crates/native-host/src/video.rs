@@ -33,6 +33,15 @@ const CALLS_FOLDER: &str = "calls";
 /// The extension holds as many while the host is away, about a second of video each.
 const MAX_HELD_FRAGMENTS: usize = 30;
 
+/// While a call wants its tab video, the host repeats `call_status` this often, changed or not.
+/// The extension stops capturing after 10 s without one, so a lost stop cannot leave it recording.
+const VIDEO_STATUS_HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Whether the heartbeat owes a `call_status`, `since_last` after the last one.
+pub(crate) fn is_video_heartbeat_due(is_video_wanted: bool, since_last: std::time::Duration) -> bool {
+    is_video_wanted && since_last >= VIDEO_STATUS_HEARTBEAT
+}
+
 /// The codec of a fragment, as the offscreen document names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]

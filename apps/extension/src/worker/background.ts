@@ -6,10 +6,16 @@ import { MEET_ORIGIN, MEET_TABS, POPUP_PORT_NAME, TAB_PORT_NAME } from "../share
 import { tabToWorkerSchema } from "../shared/tab-messages";
 import { VIDEO_CAPTURE_KEY } from "../tab-video/capture-driver";
 import { createTabVideo } from "../tab-video/tab-video";
-import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
+import { CALL_STATUS_KEY, DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
 import { closeIfIdle, onAppMessage, reloadForMismatch } from "./app-messages";
+import { isAppSilent, readCallStatus, videoWantedSessionIds } from "./call-status";
 import { NativeConnection } from "./native-port";
-import { capturingSessions, isCapturing, type Session } from "./session-book";
+import {
+  capturingSessions,
+  isCapturing,
+  type Session,
+  sessionOfTab,
+} from "./session-book";
 import { apply, PENDING_END_ALARM } from "./session-runner";
 import { forgetCaptionLook, noteCaptionLook } from "./caption-looks";
 import { relayTelemetry, tellDebugMode } from "./telemetry-relay";
@@ -46,7 +52,49 @@ const context: WorkerContext = { tabs, popups, native };
 const tabVideo = createTabVideo({
   sendToApp: (message) => native.send(message),
   ensureApp: () => void native.ensure(),
-  capturingSessions: async () => capturingSessions(await readBook()),
+  // The app decides whose video it wants, and wants none once it has been silent for 10 s.
+  capturingSessions: async () => {
+    const wanted = await videoWantedSessionIds(Date.now());
+    return capturingSessions(await readBook()).filter(({ sessionId }) => wanted.has(sessionId));
+  },
+  isAppSilent: async () => isAppSilent(await readCallStatus(), Date.now()),
+  pressedTab: async (tabId) => {
+    const book = await readBook();
+    const held = sessionOfTab(book, tabId);
+    if (held === undefined) {
+      const liveCallCount = Object.values(book.sessions).filter(
+        (session) =>
+          session.phase !== "ended" &&
+          (session.recording.kind === "capturing" || session.recording.kind === "resuming"),
+      ).length;
+      return { kind: "no_call", liveCallCount };
+    }
+    switch (held[1].recording.kind) {
+      case "capturing":
+      case "resuming":
+        return { kind: "records" };
+      case "stopped":
+        return { kind: "stopped" };
+      case "declined":
+      case "unjudged":
+        return { kind: "not_recorded" };
+    }
+  },
+  applyShortcut: (plan, tabId) => {
+    serially(async () => {
+      switch (plan.kind) {
+        case "stop_tab":
+          await apply(context, { kind: "stop", tabId });
+          return;
+        case "resume_tab":
+          await apply(context, { kind: "resume_recording", tabId });
+          return;
+        case "stop_every_call":
+          await apply(context, { kind: "stop_every" });
+          return;
+      }
+    });
+  },
 });
 
 function connectTab(port: chrome.runtime.Port): void {
@@ -159,6 +207,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   // Every change of a session's recording state lands in the stored book.
   if (area === "local" && BOOK_KEY in changes) tabVideo.onBookChanged();
   if (area !== "session") return;
+  // Each call_status, the repeated ones too: the toolbar follows the app's problems, and the tab
+  // video follows the app's wish and its heartbeat.
+  if (CALL_STATUS_KEY in changes) {
+    serially(refreshLooks);
+    tabVideo.reconcile();
+  }
   if (DEBUG_MODE_KEY in changes) for (const port of tabs.ports()) void tellDebugMode(port);
   // A tab video that waits for a click shows on the toolbar until the click comes.
   if (VIDEO_CAPTURE_KEY in changes) serially(refreshLooks);

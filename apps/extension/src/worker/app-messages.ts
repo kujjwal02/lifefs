@@ -5,7 +5,9 @@ import type { ExtensionMessage } from "../gen/ExtensionMessage";
 import type { MeetSettings } from "../gen/MeetSettings";
 import type { AppMessage, RejectionReason } from "../shared/native-messages";
 import { APPEARANCE_KEY, DEBUG_MODE_KEY, MEET_SETTINGS_KEY } from "../shared/worker-state";
+import { storeCallStatus } from "./call-status";
 import { noteError } from "./error-log";
+import { forgetSentPagesAway, reportPagesAway } from "./pages-away";
 import { apply } from "./session-runner";
 import { refreshLooks, serially, type WorkerContext } from "./worker-context";
 import { readBook, readLocalValue, removeAcked, removeQueued, unacked } from "./worker-storage";
@@ -132,6 +134,10 @@ function onWelcome(context: WorkerContext, message: Extract<AppMessage, { type: 
   serially(() => storeSettings(message.settings));
   serially(() => noteFolderVersion(message.folder_version));
   serially(() => resendUnacked(context));
+  forgetSentPagesAway();
+  serially(async () => {
+    reportPagesAway(context, await readBook());
+  });
   // A check-in opens the port with no work; it closes once the host has the hello.
   serially(() => closeIfIdle(context));
   context.native.send({ type: "get_appearance" });
@@ -170,6 +176,10 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       return;
     case "resume_session":
       serially(() => onResumeSession(context, message));
+      return;
+    case "call_status":
+      // The toolbar and the tab video follow the stored status's change.
+      serially(() => storeCallStatus(message.calls));
       return;
     // The port layer handles a protocol_mismatch before this switch.
     case "protocol_mismatch":

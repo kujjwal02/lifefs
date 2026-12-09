@@ -3680,6 +3680,7 @@ dependencies = [
  "lifefs-outbox",
  "lifefs-settings",
  "lifefs-source-meet",
+ "lifefs-telemetry",
  "lifefs-video-capture",
  "serde",
  "serde_json",

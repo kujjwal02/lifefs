@@ -1,6 +1,7 @@
 // Sends tab video messages to the native host, and holds a few while its port is not welcomed.
 // They are not kept in storage: a lost fragment costs two seconds of video.
 import type { ExtensionMessage } from "../gen/ExtensionMessage";
+import type { PressedTab, ShortcutPlan } from "./shortcut-plan";
 import type { CapturingSession } from "./wanted-tab";
 
 const MAX_BUFFERED_FRAGMENTS = 30;
@@ -14,6 +15,15 @@ export interface TabVideoHost {
   readonly ensureApp: () => void;
   /** The sessions that capture now, from the worker's stored book. */
   readonly capturingSessions: () => Promise<readonly CapturingSession[]>;
+  /** Whether the app has sent no call status for 10 s, so nothing pairs with the video. */
+  readonly isAppSilent: () => Promise<boolean>;
+  /** What the worker's session book says about the tab the shortcut was pressed on. */
+  readonly pressedTab: (tabId: number) => Promise<PressedTab>;
+  /** Stops or resumes the recording the plan names; the worker owns the session book. */
+  readonly applyShortcut: (
+    plan: Exclude<ShortcutPlan, { readonly kind: "arm_video" }>,
+    tabId: number,
+  ) => void;
 }
 
 export interface AppForwarder {

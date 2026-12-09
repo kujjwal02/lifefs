@@ -4,6 +4,8 @@ import { z } from "zod";
 
 export const LINK_KEY = "link";
 export const APPEARANCE_KEY = "appearance";
+/** The app's last `call_status`, as `storedCallStatusSchema` reads it. */
+export const CALL_STATUS_KEY = "call_status";
 /** The desktop settings the tab and the popup act on, in local storage, as the host last sent
  * them and the worker checked them. */
 export const MEET_SETTINGS_KEY = "settings";

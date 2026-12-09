@@ -1,8 +1,9 @@
 // The toolbar icon of each Meet tab: whether lifefs captures the tab's call, whether its captions
 // flow, and whether the desktop app is reachable.
-import type { LinkStatus } from "../shared/native-messages";
+import type { CallStatus, LinkStatus } from "../shared/native-messages";
 import { MEET_TABS } from "../shared/names";
 import type { CaptionLook, CaptionProblem } from "../shared/tab-messages";
+import { callOfSession } from "./call-status";
 import { type CaptionLooks, captionLookOf } from "./caption-looks";
 import { type SessionBook, sessionOfTab } from "./session-book";
 
@@ -25,6 +26,9 @@ export interface TabFacts {
   readonly recordingTabId: number | undefined;
   /** Each tab's caption look, as the tab last posted it. */
   readonly captionLooks: CaptionLooks;
+  /** The calls the app last reported. The app sees what a tab cannot: a lost extension link, a
+   * capture problem, so its problem outranks the tab's look. */
+  readonly appCalls: readonly CallStatus[];
 }
 
 const BADGE_COLOURS: Readonly<Record<BadgeTone, string | undefined>> = {
@@ -65,6 +69,19 @@ function capturingLook(tabId: number, sessionId: string, facts: TabFacts): Look 
       tone: "recording",
       title: "lifefs: capturing this call; click to record its video too",
     };
+  }
+  const appCall = callOfSession(facts.appCalls, sessionId);
+  if (appCall?.state === "problem") {
+    const cause = appCall.reason_text ?? "the app reports a problem";
+    // A bare "!" would hide that the tab's video still records.
+    return tabId === facts.recordingTabId
+      ? {
+          icon: "recording",
+          badge: "REC!",
+          tone: "problem",
+          title: `lifefs: recording video; ${cause}`,
+        }
+      : { icon: "idle", badge: "!", tone: "problem", title: `lifefs: ${cause}` };
   }
   // A tab that has not posted yet has read no caption.
   const look: CaptionLook = captionLookOf(facts.captionLooks, tabId, sessionId) ?? {

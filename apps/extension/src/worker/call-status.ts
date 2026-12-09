@@ -1,0 +1,43 @@
+// The app's call status in session storage: what the toolbar, the popup and the tab video follow.
+// The app owns the call state (its detectors read the logs); the worker only keeps the last word.
+import {
+  type CallStatus,
+  type StoredCallStatus,
+  storedCallStatusSchema,
+} from "../shared/native-messages";
+import { CALL_STATUS_KEY, readSessionValue } from "../shared/worker-state";
+
+/** The app sends a status every 5 s while a call wants video. Without one for this long the app
+ * is taken as gone, since a stop it sent may be lost and nothing would pair with the frames. */
+export const APP_SILENCE_LIMIT_MS = 10_000;
+
+export async function storeCallStatus(calls: readonly CallStatus[]): Promise<void> {
+  const stored: StoredCallStatus = { at_ms: Date.now(), calls: [...calls] };
+  await chrome.storage.session.set({ [CALL_STATUS_KEY]: stored });
+}
+
+export async function readCallStatus(): Promise<StoredCallStatus | undefined> {
+  return readSessionValue(CALL_STATUS_KEY, storedCallStatusSchema);
+}
+
+/** The app's call of `sessionId`, if its last status names the session. */
+export function callOfSession(
+  calls: readonly CallStatus[],
+  sessionId: string,
+): CallStatus | undefined {
+  return calls.find((call) => call.session_ids.includes(sessionId));
+}
+
+/** Whether the app has been silent past `APP_SILENCE_LIMIT_MS`. No status at all counts as silent. */
+export function isAppSilent(status: StoredCallStatus | undefined, nowMs: number): boolean {
+  return status === undefined || nowMs - status.at_ms > APP_SILENCE_LIMIT_MS;
+}
+
+/** The sessions the app wants tab video of, or none while the app is silent. */
+export async function videoWantedSessionIds(nowMs: number): Promise<ReadonlySet<string>> {
+  const status = await readCallStatus();
+  if (status === undefined || isAppSilent(status, nowMs)) return new Set();
+  return new Set(
+    status.calls.filter((call) => call.is_video_wanted).flatMap((call) => call.session_ids),
+  );
+}

@@ -16,6 +16,13 @@ export function onStop(outcome: Outcome, tabId: number, nowMs: number) {
   if (held) stopSession(outcome, held[0], nowMs);
 }
 
+/** The shortcut pressed away from a Meet call: every session that records stops. */
+export function onStopEvery(outcome: Outcome, nowMs: number) {
+  for (const sessionId of Object.keys(outcome.book.sessions)) {
+    stopSession(outcome, sessionId, nowMs);
+  }
+}
+
 // stop_session is the desktop app's Stop: the popup's Stop, found by session instead of tab. Each
 // request id applies once: a host that sends it again after a closed port must not stop a session
 // the user resumed in the popup since.
