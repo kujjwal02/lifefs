@@ -50,6 +50,7 @@ const COMMANDS: &[&str] = &[
     "extension_status",
     "extension_install_route",
     "reveal_extension_folder",
+    "open_chrome_extensions",
     "setup_facts",
     "server_choice",
     "set_server_choice",

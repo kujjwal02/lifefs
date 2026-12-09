@@ -52,6 +52,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             setup_facts::extension_status::extension_status,
             setup_facts::extension_status::extension_install_route,
             setup_facts::extension_status::reveal_extension_folder,
+            setup_facts::extension_status::open_chrome_extensions,
             setup_facts::setup_facts,
             setup_facts::server_facts::setup_server_facts,
             server_choice::server_choice,

@@ -33,6 +33,13 @@ const STALE_AFTER: SignedDuration = SignedDuration::from_mins(35);
 const SOURCE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extension");
 /// The build output Chrome loads, inside `SOURCE_FOLDER`.
 const BUILT_FOLDER: &str = "dist";
+/// Where the user loads the unpacked folder.
+const EXTENSIONS_PAGE: &str = "chrome://extensions";
+/// The app that opens `EXTENSIONS_PAGE`: the default browser may not be Chrome.
+#[cfg(target_os = "macos")]
+const CHROME: &str = "Google Chrome";
+#[cfg(not(target_os = "macos"))]
+const CHROME: &str = "chrome";
 
 /// The browser the extension runs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
@@ -256,4 +263,23 @@ pub async fn reveal_extension_folder(app: AppHandle) -> Result<(), CommandError>
         );
         CommandError::new("Finder did not open the extension folder.")
     })
+}
+
+/// Opens Chrome's extensions page, where the user loads the unpacked folder.
+///
+/// # Errors
+///
+/// A `CommandError` when Chrome did not open the page.
+#[tauri::command]
+#[specta::specta]
+pub fn open_chrome_extensions(app: AppHandle) -> Result<(), CommandError> {
+    app.opener()
+        .open_url(EXTENSIONS_PAGE, Some(CHROME))
+        .map_err(|_| {
+            log::warn(
+                "extension.chrome_open_failed",
+                "Chrome did not open the extensions page",
+            );
+            CommandError::new("Chrome did not open. Open chrome://extensions yourself.")
+        })
 }
