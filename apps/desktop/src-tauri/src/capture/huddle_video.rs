@@ -98,6 +98,7 @@ impl CaptureDriver {
             | CallAudio::HeldUnstarted
             | CallAudio::Held
             | CallAudio::StartDue { .. }
+            | CallAudio::HeldStartDue { .. }
             | CallAudio::ResumeDue { .. } => return Err(VideoSkip::AudioNotRecording),
         }
         let log_id = || self.call_log_key.log_id(call_key.as_str());
