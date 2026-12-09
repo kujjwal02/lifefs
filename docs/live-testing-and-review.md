@@ -159,6 +159,9 @@ so the tool reads a file from mc or one made by hand. On a Mac, `lifefs-capture 
 
 - `LIFEFS_CAPTURE_INJECT` runs meeting-capture's fault timetable (device loss, tap failure, helper
   hang) in debug builds.
+- `LIFEFS_RETRY_DELAY_S` (whole seconds, debug builds only) replaces the wait of a new
+  `waiting_retry` job with now plus that delay. The server reads it once at start and refuses to
+  start on a bad value, naming the variable. Release builds ignore it.
 - `kill -9` of the helper, the desktop or the server mid-call must leave playable stems and a
   resumable job. The inspector shows the recovery.
 
