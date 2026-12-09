@@ -6,13 +6,17 @@
 //! Any web page can open such a link, so a link takes focus only for a call this Mac or the
 //! server knows.
 
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use lifefs_core::MediaLink;
+use lifefs_core::{MediaLink, MediaTarget, Stem};
 use tauri::{AppHandle, Manager as _};
+use tauri_plugin_opener::OpenerExt as _;
 
 use crate::DesktopState;
 use crate::main_view_ids::CallFolderName;
+use crate::notifications::{self, CAPTURE_ALERT_ID, NoteAlert};
 use crate::server::{ServerClient, ServerError};
 use crate::windows::MainTarget;
 
@@ -50,22 +54,65 @@ fn step(gate: LinkGate, event: LinkEvent) -> (LinkGate, Vec<url::Url>) {
     }
 }
 
-/// The app's link gate, managed state.
+/// A link the launch read and the open-URL event both deliver opens once. Within this time, the
+/// same link again counts as that one delivery.
+const REPEAT_WINDOW: Duration = Duration::from_secs(2);
+
+/// The link opened last, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RepeatGuard {
+    NothingOpened,
+    Opened { url: String, at: Instant },
+}
+
+/// The next guard and whether `url` opens now. A link within [`REPEAT_WINDOW`] of the same link
+/// does not open and does not extend the window.
+fn admit(guard: RepeatGuard, url: &str, now: Instant) -> (RepeatGuard, bool) {
+    match guard {
+        RepeatGuard::Opened { url: last, at }
+            if last == url && now.saturating_duration_since(at) < REPEAT_WINDOW =>
+        {
+            (RepeatGuard::Opened { url: last, at }, false)
+        }
+        RepeatGuard::NothingOpened | RepeatGuard::Opened { .. } => (
+            RepeatGuard::Opened {
+                url: url.to_owned(),
+                at: now,
+            },
+            true,
+        ),
+    }
+}
+
+/// The app's link gate and repeat guard, managed state.
 #[derive(Debug)]
-pub struct OpenedLinks(Mutex<LinkGate>);
+pub struct OpenedLinks {
+    gate: Mutex<LinkGate>,
+    repeats: Mutex<RepeatGuard>,
+}
 
 impl Default for OpenedLinks {
     fn default() -> Self {
-        Self(Mutex::new(LinkGate::Starting { held: Vec::new() }))
+        Self {
+            gate: Mutex::new(LinkGate::Starting { held: Vec::new() }),
+            repeats: Mutex::new(RepeatGuard::NothingOpened),
+        }
     }
 }
 
 impl OpenedLinks {
     fn apply(&self, event: LinkEvent) -> Vec<url::Url> {
-        let mut gate = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut gate = self.gate.lock().unwrap_or_else(PoisonError::into_inner);
         let (next, to_open) = step(gate.clone(), event);
         *gate = next;
         to_open
+    }
+
+    fn is_repeat(&self, url: &url::Url) -> bool {
+        let mut guard = self.repeats.lock().unwrap_or_else(PoisonError::into_inner);
+        let (next, is_new) = admit(guard.clone(), url.as_str(), Instant::now());
+        *guard = next;
+        !is_new
     }
 }
 
@@ -88,6 +135,9 @@ pub fn on_ready(app: &AppHandle) {
 }
 
 fn open(app: &AppHandle, url: &url::Url) {
+    if app.state::<OpenedLinks>().is_repeat(url) {
+        return;
+    }
     let Ok(link) = MediaLink::parse(&link_text(url)) else {
         crate::warn_limit::warn("media_link.invalid", "a media link did not parse");
         return;
@@ -98,12 +148,17 @@ fn open(app: &AppHandle, url: &url::Url) {
         at_ms: start_at_ms(url),
     };
     let state = app.state::<DesktopState>();
-    // A folder whose file is gone, such as purged media, still opens: the meeting page says so.
     // The media protocol refuses a symlinked folder, so one does not count as on this Mac.
-    let is_on_this_mac = std::fs::symlink_metadata(link.folder_in(&state.dirs().call_media()))
-        .is_ok_and(|metadata| metadata.is_dir());
+    let folder = link.folder_in(&state.dirs().call_media());
+    let is_on_this_mac =
+        std::fs::symlink_metadata(&folder).is_ok_and(|metadata| metadata.is_dir());
     if is_on_this_mac {
-        crate::windows::open_main(app, target);
+        // The player cannot play a file that is gone, so the call folder opens in the file
+        // manager and a notice says why.
+        match missing_file_reason(&folder, link.target) {
+            Some(reason) => show_folder_instead(app, &folder, reason),
+            None => crate::windows::open_main(app, target),
+        }
         return;
     }
     // The media is not on this Mac; the window opens only when the server has the call, where
@@ -118,6 +173,57 @@ fn open(app: &AppHandle, url: &url::Url) {
             ),
         }
     });
+}
+
+/// Why the file a link names is not in the call folder, or `None` when it is there. A purge
+/// removes the video and keeps the stems, so the reason names the file that is gone.
+fn missing_file_reason(folder: &Path, target: MediaTarget) -> Option<&'static str> {
+    let (file_name, reason) = match target {
+        MediaTarget::Video => ("call.mp4".to_owned(), "The video file is missing."),
+        MediaTarget::Stem { number, stem } => (
+            format!("{number:03}-{}.wav", stem_file_side(stem)),
+            "That audio file is missing.",
+        ),
+        MediaTarget::Folder => return None,
+    };
+    let is_file = std::fs::symlink_metadata(folder.join(file_name))
+        .is_ok_and(|metadata| metadata.is_file());
+    (!is_file).then_some(reason)
+}
+
+// The stem writer names the local side `mic` in file names.
+const fn stem_file_side(stem: Stem) -> &'static str {
+    match stem {
+        Stem::Local => "mic",
+        Stem::Remote => "remote",
+    }
+}
+
+fn show_folder_instead(app: &AppHandle, folder: &Path, reason: &'static str) {
+    crate::log::warn(
+        "media_link.file_missing",
+        "a media link names a file the call folder lacks; opening the folder",
+    );
+    let alerted = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let alert = NoteAlert {
+            title: "Recording file not found".to_owned(),
+            body: format!("{reason} The call folder is open instead."),
+            click_target: CAPTURE_ALERT_ID.to_owned(),
+        };
+        if let Err(error) = notifications::send(&alerted, alert).await {
+            crate::log::warn(error.kind(), "the missing file notice was not accepted");
+        }
+    });
+    if let Err(error) = app
+        .opener()
+        .open_path(folder.display().to_string(), None::<&str>)
+    {
+        crate::log::warn(
+            crate::opener_failure::opener_failure(&error),
+            "the call folder did not open",
+        );
+    }
 }
 
 async fn is_call_on_server(server: &ServerClient, link: &MediaLink) -> Result<(), ServerError> {

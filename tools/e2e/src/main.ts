@@ -1,11 +1,20 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { evaluateRun, NOTE_DEADLINE_MS, runEvidence, type RunEvidence } from "./checks";
+import {
+  evaluateRun,
+  NOTE_DEADLINE_MS,
+  runEvidence,
+  type CheckOutcome,
+  type RunEvidence,
+} from "./checks";
 import { driveHuddle, runSpike, type HuddleOptions } from "./huddle";
 import { checkQuotes, observationStats, reprocess, requireSubcommands } from "./lifefs-cli";
 import { step } from "./log";
 import { driveMeet } from "./meet";
+import { readCallEvents, readDesktopLog, videoFragmentCount } from "./app-evidence";
+import { evaluateAppRun } from "./meet-app-checks";
+import { pointHostAtWrapper, startOwnApp, type OwnApp } from "./own-app";
 import { waitForNote } from "./notes";
 import { reportFolder, writeReport } from "./report";
 import { renderSpeechParts } from "./audio";
@@ -14,6 +23,8 @@ const USAGE = `usage: bun tools/e2e/src/main.ts <command> [options]
 
 commands
   meet            run the Meet end-to-end check
+  meet-app        as meet, on a dev app the run builds and starts itself: also checks chat
+                  timing, stop and resume, tab video and its shortcut, and the caption box
   huddle          run the Slack huddle end-to-end check
   huddle-spike    try to start and join a huddle in Slack web, print the finding
   audio           render the spoken script to WAV files (no accounts needed)
@@ -22,11 +33,13 @@ commands
 options
   --host-profile <name>   patchrome profile signed in as the owner (default lifefs-host)
   --bot-profile <name>    patchrome debug profile signed in as the test account (default lifefs-bot)
+  --extension-id <id>     id of the loaded lifefs extension (meet-app)
+  --browser-data-dir <p>  user data folder of the host profile's Chrome (meet-app)
   --notes-dir <path>      notes folder (default ~/Documents/lifefs/Meetings, or $LIFEFS_NOTES_DIR)
   --owner-url <url>       Slack conversation URL for the owner (huddle)
   --bot-url <url>         Slack conversation URL for the bot (huddle)`;
 
-const COMMANDS = ["meet", "huddle", "huddle-spike", "audio", "assert"] as const;
+const COMMANDS = ["meet", "meet-app", "huddle", "huddle-spike", "audio", "assert"] as const;
 type Command = (typeof COMMANDS)[number];
 
 function parseCommand(word: string | undefined): Command {
@@ -42,6 +55,8 @@ const { values, positionals } = parseArgs({
     "host-profile": { type: "string", default: "lifefs-host" },
     "bot-profile": { type: "string", default: "lifefs-bot" },
     "notes-dir": { type: "string" },
+    "extension-id": { type: "string" },
+    "browser-data-dir": { type: "string" },
     "owner-url": { type: "string" },
     "bot-url": { type: "string" },
     help: { type: "boolean", default: false },
@@ -57,7 +72,9 @@ const notesDir =
   process.env["LIFEFS_NOTES_DIR"] ??
   join(homedir(), "Documents/lifefs/Meetings");
 
-function requireOption(name: "owner-url" | "bot-url"): string {
+function requireOption(
+  name: "owner-url" | "bot-url" | "extension-id" | "browser-data-dir",
+): string {
   const value = values[name];
   if (!value) throw new Error(`--${name} is required for this command.`);
   return value;
@@ -77,6 +94,7 @@ function huddleOptions(): HuddleOptions {
 async function finishRun(
   kind: "meet" | "huddle",
   call: { callCode: string; callEndedAtUtc: string; rejoinCount: number },
+  extraOutcomes: () => CheckOutcome[] = () => [],
 ): Promise<boolean> {
   step("waiting for the note");
   const notes = await waitForNote(notesDir, startedAt.getTime(), NOTE_DEADLINE_MS);
@@ -96,16 +114,50 @@ async function finishRun(
     failedQuotes: quotes.failed,
     reprocessBytesWritten: rewrite.bytes_written,
   };
-  return report(evidence);
+  return report(evidence, extraOutcomes());
 }
 
-async function report(evidence: RunEvidence): Promise<boolean> {
-  const outcomes = evaluateRun(evidence);
+async function report(
+  evidence: RunEvidence,
+  extraOutcomes: readonly CheckOutcome[] = [],
+): Promise<boolean> {
+  const outcomes = [...evaluateRun(evidence), ...extraOutcomes];
   for (const check of outcomes)
     step(`${check.isPassing ? "pass" : "FAIL"}  ${check.name}: ${check.detail}`);
   const path = await writeReport(reportFolder(repoRoot, startedAt), evidence, outcomes);
   step(`report ${path}`);
   return outcomes.every((check) => check.isPassing);
+}
+
+async function runMeetOnOwnApp(): Promise<boolean> {
+  const extensionId = requireOption("extension-id");
+  const app: OwnApp = await startOwnApp(repoRoot, workFolder);
+  try {
+    await pointHostAtWrapper(app.hostWrapperPath, requireOption("browser-data-dir"));
+    const chatText = `e2e chat ${runId}`;
+    const call = await driveMeet({
+      runId,
+      hostProfile: values["host-profile"],
+      botProfile: values["bot-profile"],
+      workFolder,
+      ownApp: { extensionId, chatText },
+    });
+    const { chat, hasPressTypedText, ...callFacts } = call;
+    if (!chat || hasPressTypedText === undefined) {
+      throw new Error("the driver did not record the chat send and the shortcut check");
+    }
+    return await finishRun("meet", callFacts, () =>
+      evaluateAppRun({
+        chat,
+        events: readCallEvents(app.dataFolder, startedAt.toISOString()),
+        desktopLog: readDesktopLog(app.dataFolder, startedAt.toISOString()),
+        videoFragmentCount: videoFragmentCount(join(app.dataFolder, "calls")),
+        hasPressTypedText,
+      }),
+    );
+  } finally {
+    app.stop();
+  }
 }
 
 async function run(command: Command): Promise<boolean> {
@@ -132,6 +184,9 @@ async function run(command: Command): Promise<boolean> {
           workFolder,
         }),
       );
+    case "meet-app":
+      await requireSubcommands();
+      return runMeetOnOwnApp();
     case "huddle":
       await requireSubcommands();
       return finishRun("huddle", await driveHuddle(huddleOptions()));
