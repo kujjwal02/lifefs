@@ -57,6 +57,21 @@ stream, an error, a missing mic, or both stems silent. The dump goes to
 `<debug folder>/<call log id>/recorder-capture-audio.jsonl` or `recorder-capture-video.jsonl`,
 headed `app_request`. Each dump adds only the lines since the last one into that file.
 
+## Metrics and environment rows
+
+Metric rows are JSONL with the same trace ids as log lines. A call's rows go to
+`<data>/dumps/<call log id>/`: `metrics.jsonl` every second (audio level `audio.level.rms|peak`
+by `audio.stem`, `audio.self_speaking`, `video.frames` by `video.frame.kind`, the helpers' CPU and
+memory) and `env.jsonl` (one row at call start and one at each default input change). The folder's
+writers share 50 MB. The desktop writes `metrics-<UTC date>.jsonl` every 10 s into the log folder
+(`process.cpu.utilization`, `process.memory.usage`, `system.filesystem.free`, power source, battery,
+low power mode, thermal state), 50 MB a day, and `env-<UTC date>.jsonl` with an `app_start` row.
+Both daily files are kept 14 days. The native host adds `meet.captions.frames` and
+`meet.captions.acks`. Env rows hold codes only, never device names. All files are mode 0600.
+
+The desktop dumps its recorder, and the helpers' recorders, when a detector raises or changes a
+call problem (`call_problem`) and when a helper fails (`helper_failed`).
+
 ## Reading the logs back
 
 `telemetry::timeline::Timeline` reads the daily files of chosen services for a time window,

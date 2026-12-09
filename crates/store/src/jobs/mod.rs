@@ -2,7 +2,8 @@
 //! never deleted; every accepted step adds a `job_transitions` row.
 //!
 //! The store does not know the pipeline order: [`Store::lease_next`] takes any due job, and
-//! orchestration adds the next step's job after a success.
+//! orchestration adds the next step's job after a success. A job of a meeting is leased only while
+//! no other job of that meeting holds a lease.
 
 mod lease;
 mod recent;

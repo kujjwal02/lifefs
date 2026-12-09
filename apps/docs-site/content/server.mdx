@@ -251,6 +251,9 @@ refused because the run passed the 15 min maximum (decision 25) ends the run dif
 lease still holds, so the worker stops the step and records an `out_of_run_time` failure, which
 the retry schedule handles.
 
+A step that panics fails its job at once as `NeedsCodeFix`, with `the step panicked: <text>` as the
+job's error text, and the worker keeps serving. The text can quote call content.
+
 At start, after migrations, the server runs the deploy check: every job that failed with
 `needs_code_fix` on another pipeline version is queued again (decision 18). So is the transcribe
 step of every meeting whose stored transcript skipped unreadable bodies under another version,

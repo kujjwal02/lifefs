@@ -150,6 +150,9 @@ or Control, which types no text in a window where it is not bound. Otherwise it 
 once per request (`click_press.*`) and leaves the extension's notification to ask the user. A
 profile that does not bind the command still gets the key down in its focused page.
 
+The host never launches the app (decision 139). The outbox holds what the host writes until the
+app runs.
+
 ## Extension folder and settings
 
 `welcome` carries `folder_version`: the `version` in `extension/manifest.json` inside the data
