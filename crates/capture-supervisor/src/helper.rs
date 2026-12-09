@@ -10,10 +10,9 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-/// The helper's subcommand that serves audio commands on stdin.
-pub(crate) const AUDIO_SUBCOMMAND: &str = "record";
-/// The helper's subcommand that serves video commands on stdin.
-pub(crate) const VIDEO_SUBCOMMAND: &str = "video";
+use crate::helper_slot::HelperRole;
+use crate::live_helpers::ListedHelper;
+
 /// The helper's stderr goes to this file beside the segments database. The helper logs to its
 /// log folder, so this file has only a panic message or the log of a folder that did not open.
 pub(crate) const STDERR_FILE_NAME: &str = "lifefs-capture-stderr.log";
@@ -88,6 +87,8 @@ pub(crate) struct Helper {
     process: HelperProcess,
     stdin: ChildStdin,
     next_seq: u64,
+    /// Dropped with the `Helper`, after a close has waited for the exit.
+    _listed: ListedHelper,
 }
 
 impl Helper {
@@ -95,14 +96,14 @@ impl Helper {
     /// end.
     pub(crate) fn spawn(
         helper: &Path,
-        subcommand: &str,
+        role: HelperRole,
         log_folders: &HelperLogFolders,
         stderr_log: &Path,
         on_output: impl Fn(HelperOutput) + Send + 'static,
     ) -> std::io::Result<Self> {
         let mut child = Command::new(helper)
             .args(log_folders.global_flags())
-            .arg(subcommand)
+            .arg(role.subcommand())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(open_stderr(stderr_log)?))
@@ -126,10 +127,12 @@ impl Helper {
             kill(&mut child);
             return Err(error);
         }
+        let listed = ListedHelper::list(child.id(), role);
         Ok(Self {
             process: HelperProcess(Arc::new(Mutex::new(child))),
             stdin,
             next_seq: 1,
+            _listed: listed,
         })
     }
 

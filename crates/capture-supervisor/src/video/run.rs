@@ -6,7 +6,7 @@ use capture_protocol::{VideoCommand, VideoErrorKind, VideoReport, WindowHint};
 
 use super::state::{AudioSegment, CallWindow, VideoFailure, VideoState};
 use super::{VideoTrack, VideoTrackEvent};
-use crate::helper::{Helper, HelperExit, HelperOutput, VIDEO_SUBCOMMAND};
+use crate::helper::{Helper, HelperExit, HelperOutput};
 use crate::helper_slot::{HelperRole, SlotSpawn};
 use crate::notices::{DumpedHelper, OncePerCall};
 use crate::run::{CallRun, Input, PAUSE_LIMIT, STOP_LIMIT};
@@ -147,7 +147,7 @@ impl CallRun {
         let inputs = self.inputs_from_helper.clone();
         let mut helper = Helper::spawn(
             &self.shared.helper,
-            VIDEO_SUBCOMMAND,
+            HelperRole::Video,
             &self.shared.helper_log_folders,
             &self.shared.stderr_log,
             move |output| {

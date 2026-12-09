@@ -20,7 +20,6 @@ use crate::trace::TraceId;
 
 pub(super) struct ScopeShared {
     target: RowTarget,
-    interval_ms: u32,
     pub(super) instruments: Mutex<Vec<Instrument>>,
     is_write_failure_logged: AtomicBool,
 }
@@ -63,13 +62,14 @@ struct RowLine<'a> {
 }
 
 // Rows land on a fixed grid from the scope's start, so a slow write does not shift later rows.
-pub(super) fn run_sampler(shared: &ScopeShared, stopped: &mpsc::Receiver<()>, interval: Duration) {
+pub(super) fn run_sampler(shared: &ScopeShared, stopped: &mpsc::Receiver<()>, interval_ms: u32) {
+    let interval = Duration::from_millis(u64::from(interval_ms.max(1)));
     let mut next_row_at = Instant::now() + interval;
     loop {
         let wait = next_row_at.saturating_duration_since(Instant::now());
         match stopped.recv_timeout(wait) {
             Err(RecvTimeoutError::Timeout) => {
-                shared.write_sampled();
+                shared.write_sampled(interval_ms);
                 next_row_at += interval;
                 let now = Instant::now();
                 // A Mac that slept skips the rows it missed instead of writing them all at once.
@@ -78,7 +78,7 @@ pub(super) fn run_sampler(shared: &ScopeShared, stopped: &mpsc::Receiver<()>, in
                 }
             }
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                shared.write_sampled();
+                shared.write_sampled(interval_ms);
                 return;
             }
         }
@@ -86,16 +86,15 @@ pub(super) fn run_sampler(shared: &ScopeShared, stopped: &mpsc::Receiver<()>, in
 }
 
 impl ScopeShared {
-    pub(super) fn new(target: RowTarget, interval_ms: u32) -> Self {
+    pub(super) fn new(target: RowTarget) -> Self {
         Self {
             target,
-            interval_ms,
             instruments: Mutex::new(Vec::new()),
             is_write_failure_logged: AtomicBool::new(false),
         }
     }
 
-    fn write_sampled(&self) {
+    fn write_sampled(&self, interval_ms: u32) {
         let at = Timestamp::now();
         let mut points = Map::new();
         {
@@ -113,14 +112,15 @@ impl ScopeShared {
         if points.is_empty() {
             return;
         }
-        self.write_own(at, &points);
+        self.write_own(at, interval_ms, &points);
     }
 
     /// A row of this process's points, with its resource's service fields.
-    pub(super) fn write_own(&self, at: Timestamp, points: &Map<String, Value>) {
+    pub(super) fn write_own(&self, at: Timestamp, interval_ms: u32, points: &Map<String, Value>) {
         let resource = crate::init::installed_resource();
         self.write(
             at,
+            interval_ms,
             resource.as_ref().map(|resource| resource.service_name),
             resource
                 .as_ref()
@@ -132,6 +132,7 @@ impl ScopeShared {
     pub(super) fn write(
         &self,
         at: Timestamp,
+        interval_ms: u32,
         service_name: Option<&str>,
         instance_id: Option<&str>,
         points: &Map<String, Value>,
@@ -146,7 +147,7 @@ impl ScopeShared {
             service_name,
             instance_id,
             trace_id,
-            interval_ms: self.interval_ms,
+            interval_ms,
             points,
         };
         let Some(line) = encode(&row) else {

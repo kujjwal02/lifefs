@@ -18,8 +18,8 @@
 //!
 //! - A call's dump folder, `<dumps>/<call log id>/metrics.jsonl`. Every row carries the call's
 //!   trace id. The folder stops taking rows at 50 MB, shared by every scope on it.
-//! - The day's file, `<log folder>/metrics-<UTC date>.jsonl`, kept 14 days. It stops taking rows
-//!   at 50 MB until the next UTC day.
+//! - The day's file, `<log folder>/metrics-<UTC date>.jsonl`, kept 14 days, written through
+//!   [`DailyMetrics`]. It stops taking rows at 50 MB until the next UTC day.
 //!
 //! Points hold measures, counts and codes only, never content.
 
@@ -33,7 +33,6 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
 use jiff::Timestamp;
 use serde_json::Value;
@@ -54,11 +53,18 @@ const DAILY_FILE_PREFIX: &str = "metrics";
 /// `Service`: the native host writes its rows.
 const MEET_EXTENSION_SERVICE_NAME: &str = "meet-extension";
 
-/// One open scope: a call's dump folder, or the day's file outside calls. Dropping it writes a
-/// last row and stops the sampler.
+/// One open scope on a call's dump folder. Dropping it writes a last row and stops the sampler.
 pub struct MetricsScope {
     shared: Arc<ScopeShared>,
+    /// The interval each row of this scope covers.
+    interval_ms: u32,
     sampler: Sampler,
+}
+
+/// The day's file, `metrics-<UTC date>.jsonl`, with no sampler: its one writer brings each row and
+/// the interval that row covers, so the interval can follow whether a call records.
+pub struct DailyMetrics {
+    shared: ScopeShared,
 }
 
 enum Sampler {
@@ -92,22 +98,10 @@ impl MetricsScope {
     #[must_use]
     pub fn open_rows(folder: &Path, call_log_id: &str, interval_ms: u32) -> Self {
         Self {
-            shared: Arc::new(ScopeShared::new(
-                Self::call_target(folder, call_log_id),
-                interval_ms,
-            )),
+            shared: Arc::new(ScopeShared::new(Self::call_target(folder, call_log_id))),
+            interval_ms,
             sampler: Sampler::None,
         }
-    }
-
-    /// A scope writing `metrics-<UTC date>.jsonl` in `log_dir`, for metrics outside any call.
-    #[must_use]
-    pub fn open_daily(log_dir: &Path, interval_ms: u32) -> Self {
-        let target = RowTarget::Daily {
-            log_dir: log_dir.to_path_buf(),
-            budget: Mutex::new(DayBudget::default()),
-        };
-        Self::start(target, interval_ms)
     }
 
     fn call_target(folder: &Path, call_log_id: &str) -> RowTarget {
@@ -119,13 +113,12 @@ impl MetricsScope {
     }
 
     fn start(target: RowTarget, interval_ms: u32) -> Self {
-        let shared = Arc::new(ScopeShared::new(target, interval_ms));
+        let shared = Arc::new(ScopeShared::new(target));
         let (stop, stopped) = mpsc::channel();
         let sampler_shared = Arc::clone(&shared);
-        let interval = Duration::from_millis(u64::from(interval_ms.max(1)));
         let spawned = std::thread::Builder::new()
             .name("metrics".to_owned())
-            .spawn(move || run_sampler(&sampler_shared, &stopped, interval));
+            .spawn(move || run_sampler(&sampler_shared, &stopped, interval_ms));
         let sampler = match spawned {
             Ok(thread) => Sampler::Running { stop, thread },
             Err(error) => {
@@ -133,7 +126,11 @@ impl MetricsScope {
                 Sampler::None
             }
         };
-        Self { shared, sampler }
+        Self {
+            shared,
+            interval_ms,
+            sampler,
+        }
     }
 
     /// A gauge in this scope's rows. `attributes` are names and values, such as
@@ -176,7 +173,7 @@ impl MetricsScope {
     /// row with no points writes nothing.
     pub fn write_row(&self, at: Timestamp, points: &RowPoints) {
         if !points.is_empty() {
-            self.shared.write_own(at, &points.0);
+            self.shared.write_own(at, self.interval_ms, &points.0);
         }
     }
 
@@ -185,8 +182,13 @@ impl MetricsScope {
     /// run id the host knows.
     pub fn write_meet_extension_row(&self, at: Timestamp, points: &RowPoints) {
         if !points.is_empty() {
-            self.shared
-                .write(at, Some(MEET_EXTENSION_SERVICE_NAME), None, &points.0);
+            self.shared.write(
+                at,
+                self.interval_ms,
+                Some(MEET_EXTENSION_SERVICE_NAME),
+                None,
+                &points.0,
+            );
         }
     }
 
@@ -219,6 +221,27 @@ impl MetricsScope {
                 attributes,
                 kind,
             });
+    }
+}
+
+impl DailyMetrics {
+    /// The day's file in `log_dir`, for metrics outside any call.
+    #[must_use]
+    pub fn open(log_dir: &Path) -> Self {
+        Self {
+            shared: ScopeShared::new(RowTarget::Daily {
+                log_dir: log_dir.to_path_buf(),
+                budget: Mutex::new(DayBudget::default()),
+            }),
+        }
+    }
+
+    /// Writes a row of this process's points at `at`, covering `interval_ms`. A row with no
+    /// points writes nothing.
+    pub fn write_row(&self, at: Timestamp, interval_ms: u32, points: &RowPoints) {
+        if !points.is_empty() {
+            self.shared.write_own(at, interval_ms, &points.0);
+        }
     }
 }
 

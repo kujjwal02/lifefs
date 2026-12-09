@@ -1,5 +1,6 @@
-//! Host gauges every 10 s: CPU and memory of the app and of each capture helper, free space on
-//! the call media's disk, and the Mac's power. Rows go to the day's metrics file, and into each
+//! Host gauges: CPU and memory of the app and of each capture helper, free space on the call
+//! media's disk, and the Mac's power. One thread samples them and writes the day's metrics row:
+//! every 60 s while no call records, every 10 s while one does. Each sample also goes into every
 //! recording call's rows. Also writes the environment row at app start.
 //!
 //! `sysinfo` reads CPU, memory and disk. Power needs `IOKit` calls, which live in
@@ -11,60 +12,43 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use sysinfo::{
-    DiskRefreshKind, Disks, Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind,
-};
+use jiff::Timestamp;
+use lifefs_capture_supervisor::{live_helpers, set_host_samples, wait_recording_calls};
+use serde_json::Value;
+use sysinfo::{DiskRefreshKind, Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, Manager as _};
 use telemetry::env::{EnvReason, EnvSnapshot, PowerState};
-use telemetry::metrics::{GaugeAttributes, GaugeSample, GaugeSet, MetricsScope};
+use telemetry::metrics::{DailyMetrics, GaugeAttributes, GaugeSample, RowPoints};
 
 use crate::DesktopState;
-use crate::sibling_binary::SiblingBinary;
 
-const SAMPLE_INTERVAL: Duration = Duration::from_secs(10);
-const SAMPLE_INTERVAL_MS: u32 = 10_000;
-/// Samples sit on a 10 s grid that starts half an interval after the day's scope opens. The
-/// scope writes its rows on a 10 s grid from its opening, so each sample lands mid-row and timer
-/// jitter never puts two samples in one row or none in another.
-const FIRST_SAMPLE_DELAY: Duration = Duration::from_secs(5);
-
-/// A capture helper's job, from its first argument.
+/// Whether any call records now, which sets how often the host is sampled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HelperCommand {
-    Record,
-    Video,
+enum CallRecording {
+    NoCall,
+    Recording,
 }
 
-impl HelperCommand {
-    const ALL: [Self; 2] = [Self::Record, Self::Video];
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Record => "record",
-            Self::Video => "video",
+impl CallRecording {
+    fn of(recording_calls: usize) -> Self {
+        if recording_calls == 0 {
+            Self::NoCall
+        } else {
+            Self::Recording
         }
-    }
-
-    /// The command of a child process that is a capture helper; `None` for any other child,
-    /// such as the device watch, whose usage is too short to sample. The subcommand follows the
-    /// helper's global folder flags.
-    fn of(process: &Process) -> Option<Self> {
-        let is_helper = process
-            .exe()
-            .and_then(Path::file_name)
-            .is_some_and(|name| name == SiblingBinary::CaptureHelper.file_name());
-        if !is_helper {
-            return None;
-        }
-        process.cmd().iter().skip(1).find_map(|argument| {
-            Self::ALL
-                .into_iter()
-                .find(|candidate| argument.as_os_str() == candidate.as_str())
-        })
     }
 }
 
-/// Writes the app-start environment row, then samples the host every 10 s for the app's life.
+/// The time between two host samples. A recording call gets 10 s rows so a CPU or memory spike
+/// shows beside its audio; an idle app needs only the trend.
+fn sample_interval_ms(recording: CallRecording) -> u32 {
+    match recording {
+        CallRecording::NoCall => 60_000,
+        CallRecording::Recording => 10_000,
+    }
+}
+
+/// Writes the app-start environment row, then samples the host for the app's life.
 pub fn start(app: &AppHandle) {
     let dirs = app.state::<DesktopState>().dirs().clone();
     let log_dir = dirs.logs();
@@ -84,9 +68,7 @@ pub fn start(app: &AppHandle) {
 }
 
 fn sample_forever(log_dir: &Path, media_dir: PathBuf) {
-    let opened_at = Instant::now();
-    let scope = MetricsScope::open_daily(log_dir, SAMPLE_INTERVAL_MS);
-    let mut gauges = GaugeSet::default();
+    let daily = DailyMetrics::open(log_dir);
     let mut probe = match HostProbe::new(media_dir) {
         Ok(probe) => probe,
         Err(error) => {
@@ -97,19 +79,38 @@ fn sample_forever(log_dir: &Path, media_dir: PathBuf) {
             return;
         }
     };
-    let mut next_sample_at = opened_at + FIRST_SAMPLE_DELAY;
+    let mut recording_calls = wait_recording_calls(0, Instant::now());
     loop {
-        std::thread::sleep(next_sample_at.saturating_duration_since(Instant::now()));
+        let sampled_at = Instant::now();
         let samples = probe.sample();
-        gauges.set_all(&scope, &samples);
-        lifefs_capture_supervisor::set_host_samples(&samples);
-        next_sample_at += SAMPLE_INTERVAL;
-        // A Mac that slept skips the samples it missed instead of taking them all at once.
-        let now = Instant::now();
-        while next_sample_at <= now {
-            next_sample_at += SAMPLE_INTERVAL;
+        let interval_ms = sample_interval_ms(CallRecording::of(recording_calls));
+        daily.write_row(Timestamp::now(), interval_ms, &row_points(&samples));
+        set_host_samples(&samples);
+        // A call that starts or stops recording moves the next sample to its own interval.
+        // `Instant` stops while the Mac sleeps, so a wake takes one sample, not the missed ones.
+        loop {
+            let interval_ms = sample_interval_ms(CallRecording::of(recording_calls));
+            let next_sample_at = sampled_at + Duration::from_millis(u64::from(interval_ms));
+            let now_recording = wait_recording_calls(recording_calls, next_sample_at);
+            if now_recording == recording_calls {
+                break;
+            }
+            recording_calls = now_recording;
         }
     }
+}
+
+fn row_points(samples: &[GaugeSample]) -> RowPoints {
+    let mut points = RowPoints::default();
+    for sample in samples {
+        let attributes: Vec<(&str, Value)> = sample
+            .attributes
+            .iter()
+            .map(|(attribute, value)| (*attribute, Value::from(*value)))
+            .collect();
+        points.gauge(sample.name, sample.unit, &attributes, sample.value);
+    }
+    points
 }
 
 struct HostProbe {
@@ -136,35 +137,35 @@ impl HostProbe {
     }
 
     fn sample(&mut self) -> Vec<GaugeSample> {
-        // Every process, so the helpers among the app's children are found, and one that exited
-        // leaves sysinfo's list. The command line is read once per process.
+        // Only the app and the helpers the supervisor spawned: a refresh of every process costs
+        // one `proc_pidinfo` per process on the Mac, hundreds per sample.
+        let helpers = live_helpers();
+        let mut pids = vec![self.app_pid];
+        pids.extend(helpers.iter().map(|helper| Pid::from_u32(helper.pid)));
         self.system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
+            ProcessesToUpdate::Some(&pids),
             true,
-            ProcessRefreshKind::nothing()
-                .with_cpu()
-                .with_memory()
-                .with_exe(UpdateKind::OnlyIfNotSet)
-                .with_cmd(UpdateKind::OnlyIfNotSet),
+            ProcessRefreshKind::nothing().with_cpu().with_memory(),
         );
         let mut followed: Vec<(Pid, GaugeAttributes)> =
             vec![(self.app_pid, vec![("service.name", "desktop")])];
-        followed.extend(
-            self.system
-                .processes()
-                .iter()
-                .filter(|(_, process)| process.parent() == Some(self.app_pid))
-                .filter_map(|(pid, process)| {
-                    let command = HelperCommand::of(process)?;
-                    Some((
-                        *pid,
-                        vec![
-                            ("service.name", "capture"),
-                            ("process.command", command.as_str()),
-                        ],
-                    ))
-                }),
-        );
+        for helper in &helpers {
+            let pid = Pid::from_u32(helper.pid);
+            // A pid the helper left behind may name another process by now.
+            let is_app_child = self
+                .system
+                .process(pid)
+                .is_some_and(|process| process.parent() == Some(self.app_pid));
+            if is_app_child {
+                followed.push((
+                    pid,
+                    vec![
+                        ("service.name", "capture"),
+                        ("process.command", helper.role.subcommand()),
+                    ],
+                ));
+            }
+        }
         let mut samples = self.process_samples(followed);
         samples.extend(self.disk_sample());
         samples.extend(power_samples());
