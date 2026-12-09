@@ -3,6 +3,11 @@
 //! inspector on a failed job. Submission acceptance is not proof that a banner showed: Focus and
 //! the user's settings decide that.
 
+#[expect(
+    dead_code,
+    reason = "setup starts it once the detectors stream manages the DetectorFeed"
+)]
+pub mod call_notices;
 pub mod clicks;
 #[cfg(target_os = "macos")]
 mod mac;
@@ -32,7 +37,8 @@ pub const REMINDER_ALERT_ID: &str = "lifefs-reminder";
 /// so it does not follow the pane's name.
 pub const CALL_JOB_ALERT_ID: &str = "lifefs-local-models";
 
-/// The click target of a capture notice, such as a silent call. A click opens the menu bar menu,
+/// The click target of a capture or call notice, such as a silent call or captions that stopped.
+/// A click opens the menu bar menu,
 /// whose first row shows the live call.
 pub const CAPTURE_ALERT_ID: &str = "lifefs-capture";
 
