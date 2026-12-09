@@ -282,7 +282,7 @@ async fn refresh_menu(
         .map_or(Feed::Failed(ReadFailure::OutboxUnreadable), Feed::Read);
     tray::update(app, Rebuild::WhenChanged, |state| {
         state.sources = sources;
-        state.notes = notes;
+        state.show_notes(notes);
         state.show_call_meetings(meetings);
         state.uploads = uploads;
     });
