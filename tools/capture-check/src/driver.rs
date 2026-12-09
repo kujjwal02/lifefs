@@ -333,14 +333,7 @@ impl CaseDriver<'_> {
     }
 
     fn dump_recorders(&self, helper: &mut RunningHelper) {
-        let own_path = self
-            .paths
-            .debug_folder
-            .join(telemetry::Service::CaptureCheck.recorder_file_name());
-        if let Err(error) = telemetry::dump_recorder(&own_path, telemetry::DumpReason::CallProblem)
-        {
-            tracing::warn!(exception.message = %error, "could not dump the check's recorder");
-        }
+        self.dump_own_recorder();
         let path = self
             .paths
             .debug_folder
@@ -351,6 +344,17 @@ impl CaseDriver<'_> {
         };
         if let Err(error) = sent {
             tracing::warn!(exception.message = %error, "could not ask the helper for its recorder");
+        }
+    }
+
+    fn dump_own_recorder(&self) {
+        let own_path = self
+            .paths
+            .debug_folder
+            .join(telemetry::Service::CaptureCheck.recorder_file_name());
+        if let Err(error) = telemetry::dump_recorder(&own_path, telemetry::DumpReason::CallProblem)
+        {
+            tracing::warn!(exception.message = %error, "could not dump the check's recorder");
         }
     }
 }

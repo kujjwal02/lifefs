@@ -50,6 +50,18 @@ impl RemoteSource {
 /// Creates an empty private aggregate and destroys it 300 ms later, so this process's
 /// device-list listener fires twice. It touches no device the user has.
 pub(crate) fn probe_device_list_listener() {
+    let Some(device) = create_probe_aggregate() else {
+        return;
+    };
+    tracing::info!(device.id = device.0.0, "tap.probe_created");
+    std::thread::sleep(PROBE_LIFETIME);
+    // SAFETY: the call takes a plain object ID this function created and nothing else uses.
+    let status = unsafe { AudioHardwareDestroyAggregateDevice(device) };
+    tracing::info!(coreaudio.os_status = status.0, "tap.probe_destroyed");
+}
+
+/// The new empty private aggregate's ID, which the caller must destroy.
+fn create_probe_aggregate() -> Option<ca::Device> {
     let uid = cf::String::from_str(PROBE_UID);
     let name = cf::String::from_str(PROBE_NAME);
     let desc = cf::DictionaryOf::with_keys_values(
@@ -67,15 +79,11 @@ pub(crate) fn probe_device_list_listener() {
                 coreaudio.os_status = error.0.get(),
                 "tap.probe_create_failed"
             );
-            return;
+            return None;
         }
     };
     let device = *aggregate;
-    // cidre's owner asserts that its destroy succeeds; this function destroys the ID itself.
+    // cidre's owner asserts that its destroy succeeds; the caller destroys the ID itself.
     std::mem::forget(aggregate);
-    tracing::info!(device.id = device.0.0, "tap.probe_created");
-    std::thread::sleep(PROBE_LIFETIME);
-    // SAFETY: the call takes a plain object ID this function created and nothing else uses.
-    let status = unsafe { AudioHardwareDestroyAggregateDevice(device) };
-    tracing::info!(coreaudio.os_status = status.0, "tap.probe_destroyed");
+    Some(device)
 }

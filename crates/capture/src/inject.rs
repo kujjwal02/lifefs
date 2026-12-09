@@ -93,22 +93,7 @@ pub(crate) fn start(on_power: impl Fn(PowerEvent) + Send + 'static) {
     let started = Instant::now();
     let mut power = Vec::new();
     let mut state = injected();
-    for entry in schedule
-        .split(',')
-        .map(str::trim)
-        .filter(|entry| !entry.is_empty())
-    {
-        let parsed = entry.split_once(':').and_then(|(seconds, name)| {
-            Some((seconds.parse::<f64>().ok()?, ScheduledEvent::parse(name)?))
-        });
-        let Some((seconds, event)) = parsed else {
-            tracing::warn!(
-                inject.entry = entry,
-                inject.valid_events = %valid_names(),
-                "inject.bad_entry"
-            );
-            continue;
-        };
+    for (seconds, event) in schedule_entries(&schedule) {
         let at = started + Duration::from_secs_f64(seconds.max(0.0));
         match event {
             // The first tap opens before the record loop applies any event.
@@ -122,15 +107,43 @@ pub(crate) fn start(on_power: impl Fn(PowerEvent) + Send + 'static) {
     }
     drop(state);
     tracing::info!(inject.schedule = schedule, "inject.scheduled");
-    if power.is_empty() {
-        return;
+    if !power.is_empty() {
+        spawn_power_thread(power, on_power);
     }
+}
+
+fn spawn_power_thread(
+    power: Vec<(Instant, PowerInjection)>,
+    on_power: impl Fn(PowerEvent) + Send + 'static,
+) {
     let spawned = std::thread::Builder::new()
         .name("inject-power".to_owned())
         .spawn(move || send_power_events(power, &on_power));
     if let Err(error) = spawned {
         tracing::warn!(exception.message = %error, "inject.thread_failed");
     }
+}
+
+/// The timetable's `<seconds>:<event>` entries, in order. A bad entry is logged and skipped.
+fn schedule_entries(schedule: &str) -> Vec<(f64, ScheduledEvent)> {
+    schedule
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .filter_map(|entry| {
+            let parsed = entry.split_once(':').and_then(|(seconds, name)| {
+                Some((seconds.parse::<f64>().ok()?, ScheduledEvent::parse(name)?))
+            });
+            if parsed.is_none() {
+                tracing::warn!(
+                    inject.entry = entry,
+                    inject.valid_events = %valid_names(),
+                    "inject.bad_entry"
+                );
+            }
+            parsed
+        })
+        .collect()
 }
 
 fn send_power_events(power: Vec<(Instant, PowerInjection)>, on_power: &impl Fn(PowerEvent)) {
@@ -240,29 +253,40 @@ fn apply_tap_event(event: DeviceEvent, remote: &mut RemoteSource) {
 /// Applies the due events in the video segment loop. Audio events go unused here.
 pub(crate) fn apply_due_video_events() {
     for event in take_due_device_events() {
-        tracing::info!(inject.event = %event, "inject.video");
-        match event {
-            DeviceEvent::VideoStall => injected().video = VideoFeed::Stalled,
-            DeviceEvent::VideoStill => injected().video = VideoFeed::StillBeforeIdle,
-            DeviceEvent::VideoResume => injected().video = VideoFeed::Live,
-            DeviceEvent::DefaultInput
-            | DeviceEvent::DefaultOutput
-            | DeviceEvent::DeviceList
-            | DeviceEvent::MicLost
-            | DeviceEvent::MicZeros
-            | DeviceEvent::MicSound
-            | DeviceEvent::LidClosed
-            | DeviceEvent::LidOpen
-            | DeviceEvent::CandidateNoBuffers
-            | DeviceEvent::TapSilentOpen
-            | DeviceEvent::TapFormat
-            | DeviceEvent::TapStall
-            | DeviceEvent::TapStallQuiet
-            | DeviceEvent::TapDead
-            | DeviceEvent::HalProbe => {
-                tracing::warn!(inject.event = %event, "inject.not_for_video");
-            }
-        }
+        apply_video_event(event);
+    }
+}
+
+fn apply_video_event(event: DeviceEvent) {
+    tracing::info!(inject.event = %event, "inject.video");
+    let Some(feed) = video_feed_of(event) else {
+        tracing::warn!(inject.event = %event, "inject.not_for_video");
+        return;
+    };
+    injected().video = feed;
+}
+
+/// The video feed a video event sets; `None` for an event of the audio or power paths.
+const fn video_feed_of(event: DeviceEvent) -> Option<VideoFeed> {
+    match event {
+        DeviceEvent::VideoStall => Some(VideoFeed::Stalled),
+        DeviceEvent::VideoStill => Some(VideoFeed::StillBeforeIdle),
+        DeviceEvent::VideoResume => Some(VideoFeed::Live),
+        DeviceEvent::DefaultInput
+        | DeviceEvent::DefaultOutput
+        | DeviceEvent::DeviceList
+        | DeviceEvent::MicLost
+        | DeviceEvent::MicZeros
+        | DeviceEvent::MicSound
+        | DeviceEvent::LidClosed
+        | DeviceEvent::LidOpen
+        | DeviceEvent::CandidateNoBuffers
+        | DeviceEvent::TapSilentOpen
+        | DeviceEvent::TapFormat
+        | DeviceEvent::TapStall
+        | DeviceEvent::TapStallQuiet
+        | DeviceEvent::TapDead
+        | DeviceEvent::HalProbe => None,
     }
 }
 
