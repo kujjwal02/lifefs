@@ -10,7 +10,8 @@ use crate::tray;
 use crate::tray::model::TrayAction;
 use crate::windows::{self, MainTarget, SettingsPane};
 use crate::{
-    DesktopState, call_stop, job_retry, logs_folder, pause_menu, server_watch, updater, uploads,
+    DesktopState, call_stop, edit_overwrite, job_retry, logs_folder, pause_menu, server_watch,
+    updater, uploads,
 };
 
 /// Runs `action`. Server and outbox work goes to the async runtime: this runs on the main thread,
@@ -34,19 +35,12 @@ pub fn run(app: &AppHandle, action: TrayAction) {
         TrayAction::Reconnect => spawn(app, span.clone(), move |app| async move {
             server_watch::reconnect(&app).await;
         }),
-        TrayAction::RetryUploads => spawn(app, span.clone(), move |app| async move {
-            if uploads::requeue_rejected(&app).await.is_none() {
-                crate::log::warn(
-                    "outbox.requeue_failed",
-                    "the rejected uploads could not be queued again",
-                );
-            }
-            server_watch::refresh(&app).await;
-        }),
+        TrayAction::RetryUploads => spawn(app, span.clone(), retry_uploads),
         TrayAction::RetryFailedJobs => spawn(app, span.clone(), move |app| async move {
             job_retry::retry_failed(&app).await;
         }),
         TrayAction::RetryJob { job_id } => retry_job(app, span.clone(), job_id),
+        TrayAction::OverwriteEdits(meeting) => edit_overwrite::confirm(app, span.clone(), meeting),
         TrayAction::OpenMain => windows::open_main(app, MainTarget::Today),
         TrayAction::OpenMeeting(meeting_id) => windows::open_main(
             app,
@@ -76,6 +70,17 @@ pub fn run(app: &AppHandle, action: TrayAction) {
         TrayAction::InstallUpdate => updater::install_from_menu(app),
         TrayAction::Quit => app.exit(0),
     }
+}
+
+/// Queues the uploads the server refused again, then reads the server state.
+async fn retry_uploads(app: AppHandle) {
+    if uploads::requeue_rejected(&app).await.is_none() {
+        crate::log::warn(
+            "outbox.requeue_failed",
+            "the rejected uploads could not be queued again",
+        );
+    }
+    server_watch::refresh(&app).await;
 }
 
 /// Retries one failed job through `POST /jobs/{id}/retry`, then reads the jobs and the notes
@@ -120,6 +125,7 @@ fn span_of(action: &TrayAction) -> Span {
         TrayAction::RetryUploads => tracing::info_span!("tray.retry_uploads"),
         TrayAction::RetryFailedJobs => tracing::info_span!("tray.retry_failed_jobs"),
         TrayAction::RetryJob { .. } => tracing::info_span!("tray.retry_job"),
+        TrayAction::OverwriteEdits(_) => tracing::info_span!("tray.overwrite_edits"),
         TrayAction::OpenMain => tracing::info_span!("tray.open_main"),
         TrayAction::OpenMeeting(_) => tracing::info_span!("tray.open_meeting"),
         TrayAction::OpenNotesFolder => tracing::info_span!("tray.open_notes_folder"),

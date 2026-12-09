@@ -36,6 +36,7 @@ pub enum Announcement {
     NoteReady { meeting_id: String },
     SummaryFailed { meeting_id: String },
     NoteFailed { meeting_id: String },
+    EditsBlockNote { meeting_id: String },
 }
 
 fn announcement(note: &RecentNote) -> Option<Announcement> {
@@ -44,6 +45,7 @@ fn announcement(note: &RecentNote) -> Option<Announcement> {
         NoteProgress::Ready => Some(Announcement::NoteReady { meeting_id }),
         NoteProgress::SummaryFailed => Some(Announcement::SummaryFailed { meeting_id }),
         NoteProgress::NoteFailed => Some(Announcement::NoteFailed { meeting_id }),
+        NoteProgress::EditsBlockNote => Some(Announcement::EditsBlockNote { meeting_id }),
         NoteProgress::Writing | NoteProgress::TooShort | NoteProgress::Cancelled => None,
     }
 }
@@ -88,6 +90,13 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
             title: "Note failed".to_owned(),
             body: format!(
                 "{title}: no note was written. Choose Retry failed in the lifefs menu to retry it."
+            ),
+            click_target: meeting_id,
+        },
+        Announcement::EditsBlockNote { meeting_id } => NoteAlert {
+            title: "Note not updated".to_owned(),
+            body: format!(
+                "{title}: you edited parts lifefs writes. Undo them and retry, or choose Overwrite my edits in the lifefs menu."
             ),
             click_target: meeting_id,
         },

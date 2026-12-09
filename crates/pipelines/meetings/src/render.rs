@@ -27,9 +27,7 @@ use lifefs_store::{
 use crate::extract::note_extraction;
 use crate::fault::StepFault;
 use crate::note_plan::{NoteWrite, keeping_edits};
-use crate::note_record::{
-    WriteTarget, path_text, record_kept, record_refusal, write_planned,
-};
+use crate::note_record::{WriteTarget, path_text, record_kept, record_refusal, write_planned};
 use crate::{LeaseCheck, StepSettings, imported, note_model, note_template, recording, transcribe};
 
 /// What a render wrote.

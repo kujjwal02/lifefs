@@ -73,6 +73,8 @@ pub struct RecentNote {
 
 /// Where a call's note stands. A failed summary still leaves a note with the transcript; a
 /// failed note has none. `Cancelled`: a person cancelled a job, and nothing runs until a retry.
+/// `EditsBlockNote`: the owner edited sections the newest render cannot place, so it wrote
+/// nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoteProgress {
     Ready,
@@ -81,6 +83,7 @@ pub enum NoteProgress {
     SummaryFailed,
     NoteFailed,
     Cancelled,
+    EditsBlockNote,
 }
 
 /// A job in `failed`, from `GET /jobs?state=failed`.

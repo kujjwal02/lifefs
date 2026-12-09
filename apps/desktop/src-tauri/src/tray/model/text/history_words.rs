@@ -8,6 +8,7 @@ use super::super::recent_calls::CallOutcome;
 pub(in crate::tray::model) const RECENT_CALLS: &str = "Recent calls";
 pub(in crate::tray::model) const OPEN_NOTE: &str = "Open note";
 pub(in crate::tray::model) const RETRY: &str = "Retry";
+pub(in crate::tray::model) const OVERWRITE_EDITS: &str = "Overwrite my edits";
 
 /// What one Recent calls row says. `started` is a day and time, `ended` a clock with its zone.
 pub(in crate::tray::model) struct RecentCallWords<'a> {
