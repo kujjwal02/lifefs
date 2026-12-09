@@ -1,6 +1,6 @@
-//! `GET /calls/recent` mapped to the tray's note rows.
+//! `GET /calls/recent` mapped to the tray's note rows and to each call's meeting.
 
-use super::{NoteProgress, RecentNote};
+use super::{CallMeeting, NoteProgress, RecentNote};
 use crate::server_replies::{self, RecentCallView};
 
 /// Calls asked for so that open calls and calls with no note yet leave enough rows.
@@ -25,5 +25,13 @@ pub(super) fn note_of(call: RecentCallView) -> Option<RecentNote> {
             .title
             .unwrap_or_else(|| "Untitled call".to_owned()),
         note,
+    })
+}
+
+/// `None` for a call the server has no meeting for yet.
+pub(super) fn meeting_of(call: &RecentCallView) -> Option<CallMeeting> {
+    Some(CallMeeting {
+        call_id: call.call.id.clone(),
+        meeting_id: call.meeting_id.clone()?,
     })
 }

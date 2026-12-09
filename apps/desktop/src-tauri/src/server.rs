@@ -63,6 +63,21 @@ impl ServerError {
     }
 }
 
+/// One read of `GET /calls/recent`: the last notes for Recent notes, and each listed call's
+/// meeting for Recent calls.
+#[derive(Debug, Clone)]
+pub struct RecentCalls {
+    pub notes: Vec<RecentNote>,
+    pub meetings: Vec<CallMeeting>,
+}
+
+/// The meeting the server made when a call ended.
+#[derive(Debug, Clone)]
+pub struct CallMeeting {
+    pub call_id: String,
+    pub meeting_id: String,
+}
+
 /// One of the last notes, newest first.
 #[derive(Debug, Clone)]
 pub struct RecentNote {
@@ -243,7 +258,7 @@ impl ServerClient {
     /// # Errors
     ///
     /// `ServerError` when the server cannot answer.
-    pub async fn recent_notes(&self, limit: u8) -> Result<Vec<RecentNote>, ServerError> {
+    pub async fn recent_calls(&self, note_limit: u8) -> Result<RecentCalls, ServerError> {
         let request = self.request(
             reqwest::Method::GET,
             &format!("/calls/recent?limit={RECENT_CALL_WINDOW}"),
@@ -253,11 +268,13 @@ impl ServerClient {
             .json()
             .await
             .map_err(ServerError::Reply)?;
-        Ok(calls
+        let meetings = calls.iter().filter_map(recent_calls::meeting_of).collect();
+        let notes = calls
             .into_iter()
             .filter_map(recent_calls::note_of)
-            .take(usize::from(limit))
-            .collect())
+            .take(usize::from(note_limit))
+            .collect();
+        Ok(RecentCalls { notes, meetings })
     }
 
     /// Failed jobs, up to 200, the most recently changed first.
