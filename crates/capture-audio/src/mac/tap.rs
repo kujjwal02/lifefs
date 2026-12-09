@@ -23,7 +23,7 @@ mod watch;
 pub(crate) use aggregate::AGGREGATE_DEVICE_NAME;
 use aggregate::{AGGREGATE_UIDS, LIVE_AGGREGATES, create_aggregate, destroy_stale_aggregates};
 #[cfg(debug_assertions)]
-pub use fault::probe_device_list_listener;
+pub(crate) use fault::probe_device_list_listener;
 use io_proc::io_proc;
 use watch::{alive_address, whole_hz};
 

@@ -6,6 +6,7 @@
 //! The hook writes through its own file handles, never through a sink: the panic may have
 //! happened inside one, holding its lock.
 
+use std::cell::RefCell;
 use std::io::Write as _;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,20 @@ const MAX_MESSAGE_BYTES: usize = 4096;
 const MAX_STACKTRACE_BYTES: usize = 8 * 1024;
 const MAX_THREAD_NAME_BYTES: usize = 128;
 
+thread_local! {
+    /// Where the last panic on this thread happened, for a caller that catches the unwind and
+    /// must name the place without the message, which can quote content.
+    static LAST_PANIC_PLACE: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// The `<file>:<line>` of the last panic on the calling thread, once. It is `None` when no
+/// panic ran since the last call or the process installed no hook. Call it right after
+/// `catch_unwind` on the thread that ran the panicking code.
+#[must_use]
+pub fn take_panic_place() -> Option<String> {
+    LAST_PANIC_PLACE.with(|place| place.borrow_mut().take())
+}
+
 pub(crate) struct PanicTarget {
     pub(crate) service: Service,
     /// `None` when the process logs to stderr.
@@ -42,6 +57,10 @@ pub(crate) struct PanicTarget {
 pub(crate) fn install_panic_hook(target: PanicTarget) {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
+        let place = panic
+            .location()
+            .map(|location| format!("{}:{}", location.file(), location.line()));
+        LAST_PANIC_PLACE.with(|slot| *slot.borrow_mut() = place);
         target.record(panic);
         // The default hook still prints the panic to stderr.
         default_hook(panic);

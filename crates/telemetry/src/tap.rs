@@ -12,15 +12,23 @@ use serde_json::{Map, Value};
 
 use crate::drop_count::{Dropped, count};
 use crate::keys;
+use crate::parsed::{Line, LineError, parse_line};
 
 static INSTALLED_TAP: OnceLock<LineTap> = OnceLock::new();
 
 /// Whether a log line with this `event.name` goes to the tap.
 pub type WantsEvent = fn(event_name: &str) -> bool;
 
+/// A line the tap holds. A line from another process's file is parsed once, to test its
+/// `event.name`, and keeps that parse; a line from this process's layer is parsed by the reader.
+enum HeldLine {
+    Encoded(Vec<u8>),
+    Parsed(Line),
+}
+
 struct LineTap {
     wants_event: WantsEvent,
-    lines: SyncSender<Vec<u8>>,
+    lines: SyncSender<HeldLine>,
 }
 
 impl LineTap {
@@ -29,7 +37,7 @@ impl LineTap {
     }
 
     /// Hands one encoded line over, or drops it. Runs inside the layer, so it never logs.
-    fn take(&self, line: Vec<u8>) {
+    fn take(&self, line: HeldLine) {
         match self.lines.try_send(line) {
             Ok(()) => {}
             Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
@@ -39,17 +47,22 @@ impl LineTap {
     }
 }
 
-/// The reader's end of the tap: encoded JSON lines, each ending in its newline, in the order the
-/// process logged them.
+/// The reader's end of the tap: parsed log lines, in the order the process logged them.
 pub struct TappedLines {
-    lines: Receiver<Vec<u8>>,
+    lines: Receiver<HeldLine>,
 }
 
 impl TappedLines {
-    /// Every line the tap holds now. Never waits.
+    /// Every line the tap holds now, each parsed once. Never waits.
     #[must_use]
-    pub fn drain(&self) -> Vec<Vec<u8>> {
-        self.lines.try_iter().collect()
+    pub fn drain(&self) -> Vec<Result<Line, LineError>> {
+        self.lines
+            .try_iter()
+            .map(|held| match held {
+                HeldLine::Encoded(encoded) => parse_line(&encoded),
+                HeldLine::Parsed(line) => Ok(line),
+            })
+            .collect()
     }
 }
 
@@ -87,31 +100,31 @@ pub(crate) fn tap_line(attributes: &Map<String, Value>, encoded: &[u8]) {
     if let Some(Value::String(event_name)) = attributes.get(keys::EVENT_NAME)
         && tap.wants_event(event_name)
     {
-        tap.take(encoded.to_vec());
+        tap.take(HeldLine::Encoded(encoded.to_vec()));
     }
 }
 
 /// Copies a line read from another process's log file to the tap when it wants the line's
 /// `event.name`, so the reader gets the lines of both processes through one channel. A line
 /// that does not parse as a log line is not wanted. Drops count as the layer's do.
-pub fn offer_line(line: Vec<u8>) {
+pub fn offer_line(line: &[u8]) {
     let Some(tap) = INSTALLED_TAP.get() else {
         return;
     };
-    let is_wanted = match crate::parsed::parse_line(&line) {
-        Ok(parsed) => match &parsed.entry {
-            crate::parsed::Entry::Log(entry) => entry
-                .event_name()
-                .is_some_and(|event_name| tap.wants_event(event_name)),
-            crate::parsed::Entry::Resource(_)
-            | crate::parsed::Entry::Dump { .. }
-            | crate::parsed::Entry::Span(_)
-            | crate::parsed::Entry::Metric(_)
-            | crate::parsed::Entry::Env(_) => false,
-        },
-        Err(_unparsed) => false,
+    let Ok(parsed) = parse_line(line) else {
+        return;
+    };
+    let is_wanted = match &parsed.entry {
+        crate::parsed::Entry::Log(entry) => entry
+            .event_name()
+            .is_some_and(|event_name| tap.wants_event(event_name)),
+        crate::parsed::Entry::Resource(_)
+        | crate::parsed::Entry::Dump { .. }
+        | crate::parsed::Entry::Span(_)
+        | crate::parsed::Entry::Metric(_)
+        | crate::parsed::Entry::Env(_) => false,
     };
     if is_wanted {
-        tap.take(line);
+        tap.take(HeldLine::Parsed(parsed));
     }
 }

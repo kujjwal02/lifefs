@@ -49,7 +49,7 @@ impl RemoteSource {
 
 /// Creates an empty private aggregate and destroys it 300 ms later, so this process's
 /// device-list listener fires twice. It touches no device the user has.
-pub fn probe_device_list_listener() {
+pub(crate) fn probe_device_list_listener() {
     let uid = cf::String::from_str(PROBE_UID);
     let name = cf::String::from_str(PROBE_NAME);
     let desc = cf::DictionaryOf::with_keys_values(

@@ -164,6 +164,12 @@ impl Host {
         } else if self.forgotten.contains(key) {
             return;
         }
+        // Only a moment that opens a call may create its slot. The native host logs caption lines
+        // for a Meet call even when the capture driver, the one source of `call.started` and
+        // `call.ended`, is absent; a slot made from those lines would never end.
+        if !is_opening && !self.calls.contains_key(key) {
+            return;
+        }
         let slot = self
             .calls
             .entry(key.clone())

@@ -38,7 +38,6 @@ use std::time::Duration;
 use jiff::Timestamp;
 use serde_json::Value;
 
-pub use budget::{DAILY_FILE_MAX_BYTES, DUMP_FOLDER_MAX_BYTES, folder_size_bytes};
 use budget::{DayBudget, folder_budget};
 pub use gauge_set::{GaugeAttributes, GaugeSample, GaugeSet};
 pub use points::RowPoints;
@@ -48,9 +47,9 @@ use scope_rows::{RowTarget, ScopeShared, run_sampler};
 use crate::trace::TraceId;
 
 /// The file name in a call's dump folder.
-pub const METRICS_FILE_NAME: &str = "metrics.jsonl";
+const METRICS_FILE_NAME: &str = "metrics.jsonl";
 /// Starts the name of the daily files in the log folder, `metrics-<UTC date>.jsonl`.
-pub const DAILY_FILE_PREFIX: &str = "metrics";
+const DAILY_FILE_PREFIX: &str = "metrics";
 /// The Meet extension, the one source that brings rows from outside a Rust process. It has no
 /// `Service`: the native host writes its rows.
 const MEET_EXTENSION_SERVICE_NAME: &str = "meet-extension";
