@@ -125,7 +125,7 @@ No step converts or joins them after the call.
 The helper is its own process, so a crash or a hung Core Audio call does not stop the tray. The
 supervisor restarts a failed helper after 1, 2 and 4 s, then every 30 s until the call ends. A
 device change during a wait restarts it 1.5 s later. When the quick restarts do not bring audio
-back, the app posts 'Call audio stopped', and 'Call audio back' once a helper has recorded
+back, the app posts 'Audio recording stopped', and 'Audio recording back' once a helper has recorded
 for 60 s in a row. A helper that recorded for 60 s before it failed starts a new count.
 
 `CaptureProcess` is one enum with a pure `step`. `Restarting`, `Spawning`, `Recording` and
@@ -509,7 +509,7 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - If the app dies after `capture_started` reaches the outbox and before its end-line row is
   stored, no `capture_ended` is written for that folder.
 - A helper that never records again restarts every 30 s until the call ends. Nothing marks the
-  call as given up; the audio row and the "Call audio stopped" notice say it is down.
+  call as given up; the audio row and the "Audio recording stopped" notice say it is down.
 - A device watch can outlive a pause, a stop or an app quit by up to 30 s. It records nothing, and
   its answer is dropped.
 - The audio row moves at the next live-calls read, up to 10 s after the state changes.

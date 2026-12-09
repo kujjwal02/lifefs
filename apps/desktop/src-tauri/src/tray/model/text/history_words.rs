@@ -8,7 +8,7 @@ use super::super::recent_calls::CallOutcome;
 pub(in crate::tray::model) const RECENT_CALLS: &str = "Recent calls";
 pub(in crate::tray::model) const OPEN_NOTE: &str = "Open note";
 pub(in crate::tray::model) const RETRY: &str = "Retry";
-pub(in crate::tray::model) const OVERWRITE_EDITS: &str = "Overwrite my edits";
+pub(in crate::tray::model) const OVERWRITE_EDITS: &str = "Overwrite my edits…";
 
 /// What one Recent calls row says. `started` is a day and time with its zone.
 pub(in crate::tray::model) struct RecentCallWords<'a> {
@@ -65,7 +65,8 @@ pub(in crate::tray::model) fn job_waiting(step: JobKind, clock: &str) -> String 
     format!("{}: next try at {clock}", step_name(step))
 }
 
-const fn step_name(step: JobKind) -> &'static str {
+/// A job step in the words the menu and the notices show.
+pub const fn step_name(step: JobKind) -> &'static str {
     match step {
         JobKind::Transcribe => "Transcript",
         JobKind::MatchCalendar => "Calendar match",

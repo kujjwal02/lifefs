@@ -14,8 +14,8 @@ use crate::server_replies::MeetingReprocess;
 use crate::{DesktopState, job_retry, server_watch};
 
 const TITLE: &str = "Overwrite your edits?";
-const MESSAGE: &str = "lifefs writes this note again and replaces the text you changed by hand \
-                       in its sections. Corrections you made in lifefs stay.";
+const MESSAGE: &str = "lifefs writes this note again and replaces your edits to the sections it \
+                       writes. Corrections you made in lifefs stay.";
 const OVERWRITE: &str = "Overwrite";
 const KEEP: &str = "Keep my edits";
 /// A reprocess may run the summary model again when no stored summary fits, which takes far
