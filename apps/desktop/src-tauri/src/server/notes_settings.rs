@@ -11,7 +11,7 @@ impl ServerClient {
     /// `ServerError` when the server cannot answer.
     pub async fn notes_folder(&self) -> Result<String, ServerError> {
         let response = Self::send(self.request(reqwest::Method::GET, "/settings/notes")?).await?;
-        let reply: NotesSettingsView = response.json().await.map_err(ServerError::Reply)?;
+        let reply: NotesSettingsView = Self::read_reply(response).await?;
         Ok(reply.folder)
     }
 }

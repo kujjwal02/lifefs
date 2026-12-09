@@ -274,8 +274,7 @@ async fn stop_on_server(
             stopped_at: stop.pressed_at,
         });
     let response = ServerClient::send(request).await?;
-    let stopped: crate::server_replies::CallView =
-        response.json().await.map_err(ServerError::Reply)?;
+    let stopped: crate::server_replies::CallView = ServerClient::read_reply(response).await?;
     Ok(stopped.session_ids)
 }
 

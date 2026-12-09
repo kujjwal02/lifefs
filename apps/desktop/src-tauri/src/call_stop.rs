@@ -286,7 +286,7 @@ async fn end_of_call(
 ) -> Result<Option<ServerEndRead>, ServerError> {
     let path = format!("/calls/{call_id}/transitions");
     let response = ServerClient::send(server.request(reqwest::Method::GET, &path)?).await?;
-    let transitions: Vec<CallTransitionView> = response.json().await.map_err(ServerError::Reply)?;
+    let transitions: Vec<CallTransitionView> = ServerClient::read_reply(response).await?;
     Ok(transitions
         .iter()
         .rev()

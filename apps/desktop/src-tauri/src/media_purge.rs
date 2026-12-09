@@ -227,11 +227,7 @@ async fn purge_due(
             retention_days: retention,
             video_purge_without_drive_copy: video_purge.is_on(),
         });
-    ServerClient::send(request)
-        .await?
-        .json()
-        .await
-        .map_err(ServerError::Reply)
+    ServerClient::read_reply(ServerClient::send(request).await?).await
 }
 
 fn video_purge_switch(settings: &DesktopSettings) -> VideoPurgeWithoutCopy {

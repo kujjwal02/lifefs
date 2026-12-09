@@ -22,9 +22,11 @@ use crate::server_replies::{
 mod notes_settings;
 mod recent_calls;
 mod remote_tokens;
+mod reply_read;
 mod setup_reads;
 mod token_file;
 pub use remote_tokens::{forget_remote_tokens, holds_both_remote_tokens, store_remote_tokens};
+pub use reply_read::ReplyFailure;
 use token_file::{ReadToken, TokenPlace};
 pub use token_file::{TokenFile, TokenStore, external_token_dir};
 
@@ -42,7 +44,7 @@ pub enum ServerError {
     #[error("the server answered {0}")]
     Status(StatusCode),
     #[error("the server's reply did not parse: {0}")]
-    Reply(#[source] reqwest::Error),
+    Reply(#[source] ReplyFailure),
     #[error("no usable server token: the file is missing, empty, unreadable or malformed")]
     NoToken,
     #[error("a server token file is readable by group or others, or owned by another user")]
@@ -272,8 +274,8 @@ impl ServerClient {
     /// `ServerError` when the server cannot answer. Callers that guard an install treat any
     /// error as "a call may be live".
     pub async fn live_calls(&self) -> Result<Vec<CallView>, ServerError> {
-        let response = Self::send(self.request(reqwest::Method::GET, "/calls/live")?).await?;
-        response.json().await.map_err(ServerError::Reply)
+        Self::read_reply(Self::send(self.request(reqwest::Method::GET, "/calls/live")?).await?)
+            .await
     }
 
     /// `GET /tray/summary`, with the last `note_limit` notes kept.
@@ -283,11 +285,7 @@ impl ServerClient {
     /// `ServerError` when the server cannot answer.
     pub async fn tray_summary(&self, note_limit: u8) -> Result<TraySummary, ServerError> {
         let request = self.request(reqwest::Method::GET, "/tray/summary")?;
-        let summary: TraySummaryView = Self::send(request)
-            .await?
-            .json()
-            .await
-            .map_err(ServerError::Reply)?;
+        let summary: TraySummaryView = Self::read_reply(Self::send(request).await?).await?;
         Ok(TraySummary {
             live_calls: summary.live_calls,
             menu: ServerMenuRows {
@@ -308,11 +306,7 @@ impl ServerClient {
     /// `ServerError` when the server cannot answer.
     pub async fn failed_jobs(&self) -> Result<Vec<FailedJob>, ServerError> {
         let request = self.request(reqwest::Method::GET, "/jobs?state=failed&limit=200")?;
-        Self::send(request)
-            .await?
-            .json()
-            .await
-            .map_err(ServerError::Reply)
+        Self::read_reply(Self::send(request).await?).await
     }
 
     /// `PUT /observations/{source}/{external_id}`. The body is sent byte for byte.

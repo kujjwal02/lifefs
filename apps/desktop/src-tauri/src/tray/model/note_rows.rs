@@ -9,8 +9,9 @@ use super::{
     Feed, MenuEntry, NOTE_TITLE_CHARS, NoteRow, TrayAction, TrayState, action, overwrite_rows,
     shorten, text,
 };
-use crate::server::{FailedJob, NoteProgress};
-use crate::server_replies::{JobView, JobViewFailureKind};
+use crate::job_retry::cause_of;
+use crate::server::FailedJob;
+use crate::server_replies::{JobView, JobViewFailureCause, JobViewFailureKind};
 
 /// A job in `failed`, from the server's last answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +20,8 @@ pub struct FailedJobRow {
     meeting_id: String,
     step: JobKind,
     cause: FailureCause,
+    /// `EditsRefused` keeps the job out of the failure row and the Retry failed count.
+    failure_cause: JobViewFailureCause,
 }
 
 impl FailedJobRow {
@@ -28,6 +31,7 @@ impl FailedJobRow {
             meeting_id: job.meeting_id.clone(),
             step: job.kind,
             cause: FailureCause::of(job.failure_kind),
+            failure_cause: cause_of(job),
         }
     }
 }
@@ -115,13 +119,10 @@ fn meeting_entry(state: &TrayState, row: &NoteRow) -> MenuEntry {
         .iter()
         .find(|job| job.meeting_id == meeting_id);
     let mut entries = Vec::new();
-    // A note the owner's edits held back fails its render job as well. The submenu title already
-    // says "Not updated: you edited it", and the old note is intact, so that render shows no
-    // failure row. A failure of another step still shows, as `job_watch` announces it.
-    // Retry stays: it works once the edits are undone.
-    let failure_shown = failed.filter(|job| {
-        !(job.step == JobKind::RenderNote && row.progress == NoteProgress::EditsBlockNote)
-    });
+    // A render the owner's edits refused is no failure: the old note is intact, and the submenu
+    // title says "Not updated: you edited it". So only a faulted job shows a failure row, as only
+    // it is announced by `job_watch`. Retry stays: it works once the edits are undone.
+    let failure_shown = failed.filter(|job| job.failure_cause == JobViewFailureCause::Fault);
     if let Some(job) = failure_shown {
         entries.push(MenuEntry::Status(text::job_failed(job.step, job.cause)));
     }
@@ -154,9 +155,15 @@ fn meeting_entry(state: &TrayState, row: &NoteRow) -> MenuEntry {
     }
 }
 
-/// Retry failed, so every failed job is retried in 2 clicks, without the inspector.
+/// Retry failed, so every faulted job is retried in 2 clicks, without the inspector. Its count
+/// leaves out the renders the owner's edits refused, which `job_retry` does not retry.
 pub(super) fn retry_failed_entry(state: &TrayState) -> Option<MenuEntry> {
-    let count = u32::try_from(state.failed_jobs.len()).unwrap_or(u32::MAX);
+    let faulted = state
+        .failed_jobs
+        .iter()
+        .filter(|job| job.failure_cause == JobViewFailureCause::Fault)
+        .count();
+    let count = u32::try_from(faulted).unwrap_or(u32::MAX);
     (count > 0).then(|| MenuEntry::Action {
         text: text::retry_failed(count),
         action: TrayAction::RetryFailedJobs,
