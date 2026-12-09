@@ -83,6 +83,13 @@ impl Port {
         }
     }
 
+    /// Stops holding sessions whose call ended, so the stop poll stops querying once none is left.
+    pub(crate) fn release_ended_sessions(&mut self) {
+        let lines = &self.lines;
+        self.held_sessions
+            .retain(|session_id| !lines.has_ended(session_id));
+    }
+
     /// Logs a tab's caption events and writes its channel counters into the call's metric rows.
     /// The hello is the version gate, as for events. A session whose call start this port did
     /// not see has no call to write rows for.

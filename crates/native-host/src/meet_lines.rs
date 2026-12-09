@@ -96,6 +96,11 @@ impl MeetLines {
         }
     }
 
+    /// Whether the session's call ended, so no stop or resume for it has a tab to reach.
+    pub(crate) fn has_ended(&self, session_id: &str) -> bool {
+        matches!(self.session_calls.get(session_id), Some(SessionCall::Ended))
+    }
+
     /// Whether the port knows what call `session_id` belongs to, or that it belongs to none.
     pub(crate) fn knows_session(&self, session_id: &str) -> bool {
         self.session_calls.contains_key(session_id)

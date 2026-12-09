@@ -110,6 +110,7 @@ fn serve_port<W: Write>(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
+        port.release_ended_sessions();
         let PortPhase::Welcomed { settings_sent } = &port.phase else {
             continue;
         };

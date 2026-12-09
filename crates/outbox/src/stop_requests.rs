@@ -77,7 +77,8 @@ impl Outbox {
         if held.is_empty() {
             return Ok(Vec::new());
         }
-        self.write(|transaction| {
+        // A read: the poll runs each second and writes nothing, so it must not take the write lock.
+        self.read(|transaction| {
             let mut statement =
                 transaction.prepare("SELECT id, session_id FROM stop_requests ORDER BY id")?;
             let rows = statement

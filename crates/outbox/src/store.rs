@@ -166,27 +166,18 @@ impl Outbox {
     /// Returns the database error, or `CorruptRow` for a row it cannot read.
     pub fn claim_batch(&self, max: usize) -> Result<Vec<ClaimedUpload>, OutboxError> {
         let limit = i64::try_from(max).unwrap_or(i64::MAX);
+        // The drainer polls with nothing due most of the time. A deferred read answers that
+        // without the write lock, which another process would otherwise wait for.
+        if self
+            .read(|transaction| due_uploads(transaction, 1))?
+            .is_empty()
+        {
+            return Ok(Vec::new());
+        }
+        // The row seen above may be gone by now, so the claim selects again under the write
+        // lock. Two claimers then cannot take the same row: the second sees it `Sending`.
         self.write(|transaction| {
-            let mut claimed = Vec::new();
-            {
-                let mut statement = transaction.prepare(
-                    "SELECT id, source, external_id, stream_key, observed_at, body, failed_attempts
-                     FROM outbox
-                     WHERE state = 'pending' AND due_at_ms <= ?2
-                       AND NOT EXISTS (
-                           SELECT 1 FROM outbox AS earlier
-                           WHERE earlier.source = outbox.source
-                             AND earlier.stream_key = outbox.stream_key
-                             AND earlier.id < outbox.id
-                             AND earlier.state = 'pending' AND earlier.due_at_ms > ?2)
-                     ORDER BY id LIMIT ?1",
-                )?;
-                let mut rows =
-                    statement.query(params![limit, Timestamp::now().as_millisecond()])?;
-                while let Some(row) = rows.next()? {
-                    claimed.push(read_claimed(row)?);
-                }
-            }
+            let claimed = due_uploads(transaction, limit)?;
             for upload in &claimed {
                 set_state(transaction, upload.id, OutboxEvent::Claimed)?;
             }
@@ -301,6 +292,32 @@ impl Outbox {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
         body(&transaction)
     }
+}
+
+/// The pending rows that are due, oldest first. A row waits behind an earlier row of its stream
+/// that was put off.
+fn due_uploads(
+    transaction: &Transaction<'_>,
+    limit: i64,
+) -> Result<Vec<ClaimedUpload>, OutboxError> {
+    let mut statement = transaction.prepare(
+        "SELECT id, source, external_id, stream_key, observed_at, body, failed_attempts
+         FROM outbox
+         WHERE state = 'pending' AND due_at_ms <= ?2
+           AND NOT EXISTS (
+               SELECT 1 FROM outbox AS earlier
+               WHERE earlier.source = outbox.source
+                 AND earlier.stream_key = outbox.stream_key
+                 AND earlier.id < outbox.id
+                 AND earlier.state = 'pending' AND earlier.due_at_ms > ?2)
+         ORDER BY id LIMIT ?1",
+    )?;
+    let mut rows = statement.query(params![limit, Timestamp::now().as_millisecond()])?;
+    let mut due = Vec::new();
+    while let Some(row) = rows.next()? {
+        due.push(read_claimed(row)?);
+    }
+    Ok(due)
 }
 
 fn prepare_file(connection: &mut Connection) -> Result<(), OutboxError> {
