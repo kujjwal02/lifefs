@@ -11,6 +11,9 @@ use crate::server::NoteProgress;
 pub enum EditOverwrite {
     /// The reprocess is on its way or running.
     Sent,
+    /// The request left and no answer came. The server may still write the note, so the row
+    /// keeps "Overwriting…" until the poll shows it, and the action stays in case it never does.
+    Unconfirmed,
     /// The server answered 409 and named why.
     Refused(OverwriteRefusal),
     /// The server could not be reached or did not write the note.
@@ -66,7 +69,9 @@ pub(super) const fn shown_progress(
     overwrite: Option<EditOverwrite>,
 ) -> NoteProgress {
     match (progress, overwrite) {
-        (NoteProgress::EditsBlockNote, Some(EditOverwrite::Sent)) => NoteProgress::Writing,
+        (NoteProgress::EditsBlockNote, Some(EditOverwrite::Sent | EditOverwrite::Unconfirmed)) => {
+            NoteProgress::Writing
+        }
         (
             NoteProgress::Ready
             | NoteProgress::Writing
@@ -100,6 +105,10 @@ pub(super) fn overwrite_entries(row: &NoteRow, overwrite: Option<EditOverwrite>)
     match overwrite {
         None => vec![overwrite_action()],
         Some(EditOverwrite::Sent) => vec![MenuEntry::Status(text::OVERWRITING.to_owned())],
+        Some(EditOverwrite::Unconfirmed) => vec![
+            MenuEntry::Status(text::OVERWRITING.to_owned()),
+            overwrite_action(),
+        ],
         Some(EditOverwrite::Refused(refusal)) => vec![
             MenuEntry::Status(text::overwrite_refused(refusal).to_owned()),
             overwrite_action(),

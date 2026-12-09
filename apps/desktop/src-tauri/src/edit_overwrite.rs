@@ -81,6 +81,9 @@ enum OverwriteAnswer {
     Written,
     /// 409, with the server's closed cause and its sentence.
     Refused(OverwriteRefusal, String),
+    /// The request left but no answer came, such as at the client timeout. The server runs the
+    /// reprocess in its own task, so the note may still be written; the poll tells.
+    Unconfirmed,
     Failed,
 }
 
@@ -100,13 +103,14 @@ impl OverwriteRefusal {
 }
 
 impl OverwriteAnswer {
-    fn of(sent: &Result<Option<ReprocessRefused>, ServerError>) -> Self {
+    fn of(sent: &Result<ReprocessReply, ServerError>) -> Self {
         match sent {
-            Ok(None) => Self::Written,
-            Ok(Some(refused)) => Self::Refused(
+            Ok(ReprocessReply::Written) => Self::Written,
+            Ok(ReprocessReply::Refused(refused)) => Self::Refused(
                 OverwriteRefusal::of(refused.refusal),
                 refused.message.clone(),
             ),
+            Ok(ReprocessReply::NoAnswer) => Self::Unconfirmed,
             Err(
                 ServerError::Transport(_)
                 | ServerError::Refused(_)
@@ -122,7 +126,7 @@ impl OverwriteAnswer {
     /// closed, so only a notification can tell the owner. A click opens the note.
     fn notice(&self, meeting_id: &MeetingId, meeting_title: &str) -> Option<NoteAlert> {
         let body = match self {
-            Self::Written => return None,
+            Self::Written | Self::Unconfirmed => return None,
             Self::Refused(OverwriteRefusal::Busy, _) => format!(
                 "{meeting_title}: lifefs is still working on this note. Try again when it is done."
             ),
@@ -152,26 +156,40 @@ impl OverwriteAnswer {
     }
 }
 
+/// What came back for a reprocess request that left the Mac.
+#[derive(Debug)]
+enum ReprocessReply {
+    Written,
+    Refused(ReprocessRefused),
+    /// The request left, then the connection failed or the client timeout fired.
+    NoAnswer,
+}
+
 /// Sends the reprocess. A 409 body names its cause, so the menu can tell a busy meeting from a
-/// changed note.
-async fn send_reprocess(
-    request: reqwest::RequestBuilder,
-) -> Result<Option<ReprocessRefused>, ServerError> {
-    let response = request.send().await.map_err(ServerError::Transport)?;
+/// changed note. Only a request that never left, which cannot have started a reprocess, is a
+/// transport error.
+async fn send_reprocess(request: reqwest::RequestBuilder) -> Result<ReprocessReply, ServerError> {
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) if error.is_connect() || error.is_builder() => {
+            return Err(ServerError::Transport(error));
+        }
+        Err(_no_answer) => return Ok(ReprocessReply::NoAnswer),
+    };
     match response.status() {
-        status if status.is_success() => Ok(None),
+        status if status.is_success() => Ok(ReprocessReply::Written),
         StatusCode::CONFLICT => response
             .json::<ReprocessRefused>()
             .await
-            .map(Some)
+            .map(ReprocessReply::Refused)
             .map_err(ServerError::Reply),
         status => Err(server::status_error(status)),
     }
 }
 
 /// Shows the press in the menu, sends the reprocess, then reads the jobs and the notes again.
-/// The menu shows "Overwriting…" until the poll shows the note written; a refusal or a failure
-/// stays in the note's submenu and sends a notification.
+/// The menu shows "Overwriting…" until the poll shows the note written, also when no answer came;
+/// a refusal or a failure stays in the note's submenu and sends a notification.
 async fn overwrite(app: AppHandle, meeting_id: MeetingId, meeting_title: String) {
     tray::update(&app, Rebuild::WhenChanged, |state| {
         state.show_edit_overwrite(meeting_id.clone(), EditOverwrite::Sent);
@@ -193,13 +211,20 @@ async fn overwrite(app: AppHandle, meeting_id: MeetingId, meeting_title: String)
     };
     let answer = OverwriteAnswer::of(&sent);
     match &sent {
-        Ok(None) => tracing::info!("the menu overwrote a note's edits"),
-        Ok(Some(_)) => crate::log::warn("server.conflict", "the server refused the overwrite"),
+        Ok(ReprocessReply::Written) => tracing::info!("the menu overwrote a note's edits"),
+        Ok(ReprocessReply::Refused(_)) => {
+            crate::log::warn("server.conflict", "the server refused the overwrite");
+        }
+        Ok(ReprocessReply::NoAnswer) => crate::log::warn(
+            "server.no_answer",
+            "the overwrite got no answer; the poll shows whether the note was written",
+        ),
         Err(error) => crate::log::warn(error.kind(), "the note's edits were not overwritten"),
     }
     let not_written = match &answer {
         OverwriteAnswer::Written => None,
         OverwriteAnswer::Refused(refusal, _) => Some(EditOverwrite::Refused(*refusal)),
+        OverwriteAnswer::Unconfirmed => Some(EditOverwrite::Unconfirmed),
         OverwriteAnswer::Failed => Some(EditOverwrite::Failed),
     };
     if let Some(shown) = not_written {
