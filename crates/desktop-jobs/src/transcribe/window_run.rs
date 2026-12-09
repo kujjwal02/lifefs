@@ -19,6 +19,9 @@ use crate::queue::ClaimedJob;
 use crate::stems::StemWindow;
 use crate::step_record::REPLY_FOLDER_NAME;
 
+/// Less speech than this (0.5 s of 16 kHz samples) is not worth a Deepgram request.
+const MIN_REQUEST_SAMPLES: usize = 8_000;
+
 /// Whether this run still asks Deepgram. One failure ends it for the run: the next request
 /// would meet the same server.
 pub(super) enum Fallback {
@@ -165,6 +168,13 @@ impl<'run> WindowRun<'run> {
             WindowEngine::DeepgramMulti => &self.multi,
         };
         let cut = SilenceCut::of(samples, &spans);
+        if cut.samples().len() < MIN_REQUEST_SAMPLES {
+            return Ok(Heard::Words {
+                provider: SttProvider::Deepgram,
+                words: Vec::new(),
+                speech: spans,
+            });
+        }
         let reply = match heard_reply(deepgram, &self.job.folder, cut.samples()) {
             Ok(reply) => reply,
             Err(DesktopJobError::Speech(error)) => {

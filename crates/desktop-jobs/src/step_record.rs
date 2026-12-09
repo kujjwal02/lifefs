@@ -105,17 +105,6 @@ pub(crate) fn save_record<Record: Serialize>(
         .map_err(write_error(folder))
 }
 
-/// Deletes the saved replies once the transcript record holds what they gave.
-///
-/// # Errors
-///
-/// Returns `WriteFile` when the folder exists and cannot be removed.
-pub(crate) fn delete_saved_replies(folder: &Path) -> Result<(), DesktopJobError> {
-    remove_if_present(&folder.join(REPLY_FOLDER_NAME), |path| {
-        std::fs::remove_dir_all(path)
-    })
-}
-
 /// The record files a job leaves in a call folder that hold call content: words, voice
 /// vectors or the language. The manifest and the archive receipt hold names, sizes, hashes and
 /// Drive ids only; they stay, so a restore from Drive can find the files again.
