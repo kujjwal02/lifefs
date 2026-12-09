@@ -199,7 +199,7 @@ pub fn take_hal_changes() -> HalChanges {
 
 /// Adds changes as if the listeners had seen them. For debug builds' injected events.
 #[cfg(debug_assertions)]
-pub fn inject_hal_changes(changes: HalChanges) {
+pub(crate) fn inject_hal_changes(changes: HalChanges) {
     let bits = [
         (changes.default_input, DEFAULT_INPUT_CHANGED),
         (changes.default_output, DEFAULT_OUTPUT_CHANGED),
