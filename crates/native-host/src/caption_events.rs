@@ -4,8 +4,7 @@
 //!
 //! A Meet page can forge a frame, so an event reaches the log only under a name in `EVENT_NAMES`,
 //! and each attribute only as a flag, a count or a code from a closed list. Page text has no way
-//! in. The counters are decoded for the wire type and dropped: this Mac has no per-call metric
-//! file to hold them.
+//! in. `caption_counters` writes the counters.
 //! Behaviour from meeting-capture `crates/app/src/meet_telemetry.rs:95-300,434-507` at 9ea7e3a.
 
 use serde::Deserialize;
@@ -100,6 +99,13 @@ pub struct CaptionEventLog {
     invalid_session: InvalidSessionWarning,
 }
 
+/// Whether a frame's session and layout are ones this host reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameLayout {
+    Read,
+    Skipped,
+}
+
 #[derive(Default)]
 enum InvalidSessionWarning {
     #[default]
@@ -108,16 +114,17 @@ enum InvalidSessionWarning {
 }
 
 impl CaptionEventLog {
-    /// Writes the frame's events to the host log. A session id that could not name an
-    /// observation is not one the worker sent, so its frame is skipped before the id is logged.
-    pub fn take(&mut self, frame: &TelemetryFrame) {
+    /// Writes the frame's events to the host log, and says whether the frame is one this host
+    /// reads. A session id that could not name an observation is not one the worker sent, so its
+    /// frame is skipped before the id is logged.
+    pub(crate) fn take(&mut self, frame: &TelemetryFrame) -> FrameLayout {
         if check_session_id(&frame.session_id).is_err() {
             match self.invalid_session {
                 InvalidSessionWarning::NotLogged => log_invalid_session(),
                 InvalidSessionWarning::Logged => {}
             }
             self.invalid_session = InvalidSessionWarning::Logged;
-            return;
+            return FrameLayout::Skipped;
         }
         if frame.schema != SCHEMA {
             if self.other_schema_sessions.len() >= MAX_OTHER_SCHEMA_SESSIONS {
@@ -126,11 +133,12 @@ impl CaptionEventLog {
             if self.other_schema_sessions.insert(frame.session_id.clone()) {
                 log_other_schema();
             }
-            return;
+            return FrameLayout::Skipped;
         }
         for event in &frame.events {
             log_event(&frame.session_id, event);
         }
+        FrameLayout::Read
     }
 }
 

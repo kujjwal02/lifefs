@@ -332,6 +332,11 @@ impl MeetLines {
         self.log_extension(false);
     }
 
+    /// The log id of the call whose `call_started` this port saw for `session_id`.
+    pub(crate) fn log_id_of(&self, session_id: &str) -> Option<&str> {
+        self.session_calls.get(session_id).map(String::as_str)
+    }
+
     fn call_mut(&mut self, session_id: &str) -> Option<&mut Call> {
         let log_id = self.session_calls.get(session_id)?;
         self.calls.get_mut(log_id)

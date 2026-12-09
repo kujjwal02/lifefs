@@ -28,12 +28,14 @@
 mod call_log_key;
 pub mod debug_mode;
 mod drop_count;
+pub mod env;
 mod field_policy;
 mod init;
 mod keys;
 mod line;
 mod log_file;
 pub mod log_follow;
+pub mod metrics;
 mod panic_hook;
 pub mod parsed;
 mod private_file;
@@ -49,7 +51,8 @@ pub mod trace;
 pub use call_log_key::{CallLogKey, CallLogKeyError};
 pub use drop_count::{DropCounts, drop_counts};
 pub use init::{
-    FileLevel, FileLevelHandle, InitError, LogSink, TelemetryConfig, dump_recorder, init,
+    FileLevel, FileLevelHandle, InitError, LogSink, TelemetryConfig, dump_recorder,
+    dump_recorder_in_dump_folder, dump_recorder_into, init,
 };
 pub use log_file::newest_log_file;
 pub use recorder::{DumpError, DumpReason};

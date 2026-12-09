@@ -7,6 +7,7 @@
 //! starts a new one.
 
 mod audio_state;
+mod call_metrics;
 mod capture_report;
 mod closing;
 mod device_watch;
@@ -19,6 +20,7 @@ mod lines;
 mod liveness;
 mod mic_floor;
 mod notices;
+mod own_recorder;
 mod recovery;
 mod reports;
 mod requests;
@@ -43,6 +45,7 @@ use telemetry::CallLogKey;
 use tokio::sync::broadcast;
 
 pub use audio_state::CallAudioState;
+pub use call_metrics::set_host_samples;
 pub use capture_protocol::{PermissionService, WindowHint};
 pub use capture_report::CaptureReport;
 pub use error::CaptureError;
@@ -178,11 +181,11 @@ impl Supervisor {
             source,
         })?;
         let (inputs_in, inputs) = channel();
-        let now = Instant::now();
         let helper_slot = SharedHelperSlot::new();
         let audio_state = SharedAudioState::new();
         let call_run = CallRun {
             shared: Arc::clone(&self.shared),
+            metrics: call_metrics::CallMetrics::open(&self.shared, &call_key),
             log_id: self.shared.call_log_key.log_id(call_key.as_str()),
             call_key: call_key.clone(),
             folder: folder.clone(),
@@ -198,7 +201,7 @@ impl Supervisor {
             stem_watch: stem_watch::StemWatch::new(),
             mic_floor: mic_floor::MicFloor::default(),
             notices: notices::Notices::new(),
-            deadline: now,
+            deadline: Instant::now(),
             started_line: StartedLine::Owed,
             video: video::VideoRun::new(),
         };
@@ -335,6 +338,21 @@ impl Supervisor {
         self.calls()
             .get(call_key)
             .map(|call| call.audio_state.read())
+    }
+
+    /// Asks the helpers of the call whose log id is `log_id` to dump their flight recorders into
+    /// the call's dump folder, as at a call problem the detectors found. A call this Mac does not
+    /// capture asks nothing.
+    pub fn request_recorder_dumps(&self, log_id: &str) {
+        let inputs = self
+            .calls()
+            .iter()
+            .find(|(call_key, _)| self.shared.call_log_key.log_id(call_key.as_str()) == log_id)
+            .map(|(_, call)| call.inputs.clone());
+        if let Some(inputs) = inputs {
+            // A call thread that ended has no helper left to dump.
+            inputs.send(Input::DumpRecorders).ok();
+        }
     }
 
     /// Every report from now on.

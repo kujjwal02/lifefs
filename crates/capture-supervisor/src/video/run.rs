@@ -197,10 +197,15 @@ impl CallRun {
                 self.video.note(VideoTrackEvent::StreamLost);
             }
             VideoReport::Heartbeat {
+                segment,
+                frames_encoded,
+                frames_repeated,
                 frames_output,
                 fragments_written,
                 ..
             } => {
+                self.metrics
+                    .take_video_frames(*segment, *frames_encoded, *frames_repeated);
                 if let VideoState::Live { liveness, .. } = &mut self.video.state {
                     liveness.note_heartbeat(*frames_output, *fragments_written);
                 }
@@ -236,6 +241,7 @@ impl CallRun {
         let Some(helper) = self.end_video(VideoTrackEvent::HelperFailed { retry }, due) else {
             return;
         };
+        self.dump_own_recorder(telemetry::DumpReason::HelperFailed);
         self.video.generation += 1;
         // A failed process has no segment to stop, so it hears no second stop.
         let exit = helper.wait_closed(now + FAILED_CLOSE_LIMIT);

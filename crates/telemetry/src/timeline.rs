@@ -109,7 +109,11 @@ impl Timeline {
         for line in &self.lines {
             let severity = match &line.entry {
                 Entry::Log(log) => log.severity.text(),
-                Entry::Resource(_) | Entry::Dump { .. } | Entry::Span(_) => "",
+                Entry::Resource(_)
+                | Entry::Dump { .. }
+                | Entry::Span(_)
+                | Entry::Metric(_)
+                | Entry::Env(_) => "",
             };
             let trace = line
                 .trace_id()
@@ -155,6 +159,8 @@ impl Timeline {
                 format!("recorder dump: {}", reason.as_deref().unwrap_or("?"))
             }
             Entry::Log(log) => describe_log(log),
+            Entry::Metric(row) => format!("metric row: {} points", row.points.len()),
+            Entry::Env(_) => "environment row".to_owned(),
             Entry::Span(span) => {
                 let length = line.at.duration_since(span.started_at);
                 format!(

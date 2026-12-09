@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use serde_json::{Map, Value};
 
 use crate::keys;
+pub use crate::metrics::read::{MetricPoint, MetricRow};
 
 /// One telemetry line.
 #[derive(Debug, Clone)]
@@ -17,13 +18,14 @@ pub struct Line {
 }
 
 impl Line {
-    /// The trace of a log or span line.
+    /// The trace of a log or span line, or of a call's metric row.
     #[must_use]
     pub fn trace_id(&self) -> Option<&str> {
         match &self.entry {
             Entry::Log(log) => log.trace_id.as_deref(),
             Entry::Span(span) => Some(&span.trace_id),
-            Entry::Resource(_) | Entry::Dump { .. } => None,
+            Entry::Metric(row) => row.trace_id.as_deref(),
+            Entry::Resource(_) | Entry::Dump { .. } | Entry::Env(_) => None,
         }
     }
 }
@@ -39,6 +41,9 @@ pub enum Entry {
     },
     Log(LogEntry),
     Span(SpanEntry),
+    Metric(MetricRow),
+    /// An environment line's fields, without `record` and `timestamp`.
+    Env(Map<String, Value>),
 }
 
 #[derive(Debug, Clone)]
@@ -163,6 +168,10 @@ pub enum LineError {
         #[source]
         source: jiff::Error,
     },
+    #[error("metric point `{key}` is not an object")]
+    PointNotObject { key: String },
+    #[error("metric point `{key}`: field `value` is missing or not a number")]
+    PointWithoutValue { key: String },
 }
 
 /// The kind of a telemetry line, from its `record` field.
@@ -172,10 +181,19 @@ enum RecordKind {
     Dump,
     Log,
     Span,
+    Metric,
+    Env,
 }
 
 impl RecordKind {
-    const ALL: [Self; 4] = [Self::Resource, Self::Dump, Self::Log, Self::Span];
+    const ALL: [Self; 6] = [
+        Self::Resource,
+        Self::Dump,
+        Self::Log,
+        Self::Span,
+        Self::Metric,
+        Self::Env,
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -183,6 +201,8 @@ impl RecordKind {
             Self::Dump => "dump",
             Self::Log => "log",
             Self::Span => "span",
+            Self::Metric => "metric",
+            Self::Env => "env",
         }
     }
 
@@ -265,6 +285,23 @@ pub fn parse_record(mut fields: Map<String, Value>) -> Result<Line, LineError> {
                 entry,
             )
         }
+        RecordKind::Metric => {
+            let entry = Entry::Metric(crate::metrics::read::metric_row(&mut fields)?);
+            (
+                required_text(&fields, "service.name")?,
+                optional_text(&fields, "service.instance.id"),
+                entry,
+            )
+        }
+        RecordKind::Env => {
+            fields.remove("record");
+            fields.remove("timestamp");
+            (
+                required_text(&fields, "service.name")?,
+                optional_text(&fields, "service.instance.id"),
+                Entry::Env(fields),
+            )
+        }
     };
     Ok(Line {
         at,
@@ -294,7 +331,11 @@ fn resource_entry(
                 .map(str::to_owned),
             resource,
         },
-        RecordKind::Resource | RecordKind::Log | RecordKind::Span => Entry::Resource(resource),
+        RecordKind::Resource
+        | RecordKind::Log
+        | RecordKind::Span
+        | RecordKind::Metric
+        | RecordKind::Env => Entry::Resource(resource),
     };
     Ok((service, instance_id, entry))
 }

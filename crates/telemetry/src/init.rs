@@ -132,6 +132,9 @@ pub enum InitError {
 
 struct Installed {
     service: Service,
+    resource: Arc<Resource>,
+    /// `TelemetryConfig::panic_dump_dir`, which every dump of this process goes under.
+    dump_dir: Option<PathBuf>,
     recorder: Arc<FlightRecorder>,
 }
 
@@ -174,6 +177,8 @@ pub fn init(config: TelemetryConfig) -> Result<FileLevelHandle, InitError> {
     }
     let _first_init = INSTALLED.set(Installed {
         service: config.service,
+        resource: Arc::clone(&resource),
+        dump_dir: config.panic_dump_dir.clone(),
         recorder,
     });
     let log_dir = match &config.log_sink {
@@ -197,6 +202,13 @@ pub fn init(config: TelemetryConfig) -> Result<FileLevelHandle, InitError> {
     Ok(FileLevelHandle(file_level))
 }
 
+/// The resource `init` installed, for the metric and environment rows. `None` before `init`.
+pub(crate) fn installed_resource() -> Option<Arc<Resource>> {
+    INSTALLED
+        .get()
+        .map(|installed| Arc::clone(&installed.resource))
+}
+
 /// Writes the recorder's lines since the last dump into `path`, after a line with `reason`.
 /// Returns how many lines it added.
 ///
@@ -213,7 +225,7 @@ pub fn dump_recorder(path: &Path, reason: DumpReason) -> Result<usize, DumpError
 /// # Errors
 ///
 /// Fails before `init`, or when the file cannot be written.
-pub(crate) fn dump_recorder_into(folder: &Path, reason: DumpReason) -> Result<PathBuf, DumpError> {
+pub fn dump_recorder_into(folder: &Path, reason: DumpReason) -> Result<PathBuf, DumpError> {
     let installed = INSTALLED.get().ok_or(DumpError::NotStarted)?;
     let path = folder.join(installed.service.recorder_file_name());
     let line_count = installed.recorder.dump(&path, reason)?;
@@ -224,6 +236,36 @@ pub(crate) fn dump_recorder_into(folder: &Path, reason: DumpReason) -> Result<Pa
         "dumped the flight recorder"
     );
     Ok(path)
+}
+
+/// Dumps the recorder into `<dump folder>/<folder_name>/recorder-<service>.jsonl`, under the
+/// dump folder `init` was given, and returns that path. A call problem names the folder by the
+/// call's log id and a failed job by `job-<id>`, so the dumps of every process for one call or job
+/// land together.
+///
+/// # Errors
+///
+/// Fails before `init`, when `init` had no dump folder, when `folder_name` is not one plain
+/// folder name, or when the file cannot be written.
+pub fn dump_recorder_in_dump_folder(
+    folder_name: &str,
+    reason: DumpReason,
+) -> Result<PathBuf, DumpError> {
+    let installed = INSTALLED.get().ok_or(DumpError::NotStarted)?;
+    let dump_dir = installed.dump_dir.as_ref().ok_or(DumpError::NoDumpFolder)?;
+    let is_plain_name = matches!(
+        Path::new(folder_name)
+            .components()
+            .collect::<Vec<_>>()
+            .as_slice(),
+        [std::path::Component::Normal(_)]
+    );
+    if !is_plain_name {
+        return Err(DumpError::BadFolderName {
+            name: folder_name.to_owned(),
+        });
+    }
+    dump_recorder_into(&dump_dir.join(folder_name), reason)
 }
 
 type Sinks = (FileSink, Option<DailyLogFile>, Vec<Pruned>);

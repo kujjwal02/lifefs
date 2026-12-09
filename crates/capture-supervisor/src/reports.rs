@@ -44,9 +44,12 @@ impl CallRun {
         capture_protocol::report_lines::log_audio_report(&self.log_id, report);
         match *report {
             AudioReport::Recording {
-                segment, stream, ..
+                segment,
+                stream,
+                ref mic_route,
+                ..
             } => {
-                self.note_stream_input(stream);
+                self.note_stream_input(stream, mic_route.as_ref());
                 self.note_samples(segment, stream);
             }
             AudioReport::Heartbeat {
@@ -64,8 +67,16 @@ impl CallRun {
             AudioReport::Stopped { segment } => self.note_segment_stopped(segment),
             AudioReport::SystemSleep { segment } => self.note_sleep(segment),
             AudioReport::SystemWake => self.note_wake(),
-            AudioReport::DeviceChanged { stream, .. } => self.note_stream_input(stream),
-            AudioReport::MicUnavailable { .. } => self.note_mic(MicInput::Unavailable),
+            AudioReport::DeviceChanged {
+                stream,
+                ref mic_route,
+                ..
+            } => self.note_stream_input(stream, mic_route.as_ref()),
+            AudioReport::MicUnavailable { .. } => {
+                // A call that starts with no safe mic still gets its start row, with no mic.
+                self.metrics.take_mic_route(None);
+                self.note_mic(MicInput::Unavailable);
+            }
             AudioReport::Permission { service, state } => self.note_permission(service, state),
             // The helper replaces the stream itself; the recorder keeps what led to the loss.
             AudioReport::Error { .. } | AudioReport::StreamLost { .. } => {
@@ -76,12 +87,17 @@ impl CallRun {
         }
     }
 
-    /// A stream delivers from a device. On the mic that ends a missing input, and the new mic
-    /// or segment has a noise floor of its own.
-    fn note_stream_input(&mut self, stream: capture_protocol::Stem) {
+    /// A stream delivers from a device. On the mic that ends a missing input, the new mic or
+    /// segment has a noise floor of its own, and a new route writes an environment row.
+    fn note_stream_input(
+        &mut self,
+        stream: capture_protocol::Stem,
+        mic_route: Option<&capture_protocol::MicRoute>,
+    ) {
         match stream {
             capture_protocol::Stem::Mic => {
                 self.mic_floor.reset();
+                self.metrics.take_mic_route(mic_route);
                 self.note_mic(MicInput::Available);
             }
             capture_protocol::Stem::Remote => {}
@@ -162,6 +178,8 @@ impl CallRun {
             .fold(0_u64, u64::saturating_add);
         self.liveness.note_progress(segment, counter_total);
         let mic_speech = self.mic_floor.speech(mic_level);
+        self.metrics
+            .take_levels(mic_level, remote_level, mic_speech);
         capture_protocol::report_lines::log_audio_level(
             &self.log_id,
             mic_level,

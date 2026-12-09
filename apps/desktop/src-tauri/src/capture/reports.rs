@@ -45,6 +45,14 @@ impl CaptureDriver {
     }
 }
 
+impl CaptureDriver {
+    /// Asks the capture helpers of the call whose log id is `log_id` to dump their flight
+    /// recorders, at a call problem the detectors found.
+    pub fn request_recorder_dumps(&self, log_id: &str) {
+        self.supervisor.request_recorder_dumps(log_id);
+    }
+}
+
 pub(super) async fn follow_reports(
     driver: Arc<CaptureDriver>,
     mut reports: tokio::sync::broadcast::Receiver<CaptureReport>,

@@ -21,6 +21,7 @@ mod drive_copy;
 mod extension_call_status;
 mod google_links;
 mod host_log_lines;
+mod host_metrics;
 pub mod host_mode;
 mod huddle;
 mod job_host;
@@ -47,6 +48,7 @@ mod opener_failure;
 pub mod outbox_drain;
 mod pause_menu;
 mod permission_rows;
+mod problem_dumps;
 mod purge_retry;
 mod run_events;
 mod server;
@@ -305,6 +307,8 @@ fn setup(
         handle.clone(),
         handle.state::<detectors::DetectorFeed>().inner().clone(),
     ));
+    problem_dumps::start(&handle);
+    host_metrics::start(&handle);
     notifications::initialize(&handle);
     tray::install(&handle, menu_actions::run)?;
     let zone_read = shown_zone::show_cached(&handle);

@@ -8,6 +8,7 @@
 //! (decision 8). The drainer in the app uploads from there. The host needs no running app.
 
 mod call_status;
+mod caption_counters;
 mod caption_events;
 mod click_request;
 mod continuation;

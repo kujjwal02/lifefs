@@ -10,16 +10,18 @@ use capture_protocol::{AudioCommand, MicMoment};
 use jiff::Timestamp;
 use lifefs_core::CallKey;
 use lifefs_outbox::Outbox;
+use telemetry::DumpReason;
 use tokio::sync::broadcast;
 
 use crate::audio_state::SharedAudioState;
+use crate::call_metrics::CallMetrics;
 use crate::closing::HelperClose;
 use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperLogFolders, HelperOutput};
 use crate::helper_slot::{HelperRole, PauseId, SharedHelperSlot, SlotSpawn};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, Recovery, step};
 use crate::liveness::Liveness;
 use crate::mic_floor::MicFloor;
-use crate::notices::Notices;
+use crate::notices::{DumpedHelper, Notices};
 use crate::restart_backoff::RestartBackoff;
 use crate::segments::SegmentStore;
 use crate::stem_watch::StemWatch;
@@ -76,6 +78,8 @@ pub(crate) enum Input {
     RunHeldCut,
     /// A device changed during the restart wait that began at `generation`.
     DevicesChanged { generation: u32 },
+    /// The detectors found a call problem: each running helper dumps its recorder.
+    DumpRecorders,
 }
 
 /// Why a helper run ended without a request.
@@ -130,6 +134,8 @@ pub(crate) struct CallRun {
     pub(crate) liveness: Liveness,
     pub(crate) backoff: RestartBackoff,
     pub(crate) stem_watch: StemWatch,
+    /// The call's metric rows, open while the call thread runs.
+    pub(crate) metrics: CallMetrics,
     /// The mic's noise floor, for the speech flag on each level line.
     pub(crate) mic_floor: MicFloor,
     pub(crate) notices: Notices,
@@ -170,6 +176,10 @@ impl CallRun {
                     }
                 }
                 Ok(Input::DevicesChanged { generation }) => self.devices_changed(generation),
+                Ok(Input::DumpRecorders) => {
+                    self.ask_recorder_dump(DumpedHelper::Audio);
+                    self.ask_recorder_dump(DumpedHelper::Video);
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -283,6 +293,7 @@ impl CallRun {
     /// is live; a device change during the wait brings the restart closer.
     pub(crate) fn fail(&mut self, failure: Failure) {
         self.drop_helper(HelperClose::Failed);
+        self.dump_own_recorder(DumpReason::HelperFailed);
         let now = Instant::now();
         let restart = self.backoff.note_audio_failure(now);
         tracing::warn!(

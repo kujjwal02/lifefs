@@ -1,7 +1,7 @@
-//! The desktop app's calls into `AppKit`, `UserNotifications` and Quartz key events. Registering a
-//! delegate class, reading Apple's constants and the keyboard layout lookup have no safe binding,
-//! so the unsafe code lives here and the app crate stays free of it. Every function is safe to
-//! call; on other OSes the crate is empty.
+//! The desktop app's calls into `AppKit`, `UserNotifications`, Quartz key events and `IOKit`
+//! power sources. Registering a delegate class, reading Apple's constants, the keyboard layout
+//! lookup and the power source list have no safe binding, so the unsafe code lives here and the
+//! app crate stays free of it. Every function is safe to call; on other OSes the crate is empty.
 
 #![allow(unsafe_code)]
 
@@ -13,6 +13,8 @@ mod appearance;
 pub mod key_press;
 #[cfg(target_os = "macos")]
 mod notifications;
+#[cfg(target_os = "macos")]
+pub mod power;
 #[cfg(target_os = "macos")]
 mod status_press;
 

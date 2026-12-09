@@ -5,7 +5,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use crate::call_status::CallStatusReader;
-use crate::caption_events::{CaptionEventLog, TelemetryFrame};
+use crate::caption_counters::CaptionCounters;
+use crate::caption_events::{CaptionEventLog, FrameLayout, TelemetryFrame};
 use crate::extension_folder::folder_version;
 use crate::meet_lines::MeetLines;
 use crate::message::{HostMessage, PROTOCOL_VERSION};
@@ -43,6 +44,7 @@ pub(crate) struct Port {
     /// it all. A new host logs a session again.
     pub(crate) unjudged_sessions: HashSet<String>,
     caption_events: CaptionEventLog,
+    caption_counters: CaptionCounters,
     /// The detector lines about the calls this port carries.
     pub(crate) lines: MeetLines,
     pub(crate) call_status: CallStatusReader,
@@ -61,6 +63,7 @@ impl Port {
             seen: SeenNote::NotYet,
             unjudged_sessions: HashSet::new(),
             caption_events: CaptionEventLog::default(),
+            caption_counters: CaptionCounters::new(data_dir),
             lines: MeetLines::new(data_dir),
             call_status: CallStatusReader::new(data_dir),
             settings: SettingsReader::new(data_dir),
@@ -80,10 +83,19 @@ impl Port {
         }
     }
 
-    /// Logs a tab's caption events. The hello is the version gate, as for events.
+    /// Logs a tab's caption events and writes its channel counters into the call's metric rows.
+    /// The hello is the version gate, as for events. A session whose call start this port did
+    /// not see has no call to write rows for.
     pub(crate) fn take_telemetry(&mut self, telemetry: &TelemetryFrame) {
-        if self.is_welcomed() {
-            self.caption_events.take(telemetry);
+        if !self.is_welcomed() {
+            return;
+        }
+        match self.caption_events.take(telemetry) {
+            FrameLayout::Read => {}
+            FrameLayout::Skipped => return,
+        }
+        if let Some(log_id) = self.lines.log_id_of(&telemetry.session_id) {
+            self.caption_counters.take(telemetry, log_id);
         }
     }
 

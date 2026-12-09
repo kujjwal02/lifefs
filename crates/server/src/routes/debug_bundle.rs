@@ -171,7 +171,11 @@ fn read_server_log(dir: &Path, until: Timestamp) -> ServerLogView {
                 body: log.body,
                 attributes: log.attributes,
             }),
-            Entry::Resource(_) | Entry::Dump { .. } | Entry::Span(_) => None,
+            Entry::Resource(_)
+            | Entry::Dump { .. }
+            | Entry::Span(_)
+            | Entry::Metric(_)
+            | Entry::Env(_) => None,
         })
         .collect();
     lines.drain(..lines.len().saturating_sub(MAX_LOG_LINES));

@@ -24,6 +24,12 @@ objc2-app-kit = { workspace = true, features = [
   "NSStatusItem",
   "NSView",
 ] }
+objc2-core-foundation = { workspace = true, features = [
+  "CFArray",
+  "CFDictionary",
+  "CFNumber",
+  "CFString",
+] }
 objc2-core-graphics = { workspace = true, features = [
   "CGEvent",
   "CGEventTypes",
@@ -36,6 +42,7 @@ objc2-foundation = { workspace = true, features = [
   "NSDictionary",
   "NSError",
   "NSKeyValueObserving",
+  "NSProcessInfo",
   "NSString",
   "block2",
 ] }
@@ -50,6 +57,7 @@ objc2-user-notifications = { workspace = true, features = [
   "UNNotificationSettings",
   "block2",
 ] }
+objc2-io-kit = { workspace = true, features = ["ps"] }
 sysinfo = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

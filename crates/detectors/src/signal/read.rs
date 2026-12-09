@@ -21,7 +21,11 @@ use lifefs_core::SourceKind;
 pub(crate) fn read(line: &Line) -> Result<Option<DetectorLine>, LineError> {
     let log = match &line.entry {
         Entry::Log(log) => log,
-        Entry::Resource(_) | Entry::Dump { .. } | Entry::Span(_) => return Ok(None),
+        Entry::Resource(_)
+        | Entry::Dump { .. }
+        | Entry::Span(_)
+        | Entry::Metric(_)
+        | Entry::Env(_) => return Ok(None),
     };
     let Some(name) = log.event_name().and_then(known_name) else {
         return Ok(None);
