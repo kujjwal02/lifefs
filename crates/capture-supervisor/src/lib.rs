@@ -132,7 +132,6 @@ impl Supervisor {
         let (reports, _) = broadcast::channel(REPORT_BACKLOG);
         let segments = segments::SegmentStore::open(segments_db)?;
         recovery::recover(&segments, &outbox);
-        notices::prune_recorder_dumps(&helper_log_folders.debug);
         Ok(Self {
             shared: Arc::new(Shared {
                 helper: helper.to_owned(),

@@ -70,6 +70,8 @@ pub async fn run(
     stop_when: StopWhen,
 ) -> Result<(), ServeError> {
     start_telemetry(&config)?;
+    // Reading every dump folder's size is file I/O.
+    tokio::task::spawn_blocking(telemetry::prune_own_dump_folder);
     match key_origin {
         SecretsKeyOrigin::Loaded => {}
         SecretsKeyOrigin::Created => tracing::info!("created the secrets key for a new database"),

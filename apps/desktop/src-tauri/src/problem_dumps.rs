@@ -14,7 +14,6 @@ use tauri::{AppHandle, Manager as _};
 use telemetry::DumpReason;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::app_dirs::AppDirs;
 use crate::capture::CaptureDriver;
 use crate::detectors::DetectorFeed;
 
@@ -23,15 +22,7 @@ pub fn start(app: &AppHandle) {
     let outputs = app.state::<DetectorFeed>().subscribe();
     tauri::async_runtime::spawn(follow(app.clone(), outputs));
     // Reading every dump folder's size is file I/O.
-    tauri::async_runtime::spawn_blocking(prune_dump_folders);
-}
-
-/// `AppDirs::crash_dumps` is the dump folder `lib.rs` gives telemetry's `init`. With no home
-/// folder the app writes no dumps, so nothing is pruned.
-fn prune_dump_folders() {
-    if let Ok(dirs) = AppDirs::locate() {
-        telemetry::prune_dump_folders(&dirs.crash_dumps());
-    }
+    tauri::async_runtime::spawn_blocking(telemetry::prune_own_dump_folder);
 }
 
 async fn follow(app: AppHandle, mut outputs: tokio::sync::broadcast::Receiver<Arc<HostOutput>>) {
@@ -78,7 +69,7 @@ fn dump_for_problem(app: &AppHandle, call_id: &CallLogId) {
         {
             tracing::warn!(exception.message = %error, "recorder.dump_failed");
         }
-        prune_dump_folders();
+        telemetry::prune_own_dump_folder();
     });
     if let Some(driver) = app.try_state::<Arc<CaptureDriver>>() {
         driver.request_recorder_dumps(call_id.as_str());
