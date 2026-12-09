@@ -157,9 +157,7 @@ export function PermissionNeeds({ needs }: { readonly needs: readonly Permission
       {needs.flatMap((need) =>
         rows
           .filter((row) => isListed(row, need.permission))
-          .map((row) => (
-            <OnePermission key={need.permission} row={row} need={need} />
-          )),
+          .map((row) => <OnePermission key={need.permission} row={row} need={need} />),
       )}
     </div>
   );
