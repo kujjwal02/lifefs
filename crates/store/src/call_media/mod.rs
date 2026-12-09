@@ -231,12 +231,19 @@ impl Store {
         }
         let row = sqlx::query_as!(
             RecordRow,
-            "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,
-                    call_folder,
-                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,
-                    purged_at, restored_at, erase_requested_at, erased_at,
-                    fragments_release, fragments_kept_reason, fragments_reported_at
-             FROM call_media WHERE call_id = $1",
+            r#"SELECT m.call_id, m.call_key, m.media_at, m.state, m.manifest, m.drive_folder_id,
+                    m.drive_account, m.call_folder,
+                    m.finalized_at, m.archived_at, m.purge_marked_at, m.purge_kept_reason,
+                    m.purge_kept_at, m.purged_at, m.restored_at, m.erase_requested_at, m.erased_at,
+                    newest.release AS "fragments_release?",
+                    newest.kept_reason AS "fragments_kept_reason?",
+                    newest.reported_at AS "fragments_reported_at?"
+             FROM call_media m
+             LEFT JOIN LATERAL (
+               SELECT release, kept_reason, reported_at FROM call_media_fragment_reports report
+               WHERE report.call_id = m.call_id ORDER BY report.reported_at DESC LIMIT 1
+             ) newest ON true
+             WHERE m.call_id = $1"#,
             call.as_uuid(),
         )
         .fetch_optional(&self.pool)
@@ -249,12 +256,19 @@ impl Store {
         let states: Vec<&'static str> = states.iter().map(|&state| state.into()).collect();
         let rows = sqlx::query_as!(
             RecordRow,
-            "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,
-                    call_folder,
-                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,
-                    purged_at, restored_at, erase_requested_at, erased_at,
-                    fragments_release, fragments_kept_reason, fragments_reported_at
-             FROM call_media WHERE state = ANY($1) ORDER BY media_at",
+            r#"SELECT m.call_id, m.call_key, m.media_at, m.state, m.manifest, m.drive_folder_id,
+                    m.drive_account, m.call_folder,
+                    m.finalized_at, m.archived_at, m.purge_marked_at, m.purge_kept_reason,
+                    m.purge_kept_at, m.purged_at, m.restored_at, m.erase_requested_at, m.erased_at,
+                    newest.release AS "fragments_release?",
+                    newest.kept_reason AS "fragments_kept_reason?",
+                    newest.reported_at AS "fragments_reported_at?"
+             FROM call_media m
+             LEFT JOIN LATERAL (
+               SELECT release, kept_reason, reported_at FROM call_media_fragment_reports report
+               WHERE report.call_id = m.call_id ORDER BY report.reported_at DESC LIMIT 1
+             ) newest ON true
+             WHERE m.state = ANY($1) ORDER BY m.media_at"#,
             &states as &[&str],
         )
         .fetch_all(&self.pool)
