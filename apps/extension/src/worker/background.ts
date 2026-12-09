@@ -16,6 +16,7 @@ import {
   type Session,
   sessionOfTab,
 } from "./session-book";
+import { type SessionInput } from "./session-rules";
 import { apply, PENDING_END_ALARM } from "./session-runner";
 import { forgetCaptionLook, noteCaptionLook } from "./caption-looks";
 import { relayTelemetry, tellDebugMode } from "./telemetry-relay";
@@ -81,10 +82,11 @@ const tabVideo = createTabVideo({
     }
   },
   applyShortcut: (plan, tabId) => {
+    const pressedAtMs = Date.now();
     serially(async () => {
       switch (plan.kind) {
         case "stop_tab":
-          await apply(context, { kind: "stop", tabId });
+          await apply(context, { kind: "stop", tabId, pressedAtMs });
           return;
         case "resume_tab":
           await apply(context, { kind: "resume_recording", tabId });
@@ -165,10 +167,14 @@ function connectPopup(port: chrome.runtime.Port): void {
   port.onMessage.addListener((raw: unknown) => {
     const parsed = popupToWorkerSchema.safeParse(raw);
     if (!parsed.success) return;
-    const kind = parsed.data.type === "stop_recording" ? "stop" : "resume_recording";
     const tabId = parsed.data.tab_id;
+    // A Stop is stamped here, so the stop line keeps the press time however late the tab hears it.
+    const input: SessionInput =
+      parsed.data.type === "stop_recording"
+        ? { kind: "stop", tabId, pressedAtMs: Date.now() }
+        : { kind: "resume_recording", tabId };
     serially(async () => {
-      await apply(context, { kind, tabId });
+      await apply(context, input);
     });
   });
   port.onDisconnect.addListener(() => {

@@ -121,6 +121,8 @@ export type Effect =
       readonly tabId: number;
       readonly sessionId: string;
       readonly capture: Capture;
+      /** When the change happened. The tab's stop or resume line carries it. */
+      readonly atMs: number;
     }
   | { readonly kind: "set_discardable"; readonly tabId: number; readonly isDiscardable: boolean }
   | { readonly kind: "set_pending_alarm"; readonly whenMs: number }
