@@ -94,7 +94,11 @@ impl MacCallsFollower {
     /// until the set changes.
     pub fn wait_blocking(&mut self, deadline: Instant) -> PresenceWait {
         let wait = deadline.saturating_duration_since(Instant::now());
-        let changed = tauri::async_runtime::block_on(tokio::time::timeout(wait, self.changed()));
+        // The timeout makes its timer when built, so it is built inside the runtime `block_on`
+        // enters: this thread has none of its own.
+        let changed = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(wait, self.changed()).await
+        });
         match changed {
             Ok(presence) => PresenceWait::Changed(presence),
             Err(_elapsed) => PresenceWait::Due,
