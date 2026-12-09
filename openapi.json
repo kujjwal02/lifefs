@@ -6656,11 +6656,11 @@
     "/tray/summary": {
       "get": {
         "tags": ["tray"],
-        "summary": "Everything the tray reads on a poll, from one database snapshot.",
+        "summary": "Everything the tray reads on a poll, from one database snapshot. Each part is read or failed\non its own; the route fails whole only when the snapshot cannot start.",
         "operationId": "tray_summary",
         "responses": {
           "200": {
-            "description": "The tray's poll",
+            "description": "The tray's poll, each part read or failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -8521,6 +8521,32 @@
           }
         }
       },
+      "FailedJobsPart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["read"],
+            "properties": {
+              "read": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["failed"],
+            "properties": {
+              "failed": {
+                "$ref": "#/components/schemas/TrayPartFailedView"
+              }
+            }
+          }
+        ],
+        "description": "One part of the tray's poll: the part as read, or why it could not be read."
+      },
       "FragmentsKeptView": {
         "type": "object",
         "description": "Why the desktop's last fragment release kept the call's video fragments, and when it said\nso, by the Mac's clock.",
@@ -8595,6 +8621,29 @@
             "$ref": "#/components/schemas/DriveCopyView"
           }
         }
+      },
+      "GooglePart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["read"],
+            "properties": {
+              "read": {
+                "$ref": "#/components/schemas/GoogleAccountsView"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["failed"],
+            "properties": {
+              "failed": {
+                "$ref": "#/components/schemas/TrayPartFailedView"
+              }
+            }
+          }
+        ],
+        "description": "One part of the tray's poll: the part as read, or why it could not be read."
       },
       "Health": {
         "type": "object",
@@ -8984,6 +9033,32 @@
           }
         ],
         "description": "The last fragment release report that still stands for the call's video on the Mac\n(decision 128). The meeting page and the Settings kept list show `retrying` and `gave_up`."
+      },
+      "LiveCallsPart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["read"],
+            "properties": {
+              "read": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CallView"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["failed"],
+            "properties": {
+              "failed": {
+                "$ref": "#/components/schemas/TrayPartFailedView"
+              }
+            }
+          }
+        ],
+        "description": "One part of the tray's poll: the part as read, or why it could not be read."
       },
       "LlmChoice": {
         "oneOf": [
@@ -10110,6 +10185,32 @@
           }
         }
       },
+      "RecentCallsPart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["read"],
+            "properties": {
+              "read": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RecentCallView"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["failed"],
+            "properties": {
+              "failed": {
+                "$ref": "#/components/schemas/TrayPartFailedView"
+              }
+            }
+          }
+        ],
+        "description": "One part of the tray's poll: the part as read, or why it could not be read."
+      },
       "RefusalReasonView": {
         "type": "string",
         "description": "Why a sign-in ended without an account.",
@@ -10424,6 +10525,29 @@
         ],
         "description": "One setting to change. `null` clears `my_name` and `time_zone`."
       },
+      "SettingsPart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["read"],
+            "properties": {
+              "read": {
+                "$ref": "#/components/schemas/OwnerSettingsView"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["failed"],
+            "properties": {
+              "failed": {
+                "$ref": "#/components/schemas/TrayPartFailedView"
+              }
+            }
+          }
+        ],
+        "description": "One part of the tray's poll: the part as read, or why it could not be read."
+      },
       "SignInInput": {
         "type": "object",
         "description": "The uses to sign in for, and the account to preset on Google's chooser.",
@@ -10556,6 +10680,32 @@
             "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           }
         }
+      },
+      "SourcesPart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["read"],
+            "properties": {
+              "read": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SourceHealthView"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["failed"],
+            "properties": {
+              "failed": {
+                "$ref": "#/components/schemas/TrayPartFailedView"
+              }
+            }
+          }
+        ],
+        "description": "One part of the tray's poll: the part as read, or why it could not be read."
       },
       "SpeakerAssign": {
         "type": "object",
@@ -10863,12 +11013,33 @@
           }
         }
       },
+      "TrayPartFailedView": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TrayPartFailure"
+          }
+        }
+      },
+      "TrayPartFailure": {
+        "type": "string",
+        "description": "Why one part of the tray's poll could not be read. The server log has the part and the kind.",
+        "enum": [
+          "database_unreachable",
+          "database_failed",
+          "stored_value_unreadable",
+          "settings_unreadable",
+          "google_secret_unreadable",
+          "google_accounts_failed"
+        ]
+      },
       "TraySummaryView": {
         "type": "object",
         "required": [
+          "live_calls",
           "settings",
           "recent_calls",
-          "live_calls",
           "failed_jobs",
           "waiting_retry_jobs",
           "sources",
@@ -10876,46 +11047,31 @@
         ],
         "properties": {
           "failed_jobs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/JobView"
-            },
+            "$ref": "#/components/schemas/FailedJobsPart",
             "description": "As `GET /jobs?state=failed&limit=200`."
           },
           "google": {
-            "$ref": "#/components/schemas/GoogleAccountsView",
-            "description": "As `GET /google/accounts`."
+            "$ref": "#/components/schemas/GooglePart",
+            "description": "As `GET /google/accounts`. It needs the settings and the source connections, so it fails\nwith either of them."
           },
           "live_calls": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CallView"
-            },
-            "description": "As `GET /calls/live`."
+            "$ref": "#/components/schemas/LiveCallsPart",
+            "description": "As `GET /calls/live`. Read first, so it depends on no other part."
           },
           "recent_calls": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecentCallView"
-            },
+            "$ref": "#/components/schemas/RecentCallsPart",
             "description": "As `GET /calls/recent?limit=20`. The tray's notes and call meetings come from this list."
           },
           "settings": {
-            "$ref": "#/components/schemas/OwnerSettingsView",
+            "$ref": "#/components/schemas/SettingsPart",
             "description": "As `GET /settings`."
           },
           "sources": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SourceHealthView"
-            },
+            "$ref": "#/components/schemas/SourcesPart",
             "description": "As `GET /sources/health`."
           },
           "waiting_retry_jobs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/JobView"
-            },
+            "$ref": "#/components/schemas/WaitingRetryJobsPart",
             "description": "As `GET /jobs?state=waiting_retry&limit=200`."
           }
         }
@@ -11043,6 +11199,32 @@
           }
         ],
         "description": "Whether lifefs holds a voice for the person."
+      },
+      "WaitingRetryJobsPart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["read"],
+            "properties": {
+              "read": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["failed"],
+            "properties": {
+              "failed": {
+                "$ref": "#/components/schemas/TrayPartFailedView"
+              }
+            }
+          }
+        ],
+        "description": "One part of the tray's poll: the part as read, or why it could not be read."
       },
       "WriteOutcome": {
         "type": "string",

@@ -1314,7 +1314,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Everything the tray reads on a poll, from one database snapshot. */
+        /**
+         * Everything the tray reads on a poll, from one database snapshot. Each part is read or failed
+         *     on its own; the route fails whole only when the snapshot cannot start.
+         */
         get: operations["tray_summary"];
         put?: never;
         post?: never;
@@ -2021,6 +2024,12 @@ export interface components {
             /** Format: int32 */
             note_revision: number;
         };
+        /** @description One part of the tray's poll: the part as read, or why it could not be read. */
+        FailedJobsPart: {
+            read: components["schemas"]["JobView"][];
+        } | {
+            failed: components["schemas"]["TrayPartFailedView"];
+        };
         /**
          * @description Why the desktop's last fragment release kept the call's video fragments, and when it said
          *     so, by the Mac's clock.
@@ -2052,6 +2061,12 @@ export interface components {
             /** @description In calendar match order: on an equal match the first names the call. */
             accounts: components["schemas"]["GoogleAccountView"][];
             drive_copy: components["schemas"]["DriveCopyView"];
+        };
+        /** @description One part of the tray's poll: the part as read, or why it could not be read. */
+        GooglePart: {
+            read: components["schemas"]["GoogleAccountsView"];
+        } | {
+            failed: components["schemas"]["TrayPartFailedView"];
         };
         Health: {
             database: components["schemas"]["DatabaseReach"];
@@ -2200,6 +2215,12 @@ export interface components {
             /** @enum {string} */
             state: "gave_up";
         });
+        /** @description One part of the tray's poll: the part as read, or why it could not be read. */
+        LiveCallsPart: {
+            read: components["schemas"]["CallView"][];
+        } | {
+            failed: components["schemas"]["TrayPartFailedView"];
+        };
         /**
          * @description The model that writes notes. Claude Code is the only provider with a runner, so it is the
          *     only one a caller can choose.
@@ -2678,6 +2699,12 @@ export interface components {
             /** @description The note file, when one exists. */
             note_path?: string | null;
         };
+        /** @description One part of the tray's poll: the part as read, or why it could not be read. */
+        RecentCallsPart: {
+            read: components["schemas"]["RecentCallView"][];
+        } | {
+            failed: components["schemas"]["TrayPartFailedView"];
+        };
         /**
          * @description Why a sign-in ended without an account.
          * @enum {string}
@@ -2798,6 +2825,12 @@ export interface components {
             /** @description A folder name at the top of My Drive. Blank or a name with `/` is refused. */
             value: string;
         };
+        /** @description One part of the tray's poll: the part as read, or why it could not be read. */
+        SettingsPart: {
+            read: components["schemas"]["OwnerSettingsView"];
+        } | {
+            failed: components["schemas"]["TrayPartFailedView"];
+        };
         /** @description The uses to sign in for, and the account to preset on Google's chooser. */
         SignInInput: {
             /** @description An email Google's account chooser opens on. Without it Google shows the chooser. */
@@ -2847,6 +2880,12 @@ export interface components {
             last_synced_at?: string | null;
             /** @enum {string} */
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
+        };
+        /** @description One part of the tray's poll: the part as read, or why it could not be read. */
+        SourcesPart: {
+            read: components["schemas"]["SourceHealthView"][];
+        } | {
+            failed: components["schemas"]["TrayPartFailedView"];
         };
         SpeakerAssign: {
             /**
@@ -3028,21 +3067,32 @@ export interface components {
              */
             total_lines: number;
         };
+        TrayPartFailedView: {
+            kind: components["schemas"]["TrayPartFailure"];
+        };
+        /**
+         * @description Why one part of the tray's poll could not be read. The server log has the part and the kind.
+         * @enum {string}
+         */
+        TrayPartFailure: "database_unreachable" | "database_failed" | "stored_value_unreadable" | "settings_unreadable" | "google_secret_unreadable" | "google_accounts_failed";
         TraySummaryView: {
             /** @description As `GET /jobs?state=failed&limit=200`. */
-            failed_jobs: components["schemas"]["JobView"][];
-            /** @description As `GET /google/accounts`. */
-            google: components["schemas"]["GoogleAccountsView"];
-            /** @description As `GET /calls/live`. */
-            live_calls: components["schemas"]["CallView"][];
+            failed_jobs: components["schemas"]["FailedJobsPart"];
+            /**
+             * @description As `GET /google/accounts`. It needs the settings and the source connections, so it fails
+             *     with either of them.
+             */
+            google: components["schemas"]["GooglePart"];
+            /** @description As `GET /calls/live`. Read first, so it depends on no other part. */
+            live_calls: components["schemas"]["LiveCallsPart"];
             /** @description As `GET /calls/recent?limit=20`. The tray's notes and call meetings come from this list. */
-            recent_calls: components["schemas"]["RecentCallView"][];
+            recent_calls: components["schemas"]["RecentCallsPart"];
             /** @description As `GET /settings`. */
-            settings: components["schemas"]["OwnerSettingsView"];
+            settings: components["schemas"]["SettingsPart"];
             /** @description As `GET /sources/health`. */
-            sources: components["schemas"]["SourceHealthView"][];
+            sources: components["schemas"]["SourcesPart"];
             /** @description As `GET /jobs?state=waiting_retry&limit=200`. */
-            waiting_retry_jobs: components["schemas"]["JobView"][];
+            waiting_retry_jobs: components["schemas"]["WaitingRetryJobsPart"];
         };
         TurnStateView: {
             /** @description `idle`, `running`, `cancelling` or `failed`. */
@@ -3089,6 +3139,12 @@ export interface components {
             samples: number;
             /** @enum {string} */
             state: "enrolled";
+        };
+        /** @description One part of the tray's poll: the part as read, or why it could not be read. */
+        WaitingRetryJobsPart: {
+            read: components["schemas"]["JobView"][];
+        } | {
+            failed: components["schemas"]["TrayPartFailedView"];
         };
         /** @enum {string} */
         WriteOutcome: "inserted" | "unchanged" | "conflict";
@@ -8345,7 +8401,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The tray's poll */
+            /** @description The tray's poll, each part read or failed */
             200: {
                 headers: {
                     [name: string]: unknown;

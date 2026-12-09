@@ -99,7 +99,7 @@ pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
 pub use token_files::IssueToFileError;
 pub use transcript_pages::{TranscriptLine, TranscriptPage};
-pub use tray_reads::{TrayReadLimits, TrayRows};
+pub use tray_reads::{GoogleRows, TrayRead, TrayReadLimits, TrayRows};
 
 /// How long a caller waits for a free connection before the call fails.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
