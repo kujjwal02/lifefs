@@ -52,11 +52,11 @@ impl RunCommand for Restore {
             None
         };
         restore_call(&receipt, &folder, &drive).await?;
-        PurgeRecord::remove(&folder)?;
         let mut out = std::io::stdout().lock();
         writeln!(out, "{name}  restored  {} files", receipt.files.len())?;
         if let Some(line) = restored_line {
-            // The files are back either way; a failed report is a second run's work.
+            // The purge record stays until the server accepted the line, so a failed report is
+            // sent again by the next run.
             report(context, &line).await.with_context(|| {
                 format!(
                     "{name}: the files are back, but the server was not told; run restore again"
@@ -64,6 +64,7 @@ impl RunCommand for Restore {
             })?;
             writeln!(out, "{name}  the server records the media as restored")?;
         }
+        PurgeRecord::remove(&folder)?;
         Ok(ExitCode::SUCCESS)
     }
 }

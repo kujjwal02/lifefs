@@ -1,12 +1,14 @@
 //! `POST /pipeline/sweep`: runs the pipeline sweep now, as the 5 minute timer does, and reports
 //! what it did. The sweep never reads or sends content, so the reply holds counts only.
 
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::api_error::ApiError;
+use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -17,7 +19,7 @@ pub struct SweepView {
     pub extraction_reruns_queued: u64,
     /// Title calls made again for untitled meetings.
     pub titles_retried: u64,
-    /// Google Calendar accounts pulled.
+    /// Google Calendar accounts whose pull succeeded.
     pub calendar_accounts_pulled: u64,
 }
 
@@ -33,12 +35,22 @@ pub struct SweepView {
         (status = 403, description = "The token has no device scope", body = ApiError),
     )
 )]
-pub async fn pipeline_sweep(State(app): State<AppState>) -> Json<SweepView> {
-    let counts = app.pipeline_sweep.sweep_once().await;
-    Json(SweepView {
+pub async fn pipeline_sweep(State(app): State<AppState>) -> Result<Json<SweepView>, ApiError> {
+    // Its own task: a caller that hangs up must not cut a calendar pull, a title call or a
+    // purge between two await points.
+    let sweep = Arc::clone(&app.pipeline_sweep);
+    let counts = tokio::spawn(async move { sweep.sweep_once().await })
+        .await
+        .map_err(|_join_error| {
+            ApiError::new(
+                ErrorCode::Internal,
+                "The sweep stopped. The server log has the kind.",
+            )
+        })?;
+    Ok(Json(SweepView {
         repaired_chains: counts.repaired_chains,
         extraction_reruns_queued: counts.extraction_reruns_queued,
         titles_retried: counts.titles_retried,
         calendar_accounts_pulled: counts.calendar_accounts_pulled,
-    })
+    }))
 }
