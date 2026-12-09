@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE kind = ANY($2)\n                   AND ((state IN ('queued', 'waiting_retry') AND run_after <= $1)\n                        OR (state = 'leased' AND lease_expires_at <= $1))\n                 ORDER BY run_after, id\n                 LIMIT 1\n                 FOR UPDATE SKIP LOCKED",
+  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE kind = ANY($2)\n                   AND meeting_id <> ALL($3)\n                   AND ((state IN ('queued', 'waiting_retry') AND run_after <= $1)\n                        OR (state = 'leased' AND lease_expires_at <= $1))\n                   AND NOT EXISTS (\n                     SELECT 1 FROM jobs AS running\n                     WHERE running.meeting_id = jobs.meeting_id\n                       AND running.state = 'leased' AND running.lease_expires_at > $1)\n                 ORDER BY run_after, id\n                 LIMIT 1\n                 FOR UPDATE SKIP LOCKED",
   "describe": {
     "columns": [
       {
@@ -216,7 +216,8 @@
     "parameters": {
       "Left": [
         "Timestamptz",
-        "TextArray"
+        "TextArray",
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -241,5 +242,5 @@
       false
     ]
   },
-  "hash": "4e31cfa4ec6e472b07e41865c9367a50b78253647365f95332389a8a00925bfb"
+  "hash": "92438d782a2816d6aa795f4af55aeb69723da048cea7f2678df795d715cae5b7"
 }

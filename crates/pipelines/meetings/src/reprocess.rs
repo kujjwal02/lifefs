@@ -115,10 +115,7 @@ async fn confirm_meeting_idle(
     meeting: MeetingId,
     revision: InputRevision,
 ) -> Result<(), ReprocessError> {
-    take_hold(store, meeting, revision)
-        .await?
-        .release()
-        .await?;
+    take_hold(store, meeting, revision).await?.release().await?;
     Ok(())
 }
 

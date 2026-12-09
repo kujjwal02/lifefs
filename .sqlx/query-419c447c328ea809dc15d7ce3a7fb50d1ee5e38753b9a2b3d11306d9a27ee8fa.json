@@ -1,0 +1,256 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.call_id, m.call_key, m.media_at, m.state, m.manifest, m.drive_folder_id,\n                    m.drive_account, m.call_folder,\n                    m.finalized_at, m.archived_at, m.purge_marked_at, m.purge_kept_reason,\n                    m.purge_kept_at, m.purged_at, m.restored_at, m.erase_requested_at, m.erased_at,\n                    newest.release AS \"fragments_release?\",\n                    newest.kept_reason AS \"fragments_kept_reason?\",\n                    newest.reported_at AS \"fragments_reported_at?\"\n             FROM call_media m\n             LEFT JOIN LATERAL (\n               SELECT release, kept_reason, reported_at FROM call_media_fragment_reports report\n               WHERE report.call_id = m.call_id ORDER BY report.reported_at DESC LIMIT 1\n             ) newest ON true\n             WHERE m.state = ANY($1) ORDER BY m.media_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "call_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "call_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "call_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "call_key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "media_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "media_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "manifest",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "manifest"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "drive_folder_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "drive_folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "drive_account",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "drive_account"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "call_folder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "call_folder"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "finalized_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "finalized_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "archived_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "archived_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "purge_marked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "purge_marked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "purge_kept_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "purge_kept_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "purge_kept_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "purge_kept_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "purged_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "purged_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "restored_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "restored_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "erase_requested_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "erase_requested_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "erased_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "erased_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "fragments_release?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media_fragment_reports",
+            "name": "release"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "fragments_kept_reason?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media_fragment_reports",
+            "name": "kept_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "fragments_reported_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media_fragment_reports",
+            "name": "reported_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "419c447c328ea809dc15d7ce3a7fb50d1ee5e38753b9a2b3d11306d9a27ee8fa"
+}

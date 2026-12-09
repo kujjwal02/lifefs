@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH added AS (\n             INSERT INTO call_media_fragment_reports (call_id, release, kept_reason, reported_at)\n             VALUES ($1, $2, $3, $4)\n             ON CONFLICT (call_id, reported_at) DO NOTHING\n             RETURNING call_id\n           )\n           SELECT NOT EXISTS (\n             SELECT 1 FROM call_media_fragment_reports earlier\n             WHERE earlier.call_id = $1 AND earlier.reported_at > $4\n           ) AS \"is_newest!\"\n           FROM added",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_newest!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d553f650e059c89fdaafe8bfb35d1ea0c60f0ee0cff4f31d6ab8d2b7658c691c"
+}

@@ -16,13 +16,8 @@ const SAVED_SHOWN_MS = 2000;
 // Shrinks in a narrow Settings window so the title keeps room, and caps at the old width.
 const fieldWidth = "w-[clamp(8rem,30vw,14rem)]";
 
-function DriveFolderField({ savedFolder }: { readonly savedFolder: string }) {
-  const change = useChangeSetting();
-  const errorId = useId();
-  // Null while the saved name shows.
-  const [draft, setDraft] = useState<string | null>(null);
-  const isSaved = change.isSuccess;
-  const resetChange = change.reset;
+/** Clears the save, and with it the "Saved" line, `SAVED_SHOWN_MS` after the save lands. */
+function useSavedLineEnds(isSaved: boolean, resetChange: () => void) {
   useEffect(() => {
     if (!isSaved) return;
     const timer = setTimeout(resetChange, SAVED_SHOWN_MS);
@@ -30,6 +25,37 @@ function DriveFolderField({ savedFolder }: { readonly savedFolder: string }) {
       clearTimeout(timer);
     };
   }, [isSaved, resetChange]);
+}
+
+function DriveFolderDetail({
+  errorId,
+  problem,
+  isSaved,
+}: {
+  /** The id the field's `aria-describedby` names. */
+  readonly errorId: string;
+  readonly problem: string | null;
+  readonly isSaved: boolean;
+}) {
+  return (
+    <>
+      <SettingError id={errorId} message={problem} />
+      {/* The live region stays in the tree so its text is announced; while empty, sr-only
+          takes it out of the row's flow so it adds no gap. */}
+      <p role="status" className={isSaved ? "text-caption text-muted" : "sr-only"}>
+        {isSaved ? "Saved. New recordings go to this folder." : ""}
+      </p>
+    </>
+  );
+}
+
+function DriveFolderField({ savedFolder }: { readonly savedFolder: string }) {
+  const change = useChangeSetting();
+  const errorId = useId();
+  // Null while the saved name shows.
+  const [draft, setDraft] = useState<string | null>(null);
+  const isSaved = change.isSuccess;
+  useSavedLineEnds(isSaved, change.reset);
   const commit = () => {
     if (draft === null) return;
     const folder = draft.trim();
@@ -73,14 +99,11 @@ function DriveFolderField({ savedFolder }: { readonly savedFolder: string }) {
         />
       }
       detail={
-        <>
-          <SettingError id={errorId} message={change.isError ? failureMessage(change.error) : null} />
-          {/* The live region stays in the tree so its text is announced; while empty, sr-only
-              takes it out of the row's flow so it adds no gap. */}
-          <p role="status" className={isSaved ? "text-caption text-muted" : "sr-only"}>
-            {isSaved ? "Saved. New recordings go to this folder." : ""}
-          </p>
-        </>
+        <DriveFolderDetail
+          errorId={errorId}
+          problem={change.isError ? failureMessage(change.error) : null}
+          isSaved={isSaved}
+        />
       }
     />
   );

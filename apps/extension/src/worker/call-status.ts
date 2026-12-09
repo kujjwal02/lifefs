@@ -9,7 +9,7 @@ import { CALL_STATUS_KEY, readSessionValue } from "../shared/worker-state";
 
 /** The app sends a status every 5 s while a call wants video. Without one for this long the app
  * is taken as gone, since a stop it sent may be lost and nothing would pair with the frames. */
-export const APP_SILENCE_LIMIT_MS = 10_000;
+const APP_SILENCE_LIMIT_MS = 10_000;
 
 export async function storeCallStatus(calls: readonly CallStatus[]): Promise<void> {
   const stored: StoredCallStatus = { at_ms: Date.now(), calls: [...calls] };
@@ -67,7 +67,5 @@ export function liveAppCalls(
 /** The sessions the app wants tab video of, or none while the app is silent. */
 export async function videoWantedSessionIds(nowMs: number): Promise<ReadonlySet<string>> {
   const calls = liveAppCalls(await readCallStatus(), nowMs);
-  return new Set(
-    calls.filter((call) => call.is_video_wanted).flatMap((call) => call.session_ids),
-  );
+  return new Set(calls.filter((call) => call.is_video_wanted).flatMap((call) => call.session_ids));
 }

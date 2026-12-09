@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import { step } from "./log";
 
 // The run's own dev app, with its own data folder, so the owner's installed app and data stay
@@ -10,6 +11,10 @@ import { step } from "./log";
 const DEV_APP_NAME = "lifefs dev";
 const SIGNING_IDENTITY_NAME = "lifefs Dev";
 const HOST_MANIFEST_FILE = "app.lifefs.host.json";
+
+const cargoMetadataSchema = z.object({ target_directory: z.string() });
+// The copy keeps every field the app wrote and swaps only `path`.
+const hostManifestSchema = z.looseObject({ path: z.string() });
 
 export interface OwnApp {
   readonly pid: number;
@@ -26,7 +31,9 @@ async function runChecked(command: string, args: readonly string[], cwd: string)
     child.exited,
   ]);
   if (exitCode !== 0) {
-    throw new Error(`${command} ${args.slice(0, 2).join(" ")} exited ${String(exitCode)}: ${stderr.trim()}`);
+    throw new Error(
+      `${command} ${args.slice(0, 2).join(" ")} exited ${String(exitCode)}: ${stderr.trim()}`,
+    );
   }
   return stdout;
 }
@@ -36,7 +43,11 @@ async function runChecked(command: string, args: readonly string[], cwd: string)
 async function signingIdentity(repoRoot: string): Promise<string> {
   const named = process.env["LIFEFS_DEV_SIGNING_IDENTITY"];
   if (named) return named;
-  const listed = await runChecked("security", ["find-identity", "-v", "-p", "codesigning"], repoRoot);
+  const listed = await runChecked(
+    "security",
+    ["find-identity", "-v", "-p", "codesigning"],
+    repoRoot,
+  );
   const hash = new RegExp(`(\\w{40})\\s+"${SIGNING_IDENTITY_NAME}"`).exec(listed)?.[1];
   if (!hash) {
     throw new Error(
@@ -50,7 +61,16 @@ async function buildBundle(repoRoot: string, identity: string): Promise<string> 
   step("building the dev app bundle (first build takes minutes)");
   const desktopFolder = join(repoRoot, "apps", "desktop");
   const build = Bun.spawn(
-    ["cargo", "tauri", "build", "--debug", "--bundles", "app", "--config", "src-tauri/tauri.dev.conf.json"],
+    [
+      "cargo",
+      "tauri",
+      "build",
+      "--debug",
+      "--bundles",
+      "app",
+      "--config",
+      "src-tauri/tauri.dev.conf.json",
+    ],
     {
       cwd: desktopFolder,
       env: { ...process.env, APPLE_SIGNING_IDENTITY: identity },
@@ -60,15 +80,21 @@ async function buildBundle(repoRoot: string, identity: string): Promise<string> 
   );
   const [stderr, exitCode] = await Promise.all([new Response(build.stderr).text(), build.exited]);
   if (exitCode !== 0) throw new Error(`cargo tauri build failed: ${stderr.trim().slice(-2000)}`);
-  const metadata = JSON.parse(
-    await runChecked("cargo", ["metadata", "--format-version", "1", "--no-deps"], repoRoot),
-  ) as { target_directory: string };
+  const metadata = cargoMetadataSchema.parse(
+    JSON.parse(
+      await runChecked("cargo", ["metadata", "--format-version", "1", "--no-deps"], repoRoot),
+    ),
+  );
   return join(metadata.target_directory, "debug", "bundle", "macos", `${DEV_APP_NAME}.app`);
 }
 
 // The host runs as a separate process that Chrome starts from the manifest. Only a wrapper can
 // give it the run's data folder, so the manifest in the browser's data folder names the wrapper.
-async function writeHostWrapper(workFolder: string, binary: string, dataFolder: string): Promise<string> {
+async function writeHostWrapper(
+  workFolder: string,
+  binary: string,
+  dataFolder: string,
+): Promise<string> {
   const wrapperPath = join(workFolder, "host.sh");
   const script = `#!/bin/sh\nLIFEFS_DATA_DIR=${JSON.stringify(dataFolder)} exec ${JSON.stringify(binary)} "$@" 2>> ${JSON.stringify(join(workFolder, "host.log"))}\n`;
   await writeFile(wrapperPath, script);
@@ -87,7 +113,7 @@ export async function pointHostAtWrapper(
     "Library/Application Support/Google/Chrome/NativeMessagingHosts",
     HOST_MANIFEST_FILE,
   );
-  const manifest = JSON.parse(await readFile(defaultManifest, "utf8")) as Record<string, unknown>;
+  const manifest = hostManifestSchema.parse(JSON.parse(await readFile(defaultManifest, "utf8")));
   const target = join(browserDataFolder, "NativeMessagingHosts", HOST_MANIFEST_FILE);
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, `${JSON.stringify({ ...manifest, path: wrapperPath }, null, 2)}\n`);

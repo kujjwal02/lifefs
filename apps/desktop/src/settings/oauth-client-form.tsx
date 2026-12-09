@@ -74,6 +74,28 @@ function ClientHeading({ client }: { readonly client: OAuthClient }) {
   );
 }
 
+function SaveClientButton({
+  saveButton,
+  isPending,
+}: {
+  /** A loaded client file moves focus here. */
+  readonly saveButton: RefObject<HTMLButtonElement | null>;
+  readonly isPending: boolean;
+}) {
+  return (
+    <Button
+      ref={saveButton}
+      type="submit"
+      size="sm"
+      variant="primary"
+      className="self-start"
+      isPending={isPending}
+    >
+      Save client
+    </Button>
+  );
+}
+
 function ClientFields({
   client,
   idProblem,
@@ -190,10 +212,18 @@ function useClientSubmit(
     }
     send();
   };
+  // The form owns the inputs, so a loaded file fills them here. The secret input is a password
+  // field, so focus moves to Save client to show the next step.
+  const fillFromFile = (clientId: string, clientSecret: string) => {
+    if (idInput.current !== null) idInput.current.value = clientId;
+    if (secretInput.current !== null) secretInput.current.value = clientSecret;
+    saveButton.current?.focus();
+  };
   return {
     idInput,
     secretInput,
     saveButton,
+    fillFromFile,
     idProblem,
     isConfirmingChange,
     setIsConfirmingChange,
@@ -223,27 +253,14 @@ export function OAuthClientForm({
     >
       {client.client === "set" ? null : <ClientHeading client={client} />}
       <GuideSteps />
-      <ClientFileButton
-        idInput={form.idInput}
-        secretInput={form.secretInput}
-        saveButton={form.saveButton}
-      />
+      <ClientFileButton onLoaded={form.fillFromFile} />
       <ClientFields
         client={client}
         idProblem={form.idProblem}
         idInput={form.idInput}
         secretInput={form.secretInput}
       />
-      <Button
-        ref={form.saveButton}
-        type="submit"
-        size="sm"
-        variant="primary"
-        className="self-start"
-        isPending={form.save.isPending}
-      >
-        Save client
-      </Button>
+      <SaveClientButton saveButton={form.saveButton} isPending={form.save.isPending} />
       <SettingError message={form.save.isError ? failureMessage(form.save.error) : null} />
       <ChangeClientConfirm
         open={form.isConfirmingChange}

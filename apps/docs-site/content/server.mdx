@@ -237,11 +237,11 @@ outbox and the server's lines share one trace id.
 
 ## The job worker
 
-The worker holds one step handler per `JobKind`. It leases only jobs of kinds that have a
-handler, runs the step, and renews the lease every 30 s while the step runs. It then records
-success or the failure kind. A job whose step is not built stays queued. Phase 1 registers no
-handlers, so the worker idles.
-The server starts two workers. Each runs one job at a time, and the store never leases two jobs of one meeting at once.
+The worker holds one step handler per `JobKind`. It leases only jobs of kinds that have a handler,
+runs the step, and renews the lease every 30 s while the step runs. It then records success or the
+failure kind. A job whose step is not built stays queued. Phase 1 registers no handlers, so the
+worker idles. The server starts two workers. Each runs one job at a time, and the store never leases
+two jobs of one meeting at once.
 
 A step stops the moment the worker loses its lease. Two things end a lease: the store refuses a
 renewal because the lease expired or another event took the job, or the lease reaches its
@@ -252,11 +252,12 @@ refused because the run passed the 15 min maximum (decision 25) ends the run dif
 lease still holds, so the worker stops the step and records an `out_of_run_time` failure, which
 the retry schedule handles.
 
-A step that panics fails its job at once as `NeedsCodeFix`, with `the step panicked at <file>:<line>` as the
-job's error text, and the worker keeps serving. The place comes from the panic hook, read on the
-thread that ran the step, and the message is never stored, since it can quote call content. With no
-hook installed the text is `the step panicked`. A failure writes the recorder dump only when the
-job ends `Failed`: a try the schedule retries writes none.
+A step that panics fails its job at once as `NeedsCodeFix`, with
+`the step panicked at <file>:<line>` as the job's error text, and the worker keeps serving. The
+place comes from the panic hook, read on the thread that ran the step, and the message is never
+stored, since it can quote call content. With no hook installed the text is `the step panicked`. A
+failure writes the recorder dump only when the job ends `Failed`: a try the schedule retries writes
+none.
 
 At start, after migrations, the server runs the deploy check: every job that failed with
 `needs_code_fix` on another pipeline version is queued again (decision 18). So is the transcribe

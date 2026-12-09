@@ -118,7 +118,8 @@ async function readView(): Promise<PopupView> {
   const errors = errorRecordsSchema.safeParse(stored[ERROR_KINDS_KEY]);
   const isInCall = tab.kind === "meet" && tab.status.kind === "in_call";
   const callStatus = storedCallStatusSchema.safeParse(stored[CALL_STATUS_KEY]);
-  const sessionId = tab.kind === "meet" && tab.status.kind === "in_call" ? tab.status.session_id : "";
+  const sessionId =
+    tab.kind === "meet" && tab.status.kind === "in_call" ? tab.status.session_id : "";
   const readAtMs = Date.now();
   const appCall = callOfSession(
     liveAppCalls(callStatus.success ? callStatus.data : undefined, readAtMs),

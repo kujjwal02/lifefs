@@ -93,13 +93,14 @@ window keeps its time, length and speech spans. Every call audio line takes the 
 call that opens at the same moment cannot change the answer.
 
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `HeldUnstarted`,
-`StartDue`, `HeldStartDue` and `ResumeDue`. A call whose first read says hold goes to `HeldUnstarted`: it logs
-`call.started` and `call.recording_stopped` once and starts no helper. A record read then sends the
-start; the call's end goes to `Absent`. A call held while a refused start waits goes to `HeldStartDue`:
-it logs `call.recording_stopped` once and keeps the retry time, and its next record read logs
-`call.recording_resumed`. A start or resume the supervisor refuses is tried again after 5 s, 30 s, then every
-2 min while the call wants to record. A pause the call thread did not answer in time counts as a
-pause: the supervisor killed the helper, and the next resume writes into the same folder.
+`StartDue`, `HeldStartDue` and `ResumeDue`. A call whose first read says hold goes to
+`HeldUnstarted`: it logs `call.started` and `call.recording_stopped` once and starts no helper. A
+record read then sends the start; the call's end goes to `Absent`. A call held while a refused start
+waits goes to `HeldStartDue`: it logs `call.recording_stopped` once and keeps the retry time, and
+its next record read logs `call.recording_resumed`. A start or resume the supervisor refuses is
+tried again after 5 s, 30 s, then every 2 min while the call wants to record. A pause the call
+thread did not answer in time counts as a pause: the supervisor killed the helper, and the next
+resume writes into the same folder.
 
 The first huddle that records reads Screen Recording. When the user never answered, the app asks
 macOS once. With it denied, no huddle video starts and the app posts one notification, logged as
@@ -338,28 +339,27 @@ later request goes out only when the spend plus its clips fits 120 s. Otherwise 
 refused: every window is pinned as English and the log carries `stt.clip_ms` with the spend.
 
 The transcribe step hears every window on the call's route and sends no check request, so the
-Parakeet line of every window goes out and the closing line never waits on Deepgram. For a
-checked call the transcript record notes the check as pending. The job's last step,
-`spoken_language`, runs after the archive and sends the check. A failed check retries inside the
-job's 12 runs. A failure of the check itself that would end the job, the 12th passing failure or
-a failure for good, settles the check as English instead (decision 125), as `step` decides it from
-the claimed run: the job logs one warning with `job.step`
-`spoken_language` and `error.kind`, sends the closing line, and ends `done`, so the media purge
-goes ahead. Windows the step heard in `multi` before the failure keep their lines; every other
-window keeps its English transcript. A wait for the owner, the server's budget or the server spends
-no run and settles nothing, except a wait for a server Deepgram key (`set_server_key`): the owner
-may run with no key, so that wait settles English too, and a key set later reruns nothing for the
-call. A failure before the check, in the step's start or the folder repair,
-is the run's own and settles nothing either. Deepgram hears
-both stems of each `not_english` window in `multi`, with silences over 1 s cut. Those lines carry
-`heard_as: not_english` and their own external id, ending in `:not_english`. The step ends with
-one `language_check_complete` line, whose `at` is the capture's end, then settles the record. The
-saved replies stay for the purge. The server queues `transcribe` again on that line alone, once, when the
-capture holds its `transcripts_complete` line and a `not_english` window, so the step costs one
-revision. A `not_english` line queues nothing, unless it reaches the server after both closing
-lines. The outbox keeps a session's rows in order through its retries, so that happens only when
-the server refused the line and the owner sends refused rows again. The log carries
-`stt.not_english_windows` and `stt.clip_ms`.
+Parakeet line of every window goes out and the closing line never waits on Deepgram. For a checked
+call the transcript record notes the check as pending. The job's last step, `spoken_language`, runs
+after the archive and sends the check. A failed check retries inside the job's 12 runs. A failure of
+the check itself that would end the job, the 12th passing failure or a failure for good, settles the
+check as English instead (decision 125), as `step` decides it from the claimed run: the job logs one
+warning with `job.step` `spoken_language` and `error.kind`, sends the closing line, and ends `done`,
+so the media purge goes ahead. Windows the step heard in `multi` before the failure keep their
+lines; every other window keeps its English transcript. A wait for the owner, the server's budget or
+the server spends no run and settles nothing, except a wait for a server Deepgram key
+(`set_server_key`): the owner may run with no key, so that wait settles English too, and a key set
+later reruns nothing for the call. A failure before the check, in the step's start or the folder
+repair, is the run's own and settles nothing either. Deepgram hears both stems of each `not_english`
+window in `multi`, with silences over 1 s cut. Those lines carry `heard_as: not_english` and their
+own external id, ending in `:not_english`. The step ends with one `language_check_complete` line,
+whose `at` is the capture's end, then settles the record. The saved replies stay for the purge. The
+server queues `transcribe` again on that line alone, once, when the capture holds its
+`transcripts_complete` line and a `not_english` window, so the step costs one revision. A
+`not_english` line queues nothing, unless it reaches the server after both closing lines. The outbox
+keeps a session's rows in order through its retries, so that happens only when the server refused
+the line and the owner sends refused rows again. The log carries `stt.not_english_windows` and
+`stt.clip_ms`.
 
 | Failure | What the job does |
 |---|---|

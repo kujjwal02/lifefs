@@ -1,16 +1,21 @@
 // Loads the Google OAuth client from the `client_secret_*.json` file Google Cloud downloads.
 import { Button } from "@lifefs/ui";
-import { type RefObject, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { z } from "zod";
 import { SettingError } from "./rows";
 
 type ClientFile =
   | { readonly outcome: "desktop"; readonly clientId: string; readonly clientSecret: string }
   | { readonly outcome: "refused"; readonly problem: string };
 
-function textField(entry: unknown, field: string): string | null {
-  if (typeof entry !== "object" || entry === null) return null;
-  const value = (entry as Record<string, unknown>)[field];
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+const clientTextSchema = z.string().trim().min(1);
+
+/** The `installed` entry, unread: each field is read alone so a refusal names the wrong one. */
+const clientFileSchema = z.object({ installed: z.unknown() });
+
+function textField(entry: unknown, field: "client_id" | "client_secret"): string | null {
+  const read = z.object({ [field]: clientTextSchema }).safeParse(entry);
+  return read.success ? (read.data[field] ?? null) : null;
 }
 
 /**
@@ -27,10 +32,8 @@ function readClientFile(text: string): ClientFile {
       problem: "This file is not JSON. Pick the file Google Cloud downloaded.",
     };
   }
-  const installed =
-    typeof parsed === "object" && parsed !== null
-      ? (parsed as Record<string, unknown>).installed
-      : undefined;
+  const file = clientFileSchema.safeParse(parsed);
+  const installed = file.success ? file.data.installed : undefined;
   if (installed === undefined) {
     return {
       outcome: "refused",
@@ -81,13 +84,10 @@ function FileLoadLine({ fileLoad }: { readonly fileLoad: FileLoad }) {
 /** Fills the two fields from Google's download. The secret goes to its input only. A file
  * problem shows under this button, not on the Client ID field the owner did not type. */
 export function ClientFileButton({
-  idInput,
-  secretInput,
-  saveButton,
+  onLoaded,
 }: {
-  readonly idInput: RefObject<HTMLInputElement | null>;
-  readonly secretInput: RefObject<HTMLInputElement | null>;
-  readonly saveButton: RefObject<HTMLButtonElement | null>;
+  /** Gets the id and secret of a Desktop app client file. */
+  readonly onLoaded: (clientId: string, clientSecret: string) => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const [fileLoad, setFileLoad] = useState<FileLoad>({ kind: "none" });
@@ -105,10 +105,8 @@ export function ClientFileButton({
         setFileLoad({ kind: "refused", problem: parsed.problem });
         return;
       case "desktop":
-        if (idInput.current !== null) idInput.current.value = parsed.clientId;
-        if (secretInput.current !== null) secretInput.current.value = parsed.clientSecret;
         setFileLoad({ kind: "loaded", fileName: file.name });
-        saveButton.current?.focus();
+        onLoaded(parsed.clientId, parsed.clientSecret);
         return;
     }
   };

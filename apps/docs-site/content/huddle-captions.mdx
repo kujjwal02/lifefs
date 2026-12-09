@@ -90,23 +90,24 @@ A fixed channel secret file loads on the menu's next 10 s poll, with no restart.
 On a restart the reader waits for a huddle window in the same channel until Slack lists its windows
 without one three times. The waiting huddle runs through the same `HuddlePhase` and `step`, from
 `WindowMissed { polls: 0 }`, and does not read the sidebar. It keeps waiting while Slack is not
-running, since Slack can take minutes to start after a reboot. A window in that channel continues the huddle only within `RESUME_GAP_LIMIT` (10 min,
-the server's rejoin window under its default idle limit) of when the reader last saw it. Past that,
-the server would not join the lines to the old call either, so the old huddle ends as lost and the
-window is a new huddle, judged against the pause. Ten heartbeats fit in the limit, so an open huddle
-stays inside it across an app restart. A declined huddle continues at any gap, since it sends
-nothing and its seen time does not move. When it continues a stored huddle it keeps the id and reads the outbox through
+running, since Slack can take minutes to start after a reboot. A window in that channel continues
+the huddle only within `RESUME_GAP_LIMIT` (10 min, the server's rejoin window under its default idle
+limit) of when the reader last saw it. Past that, the server would not join the lines to the old
+call either, so the old huddle ends as lost and the window is a new huddle, judged against the
+pause. Ten heartbeats fit in the limit, so an open huddle stays inside it across an app restart. A
+declined huddle continues at any gap, since it sends nothing and its seen time does not move. When
+it continues a stored huddle it keeps the id and reads the outbox through
 `LineOutbox::stored_lines`, which holds every line it handed over, sent or not. It continues after
 the outbox's highest seq, so it never reuses a seq the outbox holds (the outbox would drop the new
-line on the key conflict). When the outbox cannot be read at the resume, it numbers no line until
-a read works and keeps the lines meanwhile, since the cursor's seq can lag the outbox. It sends no
-new `started` line, and it skips each line Slack shows again
-whose hash the outbox holds. The hash covers a row's id and text, an overlay line's speaker and
-text, or a tile, and never read flags such as `backlog`. A row that grew while the app was down
-hashes differently and goes out with its new text; the parser takes the last text of a row. Lines
-the new run makes itself, such as health and press lines, have no hash and are never skipped. When
-Slack lists its windows without the huddle, or another channel's huddle starts, the reader sends an
-`ended` line for the old huddle at its last-seen time, also after the outbox's highest seq.
+line on the key conflict). When the outbox cannot be read at the resume, it numbers no line until a
+read works and keeps the lines meanwhile, since the cursor's seq can lag the outbox. It sends no new
+`started` line, and it skips each line Slack shows again whose hash the outbox holds. The hash
+covers a row's id and text, an overlay line's speaker and text, or a tile, and never read flags such
+as `backlog`. A row that grew while the app was down hashes differently and goes out with its new
+text; the parser takes the last text of a row. Lines the new run makes itself, such as health and
+press lines, have no hash and are never skipped. When Slack lists its windows without the huddle, or
+another channel's huddle starts, the reader sends an `ended` line for the old huddle at its
+last-seen time, also after the outbox's highest seq.
 
 ## The outbox port
 

@@ -100,8 +100,7 @@ function KeptRow({ kept }: { readonly kept: KeptRecording }) {
       subtitle={keptNotes(kept, kept.kept_fragments).map((note) => (
         <span key={note.subject} className="block">
           {subjectLead(note.subject)}
-          {keptNoteText(note)}{" "}
-          <span className="tabular-nums">Kept {times.stamp(note.keptAt)}</span>
+          {keptNoteText(note)} <span className="tabular-nums">Kept {times.stamp(note.keptAt)}</span>
         </span>
       ))}
     />

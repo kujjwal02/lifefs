@@ -583,8 +583,9 @@ export interface paths {
         };
         /**
          * The records due for purge whose files the desktop kept, oldest first, for the Settings list
-         *     of refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while
-         *     `media.purge_enabled` or the Drive copy is off.
+         *     of refused purges (decision 79). Retry runs the desktop's purge pass again. Purge records
+         *     are absent while `media.purge_enabled` or the Drive copy is off. The list also holds the
+         *     calls whose video fragments a release kept, while that report stands (decision 128).
          */
         get: operations["media_purge_kept"];
         put?: never;
@@ -886,6 +887,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meetings/{meeting_id}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Runs extraction and render again on the meeting's current input. A stored extraction of an
+         *     equal transcript is reused. A failed extraction still writes the transcript-only note, and
+         *     the note state then reads `summary_failed`.
+         */
+        post: operations["reprocess_meeting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/meetings/{meeting_id}/restore": {
         parameters: {
             query?: never;
@@ -993,6 +1015,23 @@ export interface paths {
          *     turns and the speakers the owner confirmed as them stay.
          */
         delete: operations["delete_person_voice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pipeline/sweep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run the pipeline sweep once, waiting for a sweep already running. */
+        post: operations["pipeline_sweep"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1305,7 +1344,13 @@ export interface components {
             owner: string | null;
             task: string;
         };
+        /**
+         * @description Who pays for the runner's runs, as `claude auth status` reports it.
+         * @enum {string}
+         */
+        AgentBilling: "plan" | "api_account" | "signed_out";
         AgentHealthView: {
+            billing: components["schemas"]["AgentBilling"] | null;
             /** Format: date-time */
             checked_at: string;
             runner: string;
@@ -1534,6 +1579,7 @@ export interface components {
              * @description Absent in state `finalize_failed`.
              */
             finalized_at?: string | null;
+            kept_fragments: components["schemas"]["KeptFragmentsView"];
             /**
              * @description core's `MediaManifest` plus `segment` per stem file: `files` (role, `relative_path`, bytes,
              *     sha256, `segment`), `duration_ms`, `video`. Absent in state `finalize_failed`, where no file was
@@ -1958,6 +2004,16 @@ export interface components {
             /** Format: int32 */
             note_revision: number;
         };
+        /**
+         * @description Why the desktop's last fragment release kept the call's video fragments, and when it said
+         *     so, by the Mac's clock.
+         */
+        FragmentsKeptView: {
+            /** Format: date-time */
+            kept_at: string;
+            /** @enum {string} */
+            reason: "not_finalized" | "call_file_not_regular" | "call_file_changed" | "no_video_in_call_file" | "call_file_short" | "fragments_in_manifest" | "unsafe_path" | "delete_failed" | "local_fault";
+        };
         GoogleAccountView: {
             calendar: components["schemas"]["UseHealthView"];
             /**
@@ -2109,6 +2165,20 @@ export interface components {
             observed: components["schemas"]["JourneySourceView"][];
         };
         /**
+         * @description The last fragment release report that still stands for the call's video on the Mac
+         *     (decision 128). The meeting page and the Settings kept list show `retrying` and `gave_up`.
+         */
+        KeptFragmentsView: {
+            /** @enum {string} */
+            state: "none_kept";
+        } | (components["schemas"]["FragmentsKeptView"] & {
+            /** @enum {string} */
+            state: "retrying";
+        }) | (components["schemas"]["FragmentsKeptView"] & {
+            /** @enum {string} */
+            state: "gave_up";
+        });
+        /**
          * @description The model that writes notes. Claude Code is the only provider with a runner, so it is the
          *     only one a caller can choose.
          */
@@ -2217,6 +2287,14 @@ export interface components {
             /** @description The owner's title, 1 to 256 characters after trimming. No later step replaces it. */
             title: string;
         };
+        MeetingReprocess: {
+            /**
+             * @description Replace the note file with the new render, also where the owner edited it by hand.
+             *     Corrections made in the lifefs editor are applied again; a file lifefs did not write is
+             *     never replaced. `false` keeps the owner's edits and refuses the write as a render does.
+             */
+            discard_edits: boolean;
+        };
         MeetingSummaryView: {
             attendees: string[];
             /**
@@ -2277,10 +2355,10 @@ export interface components {
          */
         NoteOriginView: "rendered" | "user_edit" | "agent_edit";
         /**
-         * @description How far a call's note got: open, or one of the tray's six note states.
+         * @description How far a call's note got: open, or one of the tray's seven note states.
          * @enum {string}
          */
-        NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed" | "cancelled";
+        NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed" | "cancelled" | "edits_block_note";
         NoteView: {
             /** Format: date-time */
             made_at: string;
@@ -2477,6 +2555,8 @@ export interface components {
         OwnerSettingsView: {
             /** @description The zone notes use while `time_zone` is absent. The field shows it as the fallback. */
             default_time_zone: string;
+            /** @description The folder in My Drive new recordings go to. */
+            drive_root_folder: string;
             llm: components["schemas"]["LlmView"];
             /**
              * @description Lets the Mac delete a call's local media after its retention, once Drive holds a copy.
@@ -2562,7 +2642,7 @@ export interface components {
             /**
              * Format: int64
              * @description The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is
-             *     `summary_failed`, `note_failed` or `cancelled`.
+             *     `summary_failed`, `note_failed`, `cancelled` or `edits_block_note`.
              */
             failed_job_id?: number | null;
             /**
@@ -2675,6 +2755,11 @@ export interface components {
             /** @enum {string} */
             field: "media_purge_enabled";
             value: boolean;
+        } | {
+            /** @enum {string} */
+            field: "drive_root_folder";
+            /** @description A folder name at the top of My Drive. Blank or a name with `/` is refused. */
+            value: string;
         };
         /** @description The uses to sign in for, and the account to preset on Google's chooser. */
         SignInInput: {
@@ -2844,6 +2929,28 @@ export interface components {
             failure: components["schemas"]["DriveStreamFailure"];
             /** @enum {string} */
             kind: "unavailable";
+        };
+        SweepView: {
+            /**
+             * Format: int64
+             * @description Google Calendar accounts whose pull succeeded.
+             */
+            calendar_accounts_pulled: number;
+            /**
+             * Format: int64
+             * @description Extraction reruns the transcript-hash migration recorded, now queued.
+             */
+            extraction_reruns_queued: number;
+            /**
+             * Format: int64
+             * @description Broken chains that got their next step queued.
+             */
+            repaired_chains: number;
+            /**
+             * Format: int64
+             * @description Title calls made again for untitled meetings.
+             */
+            titles_retried: number;
         };
         /**
          * @description Who gave the meeting its title.
@@ -6475,6 +6582,94 @@ export interface operations {
             };
         };
     };
+    reprocess_meeting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingReprocess"];
+            };
+        };
+        responses: {
+            /** @description The note is written */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting, or it is deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A job of the meeting runs, the input changed, there is no transcript or notes folder, or the owner's edits refused the write */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The body is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The render failed in a way only a code change fixes */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database or the note folder failed; try again */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     restore_meeting: {
         parameters: {
             query?: never;
@@ -7011,6 +7206,44 @@ export interface operations {
             };
             /** @description The database cannot be reached */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    pipeline_sweep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the sweep did */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SweepView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
