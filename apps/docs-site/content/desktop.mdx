@@ -73,7 +73,14 @@ snapshot. `server_pace.rs` sets the pace: every 30 s with no call, every 10 s wh
 answered read lists a live call or a capture session runs on this Mac. An idle hour costs 120
 requests. A new capture session on this Mac wakes the poll at once, so its call row does not wait
 for the idle pace. A failed poll shows the failure on the notes, sources and calendar accounts rows,
-and keeps the other server rows, the cached zone and what was announced. The device pauses, the
+and keeps the other server rows, the cached zone and what was announced. The server answers each
+part apart: a part it could not read arrives as `failed` with a kind, and the others still arrive
+(`server/tray_summary.rs`). A failed part does the same for its own section only. A failed recent
+calls part shows on the notes row and skips the note notifications. A failed sources part shows on
+the sources row. A failed Google part shows on the calendar accounts row and keeps the Drive row.
+A failed jobs part keeps its rows and skips the job notifications. A failed settings part keeps
+the cached zone. A failed live calls part shows on the call row, and the capture skips that read.
+The device pauses, the
 extension's state, the archive steps and the permissions are read on the Mac, since the server is
 never told them.
 
@@ -82,7 +89,9 @@ when the main window gains focus, when a call meets a refused permission, and ev
 read starts a short-lived copy of the app, because macOS keeps a process's first privacy answer
 for its whole life and only a fresh process sees a change made in System Settings.
 
-The live calls come from the same summary. The poll hands them to `live_calls.rs` first, which
+The live calls come from the same summary. The app parses them first and alone, so a value it
+does not know in another part costs only the menu rows. The poll hands them to `live_calls.rs`
+first, even when the other parts failed, which
 redraws the menu's call rows and hands the read to the capture driver through a
 `tokio::sync::watch` channel, so the capture hears a call the server ended before the other rows
 redraw. Stop, Reconnect and Retry wake the poll for a read at once. One task does every read, so
@@ -183,7 +192,8 @@ The menu, the app's windows and the Meet popup show times in the server's `time_
 each tray summary and checks it once against the app's zone database through
 `ServerZone`. A new zone is written to `time_zone` in `settings.json`, set on the menu and sent to
 every window as `TimeZoneChanged`. The native host reads the same key and sends it to the extension.
-A server that does not answer, or a zone the app does not know, leaves the cached zone. A zone the
+A server that does not answer, a settings part it could not read, or a zone the app does not
+know, leaves the cached zone. A zone the
 app does not know logs `settings.time_zone_unknown` once per name, with the name and the field.
 Until the first read the zone is UTC. A cached `time_zone` that this Mac's zone database refuses,
 for example after a macOS update renames a zone, reads as UTC with one `settings.time_zone_unknown`

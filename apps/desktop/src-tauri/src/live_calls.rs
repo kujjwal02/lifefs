@@ -20,7 +20,7 @@ use tokio::time::MissedTickBehavior;
 use crate::call_stop::StopTarget;
 use crate::capture::CaptureDriver;
 use crate::detectors::DetectorFeed;
-use crate::server::ServerError;
+use crate::server::{PartFailure, ServerError};
 use crate::server_replies::{CallStatus, CallView};
 use crate::tray::model::{AudioRow, CallNow, CallPhase, CallWatch, Feed, LiveCallRow, ReadFailure};
 use crate::tray::{self, Rebuild};
@@ -36,8 +36,35 @@ pub enum LiveCallsRead {
     Read {
         /// When the read was sent: the capture compares it with its own session starts.
         at: Timestamp,
-        calls: Result<Vec<CallView>, ServerError>,
+        calls: Result<Vec<CallView>, LiveCallsFailure>,
     },
+}
+
+/// Why a read has no list of live calls. Either way the capture skips the read.
+#[derive(Debug)]
+pub enum LiveCallsFailure {
+    /// The tray summary did not arrive, or its live calls did not parse.
+    Reply(ServerError),
+    /// The server answered, but could not read its live calls.
+    Part(PartFailure),
+}
+
+impl LiveCallsFailure {
+    /// A closed code for `error.kind`.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Reply(error) => error.kind(),
+            Self::Part(failure) => failure.kind(),
+        }
+    }
+
+    const fn read_failure(&self) -> ReadFailure {
+        match self {
+            Self::Reply(error) => ReadFailure::of(error),
+            Self::Part(_) => ReadFailure::ServerPartUnread,
+        }
+    }
 }
 
 /// Holds the newest read for every follower. Managed state, so the followers and the poll share
@@ -98,7 +125,7 @@ fn watch_of(feed: Option<&DetectorFeed>, traces: &[TraceKey], now: Timestamp) ->
 
 /// Hands one read of the live calls, sent at `at`, to every follower and redraws the menu's call
 /// row.
-pub fn show(app: &AppHandle, at: Timestamp, calls: Result<Vec<CallView>, ServerError>) {
+pub fn show(app: &AppHandle, at: Timestamp, calls: Result<Vec<CallView>, LiveCallsFailure>) {
     // With call audio off there is no driver: no audio row, and no detector trace of the call.
     let capture = app.try_state::<Arc<CaptureDriver>>();
     let feed = app.try_state::<DetectorFeed>();
@@ -115,7 +142,7 @@ pub fn show(app: &AppHandle, at: Timestamp, calls: Result<Vec<CallView>, ServerE
     };
     let menu_call = match &calls {
         Ok(calls) => Feed::Read(CallNow::of(calls.iter().filter_map(row_of).collect())),
-        Err(error) => Feed::Failed(ReadFailure::of(error)),
+        Err(failure) => Feed::Failed(failure.read_failure()),
     };
     app.state::<LiveCalls>()
         .newest

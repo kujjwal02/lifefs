@@ -2,7 +2,9 @@
 //! notification when a note is written or its summary fails, and the menu's recent notes,
 //! sources, Google accounts, jobs and pause item. The live calls in the same answer go to
 //! `live_calls` for the call row and the capture, and the server's time zone to `shown_zone`.
-//! This loop keeps only what it has announced and warned about; the server holds the rest.
+//! Each part of the answer can fail alone: it fails its own menu section and skips its own
+//! announcements. This loop keeps only what it has announced and warned about; the server holds
+//! the rest.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
@@ -13,10 +15,11 @@ use tokio::sync::Notify;
 
 use crate::DesktopState;
 use crate::job_watch::{self, JobWatch};
+use crate::live_calls::LiveCallsFailure;
 use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
 use crate::server::{
-    CallMeeting, NoteProgress, RecentNote, ServerClient, ServerMenuRows, TraySummary,
+    CallMeeting, NoteProgress, RecentCalls, RecentNote, ServerClient, ServerMenuRows, TraySummary,
 };
 use crate::shown_zone::ZoneRead;
 use crate::tray::model::{Feed, NoteRow, ReadFailure};
@@ -149,15 +152,23 @@ pub fn read_soon(app: &AppHandle) {
 }
 
 /// One read of the tray summary, shown everywhere it goes. A failed read keeps what was announced
-/// and the cached zone.
+/// and the cached zone. A failed part keeps what its own part announced or cached, and fails only
+/// its own menu section.
 async fn poll(app: &AppHandle, memory: PollMemory) -> PollMemory {
     let sent_at = Timestamp::now();
     let server = app.state::<DesktopState>().server();
-    let (server_rows, live_calls) = match server.tray_summary(RECENT_NOTE_COUNT).await {
-        Ok(TraySummary { live_calls, menu }) => (Ok(menu), Ok(live_calls)),
+    let (live_calls, server_rows) = match server.tray_summary(RECENT_NOTE_COUNT).await {
+        Ok(TraySummary { live_calls, menu }) => (
+            live_calls.map_err(LiveCallsFailure::Part),
+            menu.map_err(|error| {
+                crate::log::debug(error.kind(), "the tray summary's menu parts did not parse");
+                ReadFailure::of(&error)
+            }),
+        ),
         Err(error) => {
             crate::log::debug(error.kind(), "the tray summary did not load");
-            (Err(ReadFailure::of(&error)), Err(error))
+            let failure = ReadFailure::of(&error);
+            (Err(LiveCallsFailure::Reply(error)), Err(failure))
         }
     };
     // First, so the capture hears a call the server ended before the other rows redraw.
@@ -169,16 +180,49 @@ async fn poll(app: &AppHandle, memory: PollMemory) -> PollMemory {
             return memory;
         }
     };
-    let zone = crate::shown_zone::follow(app, &rows.time_zone_in_effect, &memory.zone);
-    let notes = announce_notes(app, &rows.recent.notes, memory.notes).await;
-    let jobs = job_watch::announce_failed_jobs(app, &rows.failed_jobs, memory.jobs).await;
-    let (meetings, warned_meeting_calls) = call_meetings(&rows, &memory.warned_meeting_calls);
+    log_failed_parts(&rows);
+    let zone = match &rows.time_zone_in_effect {
+        Ok(name) => crate::shown_zone::follow(app, name, &memory.zone),
+        Err(_) => memory.zone,
+    };
+    let notes = match &rows.recent {
+        Ok(recent) => announce_notes(app, &recent.notes, memory.notes).await,
+        Err(_) => memory.notes,
+    };
+    let jobs = match &rows.failed_jobs {
+        Ok(failed) => job_watch::announce_failed_jobs(app, failed, memory.jobs).await,
+        Err(_) => memory.jobs,
+    };
+    let (meetings, warned_meeting_calls) = match &rows.recent {
+        Ok(recent) => call_meetings(recent, &memory.warned_meeting_calls),
+        Err(_) => (Vec::new(), memory.warned_meeting_calls),
+    };
     refresh_menu(app, Ok(&rows), &meetings).await;
     PollMemory {
         notes,
         jobs,
         zone,
         warned_meeting_calls,
+    }
+}
+
+/// One debug line per part the server could not read, with its kind.
+fn log_failed_parts(rows: &ServerMenuRows) {
+    let parts = [
+        ("settings", rows.time_zone_in_effect.as_ref().err()),
+        ("recent_calls", rows.recent.as_ref().err()),
+        ("failed_jobs", rows.failed_jobs.as_ref().err()),
+        ("waiting_retry_jobs", rows.waiting_retry_jobs.as_ref().err()),
+        ("sources", rows.sources.as_ref().err()),
+        ("google", rows.google.as_ref().err()),
+    ];
+    for (part, failure) in parts {
+        if let Some(failure) = failure {
+            crate::log::debug(
+                failure.kind(),
+                &format!("the server could not read the tray summary's {part} part"),
+            );
+        }
     }
 }
 
@@ -223,12 +267,11 @@ async fn announce_notes(app: &AppHandle, notes: &[RecentNote], watch: NoteWatch)
 /// Each recent call's meeting, for its Recent calls row, and the calls whose meeting id is not a
 /// UUID. Only a call that was not in `warned` is logged, so a bad id is logged once.
 fn call_meetings(
-    rows: &ServerMenuRows,
+    recent: &RecentCalls,
     warned: &BTreeSet<String>,
 ) -> (Vec<(String, MeetingId)>, BTreeSet<String>) {
     let mut invalid = BTreeSet::new();
-    let meetings = rows
-        .recent
+    let meetings = recent
         .meetings
         .iter()
         .filter_map(|listed| {
@@ -250,7 +293,8 @@ fn call_meetings(
 
 /// Redraws the menu's notes, call meetings, sources, Google, job and local rows from one summary
 /// read. On a failed read the notes, sources and calendar accounts show the failure, and the
-/// other server rows keep the last answer: an ended call keeps a meeting it was shown with.
+/// other server rows keep the last answer: an ended call keeps a meeting it was shown with. A
+/// failed part does the same for its own rows only.
 async fn refresh_menu(
     app: &AppHandle,
     server_rows: Result<&ServerMenuRows, ReadFailure>,
@@ -258,20 +302,15 @@ async fn refresh_menu(
 ) {
     let (sources, notes) = match server_rows {
         Ok(rows) => (
-            Feed::Read(
-                rows.sources
+            Feed::of_part(&rows.sources, |sources| {
+                sources
                     .iter()
                     .map(|health| (health.source, health.connection))
-                    .collect(),
-            ),
-            Feed::Read(
-                rows.recent
-                    .notes
-                    .iter()
-                    .cloned()
-                    .filter_map(note_row)
-                    .collect(),
-            ),
+                    .collect()
+            }),
+            Feed::of_part(&rows.recent, |recent| {
+                recent.notes.iter().cloned().filter_map(note_row).collect()
+            }),
         ),
         Err(failure) => (Feed::Failed(failure), Feed::Failed(failure)),
     };

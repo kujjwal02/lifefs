@@ -54,7 +54,7 @@ pub fn show_cached(app: &AppHandle) -> ZoneRead {
 }
 
 /// Caches and shows the server's zone `name` when it differs from the cached one. The poll skips
-/// this when the summary did not load, so the cached zone stays.
+/// this when the summary or its settings part did not load, so the cached zone stays.
 pub fn follow(app: &AppHandle, name: &str, last: &ZoneRead) -> ZoneRead {
     // The one entry check: the menu, the windows and the host then take the zone as valid.
     let Ok(zone) = ServerZone::parse("time_zone_in_effect", name) else {

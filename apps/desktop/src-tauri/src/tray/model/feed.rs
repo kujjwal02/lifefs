@@ -1,6 +1,6 @@
 //! One read of the server or the outbox as the menu last saw it, and why a read failed.
 
-use crate::server::ServerError;
+use crate::server::{PartRead, ServerError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Feed<T> {
@@ -8,6 +8,17 @@ pub enum Feed<T> {
     Loading,
     Failed(ReadFailure),
     Read(T),
+}
+
+impl<T> Feed<T> {
+    /// A menu section from one tray summary part, shown as `shown`. A failed part fails only its
+    /// own section.
+    pub fn of_part<P>(part: &PartRead<P>, shown: impl FnOnce(&P) -> T) -> Self {
+        match part {
+            Ok(read) => Self::Read(shown(read)),
+            Err(_) => Self::Failed(ReadFailure::ServerPartUnread),
+        }
+    }
 }
 
 /// Why a read failed. `text::read_failure` gives the words the menu shows.
@@ -19,6 +30,9 @@ pub enum ReadFailure {
     ServerFailed,
     /// The server's reply did not parse: the app and the server disagree on a shape.
     ServerReplyUnknown,
+    /// The server answered, but could not read this section's part; its log says why. A new
+    /// token or address cannot cure it.
+    ServerPartUnread,
     NoToken,
     TokenFileExposed,
     TokenRefused,
@@ -36,7 +50,7 @@ impl ReadFailure {
             | Self::NoToken
             | Self::TokenFileExposed
             | Self::TokenRefused => true,
-            Self::OutboxUnreadable => false,
+            Self::ServerPartUnread | Self::OutboxUnreadable => false,
         }
     }
 

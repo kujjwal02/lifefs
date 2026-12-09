@@ -27,9 +27,10 @@ pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDrive
         let (read_at, listed) = match &*read {
             LiveCallsRead::NotRead => continue,
             LiveCallsRead::Read {
-                calls: Err(error), ..
+                calls: Err(failure),
+                ..
             } => {
-                crate::log::debug(error.kind(), "the live calls did not load for capture");
+                crate::log::debug(failure.kind(), "the live calls did not load for capture");
                 continue;
             }
             LiveCallsRead::Read {

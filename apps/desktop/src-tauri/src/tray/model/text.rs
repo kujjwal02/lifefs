@@ -254,6 +254,7 @@ pub(super) const fn read_failure(failure: ReadFailure) -> &'static str {
         ReadFailure::ServerUnreachable => "Server unreachable",
         ReadFailure::ServerFailed => "Server error: see the inspector",
         ReadFailure::ServerReplyUnknown => "Server reply not understood: update lifefs",
+        ReadFailure::ServerPartUnread => "The server could not read this: see its log",
         ReadFailure::NoToken => "No device token: write ~/.config/lifefs/device.token",
         ReadFailure::TokenFileExposed => "Device token file is readable by others: chmod 600 it",
         ReadFailure::TokenRefused => "The server refused this Mac's device token",
@@ -275,6 +276,7 @@ pub(super) fn failure_text(failure: ReadFailure, own_server: OwnServerShown) -> 
             ReadFailure::ServerUnreachable
             | ReadFailure::ServerFailed
             | ReadFailure::ServerReplyUnknown
+            | ReadFailure::ServerPartUnread
             | ReadFailure::TokenRefused
             | ReadFailure::OutboxUnreadable => None,
         },
