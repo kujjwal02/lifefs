@@ -1,7 +1,12 @@
 // Why a call's media stays on this Mac, in the words both the meeting page and Settings show:
 // a purge that kept the files (decision 79), and a fragment release that kept the video
 // fragments or gave up on them (decision 128).
-import type { CallMediaView, FragmentsKeptReason, PurgeKeptReason } from "./server/schema";
+import type {
+  CallMediaView,
+  FragmentsKeptReason,
+  KeptFragments,
+  PurgeKeptReason,
+} from "./server/schema";
 
 export function keptReasonText(reason: PurgeKeptReason): string {
   switch (reason) {
@@ -63,28 +68,31 @@ export interface KeptNote {
   readonly keptAt: string;
 }
 
+/** Why the last fragment release kept the video fragments. Null: none are kept. */
+export function fragmentsKeptNote(fragments: KeptFragments): KeptNote | null {
+  switch (fragments.state) {
+    case "none_kept":
+      return null;
+    case "retrying":
+      return {
+        text: `Video fragments kept: ${fragmentsKeptText(fragments.reason)} lifefs tries again every six hours.`,
+        keptAt: fragments.kept_at,
+      };
+    case "gave_up":
+      return {
+        text: `Video fragments kept: ${fragmentsKeptText(fragments.reason)} lifefs stopped trying; they leave this Mac with the recording.`,
+        keptAt: fragments.kept_at,
+      };
+  }
+}
+
 /** Every reason the record gives, the purge's first. An empty list: nothing is kept. */
 export function keptNotes(view: CallMediaView): KeptNote[] {
   const notes: KeptNote[] = [];
   if (view.local_files === "kept") {
     notes.push({ text: keptReasonText(view.reason), keptAt: view.kept_at });
   }
-  const fragments = view.kept_fragments;
-  switch (fragments.state) {
-    case "none_kept":
-      break;
-    case "retrying":
-      notes.push({
-        text: `Video fragments kept: ${fragmentsKeptText(fragments.reason)} lifefs tries again every six hours.`,
-        keptAt: fragments.kept_at,
-      });
-      break;
-    case "gave_up":
-      notes.push({
-        text: `Video fragments kept: ${fragmentsKeptText(fragments.reason)} lifefs stopped trying; they leave this Mac with the recording.`,
-        keptAt: fragments.kept_at,
-      });
-      break;
-  }
+  const fragments = fragmentsKeptNote(view.kept_fragments);
+  if (fragments !== null) notes.push(fragments);
   return notes;
 }

@@ -9,6 +9,7 @@ import type {
   DriveCopy,
   ImportedMediaState,
   ImportedRecording,
+  KeptFragments,
   LocalFiles,
   MediaFile,
   MeetingDetail,
@@ -46,6 +47,7 @@ export type PlayerMedia =
       readonly file: MediaFile;
       readonly clock: PlayedClock;
       readonly localFiles: PlayableLocalFiles;
+      readonly keptFragments: KeptFragments;
       readonly removal: Removal;
     }
   /**
@@ -127,6 +129,7 @@ function fromCallMedia(
         meeting,
         withoutCallVideo(media.manifest),
         media.local_files,
+        media.kept_fragments,
         removalOf(media.state),
         played,
       );
@@ -137,6 +140,7 @@ function fromCallMedia(
         meeting,
         media.manifest,
         media.local_files,
+        media.kept_fragments,
         removalOf(media.state),
         played,
       );
@@ -152,6 +156,7 @@ function fromFilesOnMac(
   meeting: MeetingDetail,
   manifest: CallMedia["manifest"],
   localFiles: PlayableLocalFiles,
+  keptFragments: KeptFragments,
   removal: Removal,
   played: PlayedMedia,
 ): PlayerMedia {
@@ -174,6 +179,7 @@ function fromFilesOnMac(
     file: choice.file,
     clock: choice.clock,
     localFiles,
+    keptFragments,
     removal,
   };
 }
@@ -197,6 +203,8 @@ function fromImported(
         meeting,
         recording.on_mac,
         { local_files: "on_disk" },
+        // lifefs never ran a fragment release on an imported recording.
+        { state: "none_kept" },
         "all_media",
         played,
       );

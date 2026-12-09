@@ -4,6 +4,7 @@ import type {
   CallMedia,
   ImportedMediaState,
   ImportedRecording,
+  KeptFragments,
   LocalFiles,
   MediaFile,
   MeetingDetail,
@@ -195,10 +196,30 @@ function mockLocalFiles(state: CallMedia["state"]): LocalFiles {
   }
 }
 
+/** A finalized call shows a fragment release that kept the video fragments. */
+function mockKeptFragments(state: CallMedia["state"]): KeptFragments {
+  switch (state) {
+    case "finalized":
+      return { state: "retrying", reason: "call_file_changed", kept_at: minutesAgo(45) };
+    case "stems":
+    case "finalizing":
+    case "finalize_failed":
+    case "archived":
+    case "purge_due":
+    case "video_purge_due":
+    case "purge_kept":
+    case "video_purge_kept":
+    case "purged":
+    case "video_purged":
+      return { state: "none_kept" };
+  }
+}
+
 export function mockCallMedia(state: CallMedia["state"]): CallMedia {
   return {
     state,
     local_files: mockLocalFiles(state),
+    kept_fragments: mockKeptFragments(state),
     media_at: minutesAgo(2 * DAY_MINUTES),
     manifest: {
       files: [

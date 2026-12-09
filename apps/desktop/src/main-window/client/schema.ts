@@ -141,9 +141,13 @@ export function importedStateOf(media: MediaState): ImportedMediaState | null {
   }
 }
 
+/** The last fragment release report that still stands for the call's video (decision 128). */
+export type KeptFragments = Schemas["KeptFragmentsView"];
+
 export interface CallMedia {
   readonly state: Exclude<MediaState, "none" | ImportedMediaState>;
   readonly local_files: LocalFiles;
+  readonly kept_fragments: KeptFragments;
   readonly manifest: MediaManifest;
   /** The capture end, UTC RFC 3339: with the call folder, it names the record a restore reports. */
   readonly media_at: string;
