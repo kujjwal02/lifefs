@@ -80,6 +80,9 @@ pub enum NoteHashes {
         name: String,
         section_sha256: String,
     },
+    /// Nothing was written: the owner edited the note and the render changed none of its
+    /// sections. The stored hashes stay.
+    Kept,
 }
 
 /// The note state the tray shows for a call, on the meeting's current input revision.
@@ -235,6 +238,7 @@ async fn save_projection(connection: &mut PgConnection, write: &NewNoteWrite) ->
             name,
             section_sha256,
         } => save_one_section(connection, write.meeting, name, section_sha256).await,
+        NoteHashes::Kept => Ok(()),
     }
 }
 
@@ -267,8 +271,8 @@ async fn save_whole_note(
     Ok(())
 }
 
-/// A one-section write goes to a note a whole-note write made, so the row exists; a row that
-/// does not is a write the store never recorded, and nothing is stored for it.
+/// A one-section write goes to a note a whole-note write made, so the row exists. A missing row
+/// means the store lost the note's record, and the write fails as `Corrupt`.
 async fn save_one_section(
     connection: &mut PgConnection,
     meeting: MeetingId,

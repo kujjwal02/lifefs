@@ -18,6 +18,7 @@ pub(crate) enum NoteWrite {
     /// The owner edited the note and the fresh render changes none of its sections.
     NothingChanged {
         rendered_markdown: String,
+        note_path: std::path::PathBuf,
     },
 }
 
@@ -60,10 +61,17 @@ pub(crate) fn keeping_edits(
         )
         .map(NoteWrite::Plan)
         .map_err(|error| projector_fault(&error)),
-        SectionChange::NoSection => Ok(NoteWrite::NothingChanged {
-            rendered_markdown: render_note(model, Timestamp::now())
-                .map_err(|error| projector_fault(&error))?,
-        }),
+        SectionChange::NoSection => {
+            // Only a note on disk can hold edits, and only a note lifefs wrote has a path.
+            let Some(note_path) = ownership.note_path.clone() else {
+                return Err(projector_fault(&refusal));
+            };
+            Ok(NoteWrite::NothingChanged {
+                rendered_markdown: render_note(model, Timestamp::now())
+                    .map_err(|error| projector_fault(&error))?,
+                note_path,
+            })
+        }
         SectionChange::Several => Err(projector_fault(&refusal)),
     }
 }

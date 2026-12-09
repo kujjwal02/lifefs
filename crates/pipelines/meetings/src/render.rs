@@ -60,6 +60,13 @@ pub(crate) async fn run<L: LeaseCheck>(
         .await
         .map_err(|error| StepFault::store(&error))?;
     let ownership = ownership(store, meeting, &step_settings.notes_folder).await?;
+    let target = WriteTarget {
+        store,
+        pipeline_version,
+        meeting,
+        revision,
+        status,
+    };
     let written = match keeping_edits(
         &mut model,
         &ownership,
@@ -67,21 +74,11 @@ pub(crate) async fn run<L: LeaseCheck>(
         &step_settings.notes_folder,
         edit_policy,
     )? {
-        NoteWrite::Plan(plan) => {
-            let target = WriteTarget {
-                store,
-                pipeline_version,
-                meeting,
-                revision,
-                status,
-            };
-            write_planned(&target, plan, lease).await?
-        }
-        NoteWrite::NothingChanged { rendered_markdown } => WrittenNote {
-            outcome: NoteWriteOutcome::Unchanged,
-            bytes_written: 0,
+        NoteWrite::Plan(plan) => write_planned(&target, plan, lease).await?,
+        NoteWrite::NothingChanged {
             rendered_markdown,
-        },
+            note_path,
+        } => record_kept(&target, &note_path, rendered_markdown).await?,
     };
     record_revisions(store, meeting, &written.rendered_markdown, &corrections).await?;
     let report = RenderReport {
@@ -107,6 +104,33 @@ struct WrittenNote {
     outcome: NoteWriteOutcome,
     bytes_written: u64,
     rendered_markdown: String,
+}
+
+/// Records a render that wrote nothing, so the note state reads the revision as written.
+async fn record_kept(
+    target: &WriteTarget<'_>,
+    note_path: &std::path::Path,
+    rendered_markdown: String,
+) -> Result<WrittenNote, StepFault> {
+    target
+        .store
+        .record_note_write(&NewNoteWrite {
+            meeting: target.meeting,
+            input_revision: target.revision,
+            note_path: path_text(note_path)?,
+            hashes: NoteHashes::Kept,
+            status: target.status,
+            outcome: NoteWriteOutcome::Unchanged,
+            bytes_written: 0,
+            pipeline_version: target.pipeline_version.clone(),
+        })
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    Ok(WrittenNote {
+        outcome: NoteWriteOutcome::Unchanged,
+        bytes_written: 0,
+        rendered_markdown,
+    })
 }
 
 /// Stores the pending hash, confirms the lease, writes the plan and records the write.

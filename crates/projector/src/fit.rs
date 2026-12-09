@@ -74,7 +74,10 @@ pub(crate) fn fit(
     }
     let to_replace = match scope {
         WriteScope::WholeNote => SectionsToReplace::All,
-        WriteScope::OneSection(name) => SectionsToReplace::One(name.as_str()),
+        WriteScope::OneSection(name) => {
+            adopt_rendered_section(&mut written, on_disk, &rendered_sections, name.as_str());
+            SectionsToReplace::One(name.as_str())
+        }
     };
     let spliced = splice::splice(on_disk, rendered, &written, to_replace).map_err(note_edited)?;
     let section_sha256s = splice::section_sha256s(&spliced)
@@ -85,12 +88,34 @@ pub(crate) fn fit(
         section_sha256s,
         written,
         &rendered_sections,
-    );
+    )
+    .map_err(note_edited)?;
     Ok(Fitted {
         contents: spliced,
         edited_sha256: Some(on_disk_sha256),
         update,
     })
+}
+
+// A one-section write stores no note hash before it writes, so a crash after the write leaves
+// the section as lifefs wrote it under an old stored hash. A section on disk that equals the
+// render is lifefs's own text, never an owner's edit.
+fn adopt_rendered_section(
+    written: &mut BTreeMap<String, String>,
+    on_disk: &str,
+    rendered_sections: &BTreeMap<String, String>,
+    name: &str,
+) {
+    let Some(rendered_sha256) = rendered_sections.get(name) else {
+        return;
+    };
+    // A note whose markers do not line up goes to the splice, which says why.
+    let Ok(on_disk_sections) = splice::section_sha256s(&splice::as_written_by_app(on_disk)) else {
+        return;
+    };
+    if on_disk_sections.get(name) == Some(rendered_sha256) {
+        written.insert(name.to_owned(), rendered_sha256.clone());
+    }
 }
 
 // What the store keeps after a splice.
@@ -100,7 +125,7 @@ fn ownership_update(
     mut section_sha256s: BTreeMap<String, String>,
     written: BTreeMap<String, String>,
     rendered_sections: &BTreeMap<String, String>,
-) -> OwnershipUpdate {
+) -> Result<OwnershipUpdate, String> {
     match scope {
         WriteScope::WholeNote => {
             // A section the user deleted keeps its hash, so later reruns leave it out too.
@@ -109,29 +134,26 @@ fn ownership_update(
                     section_sha256s.entry(name).or_insert(sha256);
                 }
             }
-            OwnershipUpdate::WholeNote {
+            Ok(OwnershipUpdate::WholeNote {
                 note_sha256: sha256_hex(spliced.as_bytes()),
                 section_sha256s,
-            }
+            })
         }
         WriteScope::OneSection(name) => {
             let name = name.as_str();
             match (section_sha256s.remove(name), written.get(name)) {
-                (Some(section_sha256), _) => OwnershipUpdate::OneSection {
+                (Some(section_sha256), _) => Ok(OwnershipUpdate::OneSection {
                     name,
                     section_sha256,
-                },
+                }),
                 // The user deleted the section; it stays deleted and the store keeps its old
                 // hash. The note's hash is not stored: its other sections are the user's.
-                (None, Some(old_sha256)) => OwnershipUpdate::OneSection {
+                (None, Some(old_sha256)) => Ok(OwnershipUpdate::OneSection {
                     name,
                     section_sha256: old_sha256.clone(),
-                },
-                // The splice adds a section it holds no hash for, so the spliced note has it.
-                (None, None) => OwnershipUpdate::WholeNote {
-                    note_sha256: sha256_hex(spliced.as_bytes()),
-                    section_sha256s: written,
-                },
+                }),
+                // Refused, not stored as a whole note: the other sections are the user's.
+                (None, None) => Err(format!("the {name} section is missing after the splice")),
             }
         }
     }
