@@ -4,11 +4,13 @@
 //!
 //! Following starts at the end of the day's file, so only lines written after the start come
 //! back; the reader of a live feed has no use for a replay. A line still being written stays
-//! back until its newline arrives. A missing file reads as empty. The day rolls over a few
+//! back until its newline arrives. A missing file reads as empty. The follower holds the file
+//! open between reads, so a read with nothing new is an `fstat` and a `stat` of the path, which
+//! catches a file that another took the place of. The day rolls over a few
 //! seconds after UTC midnight, so a line stamped just before midnight but written after it is
 //! still read from the old day's file.
 
-use std::fs::File;
+use std::fs::{File, Metadata};
 use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -31,6 +33,78 @@ pub struct DailyLogFollower {
     service: Service,
     day: Date,
     position: FilePosition,
+    held: HeldFile,
+}
+
+/// The followed day's file as this follower holds it.
+#[derive(Debug)]
+enum HeldFile {
+    Closed,
+    Open {
+        file: File,
+        identity: FileIdentity,
+    },
+}
+
+/// What tells one file from another that took its path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileIdentity {
+    #[cfg(unix)]
+    Inode { device: u64, inode: u64 },
+    /// No identity this system gives cheaply: the file is taken to stay the same.
+    #[cfg(not(unix))]
+    Unknown,
+}
+
+impl FileIdentity {
+    #[cfg(unix)]
+    fn of(metadata: &Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt as _;
+        Self::Inode {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn of(_metadata: &Metadata) -> Self {
+        Self::Unknown
+    }
+}
+
+/// What one look at the followed path found.
+enum Opened<'held> {
+    File(&'held mut File),
+    Missing,
+}
+
+impl HeldFile {
+    /// The open file at `path`, opened now when none is held.
+    fn open_at(&mut self, path: &Path) -> std::io::Result<Opened<'_>> {
+        if let Self::Closed = self {
+            let file = match File::open(path) {
+                Ok(file) => file,
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Opened::Missing),
+                Err(error) => return Err(error),
+            };
+            let identity = FileIdentity::of(&file.metadata()?);
+            *self = Self::Open { file, identity };
+        }
+        match self {
+            Self::Open { file, .. } => Ok(Opened::File(file)),
+            Self::Closed => Ok(Opened::Missing),
+        }
+    }
+
+    /// Whether the path still names the held file. A path that no longer stats is taken as
+    /// replaced, so the next read opens it afresh.
+    fn is_replaced(&self, path: &Path) -> bool {
+        match self {
+            Self::Closed => false,
+            Self::Open { identity, .. } => std::fs::metadata(path)
+                .map_or(true, |metadata| FileIdentity::of(&metadata) != *identity),
+        }
+    }
 }
 
 /// Where the next read of the followed day's file begins.
@@ -64,6 +138,7 @@ impl DailyLogFollower {
             service,
             day: utc_date(now),
             position: FilePosition::EndUnknown,
+            held: HeldFile::Closed,
         };
         // A failure here is retried by the first read, which reports it.
         let _retried = follower.find_end();
@@ -85,6 +160,7 @@ impl DailyLogFollower {
         // The old day's file is read to its end before the day rolls, so no line in it is lost.
         if let (ReadTo::End, Some(next_day)) = (read_to, next_day(self.day, now)) {
             self.day = next_day;
+            self.held = HeldFile::Closed;
             self.position = FilePosition::At {
                 offset: 0,
                 tail: LineTail::Complete,
@@ -99,7 +175,8 @@ impl DailyLogFollower {
     }
 
     fn find_end(&mut self) -> std::io::Result<()> {
-        self.position = match end_of(&self.followed_path()) {
+        let path = self.followed_path();
+        self.position = match end_of(&path, &mut self.held) {
             Ok(position) => position,
             Err(error) => {
                 self.position = FilePosition::EndUnknown;
@@ -114,10 +191,10 @@ impl DailyLogFollower {
         let FilePosition::At { offset, tail } = &mut self.position else {
             return Ok((Vec::new(), ReadTo::Cap));
         };
-        match read_from(&path, offset)? {
+        match read_from(&path, &mut self.held, offset)? {
             Appended::Bytes { bytes, read_to } => Ok((split_lines(tail, &bytes), read_to)),
-            Appended::Shrunk => {
-                // The file was replaced by a shorter one, so following starts over at its start.
+            Appended::Restarted => {
+                // The file was cut or replaced, so following starts over at its start.
                 *offset = 0;
                 *tail = LineTail::Complete;
                 Ok((Vec::new(), ReadTo::Cap))
@@ -139,8 +216,8 @@ enum Appended {
         bytes: Vec<u8>,
         read_to: ReadTo,
     },
-    /// The file is now shorter than the offset.
-    Shrunk,
+    /// The file is now shorter than the offset, or another file took its path.
+    Restarted,
 }
 
 /// The day to follow next, once `now` is past `followed`'s midnight by the grace.
@@ -157,16 +234,15 @@ fn day_start(day: Date) -> Timestamp {
 
 /// The end of the file at `path`. A file whose last line has no newline yet is followed from
 /// that line's end, so its start is skipped.
-fn end_of(path: &Path) -> std::io::Result<FilePosition> {
-    let mut file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
+fn end_of(path: &Path, held: &mut HeldFile) -> std::io::Result<FilePosition> {
+    let file = match held.open_at(path)? {
+        Opened::File(file) => file,
+        Opened::Missing => {
             return Ok(FilePosition::At {
                 offset: 0,
                 tail: LineTail::Complete,
             });
         }
-        Err(error) => return Err(error),
     };
     let length = file.metadata()?.len();
     let tail = match length.checked_sub(1) {
@@ -190,25 +266,33 @@ fn end_of(path: &Path) -> std::io::Result<FilePosition> {
 
 /// The bytes past `offset`, at most `MAX_READ_BYTES`, and `offset` moved past them. A missing
 /// file reads as empty.
-fn read_from(path: &Path, offset: &mut u64) -> std::io::Result<Appended> {
-    let mut file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
+fn read_from(path: &Path, held: &mut HeldFile, offset: &mut u64) -> std::io::Result<Appended> {
+    let file = match held.open_at(path)? {
+        Opened::File(file) => file,
+        Opened::Missing => {
             return Ok(Appended::Bytes {
                 bytes: Vec::new(),
                 read_to: ReadTo::End,
             });
         }
-        Err(error) => return Err(error),
     };
     let length = file.metadata()?.len();
     let Some(unread) = length.checked_sub(*offset) else {
-        return Ok(Appended::Shrunk);
+        return Ok(Appended::Restarted);
+    };
+    // Checked only when nothing new came: a file that grows is still the one at the path.
+    if unread == 0 && held.is_replaced(path) {
+        *held = HeldFile::Closed;
+        return Ok(Appended::Restarted);
+    }
+    let HeldFile::Open { file, .. } = held else {
+        return Ok(Appended::Restarted);
     };
     let mut bytes = Vec::new();
     if unread > 0 {
         file.seek(SeekFrom::Start(*offset))?;
-        file.take(unread.min(MAX_READ_BYTES))
+        file.by_ref()
+            .take(unread.min(MAX_READ_BYTES))
             .read_to_end(&mut bytes)?;
     }
     let bytes_read = u64::try_from(bytes.len()).unwrap_or(u64::MAX);

@@ -4,6 +4,9 @@
 //! The layer hands a line over with a `try_send` on a bounded channel, so a slow or stopped
 //! reader never holds up a log writer. A line that finds the channel full or its reader gone is
 //! dropped and counted in `telemetry.dropped.tap_lines`.
+//!
+//! The tap holds every line encoded, as written: a parsed line takes several times the bytes,
+//! and a stalled reader lets the channel fill.
 
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
@@ -19,11 +22,15 @@ static INSTALLED_TAP: OnceLock<LineTap> = OnceLock::new();
 /// Whether a log line with this `event.name` goes to the tap.
 pub type WantsEvent = fn(event_name: &str) -> bool;
 
-/// A line the tap holds. A line from another process's file is parsed once, to test its
-/// `event.name`, and keeps that parse; a line from this process's layer is parsed by the reader.
+/// The key and opening quote of a line's `event.name` attribute, as the layer encodes it.
+const EVENT_NAME_FIELD: &[u8] = b"\"event.name\":\"";
+
+/// A line the tap holds, encoded. The reader parses it once.
 enum HeldLine {
-    Encoded(Vec<u8>),
-    Parsed(Line),
+    /// From this process's layer, which tested its `event.name` already.
+    Own(Vec<u8>),
+    /// From another process's file. A byte search let it through; the reader's parse decides.
+    Offered(Vec<u8>),
 }
 
 struct LineTap {
@@ -53,14 +60,18 @@ pub struct TappedLines {
 }
 
 impl TappedLines {
-    /// Every line the tap holds now, each parsed once. Never waits.
+    /// Every line the tap holds now, each parsed once. Never waits. An offered line that does
+    /// not parse as a log line with a wanted `event.name` is left out, not reported.
     #[must_use]
     pub fn drain(&self) -> Vec<Result<Line, LineError>> {
         self.lines
             .try_iter()
-            .map(|held| match held {
-                HeldLine::Encoded(encoded) => parse_line(&encoded),
-                HeldLine::Parsed(line) => Ok(line),
+            .filter_map(|held| match held {
+                HeldLine::Own(encoded) => Some(parse_line(&encoded)),
+                HeldLine::Offered(encoded) => {
+                    let parsed = parse_line(&encoded).ok()?;
+                    is_wanted_log(&parsed).then_some(Ok(parsed))
+                }
             })
             .collect()
     }
@@ -100,7 +111,7 @@ pub(crate) fn tap_line(attributes: &Map<String, Value>, encoded: &[u8]) {
     if let Some(Value::String(event_name)) = attributes.get(keys::EVENT_NAME)
         && tap.wants_event(event_name)
     {
-        tap.take(HeldLine::Encoded(encoded.to_vec()));
+        tap.take(HeldLine::Own(encoded.to_vec()));
     }
 }
 
@@ -111,10 +122,43 @@ pub fn offer_line(line: &[u8]) {
     let Some(tap) = INSTALLED_TAP.get() else {
         return;
     };
-    let Ok(parsed) = parse_line(line) else {
-        return;
+    // Most host lines are not wanted; a byte search skips their parse.
+    if may_name_wanted_event(tap, line) {
+        tap.take(HeldLine::Offered(line.to_vec()));
+    }
+}
+
+/// Whether some `event.name` in the encoded line is one the tap wants. A name with an escape in
+/// it is let through for the parse to decide, so no wanted line is missed.
+fn may_name_wanted_event(tap: &LineTap, line: &[u8]) -> bool {
+    let mut rest = line;
+    while let Some(field_at) = rest
+        .windows(EVENT_NAME_FIELD.len())
+        .position(|window| window == EVENT_NAME_FIELD)
+    {
+        let Some(value) = rest.get(field_at.saturating_add(EVENT_NAME_FIELD.len())..) else {
+            return false;
+        };
+        let Some(value_end) = value.iter().position(|byte| *byte == b'"') else {
+            return false;
+        };
+        let name = value.get(..value_end).unwrap_or_default();
+        if name.contains(&b'\\')
+            || std::str::from_utf8(name).is_ok_and(|name| tap.wants_event(name))
+        {
+            return true;
+        }
+        rest = value;
+    }
+    false
+}
+
+/// Whether an offered line is a log line whose `event.name` the tap wants.
+fn is_wanted_log(parsed: &Line) -> bool {
+    let Some(tap) = INSTALLED_TAP.get() else {
+        return false;
     };
-    let is_wanted = match &parsed.entry {
+    match &parsed.entry {
         crate::parsed::Entry::Log(entry) => entry
             .event_name()
             .is_some_and(|event_name| tap.wants_event(event_name)),
@@ -123,8 +167,5 @@ pub fn offer_line(line: &[u8]) {
         | crate::parsed::Entry::Span(_)
         | crate::parsed::Entry::Metric(_)
         | crate::parsed::Entry::Env(_) => false,
-    };
-    if is_wanted {
-        tap.take(HeldLine::Parsed(parsed));
     }
 }

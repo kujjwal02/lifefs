@@ -58,6 +58,11 @@ impl DetectorFeed {
         self.lock().snapshot(call)
     }
 
+    /// How many calls are open now, Meet or huddle.
+    pub fn open_call_count(&self) -> usize {
+        self.lock().open_call_count()
+    }
+
     /// The calls the host holds, open or ended and not yet forgotten.
     pub fn calls(&self) -> Vec<TraceKey> {
         self.lock().calls()
@@ -100,7 +105,7 @@ pub fn start(app: &AppHandle) {
     match telemetry::install_line_tap(lifefs_detectors::is_detector_line, TAP_CAPACITY) {
         Ok(lines) => {
             tauri::async_runtime::spawn(run(feed.clone(), lines));
-            crate::host_log_lines::start(app.state::<DesktopState>().dirs().logs());
+            crate::host_log_lines::start(app.state::<DesktopState>().dirs().logs(), feed.clone());
         }
         Err(error) => tracing::error!(
             exception.message = %error,

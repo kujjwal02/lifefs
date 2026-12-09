@@ -239,6 +239,12 @@ impl Host {
         calls.into_iter().map(|(_, key)| key.clone()).collect()
     }
 
+    /// How many calls are open, read without building their snapshots.
+    #[must_use]
+    pub fn open_call_count(&self) -> usize {
+        self.calls.values().filter(|slot| slot.is_open()).count()
+    }
+
     /// The host's clock: the last line or step.
     #[must_use]
     pub fn clock(&self) -> Option<Timestamp> {
