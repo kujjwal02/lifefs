@@ -80,13 +80,25 @@ pub(super) fn stage_and_publish(
         }
         return Err(error);
     }
-    let stage = tempfile::Builder::new()
-        .prefix(".install-")
-        .tempdir_in(root)?;
+    let prefix = format!(".install-{}-", model.id.as_str());
+    remove_stale_stages(root, &prefix)?;
+    let stage = tempfile::Builder::new().prefix(&prefix).tempdir_in(root)?;
     private_dir(stage.path())?;
     extract(archive.path(), stage.path(), model, cancel)?;
     check_cancel(cancel)?;
     publish(root, stage.path(), model)?;
     archive.discard()?;
+    Ok(())
+}
+
+/// A staging folder outlives an install only when its process died, since the folder removes
+/// itself on drop. The caller holds the model's install lock, so no live install owns one.
+fn remove_stale_stages(root: &Path, prefix: &str) -> Result<(), InstallError> {
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(prefix) && entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        }
+    }
     Ok(())
 }
