@@ -168,6 +168,7 @@ impl Worker {
         error_text: &str,
     ) -> Result<(), StoreError> {
         log_step_failed(failure);
+        dump_failed_job_recorder(lease);
         self.store
             .fail(lease, failure, error_text, &self.pipeline_version)
             .await
@@ -288,4 +289,25 @@ fn failure_kind(failure: StepFailure) -> &'static str {
         StepFailure::NeedsUser => "needs_user",
         StepFailure::NeedsCodeFix => "needs_code_fix",
     }
+}
+
+/// Writes the flight recorder to `<logs>/dumps/job-<id>`. The recorder holds the step's DEBUG
+/// lines, which the log at INFO does not.
+fn dump_failed_job_recorder(lease: &JobLease) {
+    let folder_name = format!("job-{}", lease.job);
+    tokio::task::spawn_blocking(move || {
+        match telemetry::dump_recorder_in_dump_folder(
+            &folder_name,
+            telemetry::DumpReason::JobFailed,
+        ) {
+            Ok(_path) => {}
+            // A server logging to stderr has no dump folder, by its own config.
+            Err(telemetry::DumpError::NoDumpFolder) => {}
+            Err(
+                error @ (telemetry::DumpError::NotStarted
+                | telemetry::DumpError::BadFolderName { .. }
+                | telemetry::DumpError::Write { .. }),
+            ) => tracing::warn!(exception.message = %error, "recorder.dump_failed"),
+        }
+    });
 }
