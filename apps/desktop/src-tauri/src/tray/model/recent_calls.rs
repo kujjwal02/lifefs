@@ -1,7 +1,8 @@
 //! The Recent calls submenu: the calls that ended while this app ran, each with its start, length
 //! and how it went. A call joins the list when a server read no longer lists it as live; its
 //! tally comes from the detector feed, which keeps the last ended calls (meeting-capture
-//! `crates/app/src/tray.rs:623-630` and `call_status.rs:1020-1043` at 9ea7e3a).
+//! `crates/app/src/tray.rs:623-630` and `call_status.rs:1020-1043` at 9ea7e3a). A row opens its
+//! call's meeting in the main window once a server read lists one.
 
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
@@ -9,7 +10,10 @@ use lifefs_detectors::TraceKey;
 use lifefs_settings::ServerZone;
 
 use super::call_watch::{CallTally, ProblemHistory};
-use super::{CallNow, CallWatch, MenuEntry, STATUS_TITLE_CHARS, TrayState, shorten, text};
+use super::{
+    CallNow, CallWatch, MenuEntry, STATUS_TITLE_CHARS, TrayAction, TrayState, action, shorten, text,
+};
+use crate::main_view_ids::MeetingId;
 
 /// The detector feed keeps this many ended calls, so a longer list would show calls it forgot.
 const KEPT_CALLS: usize = 5;
@@ -23,6 +27,15 @@ pub struct EndedCallRow {
     started_at: Timestamp,
     traces: Vec<TraceKey>,
     watch: CallWatch,
+    meeting: EndedCallMeeting,
+}
+
+/// Whether the server has made a meeting for an ended call. The server makes it once, when the
+/// call ends, so a row never goes back to `NotMade`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum EndedCallMeeting {
+    NotMade,
+    Made(MeetingId),
 }
 
 /// How an ended call went.
@@ -68,6 +81,7 @@ impl TrayState {
                 started_at: before.started_at,
                 traces: before.traces.clone(),
                 watch: before.watch.clone(),
+                meeting: EndedCallMeeting::NotMade,
             })
             .collect();
         if ended.is_empty() {
@@ -89,17 +103,35 @@ impl TrayState {
             }
         }
     }
+
+    /// Gives each ended call the meeting `meetings` lists for it, by call id. A call the list
+    /// leaves out keeps the meeting it has, as the list holds only the server's newest calls.
+    pub fn show_call_meetings(&mut self, meetings: &[(String, MeetingId)]) {
+        for row in &mut self.recent_calls {
+            if let Some((_, meeting_id)) =
+                meetings.iter().find(|(call_id, _)| *call_id == row.call_id)
+            {
+                row.meeting = EndedCallMeeting::Made(meeting_id.clone());
+            }
+        }
+    }
 }
 
 /// The Recent calls submenu, when an ended call has a tally. A call this Mac did not capture has
-/// no detector trace, so it has no row.
+/// no detector trace, so it has no row. A row with no meeting yet stays disabled.
 pub(super) fn recent_calls_entry(state: &TrayState) -> Option<MenuEntry> {
     let entries: Vec<MenuEntry> = state
         .recent_calls
         .iter()
         .filter_map(|row| match row.watch {
             CallWatch::Ended(tally) => {
-                Some(MenuEntry::Status(summary(row, tally, &state.time_zone)))
+                let words = summary(row, tally, &state.time_zone);
+                Some(match &row.meeting {
+                    EndedCallMeeting::NotMade => MenuEntry::Status(words),
+                    EndedCallMeeting::Made(meeting_id) => {
+                        action(&words, TrayAction::OpenMeeting(meeting_id.clone()), None)
+                    }
+                })
             }
             CallWatch::Unwatched | CallWatch::Watched { .. } => None,
         })

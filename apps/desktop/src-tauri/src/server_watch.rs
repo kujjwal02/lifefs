@@ -12,7 +12,9 @@ use crate::DesktopState;
 use crate::job_watch::{self, JobWatch};
 use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
-use crate::server::{NoteProgress, RecentNote, ServerClient, ServerError};
+use crate::server::{
+    CallMeeting, NoteProgress, RecentCalls, RecentNote, ServerClient, ServerError,
+};
 use crate::shown_zone::ZoneRead;
 use crate::tray::model::{Feed, NoteRow, ReadFailure};
 use crate::tray::{self, Rebuild};
@@ -115,10 +117,10 @@ pub async fn run(app: AppHandle, mut zone_read: ZoneRead) {
         polls_since_read = (polls_since_read + 1) % POLLS_PER_PERMISSION_READ;
         let server = app.state::<DesktopState>().server();
         zone_read = crate::shown_zone::refresh(&app, &server, zone_read).await;
-        let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
-        watch = announce_notes(&app, &notes, watch).await;
+        let recent = server.recent_calls(RECENT_NOTE_COUNT).await;
+        watch = announce_notes(&app, &recent, watch).await;
         jobs = job_watch::announce_failed_jobs(&app, &server, jobs).await;
-        refresh_menu(&app, &server, notes).await;
+        refresh_menu(&app, &server, recent).await;
         tokio::time::sleep(POLL_INTERVAL).await;
     }
 }
@@ -128,8 +130,8 @@ pub async fn run(app: AppHandle, mut zone_read: ZoneRead) {
 pub async fn refresh(app: &AppHandle) {
     crate::live_calls::read_soon(app);
     let server = app.state::<DesktopState>().server();
-    let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
-    refresh_menu(app, &server, notes).await;
+    let recent = server.recent_calls(RECENT_NOTE_COUNT).await;
+    refresh_menu(app, &server, recent).await;
 }
 
 /// Reads the token files again after the user or the app's server wrote them, wakes the
@@ -161,11 +163,11 @@ pub fn reconnect_now(app: &AppHandle) -> Option<ServerClient> {
 
 async fn announce_notes(
     app: &AppHandle,
-    notes: &Result<Vec<RecentNote>, ServerError>,
+    recent: &Result<RecentCalls, ServerError>,
     watch: NoteWatch,
 ) -> NoteWatch {
-    let notes = match notes {
-        Ok(notes) => notes,
+    let notes = match recent {
+        Ok(recent) => &recent.notes,
         Err(error) => {
             crate::log::debug(error.kind(), "recent notes did not load");
             return watch;
@@ -184,7 +186,7 @@ async fn announce_notes(
 async fn refresh_menu(
     app: &AppHandle,
     server: &ServerClient,
-    notes: Result<Vec<RecentNote>, ServerError>,
+    recent: Result<RecentCalls, ServerError>,
 ) {
     let sources = feed(server.sources_health().await, |listed| {
         listed
@@ -192,15 +194,25 @@ async fn refresh_menu(
             .map(|health| (health.source, health.connection))
             .collect()
     });
-    let notes = feed(notes, |notes| {
-        notes.into_iter().filter_map(note_row).collect()
-    });
+    let (notes, meetings) = match recent {
+        Ok(recent) => (
+            Feed::Read(recent.notes.into_iter().filter_map(note_row).collect()),
+            recent
+                .meetings
+                .into_iter()
+                .filter_map(call_meeting)
+                .collect(),
+        ),
+        // An ended call keeps a meeting it was shown with, so a failed read changes no row.
+        Err(error) => (Feed::Failed(ReadFailure::of(&error)), Vec::new()),
+    };
     let uploads = crate::uploads::status(app)
         .await
         .map_or(Feed::Failed(ReadFailure::OutboxUnreadable), Feed::Read);
     tray::update(app, Rebuild::WhenChanged, |state| {
         state.sources = sources;
         state.notes = notes;
+        state.show_call_meetings(&meetings);
         state.uploads = uploads;
     });
     tray::menu_reads::refresh(app, server).await;
@@ -229,4 +241,17 @@ fn note_row(note: RecentNote) -> Option<NoteRow> {
         title: note.title,
         progress: note.note,
     })
+}
+
+/// A call and its meeting, for the call's Recent calls row. The meeting id is checked here, once,
+/// so the row opens a valid view.
+fn call_meeting(listed: CallMeeting) -> Option<(String, MeetingId)> {
+    let Ok(meeting_id) = MeetingId::try_from(listed.meeting_id) else {
+        crate::log::warn(
+            "tray.call_meeting_id_invalid",
+            "the server sent a recent call whose meeting id is not a UUID",
+        );
+        return None;
+    };
+    Some((listed.call_id, meeting_id))
 }
