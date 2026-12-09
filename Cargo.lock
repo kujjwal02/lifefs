@@ -3248,6 +3248,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "lifefs-capture-check"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff",
+ "lifefs-capture-protocol",
+ "lifefs-detectors",
+ "lifefs-telemetry",
+ "lifefs-video-capture",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "lifefs-capture-helper"
 version = "0.0.0"
 dependencies = [

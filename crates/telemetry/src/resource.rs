@@ -20,6 +20,8 @@ pub enum Service {
     CaptureHelper,
     /// `lifefs-jobs`, the desktop job host the desktop app spawns.
     Jobs,
+    /// `capture-check`, the fault injection check `just inject-check` runs.
+    CaptureCheck,
 }
 
 /// A service name that names no service.
@@ -32,13 +34,14 @@ pub struct ServiceError {
 }
 
 impl Service {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Desktop,
         Self::Server,
         Self::Cli,
         Self::NativeHost,
         Self::CaptureHelper,
         Self::Jobs,
+        Self::CaptureCheck,
     ];
 
     #[must_use]
@@ -50,6 +53,7 @@ impl Service {
             Self::NativeHost => "native-host",
             Self::CaptureHelper => "capture",
             Self::Jobs => "jobs",
+            Self::CaptureCheck => "capture-check",
         }
     }
 
