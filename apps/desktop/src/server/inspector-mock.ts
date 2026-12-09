@@ -112,6 +112,7 @@ function job(
     state,
     attempts,
     input_revision: 1,
+    failure_cause: state === "failed" ? "fault" : null,
     failure_kind: failureKind,
     due_at: null,
     updated_at: minutesAgo(updatedMinutesAgo),
