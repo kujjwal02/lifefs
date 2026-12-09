@@ -27,15 +27,18 @@ const storedSessionSchema = z.object({
 });
 export type StoredSession = z.infer<typeof storedSessionSchema>;
 
+// Meet titles a call with no calendar event with its own code, which names nothing, so the app
+// shows the code instead. A title holding another code is a name someone gave, so it stays. The
+// server applies the same rule (`clean_title` in the Meet source crate).
 function meetingTitle(code: string): string {
   const fromAttribute = document
     .querySelector("[data-meeting-title]")
     ?.getAttribute("data-meeting-title")
     ?.trim();
-  if (fromAttribute) return fromAttribute;
   const fromDocument = document.title.replace(/^(Google )?Meet\s*[-–:]\s*/, "").trim();
-  if (!fromDocument || fromDocument === code || /^(Google )?Meet$/.test(fromDocument)) return "";
-  return fromDocument;
+  const title = fromAttribute || fromDocument;
+  if (!title || (code !== "" && title.includes(code)) || /^(Google )?Meet$/.test(title)) return "";
+  return title;
 }
 
 /** The meeting's title as the page shows it now, else the one read when the call began: Meet can
