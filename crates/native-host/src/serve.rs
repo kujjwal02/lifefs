@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use lifefs_outbox::{Outbox, OutboxError};
 
-use crate::event::decode_event;
+use crate::event::{check_session_id, decode_event};
 use crate::frame_reader::{self, PortFrame, QueuedFrame, ReadFrame, log_queue_drops};
 use crate::frames::{FrameFlow, write_frame};
 use crate::gate::{Admission, Refusal, admit};
@@ -235,12 +235,16 @@ fn take_unanswered(
             .confirm_resume(outbox, &session_id, request_id)?,
         ExtensionMessage::VideoFragment(fragment) => {
             // The hello is the version gate, as for events.
-            if port.is_welcomed() {
+            if port.is_welcomed() && is_video_session_valid(&fragment.session_id) {
                 port.tab_videos.take_gated_fragment(outbox, &fragment)?;
             }
         }
         ExtensionMessage::VideoState(state) => {
-            port.tab_videos.take_state(&state);
+            if !is_video_session_valid(&state.session_id) {
+                return Ok(());
+            }
+            let is_held = port.held_sessions.contains(&state.session_id);
+            port.tab_videos.take_state(&state, is_held);
             if port.is_welcomed() {
                 port.clicks
                     .follow_capture_state(outbox, &port.held_sessions, &state);
@@ -259,6 +263,19 @@ fn take_unanswered(
         | ExtensionMessage::Event { .. } => {}
     }
     Ok(())
+}
+
+/// Whether a video frame's session id can name a session. Each id gets its own video state on
+/// the host, so an id no event could carry is refused before it takes any.
+fn is_video_session_valid(session_id: &str) -> bool {
+    let is_valid = check_session_id(session_id).is_ok();
+    if !is_valid {
+        tracing::debug!(
+            error.kind = "native_host.video_session_invalid",
+            "skipped a tab video frame whose session id cannot name a session"
+        );
+    }
+    is_valid
 }
 
 /// Stores one event from the tab, or refuses it: a session id that cannot name an observation,

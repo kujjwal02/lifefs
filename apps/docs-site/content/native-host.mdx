@@ -142,7 +142,10 @@ read that fails, or a newest segment with no clock yet, keeps the last pairing; 
 `native_host.audio_manifest_unreadable` once until a read works again. Fragments captured between a
 resume and the audio helper's rewrite of `audio.json` still pair with the old segment. Fragments
 wait, up to 30 per session, while no call folder exists or while its `audio.json` lists no segment
-(`NoAudioSegment`). The first fragment lost while waiting is logged once per session.
+(`NoAudioSegment`). The first fragment lost while waiting is logged once per session. At most 4
+sessions wait at once; a fragment of a fifth is dropped. The host skips a `video_fragment` or
+`video_state` whose session id cannot name a session, and remembers a capture's end only for a
+session the port holds or has video of, so made-up ids cannot grow its memory.
 
 A pending Stop of the session (see Call media) refuses a fragment whose first frame is at or after
 the press. A fragment of earlier frames is still stored until the capture reports `stopped` or
