@@ -40,11 +40,42 @@ pub struct PipelineSweep {
     /// The accounts with Calendar on, their grants and the OAuth client.
     pub google: Arc<GoogleAccounts>,
     pub interval: Duration,
+    /// One sweep at a time: the timer and `POST /pipeline/sweep` must not pull one calendar twice.
+    running: tokio::sync::Mutex<()>,
+}
+
+/// What one sweep did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SweepCounts {
+    pub repaired_chains: u64,
+    pub extraction_reruns_queued: u64,
+    pub titles_retried: u64,
+    pub calendar_accounts_pulled: u64,
 }
 
 impl PipelineSweep {
+    #[must_use]
+    pub fn new(
+        pipeline: MeetingPipeline,
+        store: Store,
+        media: Arc<dyn DeletedMeetingMedia>,
+        settings: Arc<SettingsService<Store>>,
+        google: Arc<GoogleAccounts>,
+        interval: Duration,
+    ) -> Self {
+        Self {
+            pipeline,
+            store,
+            media,
+            settings,
+            google,
+            interval,
+            running: tokio::sync::Mutex::new(()),
+        }
+    }
+
     /// Sweeps at once, then every `interval`, until `shutdown` turns true.
-    pub async fn run(self, mut shutdown: watch::Receiver<bool>) {
+    pub async fn run(self: Arc<Self>, mut shutdown: watch::Receiver<bool>) {
         let stopping = async move {
             let _stopped = shutdown.wait_for(|is_stopping| *is_stopping).await;
         };
@@ -58,63 +89,102 @@ impl PipelineSweep {
         let mut tick = tokio::time::interval(self.interval);
         loop {
             tick.tick().await;
-            match self.pipeline.repair_chains(MAX_REPAIRS_PER_SWEEP).await {
-                Ok(0) => {}
-                Ok(count) => log_repaired(count),
-                Err(_error) => log_failed("store_failed"),
+            let _counts = self.sweep_once().await;
+        }
+    }
+
+    /// One pass of every step. A step that fails is logged and the next one still runs.
+    pub async fn sweep_once(&self) -> SweepCounts {
+        let _only_sweep = self.running.lock().await;
+        let repaired_chains = match self.pipeline.repair_chains(MAX_REPAIRS_PER_SWEEP).await {
+            Ok(0) => 0,
+            Ok(count) => {
+                log_repaired(count);
+                count
             }
-            match self
-                .store
-                .queue_due_extraction_reruns(MAX_REPAIRS_PER_SWEEP)
-                .await
-            {
-                Ok(0) => {}
-                Ok(count) => log_reruns_queued(count),
-                Err(_error) => log_failed("store_failed"),
+            Err(_error) => {
+                log_failed("store_failed");
+                0
             }
-            meeting_purge::purge_due(&self.store, self.media.as_ref()).await;
-            self.retry_titles().await;
-            self.pull_calendars().await;
+        };
+        let extraction_reruns_queued = match self
+            .store
+            .queue_due_extraction_reruns(MAX_REPAIRS_PER_SWEEP)
+            .await
+        {
+            Ok(0) => 0,
+            Ok(count) => {
+                log_reruns_queued(count);
+                count
+            }
+            Err(_error) => {
+                log_failed("store_failed");
+                0
+            }
+        };
+        meeting_purge::purge_due(&self.store, self.media.as_ref()).await;
+        SweepCounts {
+            repaired_chains,
+            extraction_reruns_queued,
+            titles_retried: self.retry_titles().await,
+            calendar_accounts_pulled: self.pull_calendars().await,
         }
     }
 
     /// Untitled meetings whose title call failed get another one, on the current input. The
-    /// title step records its own outcome, so the store sets the next try.
-    async fn retry_titles(&self) {
+    /// title step records its own outcome, so the store sets the next try. Returns how many
+    /// title calls were made.
+    async fn retry_titles(&self) -> u64 {
         let due = match self
             .store
             .titles_due_for_retry(MAX_TITLE_RETRIES_PER_SWEEP)
             .await
         {
-            Ok(due) if due.is_empty() => return,
+            Ok(due) if due.is_empty() => return 0,
             Ok(due) => due,
-            Err(_error) => return log_failed("store_failed"),
+            Err(_error) => {
+                log_failed("store_failed");
+                return 0;
+            }
         };
         let Ok(settings) = self.settings.settings().await else {
-            return log_failed("settings_unreadable");
+            log_failed("settings_unreadable");
+            return 0;
         };
+        let mut retried = 0;
         for meeting in due {
             let Ok(record) = self.store.meeting(meeting).await else {
                 log_failed("store_failed");
                 continue;
             };
             generate_title(&self.store, meeting, record.input_revision, &settings).await;
+            retried += 1;
         }
+        retried
     }
 
-    async fn pull_calendars(&self) {
+    /// Returns how many accounts were pulled; an account not yet due or with no token is not.
+    async fn pull_calendars(&self) -> u64 {
         let accounts = match self.google.calendar_accounts().await {
-            Ok(accounts) if accounts.is_empty() => return,
+            Ok(accounts) if accounts.is_empty() => return 0,
             Ok(accounts) => accounts,
-            Err(error) => return log_failed(error.kind()),
+            Err(error) => {
+                log_failed(error.kind());
+                return 0;
+            }
         };
         let Ok(client) = self.google.oauth_client().await else {
-            return log_failed("google_client_missing");
+            log_failed("google_client_missing");
+            return 0;
         };
         let now = Timestamp::now();
+        let mut pulled = 0;
         for account in accounts {
-            self.pull_account(&client, account, now).await;
+            if self.pull_account(&client, account, now).await {
+                pulled += 1;
+            }
         }
+        pulled
     }
 
     async fn record_connection(&self, key: &ConnectionKey, event: SourceConnectionEvent) {
@@ -151,20 +221,24 @@ impl PipelineSweep {
         }
     }
 
-    async fn pull_account(&self, client: &OAuthClient, account: String, now: Timestamp) {
+    /// Whether a pull was tried: the account was due and had a token for the calendar scope.
+    async fn pull_account(&self, client: &OAuthClient, account: String, now: Timestamp) -> bool {
         let key = ConnectionKey {
             kind: GoogleCalendar::KIND,
             account: account.clone(),
         };
         let is_due = match self.store.connection(&key).await {
             Ok(stored) => stored.is_none_or(|stored| stored.is_due(now)),
-            Err(_error) => return log_failed("store_failed"),
+            Err(_error) => {
+                log_failed("store_failed");
+                return false;
+            }
         };
         if !is_due {
-            return;
+            return false;
         }
         let Some(refresh_token) = self.refresh_token(&key, now).await else {
-            return;
+            return false;
         };
         let source = GoogleCalendar::new(
             client.clone(),
@@ -184,11 +258,18 @@ impl PipelineSweep {
                     }
                     | PullReport::Skipped { .. }
                     | PullReport::CursorDropped { .. },
-                ) => return,
-                Ok(PullReport::Failed { error, .. }) => return log_failed(error.kind()),
-                Err(_error) => return log_failed("store_failed"),
+                ) => break,
+                Ok(PullReport::Failed { error, .. }) => {
+                    log_failed(error.kind());
+                    break;
+                }
+                Err(_error) => {
+                    log_failed("store_failed");
+                    break;
+                }
             }
         }
+        true
     }
 }
 

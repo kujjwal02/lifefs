@@ -25,6 +25,7 @@ pub mod observations;
 pub mod owner_notes;
 pub mod owner_settings;
 pub mod people;
+pub mod pipeline_sweep;
 pub mod reminders;
 pub mod search;
 pub mod session_stop;

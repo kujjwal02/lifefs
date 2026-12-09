@@ -29,6 +29,8 @@ pub enum ApiRoute {
     ListJobs,
     JobTransitions,
     RetryJob,
+    /// Runs the sweep the timer runs, and reports what it did.
+    PipelineSweep,
     Journey,
     DebugBundle,
     SourceHealth,
@@ -128,6 +130,10 @@ const EVERY_SCOPE: &[TokenScope] = &[
 impl ApiRoute {
     /// The HTTP method, for the request span.
     #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm list over every route; the sub-enums hold the groups that have their own"
+    )]
     pub const fn method(self) -> &'static str {
         match self {
             Self::Health
@@ -162,6 +168,7 @@ impl ApiRoute {
             Self::Drive(route) => route.method(),
             Self::Google(route) => route.method(),
             Self::RetryJob
+            | Self::PipelineSweep
             | Self::StopCall
             | Self::StopSession
             | Self::PauseSource
@@ -201,6 +208,7 @@ impl ApiRoute {
             Self::ListJobs => "/jobs",
             Self::JobTransitions => "/jobs/{job_id}/transitions",
             Self::RetryJob => "/jobs/{job_id}/retry",
+            Self::PipelineSweep => "/pipeline/sweep",
             Self::Journey => "/debug/journey/{subject}",
             Self::DebugBundle => "/debug/bundle",
             Self::SourceHealth => "/sources/health",
@@ -260,6 +268,8 @@ impl ApiRoute {
             Self::Health => EVERY_SCOPE,
             Self::PutObservation
             | Self::RetryJob
+            // A sweep pulls calendars and calls the title model: the owner's device and admin.
+            | Self::PipelineSweep
             | Self::StopCall
             | Self::StopSession
             | Self::PutReaderState

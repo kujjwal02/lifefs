@@ -13,8 +13,8 @@ use crate::app::{AppState, guarded};
 use crate::guard::guard;
 use crate::routes::drive_token;
 use crate::routes::{
-    calls, debug_bundle, health, jobs, journey, observations, reminders, search, session_stop,
-    settings, source_pause, sources, stt_proxy,
+    calls, debug_bundle, health, jobs, journey, observations, pipeline_sweep, reminders, search,
+    session_stop, settings, source_pause, sources, stt_proxy,
 };
 use crate::routes::{
     export, meeting_notes, meeting_writes, meetings, notes, owner_notes, owner_settings,
@@ -51,6 +51,10 @@ fn job_routes() -> OpenApiRouter<AppState> {
             routes!(jobs::job_transitions),
         ))
         .merge(guarded(ApiRoute::RetryJob, routes!(jobs::retry_job)))
+        .merge(guarded(
+            ApiRoute::PipelineSweep,
+            routes!(pipeline_sweep::pipeline_sweep),
+        ))
         .merge(guarded(ApiRoute::Journey, routes!(journey::journey)))
         .merge(guarded(
             ApiRoute::DebugBundle,
