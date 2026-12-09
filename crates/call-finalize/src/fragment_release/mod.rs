@@ -31,7 +31,7 @@ mod release_log;
 pub use kept::FragmentsKept;
 pub use purge::{FragmentPurgeError, UnplacedVideo, purge_fragments};
 pub use purged_call::{
-    HeldFragments, PurgedCallRefusal, held_fragments, is_purged_already,
+    CallFilePlacement, HeldFragments, PurgedCallRefusal, held_fragments, is_purged_already,
     purge_purged_call_fragments,
 };
 use release_log::log_step;
