@@ -19,7 +19,7 @@ interface CaptureLineProps {
 function CaptureLine({ call, appProblem, nowMs }: CaptureLineProps) {
   switch (call.capture) {
     case "stopped":
-      return <LiveBadge tone="neutral">Capture stopped</LiveBadge>;
+      return <LiveBadge tone="neutral">Recording stopped</LiveBadge>;
     case "declined":
       return (
         <div className="flex flex-col gap-1.5">
@@ -46,7 +46,7 @@ function CaptureLine({ call, appProblem, nowMs }: CaptureLineProps) {
       if (appProblem !== undefined) return null;
       return (
         <p className="flex items-center gap-2 text-body text-muted">
-          <LiveBadge tone="recording">Capturing captions</LiveBadge>
+          <LiveBadge tone="recording">Recording captions</LiveBadge>
           <span>{sinceLabel(call.started_ms, nowMs)}</span>
         </p>
       );
@@ -126,7 +126,7 @@ function CallDetails({ call, appCall, video, errors, nowMs, timeZone }: DetailsP
       </section>
       {!isRefused(call.capture) && (
         <>
-          <dl className="grid grid-cols-3 gap-2" aria-label="Captured so far">
+          <dl className="grid grid-cols-3 gap-2" aria-label="Recorded so far">
             <Count label="Caption lines" value={call.caption_lines} />
             <Count label="Chat" value={call.chat_lines} />
             <Count label="People" value={call.people} />
@@ -147,11 +147,11 @@ export function CallSection({ view }: { readonly view: PopupView }) {
     case "loading":
       return <p className="text-body text-muted">Reading this tab…</p>;
     case "not_meet":
-      return <p className="text-body text-muted">Open a Google Meet call to capture it.</p>;
+      return <p className="text-body text-muted">Open a Google Meet call to record it.</p>;
     case "no_answer":
       return (
         <p className="text-body text-muted">
-          This Meet tab opened before the extension loaded. Reload the tab to capture its call.
+          This Meet tab opened before the extension loaded. Reload the tab to record its call.
         </p>
       );
     case "meet":
