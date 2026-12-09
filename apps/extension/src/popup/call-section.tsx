@@ -3,6 +3,7 @@ import { LiveBadge } from "./live-badge";
 import { isRefused, type TabStatus } from "../shared/tab-messages";
 import type { CallStatus } from "../shared/native-messages";
 import type { ErrorRecord } from "../shared/worker-state";
+import { currentProblemText } from "../worker/call-status";
 import { CallFacts, LastProblems, sentenceOf } from "./call-facts";
 import type { PopupView, TabVideo } from "./popup-state";
 import { sinceLabel } from "./time-labels";
@@ -76,11 +77,12 @@ function Count({ label, value }: { readonly label: string; readonly value: numbe
 // which a tab cannot. Its state covers captions only, and audio and tab video keep recording, so
 // the badge names the captions.
 function AppProblem({ appCall }: { readonly appCall: CallStatus | undefined }) {
-  if (appCall?.state !== "problem") return null;
+  const problemText = currentProblemText(appCall);
+  if (problemText === undefined) return null;
   return (
     <div className="flex flex-col gap-1.5">
       <LiveBadge tone="warning">Captions problem</LiveBadge>
-      <p className="text-caption text-muted">{sentenceOf(appCall.reason_text)}.</p>
+      <p className="text-caption text-muted">{sentenceOf(problemText)}.</p>
     </div>
   );
 }
