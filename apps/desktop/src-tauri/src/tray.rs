@@ -21,6 +21,7 @@ use tauri::{AppHandle, Manager as _};
 use self::icon::{CallIndicator, IDLE_ICON, MenuBarPicture};
 use self::model::{MenuEntry, TrayAction, TrayState};
 use self::native::BuiltItem;
+use crate::server_pace::CallPresence;
 use crate::windows;
 
 const TRAY_ID: &str = "lifefs";
@@ -38,8 +39,8 @@ struct Shown {
 /// When `update` redraws the menu's rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rebuild {
-    /// Only when the model changed. The live call rows change every second during a call; the
-    /// other reads mostly change nothing.
+    /// Only when the model changed. The live call rows change a few times a minute during a
+    /// call; the other reads mostly change nothing.
     WhenChanged,
     /// Always. A click flips a check item's mark by itself, so after a source switch the menu
     /// is drawn again from the model even when the model did not change.
@@ -97,6 +98,26 @@ pub fn state(app: &AppHandle) -> Option<TrayState> {
     let menu = app.try_state::<TrayMenu>()?;
     let shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
     Some(shown.state.clone())
+}
+
+/// Whether a call is under way, for the pace of the server reads. `NoCall` before the menu is
+/// installed.
+pub fn call_presence(app: &AppHandle) -> CallPresence {
+    let Some(menu) = app.try_state::<TrayMenu>() else {
+        return CallPresence::NoCall;
+    };
+    let shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
+    shown.state.call_presence()
+}
+
+/// Whether a call row waits on the detector feed, so the second-by-second watch has a row to
+/// redraw. `false` before the menu is installed.
+pub fn is_watching_calls(app: &AppHandle) -> bool {
+    let Some(menu) = app.try_state::<TrayMenu>() else {
+        return false;
+    };
+    let shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
+    shown.state.is_watching_calls()
 }
 
 /// The rows `update` draws: the model's new rows, and the rows and items shown now.
@@ -216,6 +237,9 @@ pub fn open_menu(app: &AppHandle) {
     let Some(menu) = app.try_state::<TrayMenu>() else {
         return;
     };
+    // The permission rows are read on a slow timer; the owner who opens the menu after a change
+    // in System Settings sees the new answer while the menu is open.
+    menu_reads::read_permissions_soon(app);
     if menu
         .picture
         .icon

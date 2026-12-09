@@ -5,11 +5,11 @@
 mod history_words;
 mod setup_words;
 
+pub use self::history_words::step_name;
 pub(super) use self::history_words::{
     OPEN_NOTE, OVERWRITE_EDITS, RECENT_CALLS, RETRY, RecentCallWords, job_failed, job_waiting,
     recent_call,
 };
-pub use self::history_words::step_name;
 pub(super) use self::setup_words::{
     ACCESSIBILITY_REFUSED, EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS, EXTENSION_SILENT,
     MICROPHONE_REFUSED, SOURCE_SIGN_IN_AGAIN, SYSTEM_AUDIO_REFUSED, calendar_account,
@@ -37,8 +37,7 @@ pub(super) const RESUME_RECORDING: &str = "Resume recording";
 pub(super) const SLACK_HUDDLE: &str = "Slack huddle";
 pub(super) const RECONNECT: &str = "Reconnect to server";
 // Meet tab video comes from the extension and needs no Screen Recording.
-pub(super) const SCREEN_RECORDING_REFUSED: &str =
-    "Screen Recording access is off: call window video is not recorded; Meet tab video \
+pub(super) const SCREEN_RECORDING_REFUSED: &str = "Screen Recording access is off: call window video is not recorded; Meet tab video \
      still records";
 pub(super) const OPEN_LIFEFS: &str = "Open lifefs";
 pub(super) const RECENT_NOTES: &str = "Recent notes";
@@ -132,10 +131,48 @@ fn caption_tally(tally: CaptionTally) -> String {
     match tally {
         CaptionTally::NoneYet => "no captions yet".to_owned(),
         CaptionTally::Counted { count: 1, last_age } => {
-            format!("1 caption, last {} ago", short_age(last_age))
+            format!("1 caption, last {}", CaptionAge::of(last_age).text())
         }
         CaptionTally::Counted { count, last_age } => {
-            format!("{count} captions, last {} ago", short_age(last_age))
+            format!("{count} captions, last {}", CaptionAge::of(last_age).text())
+        }
+    }
+}
+
+/// The last caption's age in coarse steps. The row's text changes only at a step, so a call with
+/// steady captions redraws the row rarely instead of each second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaptionAge {
+    /// Under 10 s.
+    JustNow,
+    /// 10 s to 30 s.
+    TenSeconds,
+    /// 30 s to 1 min.
+    ThirtySeconds,
+    /// Whole minutes, 1 to 59.
+    Minutes(i64),
+    /// Whole hours.
+    Hours(i64),
+}
+
+impl CaptionAge {
+    const fn of(age: SignedDuration) -> Self {
+        match age.as_secs() {
+            ..10 => Self::JustNow,
+            10..30 => Self::TenSeconds,
+            30..60 => Self::ThirtySeconds,
+            seconds @ 60..3600 => Self::Minutes(seconds / 60),
+            seconds => Self::Hours(seconds / 3600),
+        }
+    }
+
+    fn text(self) -> String {
+        match self {
+            Self::JustNow => "just now".to_owned(),
+            Self::TenSeconds => "10 s ago".to_owned(),
+            Self::ThirtySeconds => "30 s ago".to_owned(),
+            Self::Minutes(minutes) => format!("{minutes} min ago"),
+            Self::Hours(hours) => format!("{hours} h ago"),
         }
     }
 }
@@ -146,15 +183,6 @@ const fn caption_note(note: CaptionNote) -> &'static str {
         CaptionNote::FromThePage => ", from the page",
         CaptionNote::PartlyRead => ", partly read",
         CaptionNote::UntestedSlackVersion => ", untested Slack version",
-    }
-}
-
-/// `5 s`, `3 min` or `2 h`: the row is redrawn every second, so seconds are exact enough.
-fn short_age(age: SignedDuration) -> String {
-    match age.as_secs() {
-        seconds @ ..60 => format!("{seconds} s"),
-        seconds @ 60..3600 => format!("{} min", seconds / 60),
-        seconds => format!("{} h", seconds / 3600),
     }
 }
 

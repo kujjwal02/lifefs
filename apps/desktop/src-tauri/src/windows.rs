@@ -179,7 +179,8 @@ fn set_dock_icon(app: &AppHandle, is_shown: bool) {
 fn set_dock_icon(_app: &AppHandle, _is_shown: bool) {}
 
 /// Asks before the main window closes with an unsaved draft, stops its Ask turns when it does
-/// close, and hides the Dock icon when the last normal window closes.
+/// close, reads the permissions when it gains focus, and hides the Dock icon when the last normal
+/// window closes.
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     let app = window.app_handle();
     let label = window.label();
@@ -190,6 +191,13 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             main_draft::LeaveAnswer::GoOn => crate::ask_turns::stop_on_close(app),
             main_draft::LeaveAnswer::Asking => api.prevent_close(),
         }
+    }
+    // The owner often comes back from System Settings to the main window, so its focus is when a
+    // changed permission answer is likely.
+    if label == MAIN
+        && let WindowEvent::Focused(true) = event
+    {
+        crate::tray::menu_reads::read_permissions_soon(app);
     }
     if let WindowEvent::Destroyed = event {
         if label == MAIN {

@@ -57,6 +57,7 @@ mod server;
 mod server_choice;
 mod server_host;
 mod server_keeper;
+mod server_pace;
 mod server_replies;
 mod server_source;
 mod server_watch;
@@ -174,6 +175,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(windows::MainDraft::default())
         .manage(purge_retry::PurgeWake::default())
         .manage(live_calls::LiveCalls::default())
+        .manage(tray::menu_reads::PermissionReads::default())
         .manage(permission_rows::HelperAudioAnswer::default())
         .manage(updater::Updates::default())
         .manage(local_models::ModelSetInstallRuns::default())
@@ -335,6 +337,7 @@ fn setup(
     start_drainer(&handle);
     jobs::start(&handle);
     permission_rows::start(&handle);
+    tauri::async_runtime::spawn(tray::menu_reads::run_permission_reads(handle.clone()));
     capture::ask_screen_recording_at_launch(&handle);
     let arguments: Vec<String> = std::env::args().collect();
     match windows::requested_pane(&arguments) {

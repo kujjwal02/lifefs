@@ -221,8 +221,12 @@ impl CaptureDriver {
         if notice.stops_video() {
             self.told_video_outages.tell(log_id);
         }
-        if notice == CaptureNotice::PermissionMissing(PermissionService::AudioCapture) {
-            crate::permission_rows::note_system_audio_refused(&self.app);
+        if let CaptureNotice::PermissionMissing(service) = notice {
+            if service == PermissionService::AudioCapture {
+                crate::permission_rows::note_system_audio_refused(&self.app);
+            }
+            // The menu reads permissions on a slow timer; a refusal a call met shows at once.
+            crate::tray::menu_reads::read_permissions_soon(&self.app);
         }
         let app = self.app.clone();
         tauri::async_runtime::spawn(async move {

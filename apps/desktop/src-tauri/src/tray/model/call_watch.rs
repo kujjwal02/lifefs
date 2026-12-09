@@ -269,6 +269,22 @@ impl TrayState {
         self.show_ended_watches(&watch_of);
     }
 
+    /// Whether `show_watches` has a row to change: a live call with a detector trace, or an ended
+    /// call whose tally has not come. With none, the feed has nothing to show the menu.
+    #[must_use]
+    pub fn is_watching_calls(&self) -> bool {
+        let shown = match &self.call {
+            Feed::Read(call) => Some(call),
+            Feed::Loading | Feed::Failed(_) => None,
+        };
+        let is_live_watched = shown
+            .into_iter()
+            .chain([&self.last_live, &self.last_listed])
+            .flat_map(CallNow::calls)
+            .any(|live| !live.traces.is_empty());
+        is_live_watched || self.is_awaiting_tally()
+    }
+
     /// Whether a live call the menu shows has a problem in view.
     #[must_use]
     pub fn has_call_problem(&self) -> bool {

@@ -14,6 +14,7 @@ use crate::call_stop::owed_stops::{MenuStop, PressedIn};
 use crate::call_stop::server_stop::ServerStop;
 use crate::call_stop::{ResumePress, StopKey, StopPress, StopTarget};
 use crate::server::FailedJob;
+use crate::server_pace::CallPresence;
 use crate::uploads::{UploadsNow, UploadsStatus};
 use lifefs_core::SourceKind;
 use std::collections::BTreeMap;
@@ -137,6 +138,8 @@ impl TrayState {
     /// server gave it, so `last_listed` keeps the stopped calls that `forget_settled_stops` reads.
     pub fn show_stop(&mut self, stop: MenuStop) {
         self.stopped_here.insert(stop.key.clone(), stop);
+        // The Mac sessions redraw only when they change, so a settled Stop is dropped here.
+        self.forget_settled_stops();
         self.last_live = self.last_listed.without(&self.stopped_here);
         match &mut self.call {
             Feed::Read(shown) => *shown = self.last_live.clone(),
@@ -147,6 +150,17 @@ impl TrayState {
     /// Drops a resumed Stop. Its call shows again from the next read of the live calls.
     pub fn forget_stop(&mut self, key: &StopKey) {
         self.stopped_here.remove(key);
+    }
+
+    /// A call is under way while the last answered read listed one, or while this Mac captures a
+    /// session the server may not have heard of yet. A failed read keeps the last answer, so a
+    /// server outage in a call keeps the in-call pace.
+    #[must_use]
+    pub fn call_presence(&self) -> CallPresence {
+        match (&self.last_listed, self.mac_sessions.is_empty()) {
+            (CallNow::Live { .. }, _) | (CallNow::Idle, false) => CallPresence::InCall,
+            (CallNow::Idle, true) => CallPresence::NoCall,
+        }
     }
 
     pub fn show_mac_sessions(&mut self, sessions: Vec<MacSession>) {

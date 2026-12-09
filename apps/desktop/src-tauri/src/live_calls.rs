@@ -1,14 +1,16 @@
 //! The server's live calls, read in one place. The menu's call row and the capture driver both
-//! follow this read, so the app sends one `GET /calls/live` per 10 s, not one each. It runs apart
+//! follow this read, so the app sends one `GET /calls/live` per read, not one each, at the pace
+//! `server_pace` sets: every 30 s with no call, every 10 s in one. It runs apart
 //! from the menu's other reads in `server_watch`, which run in sequence, so a slow notes read
 //! never delays the capture's view of a call the server ended. One task does every read, so reads
 //! never overlap and an older read can never land after a newer one.
 //!
 //! A second task reads the detector feed's snapshot of each live call every second, with no
-//! server read, so the menu's caption and problem rows stay current while it is open.
+//! server read, so the menu's caption and problem rows stay current while it is open. With no
+//! call row to watch it skips the redraw.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use lifefs_detectors::TraceKey;
@@ -25,9 +27,7 @@ use crate::server_replies::{CallStatus, CallView};
 use crate::tray::model::{AudioRow, CallNow, CallPhase, CallWatch, Feed, LiveCallRow, ReadFailure};
 use crate::tray::{self, Rebuild};
 
-/// A server end reaches the capture and the menu this long after it, at most.
-const READ_EVERY: Duration = Duration::from_secs(10);
-/// The caption row says the last caption's age in seconds, so it is read again each second.
+/// A problem row appears this long after the detectors raise it, at most.
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 
 /// The newest read of the live calls.
@@ -67,15 +67,16 @@ impl LiveCalls {
     }
 }
 
-/// Reads every 10 s, or at once when woken, until the app quits. Reads the detector feed every
-/// second beside it.
+/// Reads at the `server_pace` interval, or at once when woken, until the app quits. Reads the
+/// detector feed every second beside it.
 pub async fn run(app: AppHandle) {
     tauri::async_runtime::spawn(watch_calls(app.clone()));
     loop {
+        let read_at = Instant::now();
         read(&app).await;
         let live_calls = app.state::<LiveCalls>();
         tokio::select! {
-            () = tokio::time::sleep(READ_EVERY) => {}
+            () = crate::server_pace::wait_for_next_read(&app, read_at) => {}
             () = live_calls.wake.notified() => {}
         }
     }
@@ -88,13 +89,17 @@ pub fn read_soon(app: &AppHandle) {
 }
 
 /// Reads each live call's detector snapshot every second until the app quits. A call with no
-/// problem and no caption changes nothing, so the menu is redrawn only when a row changed.
+/// problem and no caption changes nothing, so the menu is redrawn only when a row changed. With
+/// no call row to watch, the tick builds no menu model at all: that is the app's idle state.
 async fn watch_calls(app: AppHandle) {
     let mut ticks = tokio::time::interval(WATCH_EVERY);
     // After a sleep one read catches up; a burst of reads would show the same rows.
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         ticks.tick().await;
+        if !tray::is_watching_calls(&app) {
+            continue;
+        }
         let now = Timestamp::now();
         let feed = app.try_state::<DetectorFeed>();
         tray::update(&app, Rebuild::WhenChanged, |state| {

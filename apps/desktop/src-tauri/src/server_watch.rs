@@ -4,7 +4,7 @@
 //! `shown_zone`. This loop keeps only which notes it has announced; the server holds the rest.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
+use std::time::Instant;
 
 use tauri::{AppHandle, Manager as _};
 
@@ -19,11 +19,7 @@ use crate::shown_zone::ZoneRead;
 use crate::tray::model::{Feed, NoteRow, ReadFailure};
 use crate::tray::{self, Rebuild};
 
-const POLL_INTERVAL: Duration = Duration::from_secs(10);
 const RECENT_NOTE_COUNT: u8 = 5;
-/// Reading the permissions starts a short-lived copy of the app, so the menu's permission rows
-/// are read every sixth poll (a minute) rather than every poll.
-const POLLS_PER_PERMISSION_READ: u32 = 6;
 
 /// Which note states have been announced. `Unprimed` until the first answer, so a start does not
 /// announce every note that was already written.
@@ -105,23 +101,20 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
     }
 }
 
-/// Polls until the app quits. `zone_read` is how the cached zone read at start.
+/// Polls at the `server_pace` interval until the app quits. `zone_read` is how the cached zone
+/// read at start. The permission rows have their own slower loop in `menu_reads`.
 pub async fn run(app: AppHandle, mut zone_read: ZoneRead) {
     let mut watch = NoteWatch::Unprimed;
     let mut jobs = JobWatch::Unprimed;
-    let mut polls_since_read: u32 = 0;
     loop {
-        if polls_since_read == 0 {
-            tray::menu_reads::show_permissions(&app).await;
-        }
-        polls_since_read = (polls_since_read + 1) % POLLS_PER_PERMISSION_READ;
+        let read_at = Instant::now();
         let server = app.state::<DesktopState>().server();
         zone_read = crate::shown_zone::refresh(&app, &server, zone_read).await;
         let recent = server.recent_calls(RECENT_NOTE_COUNT).await;
         watch = announce_notes(&app, &recent, watch).await;
         jobs = job_watch::announce_failed_jobs(&app, &server, &recent, jobs).await;
         refresh_menu(&app, &server, recent).await;
-        tokio::time::sleep(POLL_INTERVAL).await;
+        crate::server_pace::wait_for_next_read(&app, read_at).await;
     }
 }
 
