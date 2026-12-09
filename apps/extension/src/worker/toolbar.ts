@@ -26,8 +26,9 @@ export interface TabFacts {
   readonly recordingTabId: number | undefined;
   /** Each tab's caption look, as the tab last posted it. */
   readonly captionLooks: CaptionLooks;
-  /** The calls the app last reported. The app sees what a tab cannot: a lost extension link, a
-   * capture problem, so its problem outranks the tab's look. */
+  /** The calls the app last reported, or none once the app is silent. The app sees what a tab
+   * cannot: a lost extension link, a closed Meet page, so its caption problem outranks the tab's
+   * look. */
   readonly appCalls: readonly CallStatus[];
 }
 
@@ -72,8 +73,9 @@ function capturingLook(tabId: number, sessionId: string, facts: TabFacts): Look 
   }
   const appCall = callOfSession(facts.appCalls, sessionId);
   if (appCall?.state === "problem") {
-    const cause = appCall.reason_text ?? "the app reports a problem";
-    // A bare "!" would hide that the tab's video still records.
+    // The app's state covers captions only: the call's audio keeps recording, so the icon stays
+    // live and the badge marks the captions.
+    const cause = appCall.reason_text ?? "captions problem";
     return tabId === facts.recordingTabId
       ? {
           icon: "recording",
@@ -81,7 +83,12 @@ function capturingLook(tabId: number, sessionId: string, facts: TabFacts): Look 
           tone: "problem",
           title: `lifefs: recording video; ${cause}`,
         }
-      : { icon: "idle", badge: "!", tone: "problem", title: `lifefs: ${cause}` };
+      : {
+          icon: "recording",
+          badge: "!",
+          tone: "problem",
+          title: `lifefs: capturing this call; ${cause}`,
+        };
   }
   // A tab that has not posted yet has read no caption.
   const look: CaptionLook = captionLookOf(facts.captionLooks, tabId, sessionId) ?? {

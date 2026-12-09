@@ -3,7 +3,7 @@ import { LiveBadge } from "./live-badge";
 import { isRefused, type TabStatus } from "../shared/tab-messages";
 import type { CallStatus } from "../shared/native-messages";
 import type { ErrorRecord } from "../shared/worker-state";
-import { CallFacts, LastProblems } from "./call-facts";
+import { CallFacts, LastProblems, sentenceOf } from "./call-facts";
 import type { PopupView, TabVideo } from "./popup-state";
 import { sinceLabel } from "./time-labels";
 
@@ -72,14 +72,17 @@ function Count({ label, value }: { readonly label: string; readonly value: numbe
   );
 }
 
-// What the app says is wrong with the call: its detectors see the extension link and the capture,
-// which a tab cannot.
+// What the app's caption detector says is wrong: it sees the extension link and the Meet page,
+// which a tab cannot. Its state covers captions only, and audio and tab video keep recording, so
+// the badge names the captions.
 function AppProblem({ appCall }: { readonly appCall: CallStatus | undefined }) {
   if (appCall?.state !== "problem") return null;
   return (
     <div className="flex flex-col gap-1.5">
-      <LiveBadge tone="warning">Not recording</LiveBadge>
-      <p className="text-caption text-muted">{appCall.reason_text ?? "The app reports a problem."}</p>
+      <LiveBadge tone="warning">Captions problem</LiveBadge>
+      {appCall.reason_text !== null && (
+        <p className="text-caption text-muted">{sentenceOf(appCall.reason_text)}.</p>
+      )}
     </div>
   );
 }

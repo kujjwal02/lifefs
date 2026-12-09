@@ -32,7 +32,7 @@ function liveCallOf(view: CallView): LiveCall {
 
 /** The kept list holds kept records only; any other is a broken reply, not a row to show. */
 function keptRecordingOf(view: CallMediaView): KeptRecording {
-  if (keptNotes(view).length > 0) return view;
+  if (keptNotes(view, view.kept_fragments).length > 0) return view;
   throw new ServerFailure("bad_reply", "The server listed a recording it did not keep.");
 }
 

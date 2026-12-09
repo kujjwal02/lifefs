@@ -83,6 +83,9 @@ export type KeptRecording = CallMediaView;
 /** One call's media record, as the server lists it. */
 export type CallMediaView = Schemas["CallMediaView"];
 
+/** Whether a call's media files are on this Mac, with the purge's reason when it kept them. */
+export type CallLocalFiles = Schemas["LocalFilesView"];
+
 /** The owner's settings the Notes, Storage and General panes edit. */
 export type OwnerSettings = Schemas["OwnerSettingsView"];
 

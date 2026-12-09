@@ -33,11 +33,20 @@ export function isAppSilent(status: StoredCallStatus | undefined, nowMs: number)
   return status === undefined || nowMs - status.at_ms > APP_SILENCE_LIMIT_MS;
 }
 
+/** The calls of the app's last status, or none while the app is silent: a quit or crashed app
+ * leaves its last status in storage, and its problems no longer hold. */
+export function liveAppCalls(
+  status: StoredCallStatus | undefined,
+  nowMs: number,
+): readonly CallStatus[] {
+  if (status === undefined || isAppSilent(status, nowMs)) return [];
+  return status.calls;
+}
+
 /** The sessions the app wants tab video of, or none while the app is silent. */
 export async function videoWantedSessionIds(nowMs: number): Promise<ReadonlySet<string>> {
-  const status = await readCallStatus();
-  if (status === undefined || isAppSilent(status, nowMs)) return new Set();
+  const calls = liveAppCalls(await readCallStatus(), nowMs);
   return new Set(
-    status.calls.filter((call) => call.is_video_wanted).flatMap((call) => call.session_ids),
+    calls.filter((call) => call.is_video_wanted).flatMap((call) => call.session_ids),
   );
 }

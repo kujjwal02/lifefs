@@ -45,11 +45,14 @@ type Within<Sub extends Super, Super> = Sub extends Super ? Super : never;
 const problemStatusSchema = z.object({
   reason: z.string(),
   reason_text: z.string(),
-  at: z.string(),
+  // Checked at entry so a bad time cannot sort or show as NaN in the popup.
+  at: z.iso.datetime({ offset: true }),
   at_label: z.string(),
 }) satisfies z.ZodType<ProblemStatus>;
 
-/** One open Meet call as the desktop app reports it: the app's view of its state and problems. */
+/** One open Meet call as the desktop app reports it: the app's view of its state and problems.
+ * `state` is the call's caption state only: "problem" means captions fail, while audio and tab
+ * video may still record. Each `reason_text` is the detectors' lower-case text for its problem. */
 const callStatusSchema = z.object({
   session_ids: z.array(z.string()),
   call_id: z.string(),

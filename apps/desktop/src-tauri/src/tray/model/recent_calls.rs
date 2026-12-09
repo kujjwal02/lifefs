@@ -1,4 +1,4 @@
-//! The Recent calls submenu: the calls that ended while this app ran, each with its caption count
+//! The Recent calls submenu: the calls that ended while this app ran, each with its start, length
 //! and how it went. A call joins the list when a server read no longer lists it as live; its
 //! tally comes from the detector feed, which keeps the last ended calls (meeting-capture
 //! `crates/app/src/tray.rs:623-630` and `call_status.rs:1020-1043` at 9ea7e3a).
@@ -34,11 +34,17 @@ pub enum CallOutcome {
 }
 
 impl CallOutcome {
-    const fn of(tally: CallTally) -> Self {
-        match (tally.caption_count, tally.problems) {
-            (0, _) => Self::NoTranscript,
-            (_, ProblemHistory::NoneRaised) => Self::Recorded,
-            (_, ProblemHistory::SomeRaised) => Self::RecordedWithProblems,
+    /// A call-audio call has no captions, so its transcript comes from the audio and a zero count
+    /// says nothing about it.
+    const fn of(source: SourceKind, tally: CallTally) -> Self {
+        let has_captions = match source {
+            SourceKind::Meet | SourceKind::SlackHuddle => true,
+            SourceKind::CallAudio | SourceKind::GoogleCalendar | SourceKind::McLegacy => false,
+        };
+        match (has_captions, tally.caption_count, tally.problems) {
+            (true, 0, _) => Self::NoTranscript,
+            (_, _, ProblemHistory::NoneRaised) => Self::Recorded,
+            (_, _, ProblemHistory::SomeRaised) => Self::RecordedWithProblems,
         }
     }
 }
@@ -115,19 +121,11 @@ fn summary(row: &EndedCallRow, tally: CallTally, zone: &ServerZone) -> String {
         .as_secs()
         .max(0)
         / 60;
-    // The end's clock carries the zone label, so the start shows the day and time only.
-    let started = row
-        .started_at
-        .to_zoned(zone.zone().clone())
-        .strftime("%d %b %H:%M")
-        .to_string();
     text::recent_call(&text::RecentCallWords {
         source: row.source,
         title: title.as_deref(),
-        started: &started,
-        ended: &zone.clock(tally.ended_at),
-        caption_count: tally.caption_count,
+        started: &zone.shown(row.started_at, "%d %b %H:%M"),
         minutes: minutes.unsigned_abs(),
-        outcome: CallOutcome::of(tally),
+        outcome: CallOutcome::of(row.source, tally),
     })
 }

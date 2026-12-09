@@ -109,24 +109,47 @@ interface Problem {
   readonly text: string;
 }
 
-/** The call's caption problems and the worker's faults since the call began, newest first. */
+/** `text` with its first letter upper case: the detectors' texts are lower case, for use inside
+ * a sentence. */
+export function sentenceOf(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The app's problem codes that name the same fault as a tab's caption problem. The app's
+ * detectors see the tab's fault too, so its row replaces the tab's. */
+function appCodesOf(problem: CaptionProblem): readonly string[] {
+  switch (problem) {
+    case "no_captions":
+      return ["captions_off", "no_captions"];
+    case "captions_refused":
+      return ["meet_captions_unavailable"];
+    case "frames_failing":
+      return ["caption_parse_failures"];
+  }
+}
+
+/** The call's caption problems and the worker's faults since the call began, newest first, with
+ * each problem once. */
 function problemsOf(
   call: InCall,
   appCall: CallStatus | undefined,
   errors: readonly ErrorRecord[],
 ): Problem[] {
-  const caption = call.caption_problems.map((record) => ({
-    atMs: record.at_ms,
-    text: captionProblemLabel(record.problem),
-  }));
+  const appRecords = appCall?.problems ?? [];
+  const appCodes = new Set(appRecords.map((record) => record.reason));
+  const caption = call.caption_problems
+    .filter((record) => !appCodesOf(record.problem).some((code) => appCodes.has(code)))
+    .map((record) => ({ atMs: record.at_ms, text: captionProblemLabel(record.problem) }));
   const faults = errors
     .filter((fault) => fault.at_ms >= call.started_ms)
     .map((fault) => ({ atMs: fault.at_ms, text: faultLabel(fault.kind) }));
-  // The app's problems carry its own words, and a time it dated itself.
-  const app = (appCall?.problems ?? []).map((record) => ({
-    atMs: Date.parse(record.at),
-    text: record.reason_text,
-  }));
+  // The app's current problem already shows under its badge, so its newest row would repeat it.
+  const newestApp = appRecords.at(-1);
+  const shownAbove =
+    appCall?.state === "problem" && newestApp?.reason === appCall.reason ? newestApp : undefined;
+  const app = appRecords
+    .filter((record) => record !== shownAbove)
+    .map((record) => ({ atMs: Date.parse(record.at), text: `${sentenceOf(record.reason_text)}.` }));
   return [...caption, ...app, ...faults].sort((a, b) => b.atMs - a.atMs).slice(0, SHOWN_PROBLEMS);
 }
 

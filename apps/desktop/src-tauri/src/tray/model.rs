@@ -177,7 +177,6 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     entries.extend(call_rows::call_entries(state));
     entries.extend(mac_rows::extension_entry(state.extension));
     entries.extend(refusal_entries(state));
-    entries.extend(recent_calls::recent_calls_entry(state));
     entries.push(MenuEntry::Separator);
     let mut attention_entries = upload_rows::upload_entries(&state.uploads);
     attention_entries.extend(note_rows::retry_failed_entry(state));
@@ -191,6 +190,10 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
             text: text::RECENT_NOTES.to_owned(),
             entries: note_rows::note_entries(state),
         },
+    ]);
+    // The two history lists sit together, so the status group above holds only the present.
+    entries.extend(recent_calls::recent_calls_entry(state));
+    entries.extend([
         MenuEntry::Separator,
         MenuEntry::Submenu {
             text: text::SOURCES.to_owned(),

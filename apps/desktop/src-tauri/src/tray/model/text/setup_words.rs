@@ -1,6 +1,5 @@
 //! The words of the rows about this Mac's setup, the Google accounts and the Drive archive.
 
-pub(in crate::tray::model) const EXTENSION_CONNECTED: &str = "Chrome extension: connected";
 pub(in crate::tray::model) const EXTENSION_NEVER_SEEN: &str =
     "Chrome extension: not connected; install it";
 pub(in crate::tray::model) const EXTENSION_SILENT: &str =
@@ -12,7 +11,7 @@ pub(in crate::tray::model) const MICROPHONE_REFUSED: &str =
 pub(in crate::tray::model) const SYSTEM_AUDIO_REFUSED: &str =
     "System Audio Recording is off: calls record without the others";
 pub(in crate::tray::model) const ACCESSIBILITY_REFUSED: &str =
-    "Accessibility is off: Slack huddle captions are not read";
+    "Accessibility is off: huddle captions are not read; Meet tab video needs a click";
 pub(in crate::tray::model) const SOURCE_SIGN_IN_AGAIN: &str = " (Sign in again)";
 
 pub(in crate::tray::model) fn calendar_account(email: &str) -> String {

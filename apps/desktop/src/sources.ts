@@ -5,7 +5,7 @@ import type { SourceKind } from "./server/schema";
 export function sourceName(source: SourceKind): string {
   switch (source) {
     case "meet":
-      return "Meet extension";
+      return "Meet";
     case "slack-huddle":
       return "Slack huddle captions";
     case "google-calendar":
@@ -23,7 +23,7 @@ export function sourcePurpose(source: SourceKind): string {
     case "meet":
       return "Captions, chat and participants from Chrome";
     case "slack-huddle":
-      return "Turns on captions when a huddle starts";
+      return "Reads huddle captions from the Slack app";
     case "google-calendar":
       return "Matches calls to calendar events";
     case "mc-legacy":

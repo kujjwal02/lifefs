@@ -89,7 +89,7 @@ function InstallSteps() {
     <div className="flex flex-col gap-2">
       <FixSteps label="Load the Chrome extension" steps={installSteps(route.data)} />
       {route.data.route === "no_source" || route.data.route === "not_bundled" ? null : (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
             variant="tinted"
