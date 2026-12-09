@@ -119,6 +119,7 @@ impl Settings {
             SettingsCommand::SetField(change) => (self.with_field(change), SecretEdits::default()),
         };
         next.validate()?;
+        next.notes.ensure_folder_exists()?;
         Ok((next, edits))
     }
 
