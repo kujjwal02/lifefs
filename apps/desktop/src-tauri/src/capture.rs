@@ -259,7 +259,8 @@ impl CaptureDriver {
             CallAudio::Absent => {
                 driving.calls.remove(&call_key);
             }
-            CallAudio::Recording
+            CallAudio::HeldUnstarted
+            | CallAudio::Recording
             | CallAudio::Held
             | CallAudio::StartDue { .. }
             | CallAudio::ResumeDue { .. } => {

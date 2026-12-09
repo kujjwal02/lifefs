@@ -50,11 +50,14 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
     }
     match (current, order) {
         (CallAudio::Absent, CaptureOrder::Start) => Some(OrderMoment::Opened),
-        (CallAudio::Held, CaptureOrder::Resume) => {
+        // A call first seen held logged its opening and its stop then.
+        (CallAudio::Held, CaptureOrder::Resume)
+        | (CallAudio::HeldUnstarted, CaptureOrder::Start) => {
             Some(OrderMoment::Known(CallMoment::RecordingResumed))
         }
         (
             CallAudio::Absent
+            | CallAudio::HeldUnstarted
             | CallAudio::Recording
             | CallAudio::Held
             | CallAudio::StartDue { .. }
@@ -63,6 +66,7 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
         ) => Some(OrderMoment::Known(CallMoment::RecordingStopped)),
         (
             CallAudio::Absent
+            | CallAudio::HeldUnstarted
             | CallAudio::Recording
             | CallAudio::Held
             | CallAudio::StartDue { .. }
@@ -78,6 +82,7 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
         )
         | (
             CallAudio::Absent
+            | CallAudio::HeldUnstarted
             | CallAudio::Recording
             | CallAudio::StartDue { .. }
             | CallAudio::ResumeDue { .. },
@@ -86,22 +91,46 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
     }
 }
 
+/// What a call marks when `wish` moves it with no order sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UnorderedMoment {
+    /// The call opened held: its opening, then its stop.
+    OpenedHeld,
+    Ended,
+}
+
 /// The moment a call marks when `wish` moves it from `current` to `next` with no order sent.
-/// A call whose start the supervisor refused, and that then ends, has no stop to send, yet the
-/// detectors still need its end. Pure.
-fn unordered_moment(current: CallAudio, wish: CaptureWish, next: CallAudio) -> Option<CallMoment> {
+/// A call first seen held, or whose start the supervisor refused, has no order to send, yet
+/// the detectors still need its opening and its end. Pure.
+fn unordered_moment(
+    current: CallAudio,
+    wish: CaptureWish,
+    next: CallAudio,
+) -> Option<UnorderedMoment> {
     if next == current {
         return None;
     }
     match (current, wish) {
-        (CallAudio::StartDue { .. }, CaptureWish::Ended) => Some(CallMoment::Ended),
+        (CallAudio::Absent, CaptureWish::Hold) => Some(UnorderedMoment::OpenedHeld),
+        (CallAudio::StartDue { .. } | CallAudio::HeldUnstarted, CaptureWish::Ended) => {
+            Some(UnorderedMoment::Ended)
+        }
         (
             CallAudio::Absent
+            | CallAudio::HeldUnstarted
             | CallAudio::Recording
             | CallAudio::Held
             | CallAudio::StartDue { .. }
             | CallAudio::ResumeDue { .. },
-            CaptureWish::Record | CaptureWish::Hold,
+            CaptureWish::Record,
+        )
+        | (
+            CallAudio::HeldUnstarted
+            | CallAudio::Recording
+            | CallAudio::Held
+            | CallAudio::StartDue { .. }
+            | CallAudio::ResumeDue { .. },
+            CaptureWish::Hold,
         )
         | (
             CallAudio::Absent
@@ -139,6 +168,7 @@ impl CaptureDriver {
             (CallAudio::Absent, CaptureOrder::Start) => CallOpening::New,
             (
                 CallAudio::Absent
+                | CallAudio::HeldUnstarted
                 | CallAudio::Recording
                 | CallAudio::Held
                 | CallAudio::StartDue { .. }
@@ -177,8 +207,18 @@ impl CaptureDriver {
         call_key: &CallKey,
         (current, wish, next): (CallAudio, CaptureWish, CallAudio),
     ) {
-        if let Some(moment) = unordered_moment(current, wish, next) {
-            self.log_call_moment(call_key, moment);
+        match unordered_moment(current, wish, next) {
+            None => {}
+            Some(UnorderedMoment::Ended) => self.log_call_moment(call_key, CallMoment::Ended),
+            Some(UnorderedMoment::OpenedHeld) => {
+                let opened = if self.has_folder_of(call_key) {
+                    CallMoment::Resumed
+                } else {
+                    CallMoment::Started
+                };
+                self.log_call_moment(call_key, opened);
+                self.log_call_moment(call_key, CallMoment::RecordingStopped);
+            }
         }
     }
 
