@@ -7,6 +7,7 @@ use super::huddle::Huddle;
 use super::waiting::WaitingHuddle;
 use super::watcher::Watcher;
 use crate::emitter::Emitter;
+use crate::lifecycle::HuddlePhase;
 use crate::line::{HuddleEndCause, HuddleLine};
 use crate::outbox::LineOutbox;
 use crate::{Notice, Resume};
@@ -62,6 +63,19 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
                 tracing::warn!(exception.message = %error, "could not read the huddle's stored lines");
                 Emitter::resumed_unchecked(state)
             }
+        }
+    }
+
+    /// Slack runs and listed its windows without the waiting huddle's.
+    pub(super) fn miss_resume(&mut self) {
+        let Some(waiting) = &mut self.resume else {
+            return;
+        };
+        match waiting.miss() {
+            HuddlePhase::Ended => self.discard_resume(),
+            HuddlePhase::WindowShown
+            | HuddlePhase::WindowMissed { .. }
+            | HuddlePhase::WindowClosed => {}
         }
     }
 

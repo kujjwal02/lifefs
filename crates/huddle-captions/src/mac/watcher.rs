@@ -148,19 +148,6 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         }
     }
 
-    /// Slack runs and listed its windows without the waiting huddle's.
-    fn miss_resume(&mut self) {
-        let Some(waiting) = &mut self.resume else {
-            return;
-        };
-        match waiting.miss() {
-            HuddlePhase::Ended => self.discard_resume(),
-            HuddlePhase::WindowShown
-            | HuddlePhase::WindowMissed { .. }
-            | HuddlePhase::WindowClosed => {}
-        }
-    }
-
     /// Returns whether this window belongs to the huddle.
     fn discover_window(
         &mut self,
