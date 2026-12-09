@@ -156,6 +156,27 @@ export async function driveMeet(options: MeetOptions): Promise<MeetCall> {
   }
 }
 
+// The extension presses Meet's captions control once, and again only after a 45 s answer window,
+// as meeting-capture did. Meet ignores a press at times, and a test call is short, so the solo
+// host speaks only once the control reads on. The check reads what the extension reads: the
+// captions menu button pressed, or the "captions on" icon shown.
+const CAPTIONS_ON_WAIT_MS = 120_000;
+const IS_CAPTIONS_ON = `(() => [...document.querySelectorAll("i, span")].some((icon) => {
+  const text = icon.textContent.trim();
+  const button = icon.closest("button, [role=button]");
+  return button !== null && (text === "closed_caption" ||
+    (text === "translate_cc" && button.getAttribute("aria-pressed") === "true"));
+}))()`;
+
+async function waitForCaptionsOn(host: Browser): Promise<void> {
+  const startedMs = Date.now();
+  await until("Meet's captions control reads on", CAPTIONS_ON_WAIT_MS, async () => {
+    const reply = await host.run("eval", IS_CAPTIONS_ON, "--inline");
+    return reply.trim() === "true" ? true : undefined;
+  });
+  step(`captions on after ${String(Math.round((Date.now() - startedMs) / 1000))} s`);
+}
+
 async function driveSoloMeet(options: MeetOptions, micScript: string): Promise<MeetCall> {
   const host = new Browser("host", options.hostProfile, `e2e-host-${options.runId}`);
   const markerUrl = `about:blank#lifefs-e2e-${options.runId}`;
@@ -172,6 +193,7 @@ async function driveSoloMeet(options: MeetOptions, micScript: string): Promise<M
     await hostTab.addInitScript(micScript);
     const callCode = await openAsHost(host, "goto");
     step(`call ${callCode}, host is in alone and speaks the script`);
+    await waitForCaptionsOn(host);
     // Each leave and rejoin of the only person ends the call, and a call that short gets no
     // note; so the solo host stays in for both parts.
     for (const partIndex of SCRIPT_PARTS.keys()) await speakPart(hostTab, partIndex);
