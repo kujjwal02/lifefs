@@ -46,12 +46,18 @@ function needsOf(source: RecordedSource): readonly PermissionNeed[] {
         },
       ];
     case "call-audio":
+      // Call audio follows the pause of every device source, so a refusal matters only while
+      // the next call records audio.
       return [
-        { permission: "microphone", purpose: "Your voice in calls", importance: "required" },
+        {
+          permission: "microphone",
+          purpose: "Your voice in calls",
+          importance: "while_next_call_asks",
+        },
         {
           permission: "system_audio",
           purpose: "The other people in a call",
-          importance: "required",
+          importance: "while_next_call_asks",
         },
       ];
   }
