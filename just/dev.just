@@ -110,3 +110,7 @@ install-dev:
     ditto "$built" "$installed"
     open -g "$installed"
     echo "Installed and started $installed"
+
+# Replay failed Meet frames (a debug folder or frames.jsonl) through the extension's reader.
+replay-frames target:
+    bun tools/replay-frames/replay-frames.ts {{ target }}

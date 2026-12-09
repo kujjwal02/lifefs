@@ -106,6 +106,13 @@ enum Command {
     /// Serve the app's video: JSON line commands on stdin (`start` with a window hint, `stop`),
     /// reports on stdout. Records one window through `ScreenCaptureKit`. Exits when stdin closes.
     Video,
+    /// Print every window `ScreenCaptureKit` lists, on and off screen, as one JSON array, for
+    /// picking a `window_id` by hand.
+    Windows {
+        /// Only windows of this app.
+        #[arg(long)]
+        bundle_id: Option<String>,
+    },
     /// Print every Core Audio device this process can see, and the mic the rule would record,
     /// as one JSON object. Opens no device. Private aggregates of other processes are not listed.
     Devices {
@@ -193,6 +200,15 @@ fn main() -> anyhow::Result<()> {
             #[cfg(not(target_os = "macos"))]
             {
                 anyhow::bail!("video records through ScreenCaptureKit, which only macOS has")
+            }
+        }
+        Command::Windows { bundle_id } => {
+            #[cfg(target_os = "macos")]
+            return print_windows(bundle_id.as_deref());
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = bundle_id;
+                anyhow::bail!("windows lists ScreenCaptureKit windows on macOS only")
             }
         }
         Command::Repair { folder } => repair(&folder),
@@ -323,6 +339,18 @@ fn print_devices(rule: capture::MicRule) -> anyhow::Result<()> {
         mic_pick: capture::mic_pick(&capture::MicRequest::call_start(rule))?,
     };
     print_json_line(&report)
+}
+
+#[cfg(target_os = "macos")]
+fn print_windows(bundle_id: Option<&str>) -> anyhow::Result<()> {
+    video_capture::mac::window::connect_window_server();
+    let windows = video_capture::mac::window::list_windows().map_err(anyhow::Error::msg)?;
+    let windows: Vec<_> = windows
+        .into_iter()
+        .filter(|window| bundle_id.is_none_or(|wanted| window.bundle_id.as_deref() == Some(wanted)))
+        .collect();
+    println!("{}", serde_json::to_string(&windows)?);
+    Ok(())
 }
 
 /// Reads the listeners' flag, which only a HAL callback sets, so the HAL is not polled.
