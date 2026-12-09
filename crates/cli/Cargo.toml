@@ -1,6 +1,6 @@
 [package]
 name = "lifefs-cli"
-description = "The lifefs command line: jobs, retry, search, import, tokens, secrets key, agent checks and debug readers"
+description = "The lifefs command line: jobs, retry, search, import, ingest, sweep, extract, Drive archive and restore, tokens, secrets key, agent checks and debug readers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,10 +23,13 @@ lifefs-extraction = { path = "../pipelines/extraction" }
 lifefs-google-accounts = { path = "../google-accounts" }
 lifefs-google-oauth = { path = "../google-oauth" }
 lifefs-import-mc = { path = "../import-mc" }
+lifefs-media-archive = { path = "../media-archive" }
 lifefs-meetings = { path = "../pipelines/meetings" }
 lifefs-projector = { path = "../projector" }
 lifefs-settings = { path = "../settings" }
 lifefs-source-google-calendar = { path = "../sources/google-calendar" }
+lifefs-source-meet = { path = "../sources/meet" }
+lifefs-source-slack-huddle = { path = "../sources/slack-huddle" }
 lifefs-source-sdk = { path = "../source-sdk" }
 lifefs-device-token = { path = "../device-token" }
 lifefs-store = { path = "../store" }
@@ -34,6 +37,7 @@ lifefs-store-import-mc = { path = "../store-import-mc" }
 open = "5.3"
 reqwest = { workspace = true }
 rustix = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 telemetry = { workspace = true }
 thiserror = { workspace = true }

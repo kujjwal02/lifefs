@@ -7,9 +7,10 @@ use anyhow::Context as _;
 use lifefs_store::Store;
 
 use crate::commands::{
-    agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, mcp, media_replay,
-    meetings, note_export, observations_stats, reprocess, retry, search, secrets_init_key,
-    secrets_set, sources, tokens_issue, tokens_list, tokens_revoke, transcribe,
+    agents_check, archive, check_quotes, debug_journey, debug_timeline, extract, import_mc, ingest,
+    jobs, mcp, media_replay, meetings, note_export, observations_stats, reprocess, restore, retry,
+    search, secrets_init_key, secrets_set, sources, sweep, tokens_issue, tokens_list,
+    tokens_revoke, transcribe,
 };
 use crate::config::CliConfig;
 
@@ -83,6 +84,16 @@ command_registry! {
         Reprocess(reprocess::Reprocess),
         /// Use speech-to-text in every window of one meeting's call.
         Transcribe(transcribe::Transcribe),
+        /// Run only the extraction and print the checked notes, or the prompt. Writes nothing.
+        Extract(extract::Extract),
+        /// Upload a saved Meet or huddle log to the server as observations.
+        Ingest(ingest::Ingest),
+        /// Run the server's pipeline sweep now.
+        Sweep(sweep::Sweep),
+        /// Upload a call folder's media to Drive and save its receipt. Deletes nothing.
+        Archive(archive::Archive),
+        /// Download a call folder's archived media from Drive, checked against its receipt.
+        Restore(restore::Restore),
         /// Create the key file that seals stored secrets, and store the Google OAuth client.
         #[command(subcommand)]
         Secrets(SecretsCommand),
