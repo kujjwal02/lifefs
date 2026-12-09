@@ -95,6 +95,9 @@ pub(crate) fn run_case(setup: &mut Setup, case: &Case) -> anyhow::Result<CaseRun
         mic_floor: MicFloor::default(),
         edges: Vec::new(),
     };
+    // The detectors open a call only on its opening moment, which the desktop's capture driver
+    // logs; this check stands in for that driver, so it logs the same moments.
+    log_call_moment(&paths.call_id, "call.started");
     let mut helper = driver.spawn(setup)?;
     driver.send_start(setup, &mut helper)?;
     let mut next_tick = started + TICK_INTERVAL;
@@ -118,6 +121,7 @@ pub(crate) fn run_case(setup: &mut Setup, case: &Case) -> anyhow::Result<CaseRun
         }
     }
     driver.stop(&mut helper);
+    log_call_moment(&paths.call_id, "call.ended");
     driver.tick(setup, &mut helper);
     let edges = driver.edges;
     setup.host.forget(&paths.trace);
@@ -349,4 +353,9 @@ impl CaseDriver<'_> {
             tracing::warn!(exception.message = %error, "could not ask the helper for its recorder");
         }
     }
+}
+
+/// Logs a call moment line as the desktop's capture driver does (`capture/moments.rs`).
+fn log_call_moment(call_id: &str, event_name: &'static str) {
+    tracing::info!(event.name = event_name, call.id = call_id, "a call moment");
 }
