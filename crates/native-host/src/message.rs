@@ -77,8 +77,9 @@ pub enum ExtensionMessage {
     VideoFragment(VideoFragmentFrame),
     /// The tab capture of a session changed state.
     VideoState(VideoStateFrame),
-    /// One second of a tab's caption channel counters and events. The host logs the events and
-    /// sends no answer: a lost second costs nothing.
+    /// One second of a tab's caption channel counters and events. The host logs the events,
+    /// writes the counters as a metric row in the call's dump folder, and sends no answer: a lost
+    /// second costs nothing.
     Telemetry(TelemetryFrame),
     /// The sessions whose tab left or reloaded and has not come back. The host logs it, so a tab
     /// that is gone for a moment is not taken for a call that stopped recording.

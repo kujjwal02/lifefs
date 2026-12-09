@@ -30,10 +30,14 @@ const WRITE_BUFFER_BYTES: usize = 64 * 1024;
 /// Why a dump was written. It heads the dump.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DumpReason {
+    /// A call problem started.
+    CallProblem,
     /// The process panicked.
     Panic,
     /// A job attempt failed.
     JobFailed,
+    /// A capture helper exited with an error, hung, or would not start.
+    HelperFailed,
     /// The app asked a helper process for its lines: a capture fault, or the user's debug report.
     AppRequest,
     /// The detectors raised a problem on a call.
@@ -44,8 +48,10 @@ impl DumpReason {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::CallProblem => "call_problem",
             Self::Panic => "panic",
             Self::JobFailed => "job_failed",
+            Self::HelperFailed => "helper_failed",
             Self::AppRequest => "app_request",
             Self::CallProblem => "call_problem",
         }
@@ -56,6 +62,10 @@ impl DumpReason {
 pub enum DumpError {
     #[error("the flight recorder is not running: telemetry::init was not called")]
     NotStarted,
+    #[error("the process has no dump folder: telemetry::init was given none")]
+    NoDumpFolder,
+    #[error("dump folder name {name:?} is not one plain folder name")]
+    BadFolderName { name: String },
     #[error("could not write the recorder dump {}: {source}", path.display())]
     Write {
         path: PathBuf,
