@@ -143,20 +143,47 @@ impl Problem {
             Self::CaptionParseFailures => "captions arrive but cannot be read",
             Self::CaptionsSilent => "no caption for 2 min while captions are on",
             Self::NoCaptions => "no caption for 2 min",
-            Self::ExtensionDisconnected => "the lifefs extension disconnected",
-            Self::MeetPageAway => "the Meet tab closed or reloaded",
+            Self::ExtensionDisconnected => "the desktop app lost the Chrome extension",
+            Self::MeetPageAway => "the Meet tab is gone",
             Self::HuddleCaptionsUnreadable => "the huddle window cannot be read",
-            Self::MicPermissionRefused => "the Microphone permission is off",
+            Self::MicPermissionRefused => "Microphone access is off",
             Self::MicLost => "your mic is lost",
             Self::MicDigitalSilence => "your mic records only silence",
-            Self::AudioCapturePermissionRefused => "the System Audio Recording permission is off",
-            Self::RemoteLost => "the call's sound is lost",
-            Self::RemoteDigitalSilence => "the call's sound records only silence",
-            Self::AudioHelperDown => "the audio recorder stopped",
+            Self::AudioCapturePermissionRefused => "System Audio Recording access is off",
+            Self::RemoteLost => "the other people's sound is lost",
+            Self::RemoteDigitalSilence => "the other people's sound records only silence",
+            Self::AudioHelperDown => "the audio recorder is not running",
             Self::AudioNotResumed => "audio did not restart after sleep",
-            Self::ScreenRecordingRefused => "the Screen Recording permission is off",
-            Self::VideoHelperDown => "the video recorder stopped",
-            Self::VideoStreamLost => "the window video stopped",
+            Self::ScreenRecordingRefused => "Screen Recording access is off",
+            Self::VideoHelperDown => "the video recorder is not running",
+            Self::VideoStreamLost => "the call video stopped",
+        }
+    }
+
+    /// The problem in a row that already names captions, such as `Captions: off · 12 captions`,
+    /// so the row does not say "caption" three times. Other problems keep `describe`.
+    #[must_use]
+    pub const fn caption_status(self) -> &'static str {
+        match self {
+            Self::MeetCaptionsOff | Self::HuddleCaptionsOff => "off",
+            Self::MeetCaptionsUnavailable => "refused by Meet",
+            Self::CaptionParseFailures => "unreadable",
+            Self::CaptionsSilent => "silent for 2 min",
+            Self::NoCaptions => "none for 2 min",
+            Self::HuddleCaptionsUnreadable => "huddle window unreadable",
+            Self::ExtensionDisconnected
+            | Self::MeetPageAway
+            | Self::MicPermissionRefused
+            | Self::MicLost
+            | Self::MicDigitalSilence
+            | Self::AudioCapturePermissionRefused
+            | Self::RemoteLost
+            | Self::RemoteDigitalSilence
+            | Self::AudioHelperDown
+            | Self::AudioNotResumed
+            | Self::ScreenRecordingRefused
+            | Self::VideoHelperDown
+            | Self::VideoStreamLost => self.describe(),
         }
     }
 

@@ -115,7 +115,7 @@ pub(super) fn captions(row: CaptionRow, clock: impl Fn(Timestamp) -> String) -> 
         CaptionRow::Problem { problem, tally } => {
             format!(
                 "Captions: {} · {}",
-                problem.describe(),
+                problem.caption_status(),
                 caption_tally(tally)
             )
         }
