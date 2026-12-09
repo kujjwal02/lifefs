@@ -6,7 +6,8 @@ mod history_words;
 mod setup_words;
 
 pub(super) use self::history_words::{
-    OPEN_NOTE, RECENT_CALLS, RETRY, RecentCallWords, job_failed, job_waiting, recent_call,
+    OPEN_NOTE, OVERWRITE_EDITS, RECENT_CALLS, RETRY, RecentCallWords, job_failed, job_waiting,
+    recent_call,
 };
 pub(super) use self::setup_words::{
     ACCESSIBILITY_REFUSED, EXTENSION_CONNECTED, EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS,
@@ -165,10 +166,7 @@ pub(super) fn capture_problem(problem: Problem, since: &str) -> String {
         | Layer::HuddleReader
         | Layer::Captions => "Caption",
     };
-    format!(
-        "{medium} problem: {}, since {since}",
-        problem.describe()
-    )
+    format!("{medium} problem: {}, since {since}", problem.describe())
 }
 
 pub(super) fn stop_recording_of(title: &str) -> String {
@@ -191,6 +189,7 @@ const fn progress(progress: NoteProgress) -> &'static str {
         NoteProgress::SummaryFailed => "Summary failed",
         NoteProgress::NoteFailed => "Note failed",
         NoteProgress::Cancelled => "Cancelled",
+        NoteProgress::EditsBlockNote => "Not updated: you edited it",
     }
 }
 

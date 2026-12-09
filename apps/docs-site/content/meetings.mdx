@@ -139,6 +139,7 @@ The view `meeting_note_states` gives one state per meeting for the tray:
 | `note_ready` | A complete note was written on the current revision |
 | `writing_note` | A job of the current revision is queued, running or waiting |
 | `summary_failed` | Only a partial note was written |
+| `edits_block_note` | The newest render on the current revision was refused for the owner's edits, and no job is queued, running or waiting |
 | `cancelled` | A person cancelled a job of the meeting and no job is queued, running or waiting |
 | `note_failed` | A step failed before any note was written |
 
@@ -169,13 +170,16 @@ stored transcript. It does not change job rows.
 It locks the meeting row after the model run, for the note's plan, the file write and the note
 record. A worker render that finished before the lock is then part of the plan, and call intake
 does not wait on the model.
-`--json` prints `{"bytes_written":N}`. Jobs always render with `EditPolicy::Keep`, and no server
-route or screen starts a reprocess.
+`--json` prints `{"bytes_written":N}`. Jobs always render with `EditPolicy::Keep`.
+`POST /meetings/{meeting_id}/reprocess` runs the same reprocess on the server, through
+`MeetingPipeline::reprocess`, and answers 204 when the note is written.
 
 An edit inside a section lifefs owns stops a whole-note write under `Keep`. The render then
 compares the fresh sections with the stored hashes. When exactly one section changed, it writes
 that section alone. When none changed, it writes nothing and records a `note_writes` row with
-outcome `unchanged`. When several changed, the job fails as `NeedsUser` and waits for the owner. `--discard-edits` passes
+outcome `unchanged`. When several changed, or an edit cannot be placed, the render records a
+`note_writes` row with outcome `refused_for_edits` and 0 bytes, and the job fails as `NeedsUser`
+and waits for the owner. `--discard-edits` passes
 `EditPolicy::Overwrite`: the new render replaces what the owner typed into the file, inside and
 outside the sections. Under both policies the projector first refuses a file at the path when
 lifefs knows no note hash for the meeting, so it never replaces a file lifefs did not write
@@ -183,6 +187,13 @@ lifefs knows no note hash for the meeting, so it never replaces a file lifefs di
 `correct` after the fit (decision 76): the corrections the store keeps are replayed on the new
 render, and one that no longer applies is reported on the meeting. The `rendered` revision is the
 pure render. Your notes come from the store, so they survive.
+
+A refused render shows as `edits_block_note` (decision 141). The Mac's lifefs menu then shows
+"Overwrite my edits" in the meeting's submenu, beside Retry. After a confirm, the app sends
+`POST /meetings/{meeting_id}/reprocess` with `{"discard_edits": true}` using its device token.
+The server renders with `EditPolicy::Overwrite`, and the next write on the revision ends the
+state. Retry renders again under `Keep`, for an owner who undid the edits by hand. Only the device
+token and admin open the route: it can discard what the owner typed, so no agent can call it.
 
 ## The sweep
 

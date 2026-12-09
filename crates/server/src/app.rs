@@ -35,6 +35,8 @@ pub struct AppState {
     pub library: Arc<dyn crate::library_port::MeetingLibrary>,
     /// Recorded on the meeting a call's end creates.
     pub pipeline_version: PipelineVersion,
+    /// The meeting pipeline the workers run, for the reprocess route.
+    pub pipeline: lifefs_meetings::MeetingPipeline,
     pub started_at: Timestamp,
     pub agent_health: Arc<AgentHealthCache>,
     /// Where the server's log goes, for the debug bundle's log lines.

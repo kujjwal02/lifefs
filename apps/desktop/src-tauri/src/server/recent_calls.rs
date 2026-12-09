@@ -16,6 +16,7 @@ pub(super) fn note_of(call: RecentCallView) -> Option<RecentNote> {
         server_replies::NoteState::SummaryFailed => NoteProgress::SummaryFailed,
         server_replies::NoteState::NoteFailed => NoteProgress::NoteFailed,
         server_replies::NoteState::Cancelled => NoteProgress::Cancelled,
+        server_replies::NoteState::EditsBlockNote => NoteProgress::EditsBlockNote,
     };
     Some(RecentNote {
         meeting_id: call.meeting_id?,

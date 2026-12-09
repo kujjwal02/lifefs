@@ -1,5 +1,6 @@
 //! The Recent notes submenu: a submenu per meeting with its failure or its next try, Open note,
-//! and Retry for a failed job (meeting-capture `crates/app/src/tray.rs:709-769` at 9ea7e3a).
+//! Retry for a failed job, and Overwrite my edits for a note the owner's edits refused
+//! (meeting-capture `crates/app/src/tray.rs:709-769` at 9ea7e3a).
 
 use jiff::Timestamp;
 use lifefs_core::JobKind;
@@ -7,7 +8,7 @@ use lifefs_core::JobKind;
 use super::{
     Feed, MenuEntry, NOTE_TITLE_CHARS, NoteRow, TrayAction, TrayState, action, shorten, text,
 };
-use crate::server::FailedJob;
+use crate::server::{FailedJob, NoteProgress};
 use crate::server_replies::{JobView, JobViewFailureKind};
 
 /// A job in `failed`, from the server's last answer.
@@ -100,7 +101,8 @@ pub(super) fn note_entries(state: &TrayState) -> Vec<MenuEntry> {
 }
 
 /// A meeting's submenu: its newest failed job's step and cause, or its waiting job's next try,
-/// then Open note, then Retry for the failed job. The server lists failed jobs newest first.
+/// then Open note, then Retry for the failed job, then Overwrite my edits when the owner's edits
+/// refused the newest render. The server lists failed jobs newest first.
 fn meeting_entry(state: &TrayState, row: &NoteRow) -> MenuEntry {
     let meeting_id = row.meeting_id.as_str();
     let failed = state
@@ -130,6 +132,13 @@ fn meeting_entry(state: &TrayState, row: &NoteRow) -> MenuEntry {
         entries.push(action(
             text::RETRY,
             TrayAction::RetryJob { job_id: job.job_id },
+            None,
+        ));
+    }
+    if row.progress == NoteProgress::EditsBlockNote {
+        entries.push(action(
+            text::OVERWRITE_EDITS,
+            TrayAction::OverwriteEdits(row.meeting_id.clone()),
             None,
         ));
     }
