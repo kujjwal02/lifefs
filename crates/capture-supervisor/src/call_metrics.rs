@@ -6,7 +6,8 @@
 //! Behaviour from meeting-capture `crates/app/src/call_metrics.rs:24-395` at 9ea7e3a.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Instant;
 
 use capture_protocol::report_lines::MicSpeech;
 use capture_protocol::{MicRoute, Stem, StemLevel};
@@ -23,6 +24,8 @@ const CALL_INTERVAL_MS: u32 = 1_000;
 
 /// The scopes of the calls that record now, for the host gauges the app samples.
 static OPEN_CALLS: Mutex<Vec<HostRows>> = Mutex::new(Vec::new());
+/// Wakes the host sampler when a call starts or stops recording, so its interval follows at once.
+static OPEN_CALLS_CHANGED: Condvar = Condvar::new();
 
 struct HostRows {
     log_id: String,
@@ -96,6 +99,7 @@ impl CallMetrics {
             scope: Arc::clone(&scope),
             gauges: GaugeSet::default(),
         });
+        OPEN_CALLS_CHANGED.notify_all();
         Self {
             log_id: log_id.to_owned(),
             dump_folder,
@@ -220,6 +224,7 @@ impl Drop for CallMetrics {
     fn drop(&mut self) {
         // Out of the list before the last row, so the host sampler never writes after it.
         lock_open_calls().retain(|open| open.log_id != self.log_id);
+        OPEN_CALLS_CHANGED.notify_all();
     }
 }
 
@@ -231,5 +236,21 @@ fn lock_open_calls() -> std::sync::MutexGuard<'static, Vec<HostRows>> {
 pub fn set_host_samples(samples: &[GaugeSample]) {
     for open in lock_open_calls().iter_mut() {
         open.gauges.set_all(&open.scope, samples);
+    }
+}
+
+/// Waits until `until`, or until the number of recording calls differs from `seen`, and returns
+/// the number then.
+pub fn wait_recording_calls(seen: usize, until: Instant) -> usize {
+    let mut open = lock_open_calls();
+    loop {
+        let wait = until.saturating_duration_since(Instant::now());
+        if open.len() != seen || wait.is_zero() {
+            return open.len();
+        }
+        open = match OPEN_CALLS_CHANGED.wait_timeout(open, wait) {
+            Ok((open, _)) => open,
+            Err(poisoned) => poisoned.into_inner().0,
+        };
     }
 }

@@ -16,7 +16,7 @@ use tokio::sync::broadcast;
 use crate::audio_state::SharedAudioState;
 use crate::call_metrics::CallMetrics;
 use crate::closing::HelperClose;
-use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperLogFolders, HelperOutput};
+use crate::helper::{Helper, HelperLogFolders, HelperOutput};
 use crate::helper_slot::{HelperRole, PauseId, SharedHelperSlot, SlotSpawn};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, Recovery, step};
 use crate::liveness::Liveness;
@@ -219,7 +219,7 @@ impl CallRun {
         let spawned = helper_slot.spawn(HelperRole::Audio, || {
             Helper::spawn(
                 &self.shared.helper,
-                AUDIO_SUBCOMMAND,
+                HelperRole::Audio,
                 &self.shared.helper_log_folders,
                 &self.shared.stderr_log,
                 move |output| {

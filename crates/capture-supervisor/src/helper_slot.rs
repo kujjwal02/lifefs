@@ -8,9 +8,20 @@ use crate::helper::{Helper, HelperProcess};
 
 /// Which helper of the call a process is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HelperRole {
+pub enum HelperRole {
     Audio,
     Video,
+}
+
+impl HelperRole {
+    /// The helper's subcommand for this role, which also names it in metric points.
+    #[must_use]
+    pub fn subcommand(self) -> &'static str {
+        match self {
+            Self::Audio => "record",
+            Self::Video => "video",
+        }
+    }
 }
 
 /// One role's process as the slot knows it.

@@ -66,7 +66,7 @@ impl CallSlot {
         }
     }
 
-    fn is_open(&self) -> bool {
+    pub(crate) fn is_open(&self) -> bool {
         self.phase == CallPhase::Open
     }
 

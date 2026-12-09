@@ -59,9 +59,11 @@ journey check.
   keep 500-entry rings.
 - A detector raise, a helper exit, a pipeline failure, a panic, a UI error or "Save debug report"
   makes every process in the call's trace dump its recorder locally.
-- Dump reasons include `call_problem` (a raised or changed problem) and `helper_failed`.
+- Dump reasons include `call_problem` (a raised or changed problem) and `helper_failed`. A call
+  dumps at most once per problem code per 60 s.
 - Dump folders: 14 days, 1 GB in all, the oldest evicted first, never one written in the last day.
-  The process that owns the folder prunes it: the desktop app and the server.
+  The process that owns the folder prunes it: the desktop app at start, when a call with a problem
+  ends and hourly; the server at start and after each failed job.
 - Diagnostic bundles have four scopes: call, meeting, note, last 30 minutes. A bundle holds the
   logs, recorder dumps, server lines for its traces, the job transitions and outbox entries.
   Text is added only when the user ticks "include text".
@@ -72,9 +74,10 @@ journey check.
 - The desktop runs the detectors live. The telemetry tap copies each detector line into a bounded
   channel of 2048 lines; a full channel drops the line and counts it in
   `telemetry.dropped.tap_lines`. A 1 s tick feeds the host and logs `host.suspended` after a wake.
-  The tap also carries the native host's detector lines: a thread polls `native-host-<date>.jsonl`
-  every 500 ms from the end of the current UTC day's file and offers each new line to the tap. Lines
-  written before the app started are not replayed.
+  The tap also carries the native host's detector lines: a thread holds `native-host-<date>.jsonl`
+  open and reads it from the end of the current UTC day's file, every 1 s while a call is open and
+  every 5 s otherwise. It offers each new line whose `event.name` a byte search finds wanted, and
+  the tap holds lines encoded. Lines written before the app started are not replayed.
 - Add layers: `native_host`, `outbox`, `server_ingest`, `pipeline`, `projector`, `ui`.
 - The server runs a call journey check for each ended call. A stage past its deadline raises
   `meeting_note_missing` with the last stage reached.

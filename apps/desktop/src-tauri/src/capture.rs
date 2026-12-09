@@ -1,5 +1,6 @@
-//! Drives the capture supervisor from the call sources. Twice a second it reads what each live
-//! call wants (record, hold, ended) and sends the supervisor the one order that gets there.
+//! Drives the capture supervisor from the call sources. Twice a second while a call is live, and
+//! every 2 s otherwise, it reads what each live call wants (record, hold, ended) and sends the
+//! supervisor the one order that gets there.
 //!
 //! Every Stop ends in the same place. The popup's Stop and the tray's Stop each change a fact
 //! this module reads (a Meet line in the outbox, a stop request, the huddle cursor), and
@@ -50,8 +51,22 @@ pub use server_view::{ServerEndCause, SessionCapture};
 use video_permission::VideoPermission;
 pub use video_permission::ask_screen_recording_at_launch;
 
-/// A popup Stop reaches the outbox in well under a second; this bounds what is recorded after.
-const RECONCILE_EVERY: Duration = Duration::from_millis(500);
+/// How often the reconcile runs, from what it drives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReconcilePace {
+    /// A Meet session, a huddle or a driven call is live.
+    CallLive,
+    NoCall,
+}
+
+/// A popup Stop reaches the outbox in well under a second, so 500 ms in a call bounds what is
+/// recorded after it. With no call the reconcile only waits for a start, which may come 2 s late.
+fn reconcile_interval(pace: ReconcilePace) -> Duration {
+    match pace {
+        ReconcilePace::CallLive => Duration::from_millis(500),
+        ReconcilePace::NoCall => Duration::from_secs(2),
+    }
+}
 /// Slack's desktop app, whose huddle window the video records.
 const SLACK_BUNDLE_ID: &str = "com.tinyspeck.slackmacgap";
 
@@ -69,6 +84,18 @@ struct DrivenCalls {
 }
 
 impl DrivenCalls {
+    fn pace(&self) -> ReconcilePace {
+        let is_huddle_followed = match self.huddle_server {
+            HuddleServer::NoHuddle => false,
+            HuddleServer::Followed { .. } => true,
+        };
+        if self.meet.has_sessions() || is_huddle_followed || !self.calls.is_empty() {
+            ReconcilePace::CallLive
+        } else {
+            ReconcilePace::NoCall
+        }
+    }
+
     /// The supervisor no longer holds a capture for the call.
     fn release(&mut self, call_key: &CallKey) {
         self.folders.remove(call_key);
@@ -135,13 +162,18 @@ pub fn start(app: &AppHandle, dirs: &AppDirs, outbox: Arc<Outbox>, huddle: Arc<H
         }
         loop {
             let tick = Arc::clone(&driver);
-            if tauri::async_runtime::spawn_blocking(move || tick.reconcile(Timestamp::now()))
-                .await
-                .is_err()
-            {
-                crate::log::error("capture.reconcile_panicked", "a capture reconcile panicked");
-            }
-            tokio::time::sleep(RECONCILE_EVERY).await;
+            let pace =
+                tauri::async_runtime::spawn_blocking(move || tick.reconcile(Timestamp::now()))
+                    .await
+                    .unwrap_or_else(|_| {
+                        crate::log::error(
+                            "capture.reconcile_panicked",
+                            "a capture reconcile panicked",
+                        );
+                        // A call may be live; the short wait is the safe side.
+                        ReconcilePace::CallLive
+                    });
+            tokio::time::sleep(reconcile_interval(pace)).await;
         }
     });
 }
@@ -184,13 +216,14 @@ fn driver(
 }
 
 impl CaptureDriver {
-    fn reconcile(&self, now: Timestamp) {
+    /// One pass, and the pace for the next.
+    fn reconcile(&self, now: Timestamp) -> ReconcilePace {
         self.retry_unqueued_folders();
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
         let driving = match &mut *driven {
             Driven::Driving(driving) => driving,
             // A start after the quit's stops would leave a helper and a folder with no job.
-            Driven::Closing | Driven::Closed => return,
+            Driven::Closing | Driven::Closed => return ReconcilePace::NoCall,
         };
         let known: Vec<CallKey> = driving.calls.keys().cloned().collect();
         let mut wishes = driving.meet.wishes(&self.outbox, now).unwrap_or_else(|_| {
@@ -228,6 +261,7 @@ impl CaptureDriver {
                 .unwrap_or(CallAudio::Absent);
             self.start_huddle_video(driving, &call_key, state);
         }
+        driving.pace()
     }
 
     /// Steps one call and sends its order.

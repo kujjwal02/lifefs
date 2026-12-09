@@ -63,14 +63,18 @@ Metric rows are JSONL with the same trace ids as log lines. A call's rows go to
 `<data>/dumps/<call log id>/`: `metrics.jsonl` every second (audio level `audio.level.rms|peak`
 by `audio.stem`, `audio.self_speaking`, `video.frames` by `video.frame.kind`, the helpers' CPU and
 memory) and `env.jsonl` (one row at call start and one at each default input change). The folder's
-writers share 50 MB. The desktop writes `metrics-<UTC date>.jsonl` every 10 s into the log folder
+writers share 50 MB, and each scope holds the file open between rows. The desktop writes
+`metrics-<UTC date>.jsonl` into the log folder every 60 s while no call records and every 10 s
+while one does, from one thread that samples only the app and the helpers it spawned
 (`process.cpu.utilization`, `process.memory.usage`, `system.filesystem.free`, power source, battery,
 low power mode, thermal state), 50 MB a day, and `env-<UTC date>.jsonl` with an `app_start` row.
 Both daily files are kept 14 days. The native host adds `meet.captions.frames` and
 `meet.captions.acks`. Env rows hold codes only, never device names. All files are mode 0600.
 
 The desktop dumps its recorder, and the helpers' recorders, when a detector raises or changes a
-call problem (`call_problem`) and when a helper fails (`helper_failed`).
+call problem (`call_problem`) and when a helper fails (`helper_failed`). A call dumps at most once
+per problem code per 60 s. The desktop prunes its dump folder at start, when a call with a problem
+ends and hourly.
 
 ## Reading the logs back
 

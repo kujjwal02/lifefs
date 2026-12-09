@@ -24,8 +24,9 @@ the lines and merges them into the transcript.
 
 ## Which calls are recorded
 
-The app records Meet calls and Slack huddles only. Twice a second the capture driver reads what
-each live call wants: record, hold or ended. It finds Meet calls in the lines the native host
+The app records Meet calls and Slack huddles only. Twice a second while a Meet session, a huddle
+or a driven call is live, and every 2 s otherwise, the capture driver reads what each live call
+wants: record, hold or ended. It finds Meet calls in the lines the native host
 writes to the outbox, and it reads them with the Meet parser crate. It finds a huddle through the
 app's huddle reader. Audio never opens a call. A call exists because Meet or the huddle reader
 opened it.
