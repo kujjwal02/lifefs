@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use lifefs_core::SourceKind;
+use lifefs_detectors::Problem;
 use tauri::{AppHandle, Manager as _};
 
 use crate::capture::CaptureDriver;
@@ -61,6 +62,34 @@ impl CallPermission {
         Self::ScreenRecording,
         Self::Accessibility,
     ];
+
+    /// The permission whose refusal a capture problem reports. The menu leaves such a problem
+    /// out while the permission's own row shows, so one refusal reads as one row.
+    #[must_use]
+    pub const fn refused_by(problem: Problem) -> Option<Self> {
+        match problem {
+            Problem::MicPermissionRefused => Some(Self::Microphone),
+            Problem::AudioCapturePermissionRefused => Some(Self::SystemAudio),
+            Problem::ScreenRecordingRefused => Some(Self::ScreenRecording),
+            Problem::MeetCaptionsOff
+            | Problem::MeetCaptionsUnavailable
+            | Problem::CaptionParseFailures
+            | Problem::CaptionsSilent
+            | Problem::NoCaptions
+            | Problem::ExtensionDisconnected
+            | Problem::MeetPageAway
+            | Problem::HuddleCaptionsOff
+            | Problem::HuddleCaptionsUnreadable
+            | Problem::MicLost
+            | Problem::MicDigitalSilence
+            | Problem::RemoteLost
+            | Problem::RemoteDigitalSilence
+            | Problem::AudioHelperDown
+            | Problem::AudioNotResumed
+            | Problem::VideoHelperDown
+            | Problem::VideoStreamLost => None,
+        }
+    }
 
     /// Whether the next call on this Mac asks for the permission. A refusal the next call never
     /// meets is no problem, as in meeting-capture, where the huddle reader and the capture
