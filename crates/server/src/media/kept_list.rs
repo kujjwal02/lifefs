@@ -7,9 +7,10 @@ use crate::api_error::ApiError;
 use crate::app::AppState;
 use crate::call_port::{CallId, call_failure};
 
-/// The kept records, oldest first: the purge's while `is_purge_enabled`, and the video purge's
-/// (decision 112) always, since the switch going off moves them back to finalized. A call with
-/// no stored title has none in its view.
+/// The kept records, oldest first: the purge's while `is_purge_enabled`, the video purge's
+/// (decision 112) always, since the switch going off moves them back to finalized, and the calls
+/// whose video fragments a release kept (decision 128). A call kept for more than one of these is
+/// listed once. A call with no stored title has none in its view.
 pub(super) async fn titled_kept(
     app: &AppState,
     is_purge_enabled: bool,
@@ -20,7 +21,14 @@ pub(super) async fn titled_kept(
         Vec::new()
     };
     records.extend(app.media.video_purge_kept().await.map_err(call_failure)?);
-    records.sort_by_key(|record| record.media_at);
+    records.extend(
+        app.media
+            .media_fragments_kept()
+            .await
+            .map_err(call_failure)?,
+    );
+    records.sort_by_key(|record| (record.media_at, record.call_id));
+    records.dedup_by_key(|record| record.call_id);
     let call_ids: Vec<CallId> = records.iter().map(|record| record.call_id).collect();
     let mut titles: HashMap<CallId, String> = app
         .media

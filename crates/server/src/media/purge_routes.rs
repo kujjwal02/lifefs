@@ -1,7 +1,7 @@
 //! `POST /media/purge-due`: marks the records whose retention has passed, and lists the records
 //! the desktop may delete files for and the copies it must erase (decision 87).
-//! `GET /media/purge-kept`: the records whose files the desktop kept, for the Settings list
-//! (decision 79).
+//! `GET /media/purge-kept`: the records whose files or video fragments the desktop kept, for
+//! the Settings list (decisions 79 and 128).
 
 use axum::Json;
 use axum::extract::State;
@@ -105,9 +105,10 @@ pub async fn media_purge_due(
     }))
 }
 
-/// The records due for purge whose files the desktop kept, oldest first, for the Settings list
-/// of refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while
-/// `media.purge_enabled` or the Drive copy is off.
+/// The records whose files the desktop kept, oldest first, for the Settings list of refused
+/// purges (decision 79). Retry runs the desktop's purge pass again. Purge-kept records are absent
+/// while `media.purge_enabled` or the Drive copy is off. It also lists the calls whose video
+/// fragments a release kept (decision 128).
 #[utoipa::path(
     get,
     path = "/media/purge-kept",
