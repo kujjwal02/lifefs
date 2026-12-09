@@ -1,7 +1,7 @@
 // A feature's macOS permissions, listed under the feature that needs them (decision 109).
 import { Button, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
-import type { PermissionKind, PermissionRow, PermissionState } from "../gen/bindings";
+import type { NextCall, PermissionKind, PermissionRow, PermissionState } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { usePermissionRows, useRequestPermission } from "./permissions-query";
 import { type PermissionImportance, permissionStatus, type RowStatus } from "./row-status";
@@ -35,7 +35,7 @@ function refusedReason(permission: ListedPermission): string {
     case "screen_recording":
       return "Calls record audio only. Turn on lifefs in System Settings.";
     case "accessibility":
-      return "lifefs cannot press keys for you. Turn on lifefs in System Settings.";
+      return "lifefs cannot read huddle captions or press keys for you. Turn on lifefs in System Settings.";
     case "notifications":
       return "macOS hides lifefs alerts. Turn them on in System Settings.";
   }
@@ -55,6 +55,32 @@ function actionWords(answer: PermissionState): string | null {
   }
 }
 
+/**
+ * How much a refusal matters to a feature: always, never, or while the next call on this Mac
+ * asks for the permission, which the app decides by the same rule as the menu's refusal rows.
+ */
+export type NeedImportance = PermissionImportance | "while_next_call_asks";
+
+function importanceOf(importance: NeedImportance, row: PermissionRow): PermissionImportance {
+  switch (importance) {
+    case "required":
+      return "required";
+    case "optional":
+      return "optional";
+    case "while_next_call_asks":
+      return nextCallImportance(row.next_call);
+  }
+}
+
+function nextCallImportance(nextCall: NextCall): PermissionImportance {
+  switch (nextCall) {
+    case "asks":
+      return "required";
+    case "skips":
+      return "optional";
+  }
+}
+
 function OnePermission({
   row,
   purpose,
@@ -62,11 +88,11 @@ function OnePermission({
 }: {
   readonly row: PermissionRow & { readonly permission: ListedPermission };
   readonly purpose: string;
-  readonly importance: PermissionImportance;
+  readonly importance: NeedImportance;
 }) {
   const request = useRequestPermission();
   const words = actionWords(row.answer);
-  const status = permissionStatus(row.permission, row.answer, importance);
+  const status = permissionStatus(row.permission, row.answer, importanceOf(importance, row));
   return (
     <div className="flex flex-col">
       <RequirementRow
@@ -106,7 +132,7 @@ export interface PermissionNeed {
   readonly permission: ListedPermission;
   readonly purpose: string;
   /** Required when a feature the user turned on needs it; optional when only an extra does. */
-  readonly importance: PermissionImportance;
+  readonly importance: NeedImportance;
 }
 
 /** The statuses of `needs` among `rows`, for the pane's Needs you dot. */
@@ -117,7 +143,9 @@ export function permissionStatuses(
   return needs.flatMap((need) =>
     (rows ?? [])
       .filter((row) => row.permission === need.permission)
-      .map((row) => permissionStatus(row.permission, row.answer, need.importance)),
+      .map((row) =>
+        permissionStatus(row.permission, row.answer, importanceOf(need.importance, row)),
+      ),
   );
 }
 

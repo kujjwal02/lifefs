@@ -1,14 +1,17 @@
 //! The macOS permissions the Settings Recording and General panes show under the features that
 //! need them, read with no prompt, and the Grant button. A request is the only call here that can show a macOS prompt.
 
+use std::collections::BTreeSet;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use lifefs_core::SourceKind;
 use lifefs_permissions::{Permission, PermissionState, Permissions};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
+use crate::call_permissions::{self, CallAudioHere, CallPermission};
 use crate::commands::CommandError;
 use crate::sibling_binary::{self, SiblingBinary};
 
@@ -24,10 +27,21 @@ pub enum PermissionKind {
     Notifications,
 }
 
+/// Whether the next call on this Mac asks for a permission, so Settings marks a refusal as
+/// needing the user by the same rule as the menu's refusal rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum NextCall {
+    Asks,
+    /// The permission is no call permission, or the source that needs it is paused here.
+    Skips,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, specta::Type)]
 pub struct PermissionRow {
     pub permission: PermissionKind,
     pub answer: PermissionState,
+    pub next_call: NextCall,
 }
 
 const fn kind_of(permission: Permission) -> PermissionKind {
@@ -51,6 +65,29 @@ const fn permission_of(kind: PermissionKind) -> Permission {
         PermissionKind::InputMonitoring => Permission::InputMonitoring,
         PermissionKind::Calendar => Permission::Calendar,
         PermissionKind::Notifications => Permission::Notifications,
+    }
+}
+
+const fn call_permission_of(kind: PermissionKind) -> Option<CallPermission> {
+    match kind {
+        PermissionKind::Microphone => Some(CallPermission::Microphone),
+        PermissionKind::SystemAudio => Some(CallPermission::SystemAudio),
+        PermissionKind::ScreenRecording => Some(CallPermission::ScreenRecording),
+        PermissionKind::Accessibility => Some(CallPermission::Accessibility),
+        PermissionKind::InputMonitoring
+        | PermissionKind::Calendar
+        | PermissionKind::Notifications => None,
+    }
+}
+
+fn next_call_of(
+    kind: PermissionKind,
+    paused_here: &BTreeSet<SourceKind>,
+    call_audio: CallAudioHere,
+) -> NextCall {
+    match call_permission_of(kind) {
+        Some(permission) if permission.is_used(paused_here, call_audio) => NextCall::Asks,
+        Some(_) | None => NextCall::Skips,
     }
 }
 
@@ -136,6 +173,8 @@ async fn rows(
         .await
         .map_err(|error| CommandError::new(format!("Permissions could not be read: {error}")))?;
     let helper = helper_audio(app);
+    let paused_here = call_permissions::paused_here(app);
+    let call_audio = CallAudioHere::of_run(app);
     Ok(statuses
         .into_iter()
         .map(|status| {
@@ -146,9 +185,11 @@ async fn rows(
                 }
                 (_, state, _) => state,
             };
+            let permission = kind_of(status.permission);
             PermissionRow {
-                permission: kind_of(status.permission),
+                permission,
                 answer: state,
+                next_call: next_call_of(permission, &paused_here, call_audio),
             }
         })
         .collect())

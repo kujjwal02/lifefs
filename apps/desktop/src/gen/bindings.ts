@@ -531,6 +531,14 @@ export type ModelSet = "speech" | "speakers";
 
 export type ModelSetInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
 
+/**
+ *  Whether the next call on this Mac asks for a permission, so Settings marks a refusal as
+ *  needing the user by the same rule as the menu's refusal rows.
+ */
+export type NextCall = "asks" | 
+/**  The permission is no call permission, or the source that needs it is paused here. */
+"skips";
+
 /**  The template row: the file's place and what notes render with. */
 export type NoteTemplateRow = 
 /**  The server runs on this Mac and reads this file. */
@@ -560,6 +568,7 @@ export type PermissionKind = "microphone" | "system_audio" | "screen_recording" 
 export type PermissionRow = {
 	permission: PermissionKind,
 	answer: PermissionState,
+	next_call: NextCall,
 };
 
 /**  A permission's answer. */

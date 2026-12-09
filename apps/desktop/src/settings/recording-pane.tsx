@@ -35,7 +35,8 @@ function needsOf(source: RecordedSource): readonly PermissionNeed[] {
         {
           permission: "accessibility",
           purpose: "Reads the huddle captions, and opens the Captions tab when a huddle starts",
-          importance: "optional",
+          // The huddle reader reads captions through it, so a refusal matters while huddles record.
+          importance: "while_next_call_asks",
         },
       ];
     case "call-audio":

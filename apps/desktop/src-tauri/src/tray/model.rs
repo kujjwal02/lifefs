@@ -30,11 +30,13 @@ pub use self::call_rows::{AudioRow, CallNow, CallPhase, LiveCallRow};
 pub use self::call_watch::CallWatch;
 pub use self::drive_row::{ArchiveTally, DriveCopy, DriveRow, KeeperGrant};
 pub use self::feed::{Feed, ReadFailure};
-pub use self::mac_rows::{CallAudioHere, ExtensionShown, PermissionAnswers};
+pub use self::mac_rows::{ExtensionShown, PermissionAnswers};
 pub use self::note_rows::WaitingJobRow;
 pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;
 pub use self::source_rows::CalendarAccount;
+pub use crate::call_permissions::CallAudioHere;
+use crate::call_permissions::CallPermission;
 use crate::call_stop::StopKey;
 use crate::call_stop::mac_sessions::MacSession;
 use crate::call_stop::owed_stops::MenuStop;
@@ -262,7 +264,7 @@ impl TrayState {
     /// Whether a permission the next call asks for is refused and turns the icon amber.
     pub(in crate::tray) fn has_amber_refusal(&self) -> bool {
         mac_rows::refused_in_use(self.permissions, &self.paused_here, self.call_audio)
-            .any(mac_rows::CallPermission::is_amber)
+            .any(CallPermission::is_amber)
     }
 }
 
