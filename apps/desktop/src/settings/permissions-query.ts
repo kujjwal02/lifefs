@@ -3,9 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback } from "react";
 import { commands, type PermissionKind } from "../gen/bindings";
+import { keys } from "../server/queries";
 import { useRefetchOnWindowFocus } from "../window-focus";
 
-const permissionsKey = ["desktop", "permissions"] as const;
+const permissionsKey = keys.macPermissions;
 
 /** Every permission's answer. */
 export function usePermissionRows() {

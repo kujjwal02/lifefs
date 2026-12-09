@@ -9,6 +9,7 @@ mod bundle;
 mod call_folder_file;
 mod call_job_watch;
 mod call_jobs;
+mod call_permissions;
 mod call_route;
 mod call_stop;
 mod capture;

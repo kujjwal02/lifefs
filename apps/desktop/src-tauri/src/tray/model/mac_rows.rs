@@ -8,7 +8,7 @@ use lifefs_core::SourceKind;
 use lifefs_permissions::PermissionState;
 
 use super::{MenuEntry, TrayAction, action, text};
-use crate::device_pauses::DeviceSource;
+use crate::call_permissions::{CallAudioHere, CallPermission};
 use crate::setup_facts::extension_status::ExtensionStatus;
 use crate::windows::{SettingsPlace, SettingsRow};
 
@@ -82,55 +82,14 @@ pub(super) const fn is_extension_problem(shown: ExtensionShown) -> bool {
     }
 }
 
-/// Whether call audio capture started in this run. Decision 72 gives call audio no switch of its
-/// own: it is off when the capture helper or its supervisor did not start, and `is_used` adds the
-/// pause of every device source.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallAudioHere {
-    Records,
-    Off,
-}
-
-/// A permission a call on this Mac needs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CallPermission {
-    Microphone,
-    SystemAudio,
-    ScreenRecording,
-    Accessibility,
-}
-
+/// The tray's view of a permission a call needs: its answer, icon colour, row words and fix.
 impl CallPermission {
-    const ALL: [Self; 4] = [
-        Self::Microphone,
-        Self::SystemAudio,
-        Self::ScreenRecording,
-        Self::Accessibility,
-    ];
-
     const fn answer(self, answers: PermissionAnswers) -> PermissionState {
         match self {
             Self::Microphone => answers.microphone,
             Self::SystemAudio => answers.system_audio,
             Self::ScreenRecording => answers.screen_recording,
             Self::Accessibility => answers.accessibility,
-        }
-    }
-
-    /// Whether the next call on this Mac asks for the permission. A refusal the next call never
-    /// meets is no problem, so it gets no row and no amber icon, as in meeting-capture, where the
-    /// huddle reader and the capture helpers report a refusal only while they run.
-    fn is_used(self, paused_here: &BTreeSet<SourceKind>, call_audio: CallAudioHere) -> bool {
-        match self {
-            // Call audio follows the pause of its source (decision 72), so with every device
-            // source paused no next call records audio either.
-            Self::Microphone | Self::SystemAudio | Self::ScreenRecording => match call_audio {
-                CallAudioHere::Records => DeviceSource::ALL
-                    .into_iter()
-                    .any(|source| !paused_here.contains(&source.kind())),
-                CallAudioHere::Off => false,
-            },
-            Self::Accessibility => !paused_here.contains(&SourceKind::SlackHuddle),
         }
     }
 

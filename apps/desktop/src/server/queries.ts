@@ -30,6 +30,8 @@ export const keys = {
   notesSettings: ["settings", "notes"],
   agentHealth: ["agents", "health"],
   keptRecordings: ["media", "purge-kept"],
+  /** This Mac's permission answers, with whether the next call asks for each. */
+  macPermissions: ["desktop", "permissions"],
 } as const;
 
 export function useLiveCalls() {
@@ -151,7 +153,9 @@ export function useSetSourcePaused() {
       if (!isTauri()) return Promise.reject(new Error(DEVICE_PAUSE_OUTSIDE_APP));
       return commands.setDevicePause(change.source, change.isPaused);
     },
-    onSettled: () => refresh(client, keys.sourcesHealth),
+    // A device pause decides whether the next call asks for a permission, so both reread.
+    onSettled: () =>
+      Promise.all([refresh(client, keys.sourcesHealth), refresh(client, keys.macPermissions)]),
   });
 }
 

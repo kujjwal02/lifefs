@@ -3,17 +3,14 @@
 //! and the permissions a call needs. Each read replaces the last; a failed server read keeps the
 //! rows of the last answer, since the status row already says the server is not answering.
 
-use std::sync::Arc;
-
 use lifefs_permissions::PermissionState;
-use tauri::{AppHandle, Manager as _};
+use tauri::AppHandle;
 
 use super::model::{
-    ArchiveTally, CalendarAccount, CallAudioHere, DriveCopy, DriveRow, ExtensionShown, Feed, KeeperGrant,
-    PermissionAnswers, ReadFailure, WaitingJobRow,
+    ArchiveTally, CalendarAccount, CallAudioHere, DriveCopy, DriveRow, ExtensionShown, Feed,
+    KeeperGrant, PermissionAnswers, ReadFailure, WaitingJobRow,
 };
 use super::{Rebuild, update};
-use crate::capture::CaptureDriver;
 use crate::permission_rows::{self, PermissionAnswer, PermissionKind, PermissionRow};
 use crate::server::{ServerClient, ServerError};
 use crate::server_replies::{
@@ -61,13 +58,7 @@ pub async fn show_permissions(app: &AppHandle) {
         // `read_rows` says why in its error; a refusal is not guessed from a failed read.
         Err(_) => PermissionAnswers::UNREAD,
     };
-    // Capture starts once, before the first poll, so a missing driver means call audio is off
-    // for this run.
-    let call_audio = if app.try_state::<Arc<CaptureDriver>>().is_some() {
-        CallAudioHere::Records
-    } else {
-        CallAudioHere::Off
-    };
+    let call_audio = CallAudioHere::of_run(app);
     update(app, Rebuild::WhenChanged, |state| {
         state.permissions = answers;
         state.call_audio = call_audio;
