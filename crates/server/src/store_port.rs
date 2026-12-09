@@ -89,10 +89,6 @@ pub trait ServerStore: Send + Sync + 'static {
     /// Steps every lease that ran out, so job lists show the truth. Returns how many.
     async fn expire_leases(&self, version: &PipelineVersion) -> Result<u64, StoreError>;
 
-    /// Queues the extract job of every transcript-only note. A held meeting stays due for the
-    /// pipeline sweep. Returns how many jobs it queued.
-    async fn queue_transcript_only_notes(&self) -> Result<u64, StoreError>;
-
     /// Records the failure; `last_error` is compared with the previous one and never logged.
     async fn fail(
         &self,
