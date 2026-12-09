@@ -32,6 +32,7 @@ pub(super) struct RecordRow {
     pub(super) restored_at: Option<OffsetDateTime>,
     pub(super) erase_requested_at: Option<OffsetDateTime>,
     pub(super) erased_at: Option<OffsetDateTime>,
+    /// The newest row of `call_media_fragment_reports`, when the call has one.
     pub(super) fragments_release: Option<String>,
     pub(super) fragments_kept_reason: Option<String>,
     pub(super) fragments_reported_at: Option<OffsetDateTime>,
@@ -192,13 +193,16 @@ const fn holds_video(state: CallMedia) -> bool {
 /// The stored fragment report, when it still stands: the video is on the Mac and no restore
 /// came after the report.
 fn read_kept_fragments(state: CallMedia, row: &RecordRow) -> Result<KeptFragments> {
-    let reported_at = optional_time(row.fragments_reported_at, "fragments_reported_at")?;
+    let reported_at = optional_time(
+        row.fragments_reported_at,
+        "call_media_fragment_reports.reported_at",
+    )?;
     let restored_at = optional_time(row.restored_at, "restored_at")?;
     let reason = || -> Result<FragmentsKept> {
         Ok(row
             .fragments_kept_reason
             .as_deref()
-            .ok_or(corrupt("call_media.fragments_kept_reason"))?
+            .ok_or(corrupt("call_media_fragment_reports.kept_reason"))?
             .parse::<FragmentsKept>()?)
     };
     let Some(reported_at) = reported_at else {
@@ -211,7 +215,7 @@ fn read_kept_fragments(state: CallMedia, row: &RecordRow) -> Result<KeptFragment
     let release = row
         .fragments_release
         .as_deref()
-        .ok_or(corrupt("call_media.fragments_release"))?;
+        .ok_or(corrupt("call_media_fragment_reports.release"))?;
     Ok(match StoredRelease::parse(release)? {
         StoredRelease::Kept => KeptFragments::Retrying {
             reason: reason()?,

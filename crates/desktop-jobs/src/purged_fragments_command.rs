@@ -54,7 +54,7 @@ fn write_plan(calls_dir: &Path, plan_file: &Path) -> Result<(), String> {
 
 fn print_plan(plan: &FragmentsPlan) -> std::io::Result<()> {
     let mut out = std::io::stdout().lock();
-    writeln!(out, "would delete\tbytes\tfiles\tverified by")?;
+    writeln!(out, "would delete\tbytes\tfiles\tsegment folders kept")?;
     for call in &plan.calls {
         writeln!(
             out,
@@ -62,7 +62,7 @@ fn print_plan(plan: &FragmentsPlan) -> std::io::Result<()> {
             call.call_folder,
             call.fragments.bytes,
             call.fragments.file_count,
-            wire_name(call.copy)
+            call.fragments.kept_unplaced_segments.len()
         )?;
     }
     let total: u64 = plan.calls.iter().map(|call| call.fragments.bytes).sum();

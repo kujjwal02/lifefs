@@ -25,6 +25,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::FragmentsKept;
 use crate::plan::{CallTimeline, SkipReason, plan_folder};
+use crate::record::WrittenRun;
 use crate::{InputTrack, OUTPUT_FILE_NAME};
 
 const HASH_BLOCK_BYTES: usize = 1 << 20;
@@ -135,6 +136,15 @@ fn call_file_holds(
     manifest: &MediaManifest,
 ) -> Result<CallFileHolds, FragmentsKept> {
     let run = crate::record::written_run(folder).ok_or(FragmentsKept::NotFinalized)?;
+    holds_of_run(folder, manifest, run)
+}
+
+/// [`call_file_holds`] for the `run` that wrote `call.mp4`.
+fn holds_of_run(
+    folder: &Path,
+    manifest: &MediaManifest,
+    run: WrittenRun,
+) -> Result<CallFileHolds, FragmentsKept> {
     let timeline = plan_folder(folder).map_err(|_| FragmentsKept::LocalFault)?;
     let placement = placement(&timeline);
     if !placement.released.is_empty() {
@@ -161,14 +171,32 @@ pub(super) fn segments_in_call_file(
     folder: &Path,
     manifest: &MediaManifest,
 ) -> Result<BTreeSet<u32>, FragmentsKept> {
-    call_file_holds(folder, manifest).map(|holds| {
-        let Placement {
-            released,
-            frameless,
-            ..
-        } = holds.placement;
-        released.union(&frameless).copied().collect()
-    })
+    call_file_holds(folder, manifest).map(held_segments)
+}
+
+/// [`segments_in_call_file`] for a `call.mp4` a media purge deleted after its verified Drive
+/// copy (decision 119). The checks are the same, read from the finalize record of the run that
+/// wrote it and from `manifest`, the manifest whose `call.mp4` the archive receipt verified.
+///
+/// # Errors
+/// The reason no segment can be counted as held: `NotFinalized` when the record is not of the
+/// run that wrote `call.mp4` from today's manifests, as when a segment came after the finalize.
+pub(super) fn segments_in_deleted_call_file(
+    folder: &Path,
+    manifest: &MediaManifest,
+) -> Result<BTreeSet<u32>, FragmentsKept> {
+    let run = crate::record::written_run_of_deleted_call_file(folder)
+        .ok_or(FragmentsKept::NotFinalized)?;
+    holds_of_run(folder, manifest, run).map(held_segments)
+}
+
+fn held_segments(holds: CallFileHolds) -> BTreeSet<u32> {
+    let Placement {
+        released,
+        frameless,
+        ..
+    } = holds.placement;
+    released.union(&frameless).copied().collect()
 }
 
 /// The manifest lists `call.mp4` with the size the finalize record measured.
