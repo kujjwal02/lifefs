@@ -41,4 +41,5 @@ data folder at a wrapper that sets the same folder. Besides the `meet` checks it
   fragments are written;
 - Meet's caption box never shows in a `health` line.
 
-Needs the host profile's Chrome open on its data folder and the owner's server reachable from the app.
+Needs the host profile's Chrome open on its data folder and the owner's server reachable from the
+app.

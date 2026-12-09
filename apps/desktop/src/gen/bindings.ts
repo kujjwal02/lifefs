@@ -193,6 +193,14 @@ export const commands = {
 	 */
 	revealExtensionFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_extension_folder", undefined, options),
 	/**
+	 *  Opens Chrome's extensions page, where the user loads the unpacked folder.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when Chrome did not open the page.
+	 */
+	openChromeExtensions: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_chrome_extensions", undefined, options),
+	/**
 	 *  The local facts of the Setup checklist. Never prompts.
 	 * 
 	 *  # Errors

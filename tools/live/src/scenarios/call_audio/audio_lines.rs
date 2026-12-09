@@ -103,5 +103,6 @@ pub(super) const fn kind(line: &CallAudioLine) -> &'static str {
         CallAudioLine::MediaPurgeKept { .. } => "media_purge_kept",
         CallAudioLine::MediaRestored { .. } => "media_restored",
         CallAudioLine::MediaErased { .. } => "media_erased",
+        CallAudioLine::MediaFragments { .. } => "media_fragments",
     }
 }

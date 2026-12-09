@@ -2630,7 +2630,7 @@
     "/media/purge-kept": {
       "get": {
         "tags": ["media"],
-        "summary": "The records due for purge whose files the desktop kept, oldest first, for the Settings list\nof refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while\n`media.purge_enabled` or the Drive copy is off.",
+        "summary": "The records due for purge whose files the desktop kept, oldest first, for the Settings list\nof refused purges (decision 79). Retry runs the desktop's purge pass again. Purge records\nare absent while `media.purge_enabled` or the Drive copy is off. The list also holds the\ncalls whose video fragments a release kept, while that report stands (decision 128).",
         "operationId": "media_purge_kept",
         "responses": {
           "200": {
@@ -5286,6 +5286,50 @@
         ]
       }
     },
+    "/pipeline/sweep": {
+      "post": {
+        "tags": ["jobs"],
+        "summary": "Run the pipeline sweep once, waiting for a sweep already running.",
+        "operationId": "pipeline_sweep",
+        "responses": {
+          "200": {
+            "description": "What the sweep did",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SweepView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/reminders/claim": {
       "post": {
         "tags": ["reminders"],
@@ -6708,10 +6752,26 @@
           }
         }
       },
+      "AgentBilling": {
+        "type": "string",
+        "description": "Who pays for the runner's runs, as `claude auth status` reports it.",
+        "enum": ["plan", "api_account", "signed_out"]
+      },
       "AgentHealthView": {
         "type": "object",
-        "required": ["runner", "status", "checked_at"],
+        "required": ["runner", "status", "checked_at", "billing"],
         "properties": {
+          "billing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentBilling",
+                "description": "`null` while the first check runs, or when `claude auth status` gave no answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "checked_at": {
             "type": "string",
             "format": "date-time"
@@ -7307,7 +7367,7 @@
           },
           {
             "type": "object",
-            "required": ["call_id", "call_key", "media_at", "state"],
+            "required": ["call_id", "call_key", "media_at", "state", "kept_fragments"],
             "properties": {
               "archived_at": {
                 "type": ["string", "null"],
@@ -7337,6 +7397,9 @@
                 "type": ["string", "null"],
                 "format": "date-time",
                 "description": "Absent in state `finalize_failed`."
+              },
+              "kept_fragments": {
+                "$ref": "#/components/schemas/KeptFragmentsView"
               },
               "manifest": {
                 "type": ["object", "null"],
@@ -8404,6 +8467,31 @@
           }
         }
       },
+      "FragmentsKeptView": {
+        "type": "object",
+        "description": "Why the desktop's last fragment release kept the call's video fragments, and when it said\nso, by the Mac's clock.",
+        "required": ["reason", "kept_at"],
+        "properties": {
+          "kept_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "not_finalized",
+              "call_file_not_regular",
+              "call_file_changed",
+              "no_video_in_call_file",
+              "call_file_short",
+              "fragments_in_manifest",
+              "unsafe_path",
+              "delete_failed",
+              "local_fault"
+            ]
+          }
+        }
+      },
       "GoogleAccountView": {
         "type": "object",
         "required": [
@@ -8782,6 +8870,60 @@
             }
           }
         }
+      },
+      "KeptFragmentsView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "No pass kept the fragments, the last one released them, or the report no longer stands.",
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["none_kept"]
+              }
+            }
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FragmentsKeptView",
+                "description": "The last pass kept every fragment. A later pass tries again."
+              },
+              {
+                "type": "object",
+                "required": ["state"],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": ["retrying"]
+                  }
+                }
+              }
+            ],
+            "description": "The last pass kept every fragment. A later pass tries again."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FragmentsKeptView",
+                "description": "The last allowed pass kept every fragment. They stay until the media purge."
+              },
+              {
+                "type": "object",
+                "required": ["state"],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": ["gave_up"]
+                  }
+                }
+              }
+            ],
+            "description": "The last allowed pass kept every fragment. They stay until the media purge."
+          }
+        ],
+        "description": "The last fragment release report that still stands for the call's video on the Mac\n(decision 128). The meeting page and the Settings kept list show `retrying` and `gave_up`."
       },
       "LlmChoice": {
         "oneOf": [
@@ -9712,11 +9854,21 @@
       },
       "OwnerSettingsView": {
         "type": "object",
-        "required": ["llm", "time_zone_in_effect", "default_time_zone", "media_purge_enabled"],
+        "required": [
+          "llm",
+          "time_zone_in_effect",
+          "default_time_zone",
+          "media_purge_enabled",
+          "drive_root_folder"
+        ],
         "properties": {
           "default_time_zone": {
             "type": "string",
             "description": "The zone notes use while `time_zone` is absent. The field shows it as the fallback."
+          },
+          "drive_root_folder": {
+            "type": "string",
+            "description": "The folder in My Drive new recordings go to."
           },
           "llm": {
             "$ref": "#/components/schemas/LlmView"
@@ -10163,6 +10315,21 @@
                 "type": "boolean"
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "A folder name at the top of My Drive. Blank or a name with `/` is refused.",
+            "required": ["value", "field"],
+            "properties": {
+              "field": {
+                "type": "string",
+                "enum": ["drive_root_folder"]
+              },
+              "value": {
+                "type": "string",
+                "description": "A folder name at the top of My Drive. Blank or a name with `/` is refused."
+              }
+            }
           }
         ],
         "description": "One setting to change. `null` clears `my_name` and `time_zone`."
@@ -10503,6 +10670,41 @@
           }
         ],
         "description": "A stream ticket, or why the file cannot stream. No `Debug`: one variant holds a ticket."
+      },
+      "SweepView": {
+        "type": "object",
+        "required": [
+          "repaired_chains",
+          "extraction_reruns_queued",
+          "titles_retried",
+          "calendar_accounts_pulled"
+        ],
+        "properties": {
+          "calendar_accounts_pulled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Google Calendar accounts pulled.",
+            "minimum": 0
+          },
+          "extraction_reruns_queued": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Extraction reruns the transcript-hash migration recorded, now queued.",
+            "minimum": 0
+          },
+          "repaired_chains": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Broken chains that got their next step queued.",
+            "minimum": 0
+          },
+          "titles_retried": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Title calls made again for untitled meetings.",
+            "minimum": 0
+          }
+        }
       },
       "TitleSourceView": {
         "type": "string",

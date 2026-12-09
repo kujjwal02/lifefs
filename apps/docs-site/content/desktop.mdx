@@ -43,13 +43,15 @@ once, before the menu starts tracking.
 | Quit lifefs ⌘Q | Quits |
 
 The menu is a pure function of one `TrayState` (`tray/model.rs`): the server's live call, recent
-notes and source health and the outbox state from the 10 s poll, the Meet and huddle pauses on
-the Mac, the Screen Recording, Microphone, System Audio and Accessibility answers (read every sixth poll), the Drive copy and extension status, and the jobs waiting to retry. Every word the menu shows is in `tray/model/text.rs`.
-A click hands its `TrayAction` to `menu_actions.rs`, which runs it in a span named for the action,
-such as `tray.stop_call`, so its log lines say which item started them. Stop, Reconnect and
-Retry read the server and the outbox again at once. The app rebuilds the menu only when that
-model changes. Titles are cut to keep the menu narrow. A Meet call whose title is blank or looks like the meeting code shows the code. The shortcuts are shown for each row;
-they work while the menu is open.
+notes and source health and the outbox state from the 10 s poll, the Meet and huddle pauses on the
+Mac, the Screen Recording, Microphone, System Audio and Accessibility answers (read every sixth
+poll), the Drive copy and extension status, and the jobs waiting to retry. Every word the menu shows
+is in `tray/model/text.rs`. A click hands its `TrayAction` to `menu_actions.rs`, which runs it in a
+span named for the action, such as `tray.stop_call`, so its log lines say which item started them.
+Stop, Reconnect and Retry read the server and the outbox again at once. The app rebuilds the menu
+only when that model changes. Titles are cut to keep the menu narrow. A Meet call whose title is
+blank or looks like the meeting code shows the code. The shortcuts are shown for each row; they work
+while the menu is open.
 
 The icon shows a red record dot while a call is live, and keeps it while the server does not answer.
 It turns amber for a live call's problem, and for a refused Screen Recording, microphone or

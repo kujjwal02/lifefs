@@ -145,9 +145,6 @@ function lookOf(
         case "resuming":
           return capturingLook(tabId, held[0], facts);
       }
-    // eslint-disable-next-line no-fallthrough -- the inner switch returns on every recording kind.
-    case "ended":
-      return idle("lifefs: call ended");
   }
 }
 

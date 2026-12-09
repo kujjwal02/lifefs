@@ -25,7 +25,9 @@ export async function sendChat(bot: Browser, text: string): Promise<ChatSend> {
   await bot.run("fill", `@${box.ref}`, text);
   await bot.run("press", "Enter");
   const sentAtUtc = new Date().toISOString();
-  step(`chat fill and Enter took ${String(Date.parse(sentAtUtc) - Date.parse(fillStartedAtUtc))} ms`);
+  step(
+    `chat fill and Enter took ${String(Date.parse(sentAtUtc) - Date.parse(fillStartedAtUtc))} ms`,
+  );
   return { fillStartedAtUtc, sentAtUtc, text };
 }
 
@@ -52,7 +54,11 @@ async function onPopupPage(host: Browser, extensionId: string, body: string): Pr
 export async function stopThenResume(host: Browser, extensionId: string): Promise<void> {
   const send = (type: string): string =>
     `port.postMessage({ type: ${JSON.stringify(type)}, tab_id: meetTab.id });`;
-  await onPopupPage(host, extensionId, `${send("stop_recording")} await new Promise((r) => setTimeout(r, ${String(RESUME_GAP_MS)}));`);
+  await onPopupPage(
+    host,
+    extensionId,
+    `${send("stop_recording")} await new Promise((r) => setTimeout(r, ${String(RESUME_GAP_MS)}));`,
+  );
   step("popup Stop sent");
   await sleep(1000);
   await onPopupPage(host, extensionId, send("resume_recording"));

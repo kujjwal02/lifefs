@@ -170,7 +170,12 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
       keys = { ...keys, [key]: "not_set" };
       return keys;
     },
-    agentHealth: () => ({ runner: "Claude Code", status: "ready", checked_at: minutesAgo(1) }),
+    agentHealth: () => ({
+      runner: "Claude Code",
+      status: "ready",
+      billing: "plan",
+      checked_at: minutesAgo(1),
+    }),
     ...googleHandlers(isPopulated),
     keptRecordings: () => (isPopulated ? populatedKept() : []),
     ...inspectorHandlers(isPopulated),

@@ -1,16 +1,21 @@
 // Loads the Google OAuth client from the `client_secret_*.json` file Google Cloud downloads.
 import { Button } from "@lifefs/ui";
 import { type RefObject, useRef, useState } from "react";
+import { z } from "zod";
 import { SettingError } from "./rows";
 
 type ClientFile =
   | { readonly outcome: "desktop"; readonly clientId: string; readonly clientSecret: string }
   | { readonly outcome: "refused"; readonly problem: string };
 
-function textField(entry: unknown, field: string): string | null {
-  if (typeof entry !== "object" || entry === null) return null;
-  const value = (entry as Record<string, unknown>)[field];
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+const clientTextSchema = z.string().trim().min(1);
+
+/** The `installed` entry, unread: each field is read alone so a refusal names the wrong one. */
+const clientFileSchema = z.object({ installed: z.unknown() });
+
+function textField(entry: unknown, field: "client_id" | "client_secret"): string | null {
+  const read = z.object({ [field]: clientTextSchema }).safeParse(entry);
+  return read.success ? (read.data[field] ?? null) : null;
 }
 
 /**
@@ -27,10 +32,8 @@ function readClientFile(text: string): ClientFile {
       problem: "This file is not JSON. Pick the file Google Cloud downloaded.",
     };
   }
-  const installed =
-    typeof parsed === "object" && parsed !== null
-      ? (parsed as Record<string, unknown>).installed
-      : undefined;
+  const file = clientFileSchema.safeParse(parsed);
+  const installed = file.success ? file.data.installed : undefined;
   if (installed === undefined) {
     return {
       outcome: "refused",

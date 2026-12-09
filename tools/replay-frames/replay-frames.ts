@@ -6,7 +6,11 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { MeetReader } from "../../apps/extension/src/page/meet-reader";
-import { type Notice, type Reading, readLabel } from "../../apps/extension/src/shared/page-messages";
+import {
+  type Notice,
+  type Reading,
+  readLabel,
+} from "../../apps/extension/src/shared/page-messages";
 
 const FRAMES_FILE = "frames.jsonl";
 
