@@ -6,7 +6,8 @@ use jiff::Timestamp;
 use lifefs_core::JobKind;
 
 use super::{
-    Feed, MenuEntry, NOTE_TITLE_CHARS, NoteRow, TrayAction, TrayState, action, shorten, text,
+    Feed, MenuEntry, NOTE_TITLE_CHARS, NoteRow, TrayAction, TrayState, action, overwrite_rows,
+    shorten, text,
 };
 use crate::server::{FailedJob, NoteProgress};
 use crate::server_replies::{JobView, JobViewFailureKind};
@@ -139,18 +140,13 @@ fn meeting_entry(state: &TrayState, row: &NoteRow) -> MenuEntry {
             None,
         ));
     }
-    if row.progress == NoteProgress::EditsBlockNote {
-        entries.push(action(
-            text::OVERWRITE_EDITS,
-            TrayAction::OverwriteEdits {
-                meeting_id: row.meeting_id.clone(),
-                meeting_title: row.title.clone(),
-            },
-            None,
-        ));
-    }
+    let overwrite = state.edit_overwrite(&row.meeting_id);
+    entries.extend(overwrite_rows::overwrite_entries(row, overwrite));
     MenuEntry::Submenu {
-        text: text::note_row(&shorten(&row.title, NOTE_TITLE_CHARS), row.progress),
+        text: text::note_row(
+            &shorten(&row.title, NOTE_TITLE_CHARS),
+            overwrite_rows::shown_progress(row.progress, overwrite),
+        ),
         entries,
     }
 }

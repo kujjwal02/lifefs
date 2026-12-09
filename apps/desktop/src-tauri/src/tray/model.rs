@@ -8,6 +8,7 @@ mod drive_row;
 mod feed;
 mod mac_rows;
 mod note_rows;
+mod overwrite_rows;
 mod own_server;
 mod pause_label;
 mod recent_calls;
@@ -32,6 +33,7 @@ pub use self::drive_row::{ArchiveTally, DriveCopy, DriveRow, KeeperGrant};
 pub use self::feed::{Feed, ReadFailure};
 pub use self::mac_rows::{ExtensionShown, PermissionAnswers};
 pub use self::note_rows::WaitingJobRow;
+pub use self::overwrite_rows::EditOverwrite;
 pub use self::own_server::OwnServerShown;
 pub use self::pause_label::PauseLabel;
 pub use self::source_rows::CalendarAccount;
@@ -81,7 +83,11 @@ pub struct TrayState {
     /// The calls of the last read the server answered, stopped ones included, so a Stop row of
     /// a call the server still lists stays while it does.
     last_listed: CallNow,
-    pub notes: Feed<Vec<NoteRow>>,
+    /// Written only through `show_notes`, so a poll clears the overwrites it shows done.
+    pub(in crate::tray) notes: Feed<Vec<NoteRow>>,
+    /// The owner's presses of Overwrite my edits, by meeting, until the poll shows the note
+    /// written or no longer held back by edits.
+    edit_overwrites: Vec<(MeetingId, EditOverwrite)>,
     pub sources: Feed<Vec<(SourceKind, ConnectionName)>>,
     pub uploads: Feed<UploadsStatus>,
     /// Calls stopped from this menu, by what each Stop names. A poll that read the live calls
@@ -121,6 +127,7 @@ impl Default for TrayState {
             last_live: CallNow::Idle,
             last_listed: CallNow::Idle,
             notes: Feed::Loading,
+            edit_overwrites: Vec::new(),
             sources: Feed::Loading,
             uploads: Feed::Loading,
             stopped_here: BTreeMap::new(),

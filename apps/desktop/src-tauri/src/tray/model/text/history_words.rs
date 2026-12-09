@@ -9,6 +9,11 @@ pub(in crate::tray::model) const RECENT_CALLS: &str = "Recent calls";
 pub(in crate::tray::model) const OPEN_NOTE: &str = "Open note";
 pub(in crate::tray::model) const RETRY: &str = "Retry";
 pub(in crate::tray::model) const OVERWRITE_EDITS: &str = "Overwrite my edits…";
+pub(in crate::tray::model) const OVERWRITING: &str = "Overwriting…";
+pub(in crate::tray::model) const OVERWRITE_REFUSED: &str =
+    "Not overwritten: the note changed. Open it to check.";
+pub(in crate::tray::model) const OVERWRITE_FAILED: &str =
+    "Not overwritten: the server did not write the note";
 
 /// What one Recent calls row says. `started` is a day and time with its zone.
 pub(in crate::tray::model) struct RecentCallWords<'a> {
