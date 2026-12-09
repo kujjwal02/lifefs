@@ -8,6 +8,7 @@ pub(crate) mod debug_bundle;
 pub(crate) mod debug_journey;
 pub(crate) mod debug_replay;
 pub(crate) mod debug_timeline;
+pub(crate) mod drive;
 pub(crate) mod extract;
 pub(crate) mod import_mc;
 pub(crate) mod ingest;

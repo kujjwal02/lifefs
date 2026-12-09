@@ -7,10 +7,10 @@ use anyhow::Context as _;
 use lifefs_store::Store;
 
 use crate::commands::{
-    agents_check, archive, check_quotes, debug_journey, debug_replay, debug_timeline, extract, import_mc, ingest,
-    jobs, mcp, media_replay, meetings, note_export, observations_stats, reprocess, restore, retry,
-    search, secrets_init_key, secrets_set, sources, sweep, tokens_issue, tokens_list,
-    tokens_revoke, transcribe,
+    agents_check, archive, check_quotes, debug_journey, debug_replay, debug_timeline, drive,
+    extract, import_mc, ingest, jobs, mcp, media_replay, meetings, note_export, observations_stats,
+    reprocess, restore, retry, search, secrets_init_key, secrets_set, sources, sweep, tokens_issue,
+    tokens_list, tokens_revoke, transcribe,
 };
 use crate::config::CliConfig;
 
@@ -94,6 +94,9 @@ command_registry! {
         Archive(archive::Archive),
         /// Download a call folder's archived media from Drive, checked against its receipt.
         Restore(restore::Restore),
+        /// Upload one file to the archive's Drive, or download one.
+        #[command(subcommand)]
+        Drive(DriveCommand),
         /// Create the key file that seals stored secrets, and store the Google OAuth client.
         #[command(subcommand)]
         Secrets(SecretsCommand),
@@ -135,6 +138,15 @@ command_registry! {
         Create(crate::commands::backup::BackupCreate),
         /// Restore a backup into a scratch database, check it, and drop the scratch database.
         Verify(crate::commands::backup::BackupVerify),
+    }
+}
+
+command_registry! {
+    pub(crate) enum DriveCommand {
+        /// Upload a file under the archive's root folder and check the copy's size and SHA-256.
+        Upload(drive::DriveUpload),
+        /// Download a Drive file to a new path and check its size and SHA-256.
+        Download(drive::DriveDownload),
     }
 }
 
