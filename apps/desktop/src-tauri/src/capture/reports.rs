@@ -25,6 +25,24 @@ impl CaptureDriver {
             .iter()
             .find_map(|call_key| self.supervisor.audio_state(call_key))
     }
+
+    /// The detector feed's traces of the server call holding `session_ids`, of `source`: one
+    /// for each call key this Mac captures. Capture lines name a call by the keyed hash of its
+    /// call key, and the trace id derives from that `call.id`.
+    pub fn call_traces(
+        &self,
+        source: SourceKind,
+        session_ids: &[String],
+    ) -> Vec<lifefs_detectors::TraceKey> {
+        self.call_keys_of(source, session_ids)
+            .iter()
+            .map(|call_key| {
+                let log_id = self.call_log_key.log_id(call_key.as_str());
+                let trace = telemetry::trace::TraceId::for_call(&log_id);
+                lifefs_detectors::TraceKey::new(&trace.to_string())
+            })
+            .collect()
+    }
 }
 
 pub(super) async fn follow_reports(
