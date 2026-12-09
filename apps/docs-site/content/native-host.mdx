@@ -96,6 +96,15 @@ started before the pause is stored to its end, and no pause reaches inside it. A
 session not judged yet waits with the fragments that wait for a call folder. A content line captured
 at or after an open desktop Stop of its session is `rejected` with reason `stopped`.
 
+A host that starts after a closed port holds no session joins. At each `hello`, for every held
+session, and before it stores an event of a session it does not know, the host reads the session's
+meeting code from its stored judgement (`Outbox::session_meeting_code`, `session_join.rs`) and
+joins the session to its call again, so the caption and health lines of the call keep logging and
+the extension keeps its video. The judgement lives 7 days, longer than a sent row lasts. A declined
+or unjudged session has no code and joins nothing. A stored `call_ended` drops the session, writes
+the call's pending caption counts, and drops the call with its last session. A session that ended
+joins nothing again, so a replay does not reopen it.
+
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. The host decodes the body with
 the Meet parser (`lifefs-source-meet`), the same one the server runs, and reads the start time of a
@@ -126,6 +135,15 @@ read that fails, or a newest segment with no clock yet, keeps the last pairing; 
 resume and the audio helper's rewrite of `audio.json` still pair with the old segment. Fragments
 wait, up to 30 per session, while no call folder exists or while its `audio.json` lists no segment
 (`NoAudioSegment`). The first fragment lost while waiting is logged once per session.
+
+A pending Stop of the session (see Call media) refuses a fragment whose first frame is at or after
+the press. A fragment of earlier frames is still stored until the capture reports `stopped` or
+`failed`, or until 2 s have passed since the press (`stop_gate.rs`), so the last segment holds the
+flush the extension sends after the press. After a Resume, a flushed fragment that overlaps the
+Stop-to-Resume stretch is refused whole (decision 104). Frames arrive through a queue of 48. A
+full queue drops the newest video fragment and holds every other frame back until there is room.
+The serving loop logs the dropped count once per burst and at the port's end as
+`native_host.video_fragments_dropped` with `video.fragments_dropped`.
 
 ## Click requests
 
@@ -180,6 +198,14 @@ drops the counters, and skips `telemetry_frames`, `frame_failed` and `page_snaps
 no per-call debug folder to hold them. A frame whose session id cannot name a session is skipped,
 and the port logs `native_host.telemetry_session_invalid` for the first one only. A frame in
 another layout is logged once per session.
+
+## Call status
+
+The host reads `extension-call-status.json`, which the desktop writes, and sends `call_status` to
+the extension. Its types, `MeetCallStatus`, `ProblemStatus` and `PublishedCall`, are exported to
+TypeScript, and the extension checks its own schema against them. The reader refuses a file with a
+field it does not know. The desktop creates the file with mode 0600. The caption counters' dump
+folder is the app's `dumps` folder; `run_in` takes it from the caller.
 
 ## Logs
 

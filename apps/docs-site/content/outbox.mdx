@@ -79,6 +79,9 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   judges each Meet session in the outbox, since the build before stored it unjudged: a session whose
   stored `call_started` falls in a pause span is declined and its rows are deleted, and any other
   records. A session whose start row was already pruned records, even if it started in a pause.
+- `session_meeting_code(session_id)` returns the meeting code of a judged session, for a host that
+  starts after a closed port and must join its sessions to their calls. A declined or unjudged
+  session, and one judged more than 7 days ago, return none. `judge_session` drops older rows.
 - Click requests (decision 91): the host writes `request_click(session_id, browser_pid)` when a
   Meet tab's video waits for a click, and `settle_click(session_id)` at the capture's next state.
   A repeat of the same wait keeps the request and its presses. The desktop lists

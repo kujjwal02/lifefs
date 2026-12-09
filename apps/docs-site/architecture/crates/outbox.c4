@@ -19,7 +19,7 @@ model {
       }
       source-pauses = module 'Source pauses' {
         technology 'rusqlite'
-        description 'The pause of meet and slack-huddle on this Mac as core SourcePause, stepped by its pure step and committed before return (decision 72). Each pause is a span row; closed spans are kept 7 days, so a late call start is judged by the span it fell in. Holds the judgement, record or decline, the host made for each Meet session at its call_started, for 7 days, so every later event of the session is judged the same.'
+        description 'The pause of meet and slack-huddle on this Mac as core SourcePause, stepped by its pure step and committed before return (decision 72). Each pause is a span row; closed spans are kept 7 days, so a late call start is judged by the span it fell in. Holds the judgement, record or decline, the host made for each Meet session at its call_started, for 7 days, so every later event of the session is judged the same. session_meeting_code reads a session\'s meeting code from the judgement, so a host started after a closed port joins its sessions to their calls.'
         summary 'Pause spans and session judgements'
       }
       click-requests = module 'Click requests' {

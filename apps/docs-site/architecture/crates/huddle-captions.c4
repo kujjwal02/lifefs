@@ -14,7 +14,7 @@ model {
       }
       huddle-lifecycle = module 'Huddle lifecycle' {
         technology 'Rust'
-        description 'One enum for the huddle window: shown, missed for n polls, closed while the huddle goes on, ended. A pure step takes each discovery result.'
+        description 'One enum for the huddle window: shown, missed for n polls, closed while the huddle goes on, ended. A pure step takes each discovery result. The live huddle ends lost when Slack quits or the Accessibility permission goes away. A huddle from an earlier run waits through the same enum and ends lost after 3 window lists without it.'
         summary 'Window phase, pure step'
       }
       caption-tracker = module 'Caption tracker' {

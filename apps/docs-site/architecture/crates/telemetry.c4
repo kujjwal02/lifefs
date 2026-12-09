@@ -29,7 +29,7 @@ model {
       }
       panic-hook = module 'Panic hook' {
         technology 'Rust'
-        description 'Writes one fsynced FATAL line with the location and thread, the message and backtrace to the text file, then dumps the recorder.'
+        description 'Writes one fsynced FATAL line with the location and thread, the message and backtrace to the text file, then dumps the recorder. take_panic_place gives the file and line of the last panic on the calling thread, which the job worker stores as the error text without the message.'
         summary 'Fsynced panic line'
       }
       timeline = module 'Timeline reader' {

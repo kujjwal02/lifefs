@@ -34,12 +34,12 @@ model {
       }
       host-call-status = module 'Call status' {
         technology 'Rust, serde'
-        description 'Reads extension-call-status.json, which the desktop rewrites at least every 5 s. A file older than 15 s reads as no calls, so a closed app leaves no stale recording on the icon. It joins each call with the sessions this host saw start and sends the extension call_status (protocol 11). It keeps no call state of its own.'
+        description 'Reads extension-call-status.json, which the desktop rewrites at least every 5 s. A file older than 15 s reads as no calls, so a closed app leaves no stale recording on the icon. It joins each call with the sessions this host saw start and sends the extension call_status (protocol 11). It keeps no call state of its own. The types are exported to the extension, and the reader refuses unknown fields. The desktop creates the file with mode 0600.'
         summary 'call_status from the desktop file'
       }
       host-meet-lines = module 'Meet lines' {
         technology 'Rust, tracing'
-        description 'Logs extension.connection, meet.port_held, meet.pages_away, meet.health and call.captions for the detectors, each only when its value changes (call.captions at most every 5 s). Each line carries call.id, the keyed hash of the meeting code, which the capture lines also use.'
+        description 'Logs extension.connection, meet.port_held, meet.pages_away, meet.health and call.captions for the detectors, each only when its value changes (call.captions at most every 5 s). Each line carries call.id, the keyed hash of the meeting code, which the capture lines also use. After a port reconnect it joins each held session to its call again from the meeting code in the session judgement, and an ended session joins nothing again.'
         summary 'Caption and port lines for the detectors'
       }
       host-serve = module 'Serve loop' {
