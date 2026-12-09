@@ -317,8 +317,9 @@ impl MeetCalls {
             CallEvent::Unknown => self.heard_unread(&row.stream_key, Some(line.received_at)),
             CallEvent::Titled { title, .. } => {
                 if let Some(session) = self.sessions.get_mut(&row.stream_key) {
-                    // A blank or code-shaped title keeps the title the session has.
-                    if let Some(title) = clean_title(&title) {
+                    // A blank title, or one holding the call's own code, keeps the title the
+                    // session has.
+                    if let Some(title) = clean_title(&title, Some(session.call_key.as_str())) {
                         session.title = title;
                     }
                 }
@@ -346,7 +347,7 @@ impl MeetCalls {
                     MeetSession {
                         call_key,
                         title: title
-                            .and_then(clean_title)
+                            .and_then(|title| clean_title(title, Some(&meeting_code)))
                             .unwrap_or(meeting_code),
                         tab: TabRecording::Recording,
                         started_at: at,

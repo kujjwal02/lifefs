@@ -156,11 +156,14 @@ export const workerToTabSchema = z.discriminatedUnion("type", [
     capture: captureSchema,
   }),
   // Stop, Resume, or the host's refusal. A Stop or Resume is recorded as an event with the tab's
-  // next number; a refusal is not, since the host refuses every event of the session.
+  // next number; a refusal is not, since the host refuses every event of the session. `at_ms` is
+  // when the change happened, which the line carries: a Stop pressed while the page reloaded
+  // reaches the tab only when it is back.
   z.object({
     type: z.literal("recording_changed"),
     session_id: z.string(),
     capture: captureSchema,
+    at_ms: z.number(),
   }),
   z.object({ type: z.literal("snapshot_request"), session_id: z.string() }),
   z.object({ type: z.literal("debug_mode"), until_ms: z.number() }),

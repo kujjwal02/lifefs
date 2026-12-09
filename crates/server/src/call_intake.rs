@@ -31,14 +31,16 @@ fn meet_intake(observation: &NewObservation) -> CallIntake {
     };
     let at = line.event.at().unwrap_or(observation.observed_at);
     let call_line = match line.event {
-        // A title that is only the meeting code names nothing, so the call gets none.
+        // A title that holds the call's own code names nothing, so the call gets none.
         MeetEvent::CallStarted {
             meeting_code,
             title,
             ..
         } => CallLine::Opened {
+            title: title
+                .as_deref()
+                .and_then(|title| clean_title(title, Some(&meeting_code))),
             meeting_key: meeting_code,
-            title: title.as_deref().and_then(clean_title),
         },
         MeetEvent::Caption { .. } => CallLine::Heard(CallSignal::Caption),
         MeetEvent::Chat { .. } => CallLine::Heard(CallSignal::Chat),
@@ -49,10 +51,9 @@ fn meet_intake(observation: &NewObservation) -> CallIntake {
         MeetEvent::RecordingResumed { .. } => CallLine::ResumeRequested,
         MeetEvent::CallEnded { reason, .. } => meet_end(reason),
         // A stored line from a build before decision 72. It names a call that has no title
-        // yet, and a title that is only the meeting code names nothing.
-        MeetEvent::Titled { title, .. } => {
-            clean_title(&title).map_or(CallLine::Unrecognised, |title| CallLine::Titled { title })
-        }
+        // yet. The line does not carry the call's code, so only a blank title names nothing.
+        MeetEvent::Titled { title, .. } => clean_title(&title, None)
+            .map_or(CallLine::Unrecognised, |title| CallLine::Titled { title }),
         MeetEvent::Unknown => CallLine::Unrecognised,
     };
     CallIntake {
