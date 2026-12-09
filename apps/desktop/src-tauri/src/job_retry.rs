@@ -40,9 +40,8 @@ pub async fn show_failed(app: &AppHandle, server: &ServerClient) {
 }
 
 pub fn show_count(app: &AppHandle, failed: &[FailedJob]) {
-    let count = u32::try_from(failed.len()).unwrap_or(u32::MAX);
     tray::update(app, Rebuild::WhenChanged, |state| {
-        state.show_failed_jobs(count);
+        state.show_failed_jobs(failed);
     });
 }
 

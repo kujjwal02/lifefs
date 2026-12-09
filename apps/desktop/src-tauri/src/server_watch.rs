@@ -6,14 +6,12 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use lifefs_permissions::Permission;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
 use crate::job_watch::{self, JobWatch};
 use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
-use crate::permission_rows;
 use crate::server::{NoteProgress, RecentNote, ServerClient, ServerError};
 use crate::shown_zone::ZoneRead;
 use crate::tray::model::{Feed, NoteRow, ReadFailure};
@@ -21,8 +19,8 @@ use crate::tray::{self, Rebuild};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(10);
 const RECENT_NOTE_COUNT: u8 = 5;
-/// Reading a permission starts a short-lived copy of the app, so Screen Recording is read every
-/// sixth poll (a minute) rather than every poll.
+/// Reading the permissions starts a short-lived copy of the app, so the menu's permission rows
+/// are read every sixth poll (a minute) rather than every poll.
 const POLLS_PER_PERMISSION_READ: u32 = 6;
 
 /// Which note states have been announced. `Unprimed` until the first answer, so a start does not
@@ -103,7 +101,7 @@ pub async fn run(app: AppHandle, mut zone_read: ZoneRead) {
     let mut polls_since_read: u32 = 0;
     loop {
         if polls_since_read == 0 {
-            show_screen_recording(&app).await;
+            tray::menu_reads::show_permissions(&app).await;
         }
         polls_since_read = (polls_since_read + 1) % POLLS_PER_PERMISSION_READ;
         let server = app.state::<DesktopState>().server();
@@ -114,15 +112,6 @@ pub async fn run(app: AppHandle, mut zone_read: ZoneRead) {
         refresh_menu(&app, &server, notes).await;
         tokio::time::sleep(POLL_INTERVAL).await;
     }
-}
-
-/// Shows a refused Screen Recording in the menu: without it a call records no video and nothing
-/// else says so.
-async fn show_screen_recording(app: &AppHandle) {
-    let answer = permission_rows::answer(app, Permission::ScreenRecording).await;
-    tray::update(app, Rebuild::WhenChanged, |state| {
-        state.screen_recording = answer;
-    });
 }
 
 /// Reads the server and the outbox once and redraws the menu, after a menu action changed them.
@@ -205,6 +194,7 @@ async fn refresh_menu(
         state.notes = notes;
         state.uploads = uploads;
     });
+    tray::menu_reads::refresh(app, server).await;
     crate::pause_menu::refresh(app).await;
 }
 

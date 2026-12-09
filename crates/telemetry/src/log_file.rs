@@ -217,6 +217,16 @@ pub(crate) fn dated_log_files(
     Ok(dated)
 }
 
+/// The service's newest daily log file: today's, once the service has logged today. `None` when
+/// the folder holds none of its files.
+///
+/// # Errors
+///
+/// The I/O error when the folder exists but cannot be listed.
+pub fn newest_log_file(dir: &Path, service: Service) -> std::io::Result<Option<PathBuf>> {
+    Ok(dated_log_files(dir, service)?.pop().map(|(_, path)| path))
+}
+
 // Deletes files older than the retention, then the oldest files before `today` while the
 // service's files hold more than the cap. Returns what it did and the bytes still held.
 fn prune(dir: &Path, service: Service, today: Date) -> (Pruned, u64) {

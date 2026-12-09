@@ -51,6 +51,7 @@ pub use drop_count::{DropCounts, drop_counts};
 pub use init::{
     FileLevel, FileLevelHandle, InitError, LogSink, TelemetryConfig, dump_recorder, init,
 };
+pub use log_file::newest_log_file;
 pub use recorder::{DumpError, DumpReason};
 pub use registry::{FieldClass, FieldSpec, KeyCheck, check_key, fields, lookup};
 pub use resource::{Service, ServiceError};
