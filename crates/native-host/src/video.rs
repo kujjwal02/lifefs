@@ -21,7 +21,7 @@ mod fragment_io;
 mod stop_gate;
 
 use call_folder::{FolderWanted, PairedAudio, open_writer};
-use fragment_io::{close, decode, log_lost_fragment, write_logged};
+use fragment_io::{check_duration, close, decode, log_lost_fragment, write_logged};
 
 /// The folder under the data folder that holds one folder per call, as the desktop names it.
 const CALLS_FOLDER: &str = "calls";
@@ -134,6 +134,8 @@ enum TabVideoError {
     Base64(#[from] base64::DecodeError),
     #[error("the first frame time is outside the calendar")]
     FirstFrameTime,
+    #[error("the fragment duration is negative or not a number")]
+    Duration,
     #[error("the video writer failed: {0}")]
     Writer(#[from] video_capture::VideoWriterError),
 }
@@ -201,6 +203,12 @@ impl TabVideos {
         outbox: &Outbox,
         frame: &VideoFragmentFrame,
     ) -> Result<(), OutboxError> {
+        // Before the gate: a negative or non-finite duration gives it an inverted or empty span,
+        // which can miss a Stop-to-Resume stretch.
+        if let Err(error) = check_duration(frame) {
+            log_lost_fragment(&error);
+            return Ok(());
+        }
         let is_stopped = stop_gate::is_stopped(
             outbox,
             frame,

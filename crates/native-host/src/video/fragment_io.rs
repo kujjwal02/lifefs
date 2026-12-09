@@ -52,7 +52,17 @@ pub(super) fn close(session: SessionVideo) {
     }
 }
 
+/// A fragment lasts zero or more milliseconds.
+pub(super) fn check_duration(frame: &VideoFragmentFrame) -> Result<(), TabVideoError> {
+    if frame.duration_ms.is_finite() && frame.duration_ms >= 0.0 {
+        Ok(())
+    } else {
+        Err(TabVideoError::Duration)
+    }
+}
+
 pub(super) fn decode(frame: &VideoFragmentFrame) -> Result<TabFragment, TabVideoError> {
+    check_duration(frame)?;
     let first_frame_at = stop_gate::first_frame_at(frame)?;
     Ok(TabFragment {
         capture_id: frame.capture_id.clone(),
