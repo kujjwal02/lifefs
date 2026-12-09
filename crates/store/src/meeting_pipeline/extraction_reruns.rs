@@ -31,8 +31,9 @@ enum RerunStep {
 
 impl Store {
     /// Queues the extract job of every transcript-only note: each meeting not deleted whose
-    /// current revision has a kept transcript, no complete extraction of that transcript, and an
-    /// extract job that succeeded on that revision, as one that ran with no model does. A failed
+    /// current revision has a kept transcript, no complete or `empty` extraction of that
+    /// transcript, and an extract job that succeeded on that revision, as one that ran with no
+    /// model does. An `empty` extraction found no spoken line, so another run finds none either. A failed
     /// job waits for the owner's retry instead. Each meeting is recorded as due first, so a held
     /// meeting stays due for the pipeline sweep. Returns how many jobs it queued.
     /// Behaviour from meeting-capture `crates/jobs/src/lib.rs:556-569` and
@@ -54,7 +55,8 @@ impl Store {
                   AND j.input_revision = m.input_revision
              WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
                AND NOT EXISTS (SELECT 1 FROM extractions e
-                               WHERE e.meeting_id = m.id AND e.status = 'complete'
+                               WHERE e.meeting_id = m.id
+                                 AND e.status IN ('complete', 'empty')
                                  AND e.transcript_sha256 = t.transcript_sha256)
              ON CONFLICT DO NOTHING
              RETURNING meeting_id",

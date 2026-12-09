@@ -108,8 +108,8 @@ impl PipelineSweep {
         }
     }
 
-    /// A note written while no model was set holds the transcript alone. A save while a provider
-    /// is set queues each such note's extract job at once; a held meeting stays due for the next
+    /// A note written while no model was set holds the transcript alone. A save that sets a
+    /// provider where none was set queues each such note's extract job at once; a held meeting stays due for the next
     /// sweep. The setting is saved already, so a failure is logged and the next save or the
     /// owner's retry of the meeting's job tries again.
     /// Behaviour from meeting-capture `crates/pipeline/src/lib.rs:188-195` and

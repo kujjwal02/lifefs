@@ -112,12 +112,14 @@ default, in the profile `llm.claude_config_dir` names. Any other provider fails 
 A complete extraction is reused when its prompt version matches and its transcript sha256 equals
 the current one. So a rerun of an unchanged call makes no model call and writes 0 bytes.
 
-When the owner sets a model provider in Settings (`PATCH /settings` with an `llm` provider), the
-server queues the extract job of every transcript-only note with
+When the owner sets a model provider in Settings where none was set (`PATCH /settings` with an
+`llm` provider), the server queues the extract job of every transcript-only note with
 `Store::queue_transcript_only_notes` (`routes/owner_settings.rs`), from a spawned task, so the
 save returns at once. A note is transcript-only when its meeting is not deleted, its
-current revision has a kept transcript with no complete extraction, and its extract job on that
-revision succeeded, as one that ran with no model does. A failed extract job waits for the owner's
+current revision has a kept transcript with no complete or `empty` extraction of it, and its
+extract job on that revision succeeded, as one that ran with no model does. An `empty` extraction
+found no spoken line, so it is not queued again. A save that keeps the provider, or changes another
+field, queues nothing. A failed extract job waits for the owner's
 retry instead. A held meeting, or one whose extract job is running, stays due for the pipeline
 sweep. A failure to queue them is logged; the setting stays saved.
 
