@@ -26,7 +26,9 @@ use super::delete::Freed;
 use super::purge::segment_folders;
 use super::purge::{FragmentPurgeError, io_error, refuse_unsafe_entry, remove_segment_folder};
 use super::release_log::{log_step, log_unplaced_unknown};
-use super::{FragmentRelease, FragmentReleaseEvent, fragment_release, save_release, step};
+use super::{
+    FragmentRelease, FragmentReleaseEvent, FragmentsKept, fragment_release, save_release, step,
+};
 
 /// The `NNN-video` folders directly in a call folder, by segment number: those the deleted
 /// `call.mp4` held, which the delete removes, with the regular files they hold, and those that
@@ -39,6 +41,19 @@ pub struct HeldFragments {
     pub bytes: u64,
     /// The segment folders `call.mp4` did not fully hold, or every one when that cannot be told.
     pub kept_unplaced_segments: Vec<u32>,
+    pub placement: CallFilePlacement,
+}
+
+/// Whether the checks told which segment folders the deleted `call.mp4` held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "placement", rename_all = "snake_case")]
+pub enum CallFilePlacement {
+    /// No media manifest was given, so no segment folder counts as held.
+    NotChecked,
+    /// The finalize record and the media manifest say which segment folders it held.
+    Told,
+    /// The checks could not tell, for `reason`, so no segment folder counts as held.
+    Untold { reason: FragmentsKept },
 }
 
 /// Why a planned delete did not run.
@@ -93,20 +108,22 @@ pub fn held_fragments(
     folder: &Path,
     manifest: Option<&MediaManifest>,
 ) -> Result<HeldFragments, FragmentPurgeError> {
-    let in_call_file = match manifest {
-        Some(manifest) => {
-            segments_in_deleted_call_file(folder, manifest).unwrap_or_else(|reason| {
+    let (in_call_file, placement) = match manifest {
+        Some(manifest) => match segments_in_deleted_call_file(folder, manifest) {
+            Ok(segments) => (segments, CallFilePlacement::Told),
+            Err(reason) => {
                 log_unplaced_unknown(reason);
-                BTreeSet::new()
-            })
-        }
-        None => BTreeSet::new(),
+                (BTreeSet::new(), CallFilePlacement::Untold { reason })
+            }
+        },
+        None => (BTreeSet::new(), CallFilePlacement::NotChecked),
     };
     let mut held = HeldFragments {
         segments: Vec::new(),
         file_count: 0,
         bytes: 0,
         kept_unplaced_segments: Vec::new(),
+        placement,
     };
     let mut segment_folders = segment_folders(folder)?;
     segment_folders.sort_unstable_by_key(|(segment, _)| *segment);
@@ -180,5 +197,6 @@ pub fn purge_purged_call_fragments(
         file_count: freed.file_count,
         bytes: freed.bytes,
         kept_unplaced_segments: held.kept_unplaced_segments,
+        placement: held.placement,
     })
 }

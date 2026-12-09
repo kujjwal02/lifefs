@@ -6,8 +6,6 @@ import type { PlayedMedia } from "../../gen/bindings";
 import { failureMessage } from "../../server/api";
 import type {
   CallMedia,
-  DriveCopy,
-  ImportedMediaState,
   ImportedRecording,
   KeptFragments,
   LocalFiles,
@@ -15,9 +13,10 @@ import type {
   MeetingDetail,
   StreamTarget,
 } from "../client/schema";
-import { mediaUrl } from "../media";
-import { streamedArchive, streamedImport } from "./drive-stream";
-import { type PlayedClock, playedFile, sideWords } from "./played-file";
+import { streamedArchive } from "./drive-stream";
+import { fromFilesOnMac, notListed } from "./files-on-mac";
+import { fromImported } from "./imported-media";
+import type { PlayedClock } from "./played-file";
 import { type Removal, removalOf } from "./removal";
 import type { ShownTimes } from "../../shown-times";
 
@@ -80,17 +79,6 @@ export interface DriveLink {
   readonly url: string;
 }
 
-const outsideApp = "This page runs outside the lifefs app, so it cannot open call files.";
-
-const stemsOnly =
-  "Meeting Capture kept only each side's audio for this call, with no video. The player plays a call's video.";
-
-function isCallVideo(file: MediaFile): boolean {
-  return file.role === "call_video";
-}
-
-const notListed = "The recording's files are not listed for this Mac yet.";
-
 /** Where the files are is the fact: a record marked for purge can still be on this Mac. */
 function fromCallMedia(
   meeting: MeetingDetail,
@@ -149,97 +137,6 @@ function fromCallMedia(
 
 function withoutCallVideo(manifest: CallMedia["manifest"]): CallMedia["manifest"] {
   return { ...manifest, files: manifest.files.filter((file) => file.role !== "call_video") };
-}
-
-/** The files are still on this Mac: the player plays the one the page asked for. */
-function fromFilesOnMac(
-  meeting: MeetingDetail,
-  manifest: CallMedia["manifest"],
-  localFiles: PlayableLocalFiles,
-  keptFragments: KeptFragments,
-  removal: Removal,
-  played: PlayedMedia,
-): PlayerMedia {
-  const choice = playedFile(manifest, played);
-  if (meeting.call_folder === null) return { kind: "absent", reason: notListed };
-  switch (choice.kind) {
-    case "recording_empty":
-      return { kind: "absent", reason: "The recording has no file to play." };
-    case "link_missing":
-      return { kind: "link_file_missing", reason: choice.reason, folderName: meeting.call_folder };
-    case "found":
-      break;
-  }
-  const source = mediaUrl(meeting.call_folder, choice.file.relative_path);
-  if (source === null) return { kind: "absent", reason: outsideApp };
-  return {
-    kind: "playable",
-    source,
-    folderName: meeting.call_folder,
-    file: choice.file,
-    clock: choice.clock,
-    localFiles,
-    keptFragments,
-    removal,
-  };
-}
-
-/** An imported recording: on this Mac it plays from the app's calls folder, else Drive opens it. */
-function fromImported(
-  meeting: MeetingDetail,
-  state: ImportedMediaState,
-  recording: ImportedRecording | null,
-  played: PlayedMedia,
-): PlayerMedia {
-  // The list said the meeting has a recording, so a 404 here means a delete raced it.
-  if (recording === null) return { kind: "absent", reason: "This meeting has no recording." };
-  switch (state) {
-    case "imported_on_mac":
-      // mc made no mixed audio, so with no video the call has no one file that plays it whole.
-      if (played.file === "folder" && !recording.on_mac.files.some(isCallVideo)) {
-        return { kind: "absent", reason: stemsOnly };
-      }
-      return fromFilesOnMac(
-        meeting,
-        recording.on_mac,
-        { local_files: "on_disk" },
-        // lifefs never ran a fragment release on an imported recording.
-        { state: "none_kept" },
-        "all_media",
-        played,
-      );
-    case "imported_on_drive": {
-      if (recording.drive_copies.length === 0 && recording.unreadable_drive_copies.length > 0) {
-        return { kind: "absent", reason: unreadableOnDrive };
-      }
-      const onDrive: DriveFallback = {
-        kind: "on_drive",
-        reason:
-          "Meeting Capture removed this recording from this Mac after it uploaded it to Google Drive.",
-        copies: driveLinks(recording.drive_copies),
-      };
-      return isTauri() ? streamedImport(meeting, recording.drive_copies, played, onDrive) : onDrive;
-    }
-  }
-}
-
-// Meeting Capture recorded these files' Drive ids wrongly, so no link or stream can reach them.
-const unreadableOnDrive =
-  "Google Drive has this recording, but Meeting Capture saved its Drive address wrongly, so it cannot be opened from here.";
-
-/** The video when Drive has it; otherwise each stem, which mc kept apart for calls with no video. */
-function driveLinks(copies: readonly DriveCopy[]): DriveLink[] {
-  const video = copies.find((copy) => copy.file.role === "call_video");
-  if (video !== undefined) return [{ label: "Open in Drive", url: video.drive_url }];
-  return copies.map((copy) => ({ label: stemLabel(copy.file), url: copy.drive_url }));
-}
-
-function stemLabel(file: MediaFile): string {
-  const side = sideWords(file.role === "local_stem" ? "local" : "remote");
-  // Only the video has no segment, and a video copy gets its own label above.
-  return file.segment === null
-    ? `Open ${side} in Drive`
-    : `Open segment ${String(file.segment)} of ${side} in Drive`;
 }
 
 /** The query results the player reads: a captured call's media record, or an imported recording. */

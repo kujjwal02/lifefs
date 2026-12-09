@@ -3,9 +3,9 @@
 //! it and sends `call_status` (protocol 11). The feed owns the call state: this module rebuilds
 //! the calls from `DetectorFeed::snapshot` at each feed output and every `REPUBLISH_EVERY`, and
 //! keeps only the calls it last wrote. It writes the file when the calls differ from those, and
-//! at every `REPUBLISH_EVERY` while a call is published: that heartbeat keeps the extension's tab
-//! video running. With no open Meet call the file is left alone, so an idle app does not rewrite
-//! it.
+//! `REPUBLISH_EVERY` after the last write while a call is published: that heartbeat keeps the
+//! extension's tab video running. With no open Meet call the file is left alone, so an idle app
+//! does not rewrite it.
 //! Behaviour from meeting-capture `crates/app/src/browser_calls.rs:727-760` at 9ea7e3a.
 
 use std::time::Duration;
@@ -47,18 +47,28 @@ pub async fn run(app: AppHandle, feed: DetectorFeed) {
     let mut republish = tokio::time::interval(REPUBLISH_EVERY);
     let mut written = Written::Unknown;
     loop {
-        tokio::select! {
-            _ = republish.tick() => {}
+        let wake = tokio::select! {
+            _ = republish.tick() => Wake::Heartbeat,
             output = outputs.recv() => match output {
-                Ok(_) | Err(RecvError::Lagged(_)) => {}
+                Ok(_) | Err(RecvError::Lagged(_)) => Wake::FeedOutput,
                 Err(RecvError::Closed) => return,
             },
-        }
+        };
         let published = published_calls(&app, &feed);
-        if is_write_due(&written, &published) {
+        if is_write_due(&written, &published, wake) {
             written = write(&app, published);
+            // The heartbeat counts from the last write, so a write on a change defers it.
+            republish.reset();
         }
     }
+}
+
+/// What woke the loop.
+#[derive(Clone, Copy)]
+enum Wake {
+    /// `REPUBLISH_EVERY` passed since the last write.
+    Heartbeat,
+    FeedOutput,
 }
 
 fn published_calls(app: &AppHandle, feed: &DetectorFeed) -> PublishedCalls {
@@ -72,13 +82,17 @@ fn published_calls(app: &AppHandle, feed: &DetectorFeed) -> PublishedCalls {
     PublishedCalls { calls }
 }
 
-/// A change is due at once. The same calls are due again only while there are any: the host
-/// reads a file older than its limit as no calls, so the extension would stop the tab video and
-/// the popup would lose a stopped call. An empty file reads the same at any age.
-fn is_write_due(written: &Written, published: &PublishedCalls) -> bool {
-    match written {
-        Written::Unknown => true,
-        Written::Calls(calls) => calls != published || !published.calls.is_empty(),
+/// A change is due at once. The same calls are due again at the heartbeat, and only while there
+/// are any: the host reads a file older than its limit as no calls, so the extension would stop
+/// the tab video and the popup would lose a stopped call. An empty file reads the same at any
+/// age.
+fn is_write_due(written: &Written, published: &PublishedCalls, wake: Wake) -> bool {
+    match (written, wake) {
+        (Written::Unknown, Wake::Heartbeat | Wake::FeedOutput) => true,
+        (Written::Calls(calls), Wake::Heartbeat) => {
+            calls != published || !published.calls.is_empty()
+        }
+        (Written::Calls(calls), Wake::FeedOutput) => calls != published,
     }
 }
 

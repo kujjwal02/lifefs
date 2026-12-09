@@ -42,6 +42,7 @@ impl CallRun {
 
     fn take_report(&mut self, report: &AudioReport) {
         capture_protocol::report_lines::log_audio_report(&self.log_id, report);
+        self.mic_floor.note_report(report);
         match *report {
             AudioReport::Recording {
                 segment,
@@ -87,8 +88,8 @@ impl CallRun {
         }
     }
 
-    /// A stream delivers from a device. On the mic that ends a missing input, the new mic or
-    /// segment has a noise floor of its own, and a new route writes an environment row.
+    /// A stream delivers from a device. A mic that delivers ends a missing input, and its new
+    /// route writes an environment row.
     fn note_stream_input(
         &mut self,
         stream: capture_protocol::Stem,
@@ -96,7 +97,6 @@ impl CallRun {
     ) {
         match stream {
             capture_protocol::Stem::Mic => {
-                self.mic_floor.reset();
                 self.metrics.take_mic_route(mic_route);
                 self.note_mic(MicInput::Available);
             }

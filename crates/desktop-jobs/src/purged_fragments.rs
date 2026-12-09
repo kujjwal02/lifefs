@@ -26,11 +26,11 @@ mod mc_drive_record;
 use std::path::{Path, PathBuf};
 
 use call_finalize::{
-    HeldFolder, HeldFragments, OUTPUT_FILE_NAME, held_fragments, is_purged_already,
-    purge_purged_call_fragments,
+    CallFilePlacement, HeldFolder, HeldFragments, OUTPUT_FILE_NAME, held_fragments,
+    is_purged_already, purge_purged_call_fragments,
 };
 use jiff::Timestamp;
-use lifefs_core::MediaManifest;
+use lifefs_core::{FragmentsKept, MediaManifest};
 use lifefs_media_archive::{ArchiveLock, ArchiveReceipt, DriveForm, PurgeRecord};
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +39,7 @@ use crate::step_record::{MANIFEST_FILE_NAME, RECEIPT_FILE_NAME, saved_record};
 use mc_drive_record::{McVideoCopy, mc_video_copy};
 
 /// Raised when the plan's layout changes; a delete run refuses a plan of another version.
-const PLAN_SCHEMA_VERSION: u32 = 2;
+const PLAN_SCHEMA_VERSION: u32 = 3;
 
 /// Why a call folder with fragments is not in the plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,8 +55,11 @@ pub enum FragmentsStay {
     /// The media went, and no record proves a verified Drive copy of `call.mp4`.
     NoVerifiedCopy,
     /// Drive holds a verified copy of `call.mp4`, and no segment folder is one it held every
-    /// frame of, or the finalize record and media manifest cannot say which it held.
+    /// frame of.
     NotInCallFile,
+    /// Drive holds a verified copy of `call.mp4`, and the finalize record and media manifest
+    /// cannot say which segment folders it held, for the reason the release pass gives.
+    PlacementUntold(FragmentsKept),
     /// meeting-capture's `drive.json` proves the Drive copy, and no media manifest says which
     /// segments `call.mp4` held.
     PlacementUnrecorded,
@@ -147,7 +150,12 @@ pub fn plan_purged_fragments(calls_dir: &Path) -> Result<FragmentsPlan, DesktopJ
 fn planned_fragments(folder: &Path) -> Result<HeldFragments, FragmentsStay> {
     let manifest = verified_call_file(folder)?;
     match held_fragments(folder, Some(&manifest)) {
-        Ok(fragments) if fragments.segments.is_empty() => Err(FragmentsStay::NotInCallFile),
+        Ok(fragments) if fragments.segments.is_empty() => match fragments.placement {
+            CallFilePlacement::Untold { reason } => Err(FragmentsStay::PlacementUntold(reason)),
+            CallFilePlacement::Told | CallFilePlacement::NotChecked => {
+                Err(FragmentsStay::NotInCallFile)
+            }
+        },
         Ok(fragments) => Ok(fragments),
         Err(_) => Err(FragmentsStay::Unreadable),
     }

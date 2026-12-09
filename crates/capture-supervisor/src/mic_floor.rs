@@ -2,8 +2,8 @@
 //! any call app. The detectors count speech in a remote silence from it: a silent remote stem
 //! is a problem only while the user talks.
 
-use capture_protocol::StemLevel;
 use capture_protocol::report_lines::MicSpeech;
+use capture_protocol::{AudioReport, Stem, StemLevel};
 
 /// A mic second this far above the noise floor is the user speaking. On 2026-11-02 a 34-minute
 /// Meet call where the user mostly listened had 95% of its seconds within 6.7 dB of the floor,
@@ -15,7 +15,10 @@ const FLOOR_RISE_DB_PER_HEARTBEAT: f64 = 0.05;
 
 /// The floor, tracked as a minimum that rises slowly.
 #[derive(Debug, Clone, Copy, Default)]
-pub enum MicFloor {
+pub struct MicFloor(Floor);
+
+#[derive(Debug, Clone, Copy, Default)]
+enum Floor {
     /// No mic level that is not digital silence since the mic stream opened.
     #[default]
     Unknown,
@@ -36,11 +39,11 @@ impl MicFloor {
         if rms_dbfs <= stem_writer::SILENCE_DBFS {
             return MicSpeech::Quiet;
         }
-        let floor_dbfs = match *self {
-            Self::Unknown => rms_dbfs,
-            Self::At { dbfs } => rms_dbfs.min(dbfs + FLOOR_RISE_DB_PER_HEARTBEAT),
+        let floor_dbfs = match self.0 {
+            Floor::Unknown => rms_dbfs,
+            Floor::At { dbfs } => rms_dbfs.min(dbfs + FLOOR_RISE_DB_PER_HEARTBEAT),
         };
-        *self = Self::At { dbfs: floor_dbfs };
+        self.0 = Floor::At { dbfs: floor_dbfs };
         if rms_dbfs > floor_dbfs + SPEAKING_OVER_FLOOR_DB {
             MicSpeech::Speaking
         } else {
@@ -48,8 +51,34 @@ impl MicFloor {
         }
     }
 
-    /// Forgets the floor: another mic or segment has a background of its own.
-    pub fn reset(&mut self) {
-        *self = Self::Unknown;
+    /// Takes one helper report. A mic stream that starts to deliver, from another mic or in
+    /// another segment, has a background of its own, so the floor is forgotten.
+    pub fn note_report(&mut self, report: &AudioReport) {
+        match report {
+            AudioReport::Recording {
+                stream: Stem::Mic, ..
+            }
+            | AudioReport::DeviceChanged {
+                stream: Stem::Mic, ..
+            } => self.0 = Floor::Unknown,
+            AudioReport::Recording {
+                stream: Stem::Remote,
+                ..
+            }
+            | AudioReport::DeviceChanged {
+                stream: Stem::Remote,
+                ..
+            }
+            | AudioReport::Gap { .. }
+            | AudioReport::Heartbeat { .. }
+            | AudioReport::Rotated { .. }
+            | AudioReport::StreamLost { .. }
+            | AudioReport::MicUnavailable { .. }
+            | AudioReport::Permission { .. }
+            | AudioReport::SystemSleep { .. }
+            | AudioReport::SystemWake
+            | AudioReport::Stopped { .. }
+            | AudioReport::Error { .. } => {}
+        }
     }
 }

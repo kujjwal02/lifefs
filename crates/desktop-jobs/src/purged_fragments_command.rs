@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 use lifefs_desktop_jobs::{
-    FragmentsPlan, PlannedDelete, delete_planned_fragments, plan_purged_fragments,
+    FragmentsPlan, FragmentsStay, PlannedDelete, delete_planned_fragments, plan_purged_fragments,
 };
 
 #[derive(Subcommand)]
@@ -72,7 +72,7 @@ fn print_plan(plan: &FragmentsPlan) -> std::io::Result<()> {
             out,
             "stays\t{}\t{}",
             staying.call_folder,
-            wire_name(staying.reason)
+            stay_words(staying.reason)
         )?;
     }
     Ok(())
@@ -96,7 +96,7 @@ fn delete(plan_file: &Path) -> Result<(), String> {
             }
             PlannedDelete::NoLongerQualifies { reason } => {
                 is_every_call_deleted = false;
-                format!("kept\t{call_folder}\t{}", wire_name(reason))
+                format!("kept\t{call_folder}\t{}", stay_words(reason))
             }
             PlannedDelete::Busy => {
                 is_every_call_deleted = false;
@@ -113,6 +113,21 @@ fn delete(plan_file: &Path) -> Result<(), String> {
         Ok(())
     } else {
         Err("some planned calls kept their fragments; run plan again to see why".to_owned())
+    }
+}
+
+/// Why a call folder stays, as the plan file names it. An untold placement adds the release
+/// pass's reason after a colon.
+fn stay_words(reason: FragmentsStay) -> String {
+    match reason {
+        FragmentsStay::PlacementUntold(kept) => format!("placement_untold:{kept}"),
+        FragmentsStay::CallFileOnMac
+        | FragmentsStay::KeptByPurge
+        | FragmentsStay::NotPurged
+        | FragmentsStay::NoVerifiedCopy
+        | FragmentsStay::NotInCallFile
+        | FragmentsStay::PlacementUnrecorded
+        | FragmentsStay::Unreadable => wire_name(reason),
     }
 }
 

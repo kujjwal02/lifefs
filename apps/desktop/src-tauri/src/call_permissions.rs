@@ -69,10 +69,16 @@ impl CallPermission {
         match self {
             // Call audio follows the pause of its source (decision 72), so with every device
             // source paused no next call records audio either.
-            Self::Microphone | Self::SystemAudio | Self::ScreenRecording => match call_audio {
+            Self::Microphone | Self::SystemAudio => match call_audio {
                 CallAudioHere::Records => DeviceSource::ALL
                     .into_iter()
                     .any(|source| !paused_here.contains(&source.kind())),
+                CallAudioHere::Off => false,
+            },
+            // Only huddle video asks for Screen Recording, and only beside recording call audio.
+            // Meet video comes from the tab.
+            Self::ScreenRecording => match call_audio {
+                CallAudioHere::Records => !paused_here.contains(&DeviceSource::SlackHuddle.kind()),
                 CallAudioHere::Off => false,
             },
             Self::Accessibility => !paused_here.contains(&SourceKind::SlackHuddle),
