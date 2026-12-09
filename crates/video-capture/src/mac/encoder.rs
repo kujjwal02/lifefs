@@ -1,6 +1,6 @@
 //! `VideoToolbox` in hardware, with the settings spike 3c.1 checked: HEVC Main, real time, no
-//! frame reordering, open GOP off, BT.709, an average bit rate that grows with the frame's pixel
-//! count (700 kbps at 1280x720), with one-second bursts capped at 2x.
+//! frame reordering, open GOP off, BT.709, 700 kbps at 1280x720, with one-second bursts capped at
+//! 2x. Other sizes scale that rate by pixel count; the spike measured only 1280x720.
 //! The caller forces each keyframe, so fragments cut on time. When the readback shows no hardware
 //! HEVC encoder, or open GOP still on, the session falls back to H.264 High.
 //!
@@ -26,12 +26,11 @@ const REFERENCE_PIXELS: f64 = 1280.0 * 720.0;
 const MIN_BIT_RATE_BPS: f64 = 250_000.0;
 
 /// The average bit rate for frames of `size`.
-#[must_use]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a 4096x4096 frame needs under 13 Mbps, far below i32::MAX"
 )]
-pub fn average_bit_rate_bps(size: OutputSize) -> i32 {
+fn average_bit_rate_bps(size: OutputSize) -> i32 {
     let pixels = f64::from(size.width_px) * f64::from(size.height_px);
     (REFERENCE_BIT_RATE_BPS * pixels / REFERENCE_PIXELS)
         .max(MIN_BIT_RATE_BPS)

@@ -51,7 +51,7 @@ pub(crate) struct WrittenVideoPart {
 pub(crate) enum PartEncoding {
     /// As the capture encoded them.
     Copied,
-    /// Decoded, letterboxed into the largest part's size and encoded again, since the part's codec
+    /// Decoded, letterboxed into the track's size and encoded again, since the part's codec
     /// or size differs. `call.mp4` holds a lossy copy, so the part's fragments are the only
     /// copy of the frames as captured.
     ReEncoded,

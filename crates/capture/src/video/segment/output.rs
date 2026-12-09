@@ -149,8 +149,6 @@ impl Segment<'_> {
             host_time_ns: capture::host_now_ns(),
             cause,
             window: window.clone(),
-            content_width_pt: None,
-            content_height_pt: None,
         }))?;
         self.reports.send(&VideoReport::WindowChanged {
             segment: self.request.number,

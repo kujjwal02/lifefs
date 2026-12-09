@@ -252,11 +252,6 @@ pub struct WindowChangeRecord {
     /// The window recorded from now on. `None` once it closed with no match left.
     #[serde(default)]
     pub window: Option<WindowRecord>,
-    /// The window's size in points, as its frames report it.
-    #[serde(default)]
-    pub content_width_pt: Option<f64>,
-    #[serde(default)]
-    pub content_height_pt: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

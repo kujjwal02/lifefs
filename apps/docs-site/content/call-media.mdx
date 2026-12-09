@@ -24,6 +24,11 @@ frames in hardware. AVAssetWriter cuts them into 2 s HLS fragments in numbered s
 call folder, with the manifest `video.json`. Each frame carries its mach host time, as the audio
 stems do.
 
+The capture records the window at its pixel size, so a Retina window keeps every pixel. A window
+over 1920x1080 in area is scaled down to that area, keeping its shape, with each side at most
+4096 and even. The average bit rate is 700 kbps per 1280x720 of pixels, at least 250 kbps, so a
+window at the full budget costs about 1.6 Mbps, or 0.7 GB per hour.
+
 The video of a Meet call comes from the tab capture of the extension. `TabVideoWriter` writes
 those fragments into the same folder layout. The native host takes the newest call folder for
 the meeting code that started at or after the call's `call_started`, less 1 min. Until that folder
@@ -112,16 +117,16 @@ notification for it, and the host queues the job again once the models read.
 A queue row whose state this build cannot read, such as one a newer build wrote, stays as it is.
 The host passes over it, and the job list shows it as unreadable.
 
-`finalize_folder` writes `call.mp4`. The video segments become one track, and the video passes
-through as it was encoded. The mic and remote stems become one mixed AAC track. Each input lands
+`finalize_folder` writes `call.mp4`. The video segments become one track, and each part passes
+through as it was encoded unless its codec or size differs from the track's. The mic and remote stems become one mixed AAC track. Each input lands
 at its place in time. A call with no video gets a `call.mp4` with the mix alone. AVFoundation
 writes the file, with no ffmpeg.
 
 The video track writer records, per placed part, the span of frames it appended to `call.mp4`:
 segment, part, first and last presentation time, where the last frame ends, the frame count, and
 `encoding`: `copied`, or `re_encoded` for a part whose codec or size differs from the track's. The
-track takes the codec and size of the part with the most pixels, and a re-encoded part is
-letterboxed into it.
+track takes the codec and size shown longest, and a re-encoded part is letterboxed into it. A
+part of another shape loses detail: a huddle strip in a track of a tall window fills a band of it.
 `finalize.json` keeps the list in `written_video` on the `written` run. A part counts as written
 whole when its span is at least its planned length less one frame (the last frame's duration).
 An `AVAssetReader` that ends a part early with status `Completed` leaves a short span. A

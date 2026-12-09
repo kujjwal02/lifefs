@@ -52,13 +52,19 @@ impl SharedWindow {
         self.0.id()
     }
 
-    /// Pixels per point of the display the window is on: 2 on a Retina screen.
+    /// The window's width and height in pixels of the display it is on, as its frames report
+    /// them in `CapturedFrame::content_size_px`, so a stream started at this size never resizes.
     #[must_use]
-    pub fn pixels_per_point(&self) -> f64 {
+    pub fn size_px(&self) -> (f64, f64) {
         let filter = sc::ContentFilter::with_desktop_independent_window(&self.0);
         // No macOS display has fewer pixels than points; a 0 would mean the filter has no
         // display yet, and the first frame's scale corrects the size then.
-        f64::from(filter.point_pixel_scale()).max(1.0)
+        let pixels_per_point = f64::from(filter.point_pixel_scale()).max(1.0);
+        let frame = self.0.frame();
+        (
+            frame.size.width * pixels_per_point,
+            frame.size.height * pixels_per_point,
+        )
     }
 }
 

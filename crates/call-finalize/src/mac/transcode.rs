@@ -1,8 +1,8 @@
 //! A part whose codec or size differs from the track's cannot share its passthrough track:
 //! `AVFoundation` shows a resized part stretched to the track's size, and refuses an H.264 part
 //! after HEVC. Such a part is decoded, letterboxed into the track's size and encoded again in its
-//! codec, in hardware, with the capture's settings. The track takes the largest part's format, so
-//! a window the owner enlarges mid-call keeps its detail.
+//! codec, in hardware, with the capture's settings. The track takes the format shown longest, so
+//! most of the call keeps its detail and its shape.
 //!
 //! Unsafe code: the letterbox buffer is painted black through its locked base address.
 #![allow(unsafe_code)]
@@ -31,18 +31,33 @@ pub(super) struct TrackFormat {
 }
 
 impl TrackFormat {
-    /// The format of the part with the most pixels, the earliest of equals, so the largest view
-    /// keeps every pixel and the others are scaled to fit it.
-    pub(super) fn of_largest_part(parts: &[PlacedPart]) -> Option<Self> {
-        parts
-            .iter()
-            .rev()
-            .max_by_key(|part| u64::from(part.width_px) * u64::from(part.height_px))
-            .map(|part| Self {
+    /// The format that plays longest, so most of the call keeps its pixels and its shape. A short
+    /// part of another shape, such as a huddle strip enlarged for a minute, is scaled to fit it.
+    /// Ties go to more pixels, then to HEVC, then to the earliest part.
+    pub(super) fn of_longest_shown(parts: &[PlacedPart]) -> Option<Self> {
+        let mut formats: Vec<(Self, u64)> = Vec::new();
+        for part in parts {
+            let format = Self {
                 codec: part.codec,
                 width_px: part.width_px,
                 height_px: part.height_px,
+            };
+            match formats.iter_mut().find(|(seen, _)| *seen == format) {
+                Some((_, shown_ns)) => *shown_ns = shown_ns.saturating_add(part.length_ns),
+                None => formats.push((format, part.length_ns)),
+            }
+        }
+        formats
+            .into_iter()
+            .rev()
+            .max_by_key(|(format, shown_ns)| {
+                (
+                    *shown_ns,
+                    u64::from(format.width_px) * u64::from(format.height_px),
+                    format.codec == VideoCodec::Hevc,
+                )
             })
+            .map(|(format, _)| format)
     }
 
     /// `None` for a codec the capture never writes.
