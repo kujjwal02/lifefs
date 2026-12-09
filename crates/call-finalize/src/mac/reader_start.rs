@@ -1,4 +1,4 @@
-//! Opening an asset's video track for reading: the track loads on AVFoundation's queue and the
+//! Opening an asset's video track for reading: the track loads on `AVFoundation`'s queue and the
 //! reader starts over it.
 //!
 //! Unsafe code: `LoadedTrack` is sent from the loading queue to the thread that waits for it.
