@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import { step } from "./log";
 
 // The run's own dev app, with its own data folder, so the owner's installed app and data stay
@@ -10,6 +11,10 @@ import { step } from "./log";
 const DEV_APP_NAME = "lifefs dev";
 const SIGNING_IDENTITY_NAME = "lifefs Dev";
 const HOST_MANIFEST_FILE = "app.lifefs.host.json";
+
+const cargoMetadataSchema = z.object({ target_directory: z.string() });
+// The copy keeps every field the app wrote and swaps only `path`.
+const hostManifestSchema = z.looseObject({ path: z.string() });
 
 export interface OwnApp {
   readonly pid: number;
@@ -75,9 +80,11 @@ async function buildBundle(repoRoot: string, identity: string): Promise<string> 
   );
   const [stderr, exitCode] = await Promise.all([new Response(build.stderr).text(), build.exited]);
   if (exitCode !== 0) throw new Error(`cargo tauri build failed: ${stderr.trim().slice(-2000)}`);
-  const metadata = JSON.parse(
-    await runChecked("cargo", ["metadata", "--format-version", "1", "--no-deps"], repoRoot),
-  ) as { target_directory: string };
+  const metadata = cargoMetadataSchema.parse(
+    JSON.parse(
+      await runChecked("cargo", ["metadata", "--format-version", "1", "--no-deps"], repoRoot),
+    ),
+  );
   return join(metadata.target_directory, "debug", "bundle", "macos", `${DEV_APP_NAME}.app`);
 }
 
@@ -106,7 +113,7 @@ export async function pointHostAtWrapper(
     "Library/Application Support/Google/Chrome/NativeMessagingHosts",
     HOST_MANIFEST_FILE,
   );
-  const manifest = JSON.parse(await readFile(defaultManifest, "utf8")) as Record<string, unknown>;
+  const manifest = hostManifestSchema.parse(JSON.parse(await readFile(defaultManifest, "utf8")));
   const target = join(browserDataFolder, "NativeMessagingHosts", HOST_MANIFEST_FILE);
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, `${JSON.stringify({ ...manifest, path: wrapperPath }, null, 2)}\n`);

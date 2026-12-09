@@ -1,9 +1,29 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 
 // What the run's own dev app wrote into its data folder. Only lengths, kinds and times leave this
 // file: caption and chat text stay in the app's folder.
+
+// An outbox body, or the event it nests: fields of another type read as absent.
+const outboxEventSchema = z.object({
+  kind: z.string().optional().catch(undefined),
+  at: z.string().optional().catch(undefined),
+  text: z.string().optional().catch(undefined),
+  caption_box_shown: z.boolean().optional().catch(undefined),
+});
+const outboxBodySchema = z.union([z.object({ event: outboxEventSchema }), outboxEventSchema]);
+
+// One JSON line of a desktop log file: fields of another type read as absent.
+const desktopLogLineSchema = z.object({
+  body: z.string().optional().catch(undefined),
+  timestamp: z.string().optional().catch(undefined),
+  attributes: z
+    .object({ "error.kind": z.string().optional().catch(undefined) })
+    .optional()
+    .catch(undefined),
+});
 
 export interface CallEventRow {
   readonly kind: string;
@@ -25,22 +45,12 @@ export function readCallEvents(dataFolder: string, sinceUtc: string): CallEventR
       )
       .all(sinceUtc);
     return rows.flatMap(({ body }) => {
-      const parsed = JSON.parse(body) as Record<string, unknown>;
-      const event = (parsed["event"] ?? parsed) as Record<string, unknown>;
-      const kind = event["kind"];
-      const atUtc = event["at"];
-      if (typeof kind !== "string" || typeof atUtc !== "string") return [];
-      return [
-        {
-          kind,
-          atUtc,
-          text: typeof event["text"] === "string" ? event["text"] : undefined,
-          isCaptionBoxShown:
-            typeof event["caption_box_shown"] === "boolean"
-              ? event["caption_box_shown"]
-              : undefined,
-        },
-      ];
+      const read = outboxBodySchema.safeParse(JSON.parse(body));
+      if (!read.success) return [];
+      const event = "event" in read.data ? read.data.event : read.data;
+      const { kind, at: atUtc } = event;
+      if (kind === undefined || atUtc === undefined) return [];
+      return [{ kind, atUtc, text: event.text, isCaptionBoxShown: event.caption_box_shown }];
     });
   } finally {
     outbox.close();
@@ -63,16 +73,16 @@ export function readDesktopLog(dataFolder: string, sinceUtc: string): DesktopLog
     .flatMap((name) => readFileSync(join(logFolder, name), "utf8").split("\n"))
     .filter(Boolean)
     .flatMap((line) => {
-      const parsed = JSON.parse(line) as Record<string, unknown>;
-      const attributes = (parsed["attributes"] ?? {}) as Record<string, unknown>;
-      const errorKind = attributes["error.kind"];
-      if (typeof parsed["body"] !== "string" || typeof parsed["timestamp"] !== "string") return [];
-      if (parsed["timestamp"] < sinceUtc) return [];
+      const read = desktopLogLineSchema.safeParse(JSON.parse(line));
+      if (!read.success) return [];
+      const { body, timestamp } = read.data;
+      if (body === undefined || timestamp === undefined) return [];
+      if (timestamp < sinceUtc) return [];
       return [
         {
-          body: parsed["body"],
-          timestampUtc: parsed["timestamp"],
-          errorKind: typeof errorKind === "string" ? errorKind : undefined,
+          body,
+          timestampUtc: timestamp,
+          errorKind: read.data.attributes?.["error.kind"],
         },
       ];
     });
