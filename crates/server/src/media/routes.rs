@@ -6,8 +6,8 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use jiff::Timestamp;
 use lifefs_core::{
-    CallFolderName, CallMedia, CallMediaEvent, CaptureEnd, ClosedSet, DriveFileId, GoogleEmail,
-    PurgeKept, VariantArray,
+    CallFolderName, CallMedia, CallMediaEvent, CaptureEnd, ClosedSet, DriveFileId, FragmentsKept,
+    GoogleEmail, PurgeKept, VariantArray,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::{RefOr, Schema};
@@ -15,7 +15,10 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::manifest_view::MediaManifestView;
-use super::{CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, LocalFiles};
+use super::{
+    CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, KeptFragments,
+    LocalFiles,
+};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::call_port::{CallId, call_failure};
@@ -27,6 +30,10 @@ fn call_media_schema() -> RefOr<Schema> {
 
 fn purge_kept_schema() -> RefOr<Schema> {
     closed_set_schema::<PurgeKept>()
+}
+
+fn fragments_kept_schema() -> RefOr<Schema> {
+    closed_set_schema::<FragmentsKept>()
 }
 
 /// The `event` of a history row: core's `CallMediaEvent`, or the one migration repair.
@@ -51,6 +58,43 @@ pub struct PurgeKeptView {
     #[schema(schema_with = purge_kept_schema)]
     pub reason: PurgeKept,
     pub kept_at: Timestamp,
+}
+
+/// Why the desktop's last fragment release kept the call's video fragments, and when it said
+/// so, by the Mac's clock.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct FragmentsKeptView {
+    #[schema(schema_with = fragments_kept_schema)]
+    pub reason: FragmentsKept,
+    pub kept_at: Timestamp,
+}
+
+/// The last fragment release report that still stands for the call's video on the Mac
+/// (decision 128). The meeting page and the Settings kept list show `retrying` and `gave_up`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum KeptFragmentsView {
+    /// No pass kept the fragments, the last one released them, or the report no longer stands.
+    NoneKept,
+    /// The last pass kept every fragment. A later pass tries again.
+    Retrying(FragmentsKeptView),
+    /// The last allowed pass kept every fragment. They stay until the media purge.
+    GaveUp(FragmentsKeptView),
+}
+
+impl From<KeptFragments> for KeptFragmentsView {
+    fn from(kept: KeptFragments) -> Self {
+        match kept {
+            KeptFragments::NoneKept => Self::NoneKept,
+            KeptFragments::Retrying { reason, kept_at } => {
+                Self::Retrying(FragmentsKeptView { reason, kept_at })
+            }
+            KeptFragments::GaveUp { reason, gave_up_at } => Self::GaveUp(FragmentsKeptView {
+                reason,
+                kept_at: gave_up_at,
+            }),
+        }
+    }
 }
 
 /// Whether the call's media files are on the Mac.
@@ -156,6 +200,7 @@ pub struct CallMediaView {
     pub restored_at: Option<Timestamp>,
     #[serde(flatten)]
     pub local_files: LocalFilesView,
+    pub kept_fragments: KeptFragmentsView,
 }
 
 impl From<CallMediaRecord> for CallMediaView {
@@ -181,6 +226,7 @@ impl From<CallMediaRecord> for CallMediaView {
             archived_at: record.archived_at,
             restored_at: record.restored_at,
             local_files: record.local_files.into(),
+            kept_fragments: record.kept_fragments.into(),
         }
     }
 }

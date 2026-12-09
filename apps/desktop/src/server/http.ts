@@ -2,6 +2,7 @@
 import { ServerFailure, type ServerApi } from "./api";
 import type { InspectorCall } from "./inspector-schema";
 import { googleHttp } from "./google-http";
+import { keptNotes } from "../media-kept";
 import type { CallMediaView, KeptRecording, LiveCall } from "./schema";
 import { settingsHttp } from "./settings-http";
 import { lifefsClient, replyOf } from "./transport";
@@ -31,17 +32,8 @@ function liveCallOf(view: CallView): LiveCall {
 
 /** The kept list holds kept records only; any other is a broken reply, not a row to show. */
 function keptRecordingOf(view: CallMediaView): KeptRecording {
-  switch (view.local_files) {
-    case "kept":
-      return view;
-    case "on_disk":
-    case "delete_due":
-    case "deleted":
-    case "video_deleted":
-    case "erase_due":
-    case "erased":
-      throw new ServerFailure("bad_reply", "The server listed a recording it did not keep.");
-  }
+  if (keptNotes(view).length > 0) return view;
+  throw new ServerFailure("bad_reply", "The server listed a recording it did not keep.");
 }
 
 /** The inspector names a job by its number as text, from its window URL. */

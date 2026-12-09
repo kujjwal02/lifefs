@@ -18,8 +18,8 @@ pub(crate) mod routes;
 
 pub use lifefs_store::StrayStemsErase;
 pub use lifefs_store::call_media::{
-    CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, LocalFiles, MediaErase,
-    MediaLineChange, MediaReplay, PurgeSweep,
+    CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, KeptFragments,
+    LocalFiles, MediaErase, MediaLineChange, MediaReplay, PurgeSweep,
 };
 pub use lifefs_store::voice_redaction::DesktopVoiceErase;
 
@@ -64,6 +64,10 @@ pub trait MediaStore: Send + Sync + 'static {
 
     /// The records whose video the desktop kept at its last video purge pass.
     async fn video_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
+
+    /// The records whose last fragment release kept the video fragments, while that report
+    /// stands (decision 128).
+    async fn media_fragments_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
 
     /// The title of each listed call that has one, for the Settings list of kept recordings.
     async fn call_titles(&self, calls: &[CallId]) -> Result<Vec<(CallId, String)>, CallStoreError>;
@@ -138,6 +142,13 @@ impl MediaStore for PostgresStore {
     async fn video_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
         self.0
             .video_purge_kept()
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn media_fragments_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
+        self.0
+            .media_fragments_kept()
             .await
             .map_err(CallStoreError::from)
     }
