@@ -7,7 +7,7 @@ use lifefs_detectors::{CallPhase, CallPlatform, CallSnapshot, TraceKey, Verdict}
 use lifefs_settings::ServerZone;
 use serde_json::json;
 
-use super::firings::{Firing, FiringKind, LoggedFiring, layer_code};
+use super::firings::{Firing, FiringKind, LoggedFiring};
 
 pub(super) struct CallReport<'a> {
     pub call: &'a TraceKey,
@@ -81,7 +81,7 @@ pub(super) fn write_text(
 
 fn firing_row(firing: &Firing, clock: &impl Fn(Timestamp) -> String) -> String {
     let layer = match firing.kind {
-        FiringKind::Raised => layer_code(firing.problem.layer()),
+        FiringKind::Raised => firing.problem.layer().code(),
         FiringKind::Noticed | FiringKind::Cleared => "",
     };
     let evidence = firing
@@ -115,7 +115,7 @@ fn write_verdict(
     writeln!(
         out,
         "  failing layer: {} ({} at {}, {}{})",
-        layer_code(verdict.layer),
+        verdict.layer.code(),
         verdict.problem.code(),
         clock(verdict.raised_at),
         spoken_duration(verdict.duration),
@@ -125,7 +125,7 @@ fn write_verdict(
         writeln!(
             out,
             "  also: {} {} {}",
-            layer_code(part.layer),
+            part.layer.code(),
             part.problem.code(),
             spoken_duration(part.duration)
         )?;
@@ -152,7 +152,7 @@ pub(super) fn write_json(out: &mut impl Write, report: &CallReport<'_>) -> std::
             "at": firing.at.to_string(),
             "kind": firing.kind.word(),
             "problem": firing.problem.code(),
-            "layer": layer_code(firing.problem.layer()),
+            "layer": firing.problem.layer().code(),
             "evidence": firing.evidence.map(|(line, _)| line),
             "evidence_at": firing.evidence.map(|(_, at)| at.to_string()),
             "is_logged": firing.is_logged,
@@ -173,7 +173,7 @@ pub(super) fn write_json(out: &mut impl Write, report: &CallReport<'_>) -> std::
         let object = json!({
             "trace_id": trace_id,
             "verdict": {
-                "layer": layer_code(verdict.layer),
+                "layer": verdict.layer.code(),
                 "problem": verdict.problem.code(),
                 "raised_at": verdict.raised_at.to_string(),
                 "duration_s": verdict.duration.as_secs(),

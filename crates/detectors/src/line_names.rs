@@ -1,8 +1,7 @@
 //! Every line name and field key the detectors read, spelled once.
 //!
-//! A line is named by its `event.name`. `EMITTED` lines are logged by lifefs code today;
-//! `AWAITED` lines have no emitter yet, and their rules stay quiet until one logs them. Every
-//! line of a call carries `call.id`, the keyed-hash log id.
+//! A line is named by its `event.name`. Every line of a call carries `call.id`, the keyed-hash
+//! log id.
 
 pub(crate) const CALL_ID: &str = "call.id";
 /// The call's platform, as a `SourceKind` code.
@@ -87,7 +86,7 @@ pub(crate) const MIC_IS_SPEAKING: &str = "mic.is_speaking";
 /// The evidence name of a change a timer made, not a line.
 pub(crate) const DEADLINE: &str = "deadline";
 
-/// The lines lifefs code logs today.
+/// Every line the detectors read.
 pub(crate) const EMITTED: [&str; 35] = [
     AUDIO_RECORDING,
     AUDIO_GAP,
@@ -126,12 +125,9 @@ pub(crate) const EMITTED: [&str; 35] = [
     HUDDLE_HEALTH,
 ];
 
-/// The lines no lifefs code logs yet.
-pub(crate) const AWAITED: [&str; 0] = [];
-
 /// Whether a log line with this `event.name` is one the detectors read. The desktop's telemetry
 /// tap copies only these lines to the host.
 #[must_use]
 pub fn is_detector_line(event_name: &str) -> bool {
-    EMITTED.contains(&event_name) || AWAITED.contains(&event_name)
+    EMITTED.contains(&event_name)
 }

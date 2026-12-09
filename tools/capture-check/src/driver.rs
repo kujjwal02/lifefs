@@ -3,20 +3,21 @@
 //! feeds them.
 //!
 //! The answers: `start` at launch, `start` for the next segment at a `system_wake` with no
-//! segment open, a new process 5 s after a video `permission_denied`, and a new process 1 s
-//! after any other exit.
+//! segment open, and a new process 1 s after any exit. A video `permission_denied` is final for
+//! the call, as in the supervisor: no new process starts, so the problem stays raised.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
-use capture_protocol::report_lines::{MicSpeech, log_audio_level, log_audio_report};
+use capture_protocol::report_lines::{log_audio_level, log_audio_report};
 use capture_protocol::{
-    AudioCommand, AudioReport, MicMoment, Platform, VideoCommand, VideoErrorKind, VideoReport,
+    AudioCommand, AudioReport, MicMoment, Platform, Stem, VideoCommand, VideoErrorKind, VideoReport,
     WindowHint,
 };
 use jiff::Timestamp;
+use lifefs_capture_supervisor::MicFloor;
 use lifefs_detectors::{Change, Edge, Host, TraceKey, problem_lines};
 use telemetry::TappedLines;
 use telemetry::trace::TraceId;
@@ -25,8 +26,6 @@ use crate::cases::{CASE_LENGTH, Case, HelperKind, WakeAnswer, timetable_from};
 use crate::running_helper::{HelperEvent, HelperLaunch, RunningHelper};
 
 const TICK_INTERVAL: Duration = Duration::from_secs(1);
-/// The wait before a new Screen Recording check.
-const REFUSED_RESPAWN_GAP: Duration = Duration::from_secs(5);
 /// The supervisor's first restart delay.
 const FAILED_RESPAWN_GAP: Duration = Duration::from_secs(1);
 
@@ -92,6 +91,8 @@ pub(crate) fn run_case(setup: &mut Setup, case: &Case) -> anyhow::Result<CaseRun
         started,
         segment: 1,
         respawn_at: None,
+        fate: HelperFate::Restartable,
+        mic_floor: MicFloor::default(),
         edges: Vec::new(),
     };
     let mut helper = driver.spawn(setup)?;
@@ -123,12 +124,22 @@ pub(crate) fn run_case(setup: &mut Setup, case: &Case) -> anyhow::Result<CaseRun
     Ok(CaseRun { started_at, edges })
 }
 
+/// Whether the helper may start again after it stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HelperFate {
+    Restartable,
+    /// The video helper reported `permission_denied`.
+    EndedForCall,
+}
+
 struct CaseDriver<'a> {
     case: &'a Case,
     paths: &'a CasePaths,
     started: Instant,
     segment: u32,
     respawn_at: Option<Instant>,
+    fate: HelperFate,
+    mic_floor: MicFloor,
     edges: Vec<Edge>,
 }
 
@@ -216,8 +227,15 @@ impl CaseDriver<'_> {
                 &self.paths.call_id,
                 mic_level,
                 remote_level,
-                MicSpeech::Unmeasured,
+                self.mic_floor.speech(mic_level),
             ),
+            // A new mic stream has a background of its own, as in the supervisor.
+            AudioReport::Recording {
+                stream: Stem::Mic, ..
+            }
+            | AudioReport::DeviceChanged {
+                stream: Stem::Mic, ..
+            } => self.mic_floor.reset(),
             AudioReport::SystemWake => match self.case.wake_answer {
                 WakeAnswer::Start => {
                     self.segment += 1;
@@ -226,9 +244,9 @@ impl CaseDriver<'_> {
                 WakeAnswer::Withheld => {}
             },
             AudioReport::Recording { .. }
+            | AudioReport::DeviceChanged { .. }
             | AudioReport::Gap { .. }
             | AudioReport::Rotated { .. }
-            | AudioReport::DeviceChanged { .. }
             | AudioReport::StreamLost { .. }
             | AudioReport::MicUnavailable { .. }
             | AudioReport::Permission { .. }
@@ -239,8 +257,7 @@ impl CaseDriver<'_> {
         Ok(())
     }
 
-    /// Logs the report as the supervisor does. A refused process waits with no segment open
-    /// until the new one starts.
+    /// Logs the report as the supervisor does.
     fn take_video_report(&mut self, text: &str) {
         let Ok(line) = capture_protocol::decode::<VideoReport>(text) else {
             tracing::warn!("the helper sent a line that is not a report");
@@ -252,7 +269,7 @@ impl CaseDriver<'_> {
             ..
         } = line.message
         {
-            self.respawn_at = Some(Instant::now() + REFUSED_RESPAWN_GAP);
+            self.fate = HelperFate::EndedForCall;
         }
     }
 
@@ -260,6 +277,9 @@ impl CaseDriver<'_> {
         let Some(reason) = helper.take_exit() else {
             return;
         };
+        if self.fate == HelperFate::EndedForCall {
+            return;
+        }
         tracing::warn!(
             call.id = self.paths.call_id,
             capture.helper = self.case.helper.subcommand(),
