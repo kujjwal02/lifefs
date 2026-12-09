@@ -104,6 +104,15 @@ impl TrayState {
         }
     }
 
+    /// Whether an ended call still waits for the detectors to end its open trace. A row the
+    /// detectors never opened gets no tally, so it is not waited for.
+    pub(super) fn is_awaiting_tally(&self) -> bool {
+        self.recent_calls.iter().any(|row| match row.watch {
+            CallWatch::Watched { .. } => true,
+            CallWatch::Unwatched | CallWatch::Ended(_) => false,
+        })
+    }
+
     /// Gives each ended call the meeting `meetings` lists for it, by call id. A call the list
     /// leaves out keeps the meeting it has, as the list holds only the server's newest calls.
     pub fn show_call_meetings(&mut self, meetings: &[(String, MeetingId)]) {

@@ -47,19 +47,37 @@ impl MacRecording {
     }
 }
 
-/// Reads the sessions every `READ_EVERY` and shows them in the menu, until the app quits. Call
-/// after the capture and the huddle reader started.
+/// Reads the sessions every `READ_EVERY` and shows them in the menu when they changed, until the
+/// app quits. A new session wakes the live calls read, so the server's call row does not wait
+/// for the idle pace. Call after the capture and the huddle reader started.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        // The menu starts with no Mac session, so an empty first read has nothing to redraw.
+        let mut shown: Vec<MacSession> = Vec::new();
         loop {
             let sessions = recording_sessions(&app);
-            tray::update(&app, Rebuild::WhenChanged, |state| {
-                state.show_mac_sessions(sessions);
-            });
+            if sessions != shown {
+                if has_new_session(&shown, &sessions) {
+                    crate::live_calls::read_soon(&app);
+                }
+                shown.clone_from(&sessions);
+                tray::update(&app, Rebuild::WhenChanged, |state| {
+                    state.show_mac_sessions(sessions);
+                });
+            }
             tokio::time::sleep(READ_EVERY).await;
         }
     });
+}
+
+/// Whether `now` holds a session `before` did not.
+fn has_new_session(before: &[MacSession], now: &[MacSession]) -> bool {
+    now.iter().any(|session| {
+        !before
+            .iter()
+            .any(|old| old.source == session.source && old.session_id == session.session_id)
+    })
 }
 
 fn recording_sessions(app: &AppHandle) -> Vec<MacSession> {

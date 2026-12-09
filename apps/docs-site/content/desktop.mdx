@@ -24,7 +24,7 @@ once, before the menu starts tracking.
 | Resume recording | Shows under a stopped row while the source still holds the stopped session: the huddle has not ended, or the Meet tab's session has not ended or been dropped. Only for a Stop pressed since the app started (decision 124). With several, one `Resume recording: <title>` row each (see Resume from the menu below) |
 | Retry failed jobs (N) | Shows when N server jobs are failed. Sends `POST /jobs/{id}/retry` for each job `GET /jobs?state=failed` lists, then reads the count again |
 | Reconnect to server | Shows when a server read fails or the drainer is paused. Reads both token files again, wakes the drainer and reads the server at once. The server address stays the one chosen at launch |
-| Screen Recording access is off: call window video is not recorded; Meet tab video still records | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Recording. The app reads the answer once a minute |
+| Screen Recording access is off: call window video is not recorded; Meet tab video still records | Shows when macOS refused Screen Recording to lifefs. Opens Settings at Recording. The app reads the answer when the menu opens, when the main window gains focus, when a call meets a refused permission, and every 10 min |
 | Permission rows | `Microphone access is off: …` and `System Audio Recording access is off: …` open Settings at Call audio. `Accessibility access is off: huddle captions are not read; Meet tab video needs a click` opens it at Slack huddle. A row shows only for a permission the next call asks for: Microphone and System Audio while any device source (Meet, Slack huddles) is not paused, since call audio follows its source's pause (decision 72). Screen Recording while Slack huddles is not paused, since only huddle video needs it. Accessibility while any device source is not paused, since the huddle reader reads through it and Meet tab video's press needs it (decision 91). While a permission row shows, a live call's problem rows leave out that refusal, so one refusal reads as one row. The tooltip lists each one |
 | Drive row | Under Pause all sources, only while the Drive copy is on. In order: `Drive: sign in again (<keeper>)` (the keeper's grant needs sign-in, or a job failed for consent), `Drive: N calls not archived, retried each hour`, `Drive: N calls archived, uploading`, `Drive: N calls archived`. A click on sign in again opens Settings at Google |
 | Chrome extension row | Shows only when the extension needs the user: `not connected; install it`, `not heard from for 35 min` and a protocol mismatch are action rows that open Settings at the Chrome extension row. A connected extension has no row. The tooltip lists it too |
@@ -43,8 +43,8 @@ once, before the menu starts tracking.
 | Quit lifefs ⌘Q | Quits |
 
 The menu is a pure function of one `TrayState` (`tray/model.rs`): the server's live call, recent
-notes and source health and the outbox state from the 10 s poll, the Meet and huddle pauses on
-the Mac, the Screen Recording, Microphone, System Audio and Accessibility answers (read every sixth poll), the Drive copy and extension status, and the jobs waiting to retry. Every word the menu shows is in `tray/model/text.rs`.
+notes and source health and the outbox state from the server poll, the Meet and huddle pauses on
+the Mac, the Screen Recording, Microphone, System Audio and Accessibility answers, the Drive copy and extension status, and the jobs waiting to retry. Every word the menu shows is in `tray/model/text.rs`.
 A click hands its `TrayAction` to `menu_actions.rs`, which runs it in a span named for the action,
 such as `tray.stop_call`, so its log lines say which item started them. Stop, Reconnect and
 Retry read the server and the outbox again at once. The app rebuilds the menu only when that
@@ -61,16 +61,26 @@ The idle icon is a template image that macOS colours to the menu bar. The live i
 dot stays red: its lines are black on a light menu bar and white on a dark one. The menu bar's shade
 follows the wallpaper as well as the light or dark setting, so the app reads it from the status
 item's own button: `desktop-macos` observes the button's `effectiveAppearance` and the app swaps the
-file on each change. The Rust side polls the server every 10 s for this, for the menu and for notes
-to announce.
+file on each change. The Rust side polls the server for this, for the menu and for notes to
+announce. `server_pace.rs` sets the pace: every 30 s with no call, every 10 s while the last
+answered read lists a live call or a capture session runs on this Mac. A new capture session on
+this Mac wakes the live calls read at once, so its call row does not wait for the idle pace.
 
-The live calls are one read, `live_calls.rs`: one task sends `GET /calls/live` every 10 s, redraws
+The permission answers are read apart from the poll (`tray/menu_reads.rs`): when the menu opens,
+when the main window gains focus, when a call meets a refused permission, and every 10 min. Each
+read starts a short-lived copy of the app, because macOS keeps a process's first privacy answer
+for its whole life and only a fresh process sees a change made in System Settings.
+
+The live calls are one read, `live_calls.rs`: one task sends `GET /calls/live` at that pace, redraws
 the menu's call rows and hands the read to the capture driver through a `tokio::sync::watch`
 channel. It runs apart from the menu's other reads, so a slow notes read never delays the
 capture's view of a call the server ended. Stop, Reconnect and Retry wake it for a read at once.
 Reads never overlap, so an older read never replaces a newer one. Each read also takes the audio
 state of every live call this Mac captures from `CaptureDriver::call_audio_state`, for the audio
-rows.
+rows. A second task reads the detector feed each second for the caption and problem rows, and
+skips the redraw while no call row has a detector trace to watch. The caption row gives the last
+caption's age in steps (`just now`, `10 s ago`, `30 s ago`, `1 min ago`, then minutes and hours),
+so its text changes a few times a minute, not each second.
 
 ### Stop from the menu
 
@@ -159,7 +169,7 @@ call. A Resume after a recorded Stop opens a new server call. The move logs
 
 The menu, the app's windows and the Meet popup show times in the server's `time_zone` setting
 (decision 127). Stored and sent times stay UTC. `shown_zone.rs` reads `time_zone_in_effect` from
-`GET /settings` at each 10 s server poll and checks it once against the app's zone database through
+`GET /settings` at each server poll and checks it once against the app's zone database through
 `ServerZone`. A new zone is written to `time_zone` in `settings.json`, set on the menu and sent to
 every window as `TimeZoneChanged`. The native host reads the same key and sends it to the extension.
 A server that does not answer, or a zone the app does not know, leaves the cached zone. A zone the
@@ -761,8 +771,8 @@ by hand to remove every note.
   Chrome's bundled ICU. After a zone rule change these can update on different dates, so for a
   while two surfaces can show different offsets for one instant. macOS updates its zone files and
   its ICU together, so in practice only the popup differs, until Chrome ships the rule.
-- A Settings change of the time zone reaches the menu, the windows and the popup at the next 10 s
-  server poll, not at once. The popup takes up to a second more.
+- A Settings change of the time zone reaches the menu, the windows and the popup at the next server
+  poll (30 s idle, 10 s in a call), not at once. The popup takes up to a second more.
 - Retry failed jobs (N) retries each failed job once. A job another client retried meanwhile answers 409
   and stays out of the count.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
