@@ -227,13 +227,6 @@ pub async fn change_owner_setting(
         body.map_err(|rejection| body_refused_among(&rejection, &closed_inputs()))?;
     let changes_runner = matches!(change, SettingChange::Llm(_));
     let command = command(change).map_err(|error| settings_failure(&error))?;
-    let sets_provider = matches!(
-        command,
-        SettingsCommand::ChangeLlmEndpoint {
-            provider: Some(_),
-            ..
-        }
-    );
     let saved = app
         .settings
         .execute(command)
@@ -243,34 +236,36 @@ pub async fn change_owner_setting(
     if changes_runner {
         app.agent_health.reset();
     }
-    if sets_provider {
+    if saved.llm.provider.is_some() {
         queue_transcript_only_notes(&app).await;
     }
     Ok(Json(owner_view(&saved)))
 }
 
-/// A note written while no model was set holds the transcript alone. Once a provider is set,
-/// each such note is due for extraction, and the pipeline sweep queues it. The setting is saved
-/// already, so a failure here is logged and the owner can retry the meeting's job.
-/// Behaviour from meeting-capture `crates/jobs/src/lib.rs:556-569` at 9ea7e3a.
+/// A note written while no model was set holds the transcript alone. Every save while a
+/// provider is set queues each such note's extract job at once, which the job workers run; a
+/// held meeting stays due for the pipeline sweep. The setting is saved already, so a failure
+/// here is logged, and the next save or the owner's retry of the meeting's job tries again.
+/// Behaviour from meeting-capture `crates/pipeline/src/lib.rs:188-195` and
+/// `crates/app/src/settings_window.rs:357-362` at 9ea7e3a.
 async fn queue_transcript_only_notes(app: &AppState) {
-    match app.store.mark_transcript_only_notes_due().await {
+    match app.store.queue_transcript_only_notes().await {
         Ok(0) => {}
-        Ok(count) => log_notes_due(count),
-        Err(error) => log_notes_not_marked(error.kind()),
+        Ok(count) => log_notes_queued(count),
+        Err(error) => log_notes_not_queued(error.kind()),
     }
 }
 
-fn log_notes_due(count: u64) {
+fn log_notes_queued(count: u64) {
     tracing::info!(
         meeting.count = count,
-        "a model provider was set; transcript-only notes are due for extraction"
+        "a model provider is set; transcript-only notes are queued for extraction"
     );
 }
 
-fn log_notes_not_marked(kind: &str) {
+fn log_notes_not_queued(kind: &str) {
     tracing::warn!(
         error.kind = kind,
-        "the transcript-only notes could not be marked for extraction"
+        "the transcript-only notes could not be queued for extraction"
     );
 }
