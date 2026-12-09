@@ -127,7 +127,8 @@ impl TrayState {
 }
 
 /// The Recent calls submenu, when an ended call has a tally. A call this Mac did not capture has
-/// no detector trace, so it has no row. A row with no meeting yet stays disabled.
+/// no detector trace, so it has no row. A row with no meeting yet stays disabled and says so, since
+/// a call the server makes no meeting for, such as one stopped at once, never opens.
 pub(super) fn recent_calls_entry(state: &TrayState) -> Option<MenuEntry> {
     let entries: Vec<MenuEntry> = state
         .recent_calls
@@ -136,7 +137,7 @@ pub(super) fn recent_calls_entry(state: &TrayState) -> Option<MenuEntry> {
             CallWatch::Ended(tally) => {
                 let words = summary(row, tally, &state.time_zone);
                 Some(match &row.meeting {
-                    EndedCallMeeting::NotMade => MenuEntry::Status(words),
+                    EndedCallMeeting::NotMade => MenuEntry::Status(text::awaiting_meeting(&words)),
                     EndedCallMeeting::Made(meeting_id) => {
                         action(&words, TrayAction::OpenMeeting(meeting_id.clone()), None)
                     }

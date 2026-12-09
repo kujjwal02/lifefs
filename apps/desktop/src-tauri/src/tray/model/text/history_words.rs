@@ -50,6 +50,11 @@ pub(in crate::tray::model) fn recent_call(words: &RecentCallWords<'_>) -> String
     )
 }
 
+/// A Recent calls row the server lists no meeting for yet, so it cannot open.
+pub(in crate::tray::model) fn awaiting_meeting(row: &str) -> String {
+    format!("{row} · no meeting yet")
+}
+
 /// "Standup (Meet)", or the kind alone for a call with no title. The brackets keep the kind
 /// apart from a title.
 fn call_name(source: SourceKind, title: Option<&str>) -> String {

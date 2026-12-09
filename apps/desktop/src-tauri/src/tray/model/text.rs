@@ -8,7 +8,7 @@ mod setup_words;
 pub use self::history_words::step_name;
 pub(super) use self::history_words::{
     OPEN_NOTE, OVERWRITE_EDITS, OVERWRITE_FAILED, OVERWRITING, RECENT_CALLS, RETRY,
-    RecentCallWords, job_failed, job_waiting, overwrite_refused, recent_call,
+    RecentCallWords, awaiting_meeting, job_failed, job_waiting, overwrite_refused, recent_call,
 };
 pub(super) use self::setup_words::{
     EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS, EXTENSION_SILENT,
