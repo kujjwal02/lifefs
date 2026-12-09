@@ -1,8 +1,7 @@
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, TrySendError};
+use std::sync::atomic::AtomicU64;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
@@ -10,27 +9,17 @@ use lifefs_outbox::{Outbox, OutboxError};
 
 use crate::click_request::follow_capture_state;
 use crate::event::decode_event;
-use crate::frames::{FrameFlow, read_frame, write_frame};
+use crate::frame_reader::{self, QueuedFrame, ReadFrame, log_queue_drops};
+use crate::frames::{FrameFlow, write_frame};
 use crate::gate::{Admission, Refusal, admit};
 use crate::message::{ExtensionMessage, HostMessage, RejectionReason};
 use crate::port::{Port, PortPhase};
 use crate::presence::{note_alive, note_hello};
+use crate::session_join;
 
 /// How often the host looks for stop requests the desktop wrote. A timer sets
 /// it, not an idle port: a tab in a busy call sends frames faster than once a second.
 const STOP_POLL: Duration = Duration::from_secs(1);
-
-/// Frames that may wait between the reading thread and the serving loop: about 96 s of video, as
-/// mc's tab video sink. A fuller queue means the disk or the outbox stalls. The reading thread
-/// then drops the newest video fragment, as mc does, and waits for room for any other frame:
-/// events are acked only after storage, so none is lost.
-const FRAME_QUEUE_DEPTH: usize = 48;
-
-#[derive(serde::Deserialize)]
-struct Envelope {
-    #[serde(rename = "type")]
-    kind: String,
-}
 
 /// Why the host stopped. Chrome then closes the port and the extension reconnects and resends
 /// every event it holds unacked.
@@ -72,34 +61,10 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
     to_extension: &mut W,
     outbox: &Outbox,
     data_dir: &Path,
+    dump_dir: &Path,
 ) -> Result<(), HostError> {
-    let (frames, incoming) = mpsc::sync_channel(FRAME_QUEUE_DEPTH);
-    let queue_drops = Arc::new(AtomicU64::new(0));
-    let reader_drops = Arc::clone(&queue_drops);
-    std::thread::spawn(move || {
-        let mut from_extension = from_extension;
-        loop {
-            let frame = read_frame(&mut from_extension, FrameFlow::FromExtension);
-            let is_last = !matches!(frame, Ok(Some(_)));
-            let is_sent = if is_droppable_video(&frame) {
-                // A full queue drops the fragment; only a closed one ends the thread.
-                match frames.try_send(frame) {
-                    Err(TrySendError::Full(_)) => {
-                        reader_drops.fetch_add(1, Ordering::Relaxed);
-                        true
-                    }
-                    Err(TrySendError::Disconnected(_)) => false,
-                    Ok(()) => true,
-                }
-            } else {
-                frames.send(frame).is_ok()
-            };
-            if !is_sent || is_last {
-                return;
-            }
-        }
-    });
-    let mut port = Port::new(data_dir);
+    let (incoming, queue_drops) = frame_reader::spawn(from_extension);
+    let mut port = Port::new(data_dir, dump_dir);
     let ended = serve_port(
         &incoming,
         to_extension,
@@ -114,31 +79,8 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
     ended
 }
 
-/// Whether the frame is a video fragment: the host sends no answer for one, and a lost one costs
-/// two seconds of video.
-fn is_droppable_video(frame: &io::Result<Option<Vec<u8>>>) -> bool {
-    let Ok(Some(bytes)) = frame else {
-        return false;
-    };
-    serde_json::from_slice::<Envelope>(bytes)
-        .is_ok_and(|envelope| envelope.kind == "video_fragment")
-}
-
-/// Logs and clears the fragments the full queue dropped since the last call, so one burst gives
-/// one line. The reading thread cannot log: it runs while the serving loop may be stalled.
-fn log_queue_drops(queue_drops: &AtomicU64) {
-    let fragments_dropped = queue_drops.swap(0, Ordering::Relaxed);
-    if fragments_dropped > 0 {
-        tracing::warn!(
-            error.kind = "native_host.video_fragments_dropped",
-            video.fragments_dropped = fragments_dropped,
-            "the frame queue was full and dropped tab video fragments"
-        );
-    }
-}
-
 fn serve_port<W: Write>(
-    incoming: &mpsc::Receiver<io::Result<Option<Vec<u8>>>>,
+    incoming: &mpsc::Receiver<QueuedFrame>,
     to_extension: &mut W,
     outbox: &Outbox,
     data_dir: &Path,
@@ -156,7 +98,7 @@ fn serve_port<W: Write>(
                     port.tab_videos.close_all();
                     return Ok(());
                 };
-                if let Some(reply) = answer(&frame, outbox, data_dir, port)? {
+                if let Some(reply) = answer(frame, outbox, data_dir, port)? {
                     send(to_extension, &reply)?;
                     // Frames from a peer on another version mean something else, so none is
                     // stored or answered after the refusal.
@@ -206,12 +148,17 @@ pub(crate) fn send<W: Write>(to_extension: &mut W, message: &HostMessage) -> Res
 }
 
 fn answer(
-    frame: &[u8],
+    read: ReadFrame,
     outbox: &Outbox,
     data_dir: &Path,
     port: &mut Port,
 ) -> Result<Option<HostMessage>, HostError> {
-    let envelope: Envelope = serde_json::from_slice(frame).map_err(HostError::Decode)?;
+    let ReadFrame {
+        bytes: frame,
+        envelope,
+    } = read;
+    let envelope = envelope.map_err(HostError::Decode)?;
+    let frame = frame.as_slice();
     if !ExtensionMessage::TYPES.contains(&envelope.kind.as_str()) {
         return Ok(None);
     }
@@ -232,6 +179,10 @@ fn answer(
                 extension_version.as_deref(),
                 browser.as_deref(),
             );
+            // A reconnect after a host restart: the held sessions began under the earlier host.
+            for session_id in &sessions {
+                session_join::join_from_outbox(outbox, &mut port.lines, session_id)?;
+            }
             port.greet(protocol, &sessions, data_dir)
         }
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
@@ -341,6 +292,7 @@ fn take_event(
             if let Some(meeting_code) = meeting_code {
                 port.lines.note_call_started(&session_id, &meeting_code);
             }
+            session_join::join_from_outbox(outbox, &mut port.lines, &session_id)?;
             port.lines
                 .note_stored(&session_id, &reading, Instant::now());
             return Ok(HostMessage::Ack { session_id, seq });

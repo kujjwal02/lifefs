@@ -4,8 +4,10 @@
 //! them. A line carries `call.id`, the keyed hash of the meeting code, which is the id the
 //! capture lines use, so every process's lines join one trace.
 //!
-//! A session names its call at its `call_started`, so a session this host has not seen start
-//! (a call that began under an earlier host) logs nothing until the tab sends another start.
+//! A session names its call at its `call_started`. A session this host has not seen start (a
+//! call that began under an earlier host) joins from the `call_started` row the outbox holds,
+//! which `session_join` reads. A session whose call ended is dropped, and a call with no session
+//! left goes with it, so a meeting code that comes back starts a call with fresh counts.
 //! Behaviour from meeting-capture `crates/app/src/browser_calls.rs:85-150` and
 //! `crates/app/src/call_status.rs:255-300,729-775` at 9ea7e3a.
 
@@ -18,27 +20,10 @@ use lifefs_source_meet::{CallEvent, HealthSource};
 use telemetry::CallLogKey;
 
 use crate::event::EventReading;
+use crate::last_logged::LastLogged;
 
 /// A call whose captions moved on logs `call.captions` at most this often.
 const CAPTION_LINE_INTERVAL: Duration = Duration::from_secs(5);
-
-/// What the last line of one kind said, so a line goes out only when the value changes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LastLogged<T> {
-    Never,
-    Said(T),
-}
-
-impl<T: Copy + PartialEq> LastLogged<T> {
-    /// Whether `value` differs from the last line, and then remembers it.
-    fn changes_to(&mut self, value: T) -> bool {
-        if *self == Self::Said(value) {
-            return false;
-        }
-        *self = Self::Said(value);
-        true
-    }
-}
 
 /// What Meet's captions button says, from the tab's health report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,13 +150,23 @@ impl Call {
     }
 }
 
+/// What this port knows of a session's call.
+enum SessionCall {
+    /// The session's start named a meeting; the call's log id.
+    Joined(String),
+    /// The session's start names no meeting, so it joins no call.
+    NoMeetingCode,
+    /// The session's call ended. Later lines of it, such as a replay, join nothing.
+    Ended,
+}
+
 /// The detector lines of one port.
 pub(crate) struct MeetLines {
     /// `None` when the key file cannot be made: no line then, since an unkeyed id would name
     /// the meeting code.
     log_key: Option<CallLogKey>,
-    /// The call of each session this port saw start, by call log id.
-    session_calls: HashMap<String, String>,
+    /// The call of each session this port carries, by call log id.
+    session_calls: HashMap<String, SessionCall>,
     calls: HashMap<String, Call>,
     extension: LastLogged<bool>,
 }
@@ -202,7 +197,7 @@ impl MeetLines {
         let mut sessions: Vec<String> = self
             .session_calls
             .iter()
-            .filter(|(_, call)| call.as_str() == log_id)
+            .filter(|(_, call)| matches!(call, SessionCall::Joined(joined) if joined == log_id))
             .map(|(session_id, _)| session_id.clone())
             .collect();
         sessions.sort();
@@ -219,12 +214,27 @@ impl MeetLines {
         }
     }
 
-    /// The tab's `call_started` named its meeting.
+    /// Whether the port knows what call `session_id` belongs to, or that it belongs to none.
+    pub(crate) fn knows_session(&self, session_id: &str) -> bool {
+        self.session_calls.contains_key(session_id)
+    }
+
+    /// The session's start names no meeting, so it joins no call.
+    pub(crate) fn note_session_without_code(&mut self, session_id: &str) {
+        self.session_calls
+            .entry(session_id.to_owned())
+            .or_insert(SessionCall::NoMeetingCode);
+    }
+
+    /// The tab's `call_started` named its meeting, as the tab sent it or as the outbox holds it.
     pub(crate) fn note_call_started(&mut self, session_id: &str, meeting_code: &str) {
         let Some(key) = &self.log_key else { return };
+        if matches!(self.session_calls.get(session_id), Some(SessionCall::Ended)) {
+            return;
+        }
         let log_id = key.log_id(meeting_code);
         self.session_calls
-            .insert(session_id.to_owned(), log_id.clone());
+            .insert(session_id.to_owned(), SessionCall::Joined(log_id.clone()));
         self.calls
             .entry(log_id.clone())
             .or_insert_with(|| Call::new(log_id));
@@ -271,6 +281,7 @@ impl MeetLines {
                 counted.last_at = counted.last_at.max(Some(*at));
                 call.log_captions_if_due(now);
             }
+            CallEvent::CallEnded { .. } => self.end_session(session_id, now),
             CallEvent::CallStarted { .. }
             | CallEvent::Titled { .. }
             | CallEvent::Chat { .. }
@@ -278,8 +289,25 @@ impl MeetLines {
             | CallEvent::Heartbeat { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. }
-            | CallEvent::CallEnded { .. }
             | CallEvent::Unknown => {}
+        }
+    }
+
+    /// The session's call ended: the session leaves, and the call with its last session.
+    fn end_session(&mut self, session_id: &str, now: Instant) {
+        let Some(SessionCall::Joined(log_id)) = self
+            .session_calls
+            .insert(session_id.to_owned(), SessionCall::Ended)
+        else {
+            return;
+        };
+        if !self.sessions_of_call(&log_id).is_empty() {
+            return;
+        }
+        if let Some(mut call) = self.calls.remove(&log_id)
+            && call.captions.has_news()
+        {
+            call.log_captions(now);
         }
     }
 
@@ -287,8 +315,7 @@ impl MeetLines {
     pub(crate) fn note_pages_away(&mut self, away_sessions: &[String]) {
         let away_calls: HashSet<&str> = away_sessions
             .iter()
-            .filter_map(|session_id| self.session_calls.get(session_id))
-            .map(String::as_str)
+            .filter_map(|session_id| self.log_id_of(session_id))
             .collect();
         // A call whose every session is away has no page to read; a call with a page present is
         // not away.
@@ -296,14 +323,17 @@ impl MeetLines {
             .session_calls
             .iter()
             .filter(|(session_id, _)| !away_sessions.contains(session_id))
-            .map(|(_, log_id)| log_id.as_str())
+            .filter_map(|(_, call)| match call {
+                SessionCall::Joined(log_id) => Some(log_id.as_str()),
+                SessionCall::NoMeetingCode | SessionCall::Ended => None,
+            })
             .collect();
         let verdicts: Vec<(String, bool)> = self
             .calls
             .keys()
             .map(|log_id| {
-                let is_away =
-                    away_calls.contains(log_id.as_str()) && !present_calls.contains(log_id.as_str());
+                let is_away = away_calls.contains(log_id.as_str())
+                    && !present_calls.contains(log_id.as_str());
                 (log_id.clone(), is_away)
             })
             .collect();
@@ -332,13 +362,19 @@ impl MeetLines {
         self.log_extension(false);
     }
 
-    /// The log id of the call whose `call_started` this port saw for `session_id`.
+    /// The log id of the call `session_id` belongs to, while the session is live.
     pub(crate) fn log_id_of(&self, session_id: &str) -> Option<&str> {
-        self.session_calls.get(session_id).map(String::as_str)
+        match self.session_calls.get(session_id)? {
+            SessionCall::Joined(log_id) => Some(log_id),
+            SessionCall::NoMeetingCode | SessionCall::Ended => None,
+        }
     }
 
     fn call_mut(&mut self, session_id: &str) -> Option<&mut Call> {
-        let log_id = self.session_calls.get(session_id)?;
+        let log_id = match self.session_calls.get(session_id)? {
+            SessionCall::Joined(log_id) => log_id,
+            SessionCall::NoMeetingCode | SessionCall::Ended => return None,
+        };
         self.calls.get_mut(log_id)
     }
 

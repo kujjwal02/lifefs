@@ -14,14 +14,17 @@ mod click_request;
 mod continuation;
 mod event;
 mod extension_folder;
+mod frame_reader;
 pub mod frames;
 mod gate;
+mod last_logged;
 mod meet_lines;
 pub mod message;
 mod port;
 mod presence;
 mod relay;
 mod serve;
+mod session_join;
 mod settings;
 mod video;
 
@@ -80,13 +83,14 @@ pub fn run() -> ExitCode {
         tracing::error!("no data folder: the OS reports no home folder");
         return ExitCode::FAILURE;
     };
-    run_in(&data_dir)
+    // Dev tools have no app folders; the installed app passes its own through `run_in`.
+    run_in(&data_dir, &data_dir.join("dumps"))
 }
 
-/// As `run`, with the data folder given.
+/// As `run`, with the data folder and the telemetry dump folder given.
 #[must_use]
-pub fn run_in(data_dir: &Path) -> ExitCode {
-    match serve_stdio(data_dir) {
+pub fn run_in(data_dir: &Path, dump_dir: &Path) -> ExitCode {
+    match serve_stdio(data_dir, dump_dir) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(exception.message = %error, "host stopped");
@@ -95,13 +99,14 @@ pub fn run_in(data_dir: &Path) -> ExitCode {
     }
 }
 
-fn serve_stdio(data_dir: &Path) -> Result<(), HostError> {
+fn serve_stdio(data_dir: &Path, dump_dir: &Path) -> Result<(), HostError> {
     let outbox = Outbox::open(&data_dir.join(OUTBOX_FILE))?;
     serve(
         std::io::stdin(),
         &mut std::io::stdout().lock(),
         &outbox,
         data_dir,
+        dump_dir,
     )
 }
 

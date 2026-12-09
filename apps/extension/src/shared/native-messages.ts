@@ -3,7 +3,9 @@
 import { z } from "zod";
 import type { Appearance } from "../gen/Appearance";
 import type { HostMessage } from "../gen/HostMessage";
+import type { MeetCallStatus } from "../gen/MeetCallStatus";
 import type { MeetSettings } from "../gen/MeetSettings";
+import type { ProblemStatus } from "../gen/ProblemStatus";
 import type { RejectionReason } from "../gen/RejectionReason";
 
 export type { Appearance };
@@ -37,15 +39,18 @@ export const hostGreetingSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
+/** `Super`, when `Sub` is assignable to it; a compile error otherwise. */
+type Within<Sub extends Super, Super> = Sub extends Super ? Super : never;
+
 const problemStatusSchema = z.object({
   reason: z.string(),
   reason_text: z.string(),
   at: z.string(),
   at_label: z.string(),
-});
+}) satisfies z.ZodType<ProblemStatus>;
 
 /** One open Meet call as the desktop app reports it: the app's view of its state and problems. */
-export const callStatusSchema = z.object({
+const callStatusSchema = z.object({
   session_ids: z.array(z.string()),
   call_id: z.string(),
   title: z.string().nullable(),
@@ -61,7 +66,8 @@ export const callStatusSchema = z.object({
   problems: z.array(problemStatusSchema),
   is_video_wanted: z.boolean(),
 });
-export type CallStatus = z.infer<typeof callStatusSchema>;
+// The host's `MeetCallStatus` passes the schema, or this fails to compile.
+export type CallStatus = Within<MeetCallStatus, z.infer<typeof callStatusSchema>>;
 
 /** The last `call_status` and when the worker stored it, so a stopped worker still knows how old
  * the app's last word is. */
@@ -111,9 +117,6 @@ export const appMessageSchema = z.discriminatedUnion("type", [
   // The open calls as the app sees them. The host repeats it every 5 s while a call wants video.
   z.object({ type: z.literal("call_status"), calls: z.array(callStatusSchema) }),
 ]);
-/** `Super`, when `Sub` is assignable to it; a compile error otherwise. */
-type Within<Sub extends Super, Super> = Sub extends Super ? Super : never;
-
 // Every message the Rust host can send passes the schema above, or this fails to compile.
 export type AppMessage = Within<HostMessage, z.infer<typeof appMessageSchema>>;
 
