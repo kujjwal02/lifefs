@@ -47,8 +47,8 @@ use meet_calls::MeetCalls;
 pub use meet_follower::MeetSessionReader;
 pub use quit::QuitProgress;
 pub use server_view::{ServerEndCause, SessionCapture};
-pub use video_permission::ask_screen_recording_at_launch;
 use video_permission::VideoPermission;
+pub use video_permission::ask_screen_recording_at_launch;
 
 /// A popup Stop reaches the outbox in well under a second; this bounds what is recorded after.
 const RECONCILE_EVERY: Duration = Duration::from_millis(500);

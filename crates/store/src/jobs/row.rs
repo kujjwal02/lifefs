@@ -248,7 +248,15 @@ pub(crate) async fn overwrite(
     progress: &JobProgress,
 ) -> Result<()> {
     let now = clock::now(&mut *connection).await?;
-    write_progress(connection, row, progress, now, row.last_error.as_deref(), None).await
+    write_progress(
+        connection,
+        row,
+        progress,
+        now,
+        row.last_error.as_deref(),
+        None,
+    )
+    .await
 }
 
 async fn write_progress(

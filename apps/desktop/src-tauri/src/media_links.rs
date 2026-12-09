@@ -150,8 +150,7 @@ fn open(app: &AppHandle, url: &url::Url) {
     let state = app.state::<DesktopState>();
     // The media protocol refuses a symlinked folder, so one does not count as on this Mac.
     let folder = link.folder_in(&state.dirs().call_media());
-    let is_on_this_mac =
-        std::fs::symlink_metadata(&folder).is_ok_and(|metadata| metadata.is_dir());
+    let is_on_this_mac = std::fs::symlink_metadata(&folder).is_ok_and(|metadata| metadata.is_dir());
     if is_on_this_mac {
         // The player cannot play a file that is gone, so the call folder opens in the file
         // manager and a notice says why.
@@ -186,8 +185,8 @@ fn missing_file_reason(folder: &Path, target: MediaTarget) -> Option<&'static st
         ),
         MediaTarget::Folder => return None,
     };
-    let is_file = std::fs::symlink_metadata(folder.join(file_name))
-        .is_ok_and(|metadata| metadata.is_file());
+    let is_file =
+        std::fs::symlink_metadata(folder.join(file_name)).is_ok_and(|metadata| metadata.is_file());
     (!is_file).then_some(reason)
 }
 

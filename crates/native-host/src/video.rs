@@ -38,7 +38,10 @@ const MAX_HELD_FRAGMENTS: usize = 30;
 const VIDEO_STATUS_HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Whether the heartbeat owes a `call_status`, `since_last` after the last one.
-pub(crate) fn is_video_heartbeat_due(is_video_wanted: bool, since_last: std::time::Duration) -> bool {
+pub(crate) fn is_video_heartbeat_due(
+    is_video_wanted: bool,
+    since_last: std::time::Duration,
+) -> bool {
     is_video_wanted && since_last >= VIDEO_STATUS_HEARTBEAT
 }
 
