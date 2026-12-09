@@ -15,6 +15,7 @@ mod capture;
 #[cfg(target_os = "macos")]
 mod click_press;
 mod commands;
+mod detectors;
 mod device_pauses;
 mod drive_copy;
 mod google_links;
