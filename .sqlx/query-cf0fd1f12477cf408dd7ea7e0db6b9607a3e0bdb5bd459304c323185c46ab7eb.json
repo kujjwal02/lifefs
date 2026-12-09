@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE note_projections\n         SET section_sha256s = jsonb_set(section_sha256s, ARRAY[$2], to_jsonb($3::text)),\n             updated_at = now()\n         WHERE meeting_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf0fd1f12477cf408dd7ea7e0db6b9607a3e0bdb5bd459304c323185c46ab7eb"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,\n                    call_folder,\n                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,\n                    purged_at, restored_at, erase_requested_at, erased_at\n             FROM call_media WHERE state = ANY($1) ORDER BY media_at",
+  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,\n                    call_folder,\n                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,\n                    purged_at, restored_at, erase_requested_at, erased_at,\n                    fragments_release, fragments_kept_reason, fragments_reported_at\n             FROM call_media WHERE call_id = $1",
   "describe": {
     "columns": [
       {
@@ -189,11 +189,44 @@
             "name": "erased_at"
           }
         }
+      },
+      {
+        "ordinal": 17,
+        "name": "fragments_release",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "fragments_release"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "fragments_kept_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "fragments_kept_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "fragments_reported_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "fragments_reported_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "TextArray"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -213,8 +246,11 @@
       true,
       true,
       true,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "ef484c1711952a2292c4b42a6f7aa52d06f1a7654a0bcf4166dacd9c59bddbcf"
+  "hash": "5bb47cb9ab1658303ec77fe63d4bf9e5a3032d682308e05d6a27e3183f8a91fa"
 }
