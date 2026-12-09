@@ -8,9 +8,24 @@ use super::call_audio::{CallAudio, CaptureOrder};
 use super::{CaptureDriver, DrivenCalls};
 
 impl CaptureDriver {
-    /// Sends one order and returns the state the call is in after it. This is the only place
-    /// that calls `Supervisor::pause`.
+    /// Sends one order, logs the call moment it marks, and returns the state the call is in
+    /// after it. This is the only place that calls `Supervisor::pause`.
     pub(super) fn send(
+        &self,
+        driving: &mut DrivenCalls,
+        call_key: &CallKey,
+        order: CaptureOrder,
+        current: CallAudio,
+        wanted: CallAudio,
+        now: Timestamp,
+    ) -> CallAudio {
+        let opening = self.opening_of(call_key, current, order);
+        let next = self.send_order(driving, call_key, order, current, wanted, now);
+        self.log_moment(call_key, (current, order, next), opening);
+        next
+    }
+
+    fn send_order(
         &self,
         driving: &mut DrivenCalls,
         call_key: &CallKey,

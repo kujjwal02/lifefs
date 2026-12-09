@@ -12,6 +12,7 @@ mod huddle_server;
 mod huddle_video;
 mod meet_calls;
 mod meet_follower;
+mod moments;
 mod notices;
 mod orders;
 mod quit;
