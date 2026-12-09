@@ -12,6 +12,7 @@
 mod chain;
 mod extraction_reruns;
 mod guard;
+pub(crate) use guard::pending_job_count;
 mod mc_imported;
 mod notes;
 mod records;

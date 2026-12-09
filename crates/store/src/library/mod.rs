@@ -112,6 +112,8 @@ pub struct MeetingDetail {
     pub note_path: Option<String>,
     /// The same state as `summary.media`.
     pub media: MeetingMedia,
+    /// Jobs of the meeting still queued, leased or waiting to retry.
+    pub pending_job_count: u64,
 }
 
 /// One meeting row as the library reads it. Every query that fills it leaves deleted meetings
@@ -193,7 +195,10 @@ impl Store {
         )
         .fetch_optional(&mut *connection)
         .await?;
+        let pending_job_count =
+            crate::meeting_pipeline::pending_job_count(&mut connection, meeting).await?;
         Ok(Some(MeetingDetail {
+            pending_job_count,
             attendee_names: summary.attendee_names.clone(),
             media: summary.media,
             summary,

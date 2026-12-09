@@ -26,7 +26,7 @@ pub(crate) enum MeetingsCommand {
         #[arg(long, default_value_t = 0)]
         offset: u32,
     },
-    /// Show one meeting: title, times, attendees, note revision and media state.
+    /// Show one meeting: title, times, attendees, note revision, media state and open jobs.
     Show { meeting: MeetingId },
     /// Print transcript lines of one meeting.
     Transcript {
@@ -156,7 +156,8 @@ fn write_detail(
         MeetingMedia::Tracked(state) => state.as_str(),
         MeetingMedia::Imported(imported) => imported.as_str(),
     };
-    writeln!(out, "media      {media}")
+    writeln!(out, "media      {media}")?;
+    writeln!(out, "open jobs  {}", detail.pending_job_count)
 }
 
 fn write_transcript(page: &TranscriptPage, mut out: impl Write) -> std::io::Result<()> {

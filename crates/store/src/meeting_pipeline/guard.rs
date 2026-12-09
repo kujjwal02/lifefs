@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use lifefs_core::{InputRevision, MeetingId};
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{Error, Result, Store};
@@ -39,14 +39,7 @@ impl MeetingHold {
     /// # Errors
     /// [`crate::Error::Database`].
     pub async fn pending_job_count(&mut self, meeting: MeetingId) -> Result<u64> {
-        let count = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "count!" FROM jobs
-               WHERE meeting_id = $1 AND state IN ('queued', 'leased', 'waiting_retry')"#,
-            meeting.as_uuid(),
-        )
-        .fetch_one(&mut *self.transaction)
-        .await?;
-        Ok(u64::try_from(count).unwrap_or(0))
+        pending_job_count(&mut self.transaction, meeting).await
     }
 
     /// Whether the newest note write on the held revision is a render the owner's edits
@@ -148,4 +141,23 @@ impl Store {
             revision,
         })
     }
+}
+
+/// Jobs of the meeting that are queued, leased or waiting to retry, on any revision: the one
+/// rule for "the meeting's pipeline is still running".
+///
+/// # Errors
+/// [`crate::Error::Database`].
+pub(crate) async fn pending_job_count(
+    connection: &mut PgConnection,
+    meeting: MeetingId,
+) -> Result<u64> {
+    let count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM jobs
+               WHERE meeting_id = $1 AND state IN ('queued', 'leased', 'waiting_retry')"#,
+        meeting.as_uuid(),
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(u64::try_from(count).unwrap_or(0))
 }
