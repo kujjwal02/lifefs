@@ -114,7 +114,11 @@ fn meeting_entry(state: &TrayState, row: &NoteRow) -> MenuEntry {
         .iter()
         .find(|job| job.meeting_id == meeting_id);
     let mut entries = Vec::new();
-    if let Some(job) = failed {
+    // A note the owner's edits held back fails its render job as well. The submenu title already
+    // says "Not updated: you edited it", and the old note is intact, so no failure row shows.
+    // Retry stays: it works once the edits are undone.
+    let failure_shown = failed.filter(|_| row.progress != NoteProgress::EditsBlockNote);
+    if let Some(job) = failure_shown {
         entries.push(MenuEntry::Status(text::job_failed(job.step, job.cause)));
     }
     if let Some(job) = waiting {
