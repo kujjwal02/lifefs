@@ -329,7 +329,8 @@ pub(crate) fn naming_position<'line>(
         | CallAudioLine::MediaFinalizeFailed { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. } => false,
+        | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. } => false,
     };
     // A line no closed capture holds sorts after every capture.
     let capture_order = |started_at: Option<Timestamp>| (started_at.is_none(), started_at);

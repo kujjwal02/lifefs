@@ -1,5 +1,6 @@
 //! The log lines of each fragment release step.
 
+use super::kept::kept_name;
 use super::{FragmentRelease, FragmentsKept};
 
 pub(super) fn log_step(next: &FragmentRelease) {
@@ -28,7 +29,7 @@ fn log_kept(next: &FragmentRelease, reason: FragmentsKept) {
     tracing::warn!(
         lifecycle.name = "video_fragments",
         lifecycle.to = next.as_str(),
-        media.fragments_kept = reason.as_str(),
+        media.fragments_kept = kept_name(reason),
         "kept a finalized call's video fragments"
     );
 }
@@ -37,7 +38,7 @@ fn log_gave_up(next: &FragmentRelease, reason: FragmentsKept) {
     tracing::warn!(
         lifecycle.name = "video_fragments",
         lifecycle.to = next.as_str(),
-        media.fragments_kept = reason.as_str(),
+        media.fragments_kept = kept_name(reason),
         "gave up releasing a finalized call's video fragments; they stay until the media purge"
     );
 }
@@ -68,7 +69,7 @@ fn log_purged(next: &FragmentRelease, file_count: u64, bytes: u64, kept_count: u
 pub(super) fn log_unplaced_unknown(reason: FragmentsKept) {
     tracing::warn!(
         lifecycle.name = "video_fragments",
-        media.fragments_kept = reason.as_str(),
+        media.fragments_kept = kept_name(reason),
         "the media purge cannot tell which video fragments call.mp4 holds; it keeps every one"
     );
 }

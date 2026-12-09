@@ -39,10 +39,11 @@ pub(crate) enum LineKind {
     MediaPurgeKept,
     MediaRestored,
     MediaErased,
+    MediaFragments,
 }
 
 impl LineKind {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::CaptureStarted,
         Self::CaptureEnded,
         Self::TranscriptWindow,
@@ -56,6 +57,7 @@ impl LineKind {
         Self::MediaPurgeKept,
         Self::MediaRestored,
         Self::MediaErased,
+        Self::MediaFragments,
     ];
 
     pub(crate) const fn of(line: &CallAudioLine) -> Self {
@@ -73,6 +75,7 @@ impl LineKind {
             CallAudioLine::MediaPurgeKept { .. } => Self::MediaPurgeKept,
             CallAudioLine::MediaRestored { .. } => Self::MediaRestored,
             CallAudioLine::MediaErased { .. } => Self::MediaErased,
+            CallAudioLine::MediaFragments { .. } => Self::MediaFragments,
         }
     }
 
@@ -90,7 +93,8 @@ impl LineKind {
             | Self::MediaFinalizeFailed
             | Self::MediaPurgeKept
             | Self::MediaRestored
-            | Self::MediaErased => CaptureMoment::End,
+            | Self::MediaErased
+            | Self::MediaFragments => CaptureMoment::End,
         }
     }
 
@@ -119,6 +123,7 @@ impl LineKind {
             Self::MediaPurgeKept => "media_purge_kept",
             Self::MediaRestored => "media_restored",
             Self::MediaErased => "media_erased",
+            Self::MediaFragments => "media_fragments",
         }
     }
 }
@@ -300,7 +305,8 @@ pub(crate) const fn said_at(line: &CallAudioLine) -> Timestamp {
         | CallAudioLine::MediaPurged { at, .. }
         | CallAudioLine::MediaPurgeKept { at, .. }
         | CallAudioLine::MediaRestored { at, .. }
-        | CallAudioLine::MediaErased { at, .. } => at.timestamp(),
+        | CallAudioLine::MediaErased { at, .. }
+        | CallAudioLine::MediaFragments { at, .. } => at.timestamp(),
         CallAudioLine::TranscriptWindow {
             window_started_at, ..
         } => *window_started_at,

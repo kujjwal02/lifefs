@@ -16,8 +16,10 @@ pub use crate::media_manifest::{
 };
 use crate::{ClosedSet, UnknownVariant};
 
+mod fragments;
 mod transitions;
 
+pub use fragments::{FragmentsKept, FragmentsReport};
 pub use transitions::step;
 
 /// Where a call's media files are in their life.

@@ -1,6 +1,9 @@
 //! `lifefs-jobs`: the desktop job host. The app spawns it and restarts it when it exits. It runs
 //! the queue's jobs one at a time, oldest first. `lifefs-jobs history` prints one job's state
-//! changes, for a person who reads why a job is where it is.
+//! changes, for a person who reads why a job is where it is. `lifefs-jobs purged-fragments`
+//! deletes, once, the video fragments that purged calls left.
+
+mod purged_fragments_command;
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -37,6 +40,11 @@ enum Command {
         /// The job's id, as the job list and the `job.id` log field name it.
         #[arg(long)]
         job: DesktopJobId,
+    },
+    /// The one-time delete of the video fragments that purged calls left: `plan`, then `delete`.
+    PurgedFragments {
+        #[command(subcommand)]
+        run: purged_fragments_command::FragmentsRun,
     },
 }
 
@@ -83,6 +91,13 @@ fn main() -> ExitCode {
     let arguments = Arguments::parse();
     match (arguments.command, arguments.host) {
         (Some(Command::History { queue, job }), _) => print_history(&queue, job),
+        (Some(Command::PurgedFragments { run }), _) => {
+            if let Err(error) = init_logging(None, None) {
+                eprintln!("lifefs-jobs: {error}");
+                return ExitCode::FAILURE;
+            }
+            purged_fragments_command::run(run)
+        }
         (None, Some(host)) => run(host),
         // Clap rejects a line with neither before this match; the arm keeps the match total.
         (None, None) => Arguments::command()

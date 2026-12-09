@@ -1,14 +1,16 @@
 // Where call recordings go after a call, how long they stay on this Mac (decision 84), and the
-// calls the last removal check kept here, with why and a way to check again (decision 79).
+// calls the last removal check kept here, with why and a way to check again (decision 79). A
+// call whose video fragments a release kept is listed there too (decision 128).
 import { Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { useShownTimes } from "../shell/shown-zone";
-import { keptReasonText } from "../media-kept";
+import { keptNotes } from "../media-kept";
 import { failureMessage } from "../server/api";
 import { useKeptRecordings, useRetryPurge } from "../server/queries";
 import type { KeptRecording } from "../server/schema";
 import { DriveCopyRow, PurgeRow } from "./drive-copy-rows";
+import { DriveFolderRow } from "./drive-folder-row";
 import { LoadedPreferenceSwitch } from "./preference-switch";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
@@ -95,12 +97,11 @@ function KeptRow({ kept }: { readonly kept: KeptRecording }) {
           </span>
         </span>
       }
-      subtitle={
-        <>
-          {keptReasonText(kept.reason)}{" "}
-          <span className="tabular-nums">Kept {times.stamp(kept.kept_at)}</span>
-        </>
-      }
+      subtitle={keptNotes(kept).map((note) => (
+        <span key={note.text} className="block">
+          {note.text} <span className="tabular-nums">Kept {times.stamp(note.keptAt)}</span>
+        </span>
+      ))}
     />
   );
 }
@@ -113,8 +114,8 @@ function KeptList({ kept }: { readonly kept: readonly KeptRecording[] }) {
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="font-medium">Kept on this Mac</h3>
           <p className="text-caption text-muted">
-            The last removal check kept these recordings. lifefs checks again every six hours; Try
-            again checks now.
+            lifefs kept these recordings, or their video fragments, on this Mac. It checks again
+            every six hours; Try again checks the removal now.
           </p>
         </div>
         <Button
@@ -171,6 +172,7 @@ export function StoragePane() {
       </PaneHeading>
       <SettingList label="Call recordings">
         <DriveCopyRow />
+        <DriveFolderRow />
         <PurgeRow />
         <RetentionRow />
         <LoadedPreferenceSwitch

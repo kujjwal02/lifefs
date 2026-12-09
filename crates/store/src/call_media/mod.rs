@@ -22,21 +22,21 @@
 //! times that belong to each state, so no reader compares a state with a null time.
 
 mod erase;
+mod fragments;
 mod lines;
 mod local_files;
 mod purge_mark;
+mod record_row;
 mod replay;
 mod transitions;
 
 use jiff::Timestamp;
 use lifefs_core::call_media::CallMediaError;
 use lifefs_core::{
-    CallFolderName, CallId, CallMedia, CallMediaEvent, CaptureEnd, DriveFileId, GoogleEmail,
-    MediaManifest, PurgeKept,
+    CallFolderName, CallId, CallMedia, CallMediaEvent, CaptureEnd, DriveFileId, FragmentsKept,
+    FragmentsReport, GoogleEmail, MediaManifest, PurgeKept,
 };
 use sqlx::PgConnection;
-use time::OffsetDateTime;
-use uuid::Uuid;
 
 pub use erase::MediaErase;
 pub(crate) use lines::apply_line_in;
@@ -45,7 +45,9 @@ pub use replay::MediaReplay;
 pub use transitions::{CallMediaCause, CallMediaTransition};
 
 use crate::meeting_pipeline::rerender_note_of_call_in;
-use crate::{Error, Result, Store, clock};
+use record_row::{RecordRow, read_record};
+
+use crate::{Error, Result, Store};
 
 /// Whether the call's media files are on the Mac, with the times of the record's state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +87,27 @@ pub enum FinalizedFiles {
     },
 }
 
+/// The last fragment release report that still stands for the call's video on the Mac
+/// (decision 128). A report stops standing once the video leaves the Mac or a restore follows
+/// it: the purge deletes the fragments with the video, and a restore brings none back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptFragments {
+    /// No pass kept the fragments, the last one released them, or the report no longer stands.
+    NoneKept,
+    /// The last pass kept every fragment for `reason` at `kept_at`, by the Mac's clock. A later
+    /// pass tries again.
+    Retrying {
+        reason: FragmentsKept,
+        kept_at: Timestamp,
+    },
+    /// The last allowed pass kept every fragment for `reason` at `gave_up_at`. The fragments
+    /// stay until the media purge.
+    GaveUp {
+        reason: FragmentsKept,
+        gave_up_at: Timestamp,
+    },
+}
+
 /// The media record of one call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallMediaRecord {
@@ -108,6 +131,7 @@ pub struct CallMediaRecord {
     /// counts from the later of this and `media_at`.
     pub restored_at: Option<Timestamp>,
     pub local_files: LocalFiles,
+    pub kept_fragments: KeptFragments,
 }
 
 /// What a call-audio line did to its call's media record.
@@ -140,6 +164,8 @@ pub enum MediaLineChange {
     KeptReported(PurgeKept),
     /// A `media_erased` line recorded that every copy of a purged meeting's media is gone.
     EraseReported,
+    /// A `media_fragments` line recorded the newest fragment release report.
+    FragmentsReported(FragmentsReport),
 }
 
 /// Writes one state change of `call`'s record to `call_media_transitions`. A change to where the
@@ -188,156 +214,6 @@ const fn moves_note_links(event: CallMediaEvent) -> bool {
     }
 }
 
-/// One `call_media` row as stored.
-struct RecordRow {
-    call_id: Uuid,
-    call_key: String,
-    media_at: OffsetDateTime,
-    state: String,
-    manifest: Option<serde_json::Value>,
-    drive_folder_id: Option<String>,
-    drive_account: Option<String>,
-    call_folder: Option<String>,
-    finalized_at: Option<OffsetDateTime>,
-    archived_at: Option<OffsetDateTime>,
-    purge_marked_at: Option<OffsetDateTime>,
-    purge_kept_reason: Option<String>,
-    purge_kept_at: Option<OffsetDateTime>,
-    purged_at: Option<OffsetDateTime>,
-    restored_at: Option<OffsetDateTime>,
-    erase_requested_at: Option<OffsetDateTime>,
-    erased_at: Option<OffsetDateTime>,
-}
-
-fn optional_time(at: Option<OffsetDateTime>, field: &'static str) -> Result<Option<Timestamp>> {
-    at.map(|at| clock::from_db(at, field)).transpose()
-}
-
-const fn corrupt(field: &'static str) -> Error {
-    Error::Corrupt { field }
-}
-
-/// The time a state needs. The table's CHECK constraints set each one exactly in its states.
-fn required_time(at: Option<OffsetDateTime>, field: &'static str) -> Result<Timestamp> {
-    clock::from_db(at.ok_or(corrupt(field))?, field)
-}
-
-fn read_local_files(state: CallMedia, row: &RecordRow) -> Result<LocalFiles> {
-    let marked_at = || required_time(row.purge_marked_at, "call_media.purge_marked_at");
-    Ok(match state {
-        CallMedia::Stems
-        | CallMedia::Finalizing
-        | CallMedia::Finalized
-        | CallMedia::VideoPurgeWithdrawn
-        | CallMedia::Archived
-        | CallMedia::FinalizeFailed => LocalFiles::OnDisk,
-        CallMedia::PurgeDue | CallMedia::VideoPurgeDue => LocalFiles::DeleteDue {
-            marked_at: marked_at()?,
-        },
-        CallMedia::PurgeKept | CallMedia::VideoPurgeKept => LocalFiles::Kept {
-            marked_at: marked_at()?,
-            reason: row
-                .purge_kept_reason
-                .as_deref()
-                .ok_or(corrupt("call_media.purge_kept_reason"))?
-                .parse::<PurgeKept>()?,
-            kept_at: required_time(row.purge_kept_at, "call_media.purge_kept_at")?,
-        },
-        CallMedia::Purged => LocalFiles::Deleted {
-            deleted_at: required_time(row.purged_at, "call_media.purged_at")?,
-        },
-        CallMedia::VideoPurged => LocalFiles::VideoDeleted {
-            deleted_at: required_time(row.purged_at, "call_media.purged_at")?,
-        },
-        CallMedia::EraseDue => LocalFiles::EraseDue {
-            requested_at: required_time(row.erase_requested_at, "call_media.erase_requested_at")?,
-        },
-        CallMedia::Erased => LocalFiles::Erased {
-            erased_at: required_time(row.erased_at, "call_media.erased_at")?,
-        },
-    })
-}
-
-fn read_files(state: CallMedia, row: &RecordRow) -> Result<FinalizedFiles> {
-    let written = match (row.manifest.clone(), row.finalized_at) {
-        (Some(manifest), Some(finalized_at)) => Some((manifest, finalized_at)),
-        (None, None) => None,
-        // The table's CHECK sets both together.
-        (Some(_), None) | (None, Some(_)) => return Err(corrupt("call_media.finalized_at")),
-    };
-    match (state, written) {
-        // An erase can follow a failed finalize, which wrote no manifest.
-        (CallMedia::FinalizeFailed | CallMedia::EraseDue | CallMedia::Erased, None) => {
-            Ok(FinalizedFiles::Failed)
-        }
-        (
-            CallMedia::Stems
-            | CallMedia::Finalizing
-            | CallMedia::Finalized
-            | CallMedia::Archived
-            | CallMedia::PurgeDue
-            | CallMedia::PurgeKept
-            | CallMedia::Purged
-            | CallMedia::VideoPurgeDue
-            | CallMedia::VideoPurgeKept
-            | CallMedia::VideoPurged
-            | CallMedia::VideoPurgeWithdrawn
-            | CallMedia::EraseDue
-            | CallMedia::Erased,
-            Some((manifest, finalized_at)),
-        ) => Ok(FinalizedFiles::Written {
-            manifest: serde_json::from_value(manifest)?,
-            finalized_at: clock::from_db(finalized_at, "finalized_at")?,
-        }),
-        (CallMedia::FinalizeFailed, Some(_))
-        | (
-            CallMedia::Stems
-            | CallMedia::Finalizing
-            | CallMedia::Finalized
-            | CallMedia::Archived
-            | CallMedia::PurgeDue
-            | CallMedia::PurgeKept
-            | CallMedia::Purged
-            | CallMedia::VideoPurgeDue
-            | CallMedia::VideoPurgeKept
-            | CallMedia::VideoPurged
-            | CallMedia::VideoPurgeWithdrawn,
-            None,
-        ) => Err(corrupt("call_media.manifest")),
-    }
-}
-
-fn read_record(row: RecordRow) -> Result<CallMediaRecord> {
-    let state = row.state.parse::<CallMedia>()?;
-    let local_files = read_local_files(state, &row)?;
-    let files = read_files(state, &row)?;
-    Ok(CallMediaRecord {
-        call_id: CallId::from_uuid(row.call_id),
-        call_key: row.call_key,
-        media_at: CaptureEnd::of_last_sample(clock::from_db(row.media_at, "media_at")?),
-        state,
-        files,
-        drive_folder_id: row
-            .drive_folder_id
-            .map(|id| DriveFileId::parse(&id))
-            .transpose()
-            .map_err(|_| corrupt("call_media.drive_folder_id"))?,
-        drive_account: row
-            .drive_account
-            .map(|email| GoogleEmail::parse(&email))
-            .transpose()
-            .map_err(|_| corrupt("call_media.drive_account"))?,
-        call_folder: row
-            .call_folder
-            .map(|name| CallFolderName::parse(&name))
-            .transpose()
-            .map_err(|_| corrupt("call_media.call_folder"))?,
-        archived_at: optional_time(row.archived_at, "archived_at")?,
-        restored_at: optional_time(row.restored_at, "restored_at")?,
-        local_files,
-    })
-}
-
 impl Store {
     /// The call's media record. `None` when the desktop reported no finalized media for it.
     ///
@@ -358,7 +234,8 @@ impl Store {
             "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,
                     call_folder,
                     finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,
-                    purged_at, restored_at, erase_requested_at, erased_at
+                    purged_at, restored_at, erase_requested_at, erased_at,
+                    fragments_release, fragments_kept_reason, fragments_reported_at
              FROM call_media WHERE call_id = $1",
             call.as_uuid(),
         )
@@ -375,7 +252,8 @@ impl Store {
             "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,
                     call_folder,
                     finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,
-                    purged_at, restored_at, erase_requested_at, erased_at
+                    purged_at, restored_at, erase_requested_at, erased_at,
+                    fragments_release, fragments_kept_reason, fragments_reported_at
              FROM call_media WHERE state = ANY($1) ORDER BY media_at",
             &states as &[&str],
         )

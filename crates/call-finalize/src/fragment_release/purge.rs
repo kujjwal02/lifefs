@@ -5,8 +5,8 @@
 //! (decision 126). Which folders those are comes from `check::segments_in_call_file`, the
 //! checks the release pass makes, so the two never disagree on what `call.mp4` holds.
 //!
-//! A purge before this existed left every fragment of its call. Nothing deletes those yet: the
-//! release pass keeps them as `not_finalized`, then gives up.
+//! A purge before this existed left every fragment of its call. The release pass keeps those as
+//! `not_finalized`, then gives up; the one-time pass of `purged_call` deletes them.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -141,14 +141,14 @@ fn kept_segments(
     }
 }
 
-fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> FragmentPurgeError {
+pub(super) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> FragmentPurgeError {
     let path = path.to_path_buf();
     move |source| FragmentPurgeError::Io { path, source }
 }
 
 /// The real `NNN-video` folders directly in `folder`, with their segment numbers. A symlink
 /// with such a name is no segment folder and stays.
-fn segment_folders(folder: &Path) -> Result<Vec<(u32, PathBuf)>, FragmentPurgeError> {
+pub(super) fn segment_folders(folder: &Path) -> Result<Vec<(u32, PathBuf)>, FragmentPurgeError> {
     let mut segment_folders = Vec::new();
     for entry in std::fs::read_dir(folder).map_err(io_error(folder))? {
         let entry = entry.map_err(io_error(folder))?;
@@ -166,7 +166,7 @@ fn segment_folders(folder: &Path) -> Result<Vec<(u32, PathBuf)>, FragmentPurgeEr
 }
 
 /// Refuses a segment folder that holds anything but regular files.
-fn refuse_unsafe_entry(segment_folder: &Path) -> Result<(), FragmentPurgeError> {
+pub(super) fn refuse_unsafe_entry(segment_folder: &Path) -> Result<(), FragmentPurgeError> {
     for entry in std::fs::read_dir(segment_folder).map_err(io_error(segment_folder))? {
         let entry = entry.map_err(io_error(segment_folder))?;
         let path = entry.path();
@@ -179,7 +179,7 @@ fn refuse_unsafe_entry(segment_folder: &Path) -> Result<(), FragmentPurgeError> 
 
 /// Removes every regular file in `segment_folder`, then the folder. An entry that became
 /// something else since the check stays, and so does the folder.
-fn remove_segment_folder(
+pub(super) fn remove_segment_folder(
     segment_folder: &Path,
     freed: &mut Freed,
 ) -> Result<(), FragmentPurgeError> {

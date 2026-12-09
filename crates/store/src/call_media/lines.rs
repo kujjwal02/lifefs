@@ -7,14 +7,15 @@ use lifefs_core::{
 };
 use sqlx::PgConnection;
 
-use super::{MediaLineChange, erase, local_files, record_transition};
+use super::{MediaLineChange, erase, fragments, local_files, record_transition};
 use crate::{ObservationWrite, Result, call_audio, clock};
 
 /// Applies a media line to its call's record, in the caller's transaction.
 ///
 /// A new finalize or archive line applies. A resend of one does not: its first send applied,
 /// or [`super::Store::replay_media_lines`] applies the stored line once its call or record
-/// exists. A `media_purged`, `media_purge_kept`, `media_restored` or `media_erased` line applies
+/// exists. A `media_purged`, `media_purge_kept`, `media_restored`, `media_erased` or
+/// `media_fragments` line applies
 /// on every send of the stored body. A body that differs from the stored one under the same id
 /// applies nothing: the record must hold only facts that a stored observation holds. The store keeps only the
 /// newest keep and restore report, by its `reported_at`.
@@ -29,7 +30,8 @@ pub(crate) async fn apply_line_in(
             CallAudioLine::MediaPurged { .. }
             | CallAudioLine::MediaPurgeKept { .. }
             | CallAudioLine::MediaRestored { .. }
-            | CallAudioLine::MediaErased { .. },
+            | CallAudioLine::MediaErased { .. }
+            | CallAudioLine::MediaFragments { .. },
         )
         | (ObservationWrite::Inserted(_), _) => apply_media_line(connection, line).await,
         (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {
@@ -84,6 +86,12 @@ pub(crate) async fn apply_media_line(
             at,
             reported_at,
         } => erase::erased_in(connection, call_key, *at, *reported_at).await,
+        CallAudioLine::MediaFragments {
+            call_key,
+            at,
+            reported_at,
+            report,
+        } => fragments::report_in(connection, call_key, *at, *reported_at, *report).await,
         CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
@@ -129,6 +137,7 @@ async fn finalize_line_in(
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
         | CallAudioLine::MediaErased { .. }
+        | CallAudioLine::MediaFragments { .. }
         | CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }

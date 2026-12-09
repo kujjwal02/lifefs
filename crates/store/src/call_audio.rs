@@ -153,7 +153,8 @@ pub async fn put_line(
             | CallAudioLine::MediaFinalizeFailed { .. }
             | CallAudioLine::MediaPurgeKept { .. }
             | CallAudioLine::MediaRestored { .. }
-            | CallAudioLine::MediaErased { .. },
+            | CallAudioLine::MediaErased { .. }
+            | CallAudioLine::MediaFragments { .. },
         )
         | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {}
     }

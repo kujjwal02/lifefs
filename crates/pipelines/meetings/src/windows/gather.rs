@@ -81,7 +81,8 @@ pub(super) fn speech_windows(
             | CallAudioLine::MediaFinalizeFailed { .. }
             | CallAudioLine::MediaPurgeKept { .. }
             | CallAudioLine::MediaRestored { .. }
-            | CallAudioLine::MediaErased { .. } => {}
+            | CallAudioLine::MediaErased { .. }
+            | CallAudioLine::MediaFragments { .. } => {}
         }
     }
     let mut windows: Vec<SpeechWindow> = by_number.into_values().collect();
@@ -146,7 +147,8 @@ fn not_english_stems(lines: &[CallAudioInput]) -> BTreeSet<StemKey> {
             | CallAudioLine::MediaFinalizeFailed { .. }
             | CallAudioLine::MediaPurgeKept { .. }
             | CallAudioLine::MediaRestored { .. }
-            | CallAudioLine::MediaErased { .. } => None,
+            | CallAudioLine::MediaErased { .. }
+            | CallAudioLine::MediaFragments { .. } => None,
         })
         .collect()
 }

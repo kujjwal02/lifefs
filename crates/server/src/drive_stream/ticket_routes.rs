@@ -128,9 +128,12 @@ pub async fn issue_stream_ticket(
 ) -> Result<Response, ApiError> {
     let binding = binding_of(path)?;
     let copy = drive_file(&app, &binding).await?;
-    let scope = copy.scope();
-    let (account, file_id) = match probe(&app, &copy).await? {
-        Probe::Readable { account, file_id } => (account, file_id),
+    let (account, file_id, scope) = match probe(&app, &copy).await? {
+        Probe::Readable {
+            account,
+            file_id,
+            scope,
+        } => (account, file_id, scope),
         Probe::Unreadable { failure, accounts } => {
             return Ok(not_stored(StreamTicketReply::Unavailable {
                 failure,

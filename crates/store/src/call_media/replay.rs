@@ -119,9 +119,10 @@ impl Store {
         for line in lines {
             match apply_media_line(&mut transaction, line).await? {
                 MediaLineChange::Moved(_) | MediaLineChange::EraseReported => replay.applied += 1,
-                // The replay applies no delete or keep report; the arm keeps the match closed.
+                // The replay applies no delete, keep or fragment report; the arm keeps the match closed.
                 MediaLineChange::DeleteReported(_)
                 | MediaLineChange::KeptReported(_)
+                | MediaLineChange::FragmentsReported(_)
                 | MediaLineChange::NotDue
                 | MediaLineChange::NoCall
                 | MediaLineChange::NoRecord
@@ -165,9 +166,9 @@ fn capture_order(line: &CallAudioLine) -> (Option<Timestamp>, u8) {
         // Last: the erase report needs the record the earlier lines rebuilt.
         CallAudioLine::MediaErased { at, .. } => (Some(at.timestamp()), 4),
         // The query selects none of these kinds.
-        CallAudioLine::MediaPurged { at, .. } | CallAudioLine::MediaPurgeKept { at, .. } => {
-            (Some(at.timestamp()), 5)
-        }
+        CallAudioLine::MediaPurged { at, .. }
+        | CallAudioLine::MediaPurgeKept { at, .. }
+        | CallAudioLine::MediaFragments { at, .. } => (Some(at.timestamp()), 5),
         CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }

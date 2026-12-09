@@ -276,7 +276,8 @@ fn from_capture_start(captions: &Transcript, lines: &[CallAudioInput]) -> Transc
             | CallAudioLine::MediaFinalizeFailed { .. }
             | CallAudioLine::MediaPurgeKept { .. }
             | CallAudioLine::MediaRestored { .. }
-            | CallAudioLine::MediaErased { .. } => None,
+            | CallAudioLine::MediaErased { .. }
+            | CallAudioLine::MediaFragments { .. } => None,
         })
         .min();
     let mut transcript = captions.clone();

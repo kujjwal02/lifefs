@@ -30,7 +30,9 @@ pub mod plan;
 mod record;
 
 pub use fragment_release::{
-    FragmentPurgeError, UnplacedVideo, is_release_pass_due, purge_fragments, release_fragments,
+    FragmentPurgeError, HeldFragments, PurgedCallRefusal, UnplacedVideo, held_fragments,
+    is_purged_already, is_release_pass_due, purge_fragments, purge_purged_call_fragments,
+    release_fragments,
 };
 pub use held::{has_media_newer_than_call_file, hold_folder};
 pub use outcome::{InputTrack, SkipReason, SkippedInput};

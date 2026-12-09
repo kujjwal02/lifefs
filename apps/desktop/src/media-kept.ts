@@ -1,6 +1,7 @@
-// Why the media purge kept a call's files on this Mac (decision 79), in the words both the
-// meeting page and Settings show.
-import type { PurgeKeptReason } from "./server/schema";
+// Why a call's media stays on this Mac, in the words both the meeting page and Settings show:
+// a purge that kept the files (decision 79), and a fragment release that kept the video
+// fragments or gave up on them (decision 128).
+import type { CallMediaView, FragmentsKeptReason, PurgeKeptReason } from "./server/schema";
 
 export function keptReasonText(reason: PurgeKeptReason): string {
   switch (reason) {
@@ -31,4 +32,59 @@ export function keptReasonText(reason: PurgeKeptReason): string {
     case "unsafe_fragment_path":
       return "A video fragment folder holds a link or a folder, so lifefs deleted nothing.";
   }
+}
+
+export function fragmentsKeptText(reason: FragmentsKeptReason): string {
+  switch (reason) {
+    case "not_finalized":
+      return "The call's video was not written from its recording files as they are now.";
+    case "call_file_not_regular":
+      return "The call's video file is missing or empty.";
+    case "call_file_changed":
+      return "The call's video file changed after lifefs wrote it.";
+    case "no_video_in_call_file":
+      return "The call's video file holds no video, yet the recording has some.";
+    case "call_file_short":
+      return "The call's video file is shorter than the recording.";
+    case "fragments_in_manifest":
+      return "The recording's file list names its video fragments, so its archive keeps them.";
+    case "unsafe_path":
+      return "A video fragment folder holds a link or a folder, so lifefs deleted nothing.";
+    case "delete_failed":
+      return "macOS refused to delete one of the video fragments.";
+    case "local_fault":
+      return "This Mac could not read the recording's file list or a video fragment.";
+  }
+}
+
+/** One reason a call's media stays on this Mac, with the Mac's time of the check that kept it. */
+export interface KeptNote {
+  readonly text: string;
+  readonly keptAt: string;
+}
+
+/** Every reason the record gives, the purge's first. An empty list: nothing is kept. */
+export function keptNotes(view: CallMediaView): KeptNote[] {
+  const notes: KeptNote[] = [];
+  if (view.local_files === "kept") {
+    notes.push({ text: keptReasonText(view.reason), keptAt: view.kept_at });
+  }
+  const fragments = view.kept_fragments;
+  switch (fragments.state) {
+    case "none_kept":
+      break;
+    case "retrying":
+      notes.push({
+        text: `Video fragments kept: ${fragmentsKeptText(fragments.reason)} lifefs tries again every six hours.`,
+        keptAt: fragments.kept_at,
+      });
+      break;
+    case "gave_up":
+      notes.push({
+        text: `Video fragments kept: ${fragmentsKeptText(fragments.reason)} lifefs stopped trying; they leave this Mac with the recording.`,
+        keptAt: fragments.kept_at,
+      });
+      break;
+  }
+  return notes;
 }
