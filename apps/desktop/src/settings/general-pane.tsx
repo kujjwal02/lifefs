@@ -21,6 +21,7 @@ function notificationNeeds(preferences: DesktopPreferences): readonly Permission
     {
       permission: "notifications",
       purpose: "Note ready alerts and calendar reminders",
+      refusedReason: "macOS hides lifefs alerts. Turn them on in System Settings.",
       importance: isAlertOn ? "required" : "optional",
     },
   ];
