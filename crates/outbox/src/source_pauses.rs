@@ -150,6 +150,31 @@ impl Outbox {
         let oldest_kept_ms = oldest_judged_ms(Timestamp::now());
         self.read(|transaction| read_judgement(transaction, session_id, oldest_kept_ms))
     }
+
+    /// The meeting code the `call_started` of the recorded Meet session `session_id` named, or
+    /// `None` when the session is unjudged, declined, past the kept span, or its start named no
+    /// code. A judgement outlives the sent rows of its session (`JUDGED_STARTS_SPAN` against
+    /// `KEPT_SENT`), so a session that reconnects late still finds its call.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn session_meeting_code(&self, session_id: &str) -> Result<Option<String>, OutboxError> {
+        let oldest_kept_ms = oldest_judged_ms(Timestamp::now());
+        self.read(|transaction| {
+            let code = transaction
+                .query_row(
+                    "SELECT meeting_code FROM session_judgements
+                     WHERE session_id = ?1 AND admission = 'record' AND judged_at_ms >= ?2",
+                    params![session_id, oldest_kept_ms],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten()
+                .filter(|code| !code.is_empty());
+            Ok(code)
+        })
+    }
 }
 
 impl Outbox {
