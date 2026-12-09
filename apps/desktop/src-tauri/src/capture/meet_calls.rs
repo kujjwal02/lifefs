@@ -13,7 +13,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use lifefs_core::{CallKey, SourceKind};
 use lifefs_outbox::{Outbox, OutboxError, OutboxId, TailFrom, TailRow};
-use lifefs_source_meet::{CallEvent, read_lines};
+use lifefs_source_meet::{CallEvent, clean_title, read_lines};
 
 use super::call_audio::CaptureWish;
 use super::call_vote::CallVote;
@@ -317,7 +317,10 @@ impl MeetCalls {
             CallEvent::Unknown => self.heard_unread(&row.stream_key, Some(line.received_at)),
             CallEvent::Titled { title, .. } => {
                 if let Some(session) = self.sessions.get_mut(&row.stream_key) {
-                    session.title = title;
+                    // A blank or code-shaped title keeps the title the session has.
+                    if let Some(title) = clean_title(&title) {
+                        session.title = title;
+                    }
                 }
                 self.heard(&row.stream_key, line.received_at, None);
             }
@@ -342,7 +345,10 @@ impl MeetCalls {
                     session_id,
                     MeetSession {
                         call_key,
-                        title: title.unwrap_or(meeting_code),
+                        title: title
+                            .as_deref()
+                            .and_then(clean_title)
+                            .unwrap_or(meeting_code),
                         tab: TabRecording::Recording,
                         started_at: at,
                         last_line_at: at,
