@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 directories = { workspace = true }
+futures = { workspace = true }
 # The bundled zone database: a note renders the same bytes on every host.
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 lifefs-agents = { path = "../../agents" }

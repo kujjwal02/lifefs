@@ -9,10 +9,10 @@ use lifefs_core::{
     SourceConnectionEvent, SourceKind, UseSwitch,
 };
 use lifefs_google_oauth::{OAuthClient, RevokeEndpoint};
-use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
+use lifefs_settings::{SecretSlot, SecretValue, Settings, SettingsService};
 use lifefs_source_sdk::{ConnectionKey, SourceRepository as _, StoredConnection};
 use lifefs_store::google_accounts::{DriveConnectionWrite, GoogleAccount, GrantSharing};
-use lifefs_store::{Store, TrayRows};
+use lifefs_store::{GoogleRows, Store};
 use tokio::sync::watch;
 
 use crate::AccountsError;
@@ -116,21 +116,23 @@ impl GoogleAccounts {
     }
 
     /// [`Self::accounts`] over rows the caller read in one transaction with the other rows it
-    /// shows, so the accounts agree with them.
+    /// shows, so the accounts agree with them. The caller parses the settings, so a settings row
+    /// that does not parse fails the caller's settings part, and this one names only the secret.
     ///
     /// # Errors
-    /// [`AccountsError::Settings`] when the stored settings or the client secret do not open.
+    /// [`AccountsError::Settings`] when the client secret does not open.
     pub fn accounts_in(
         &self,
-        rows: &TrayRows,
+        settings: &Settings,
+        calendar_connections: &[(ConnectionKey, StoredConnection)],
+        google: &GoogleRows,
     ) -> Result<(Vec<AccountHealth>, DriveCopyHealth), AccountsError> {
-        let settings = SettingsService::<Store>::settings_of(rows.settings_row.clone())?;
-        let client = match settings.google.client_id {
+        let client = match settings.google.client_id.clone() {
             None => OAuthClientState::NotSet,
             Some(client_id) => {
                 let secret = self.settings.open_sealed(
                     &SecretSlot::GoogleClientSecret,
-                    rows.google_client_secret.clone(),
+                    google.client_secret.clone(),
                 )?;
                 match secret {
                     Some(_) => OAuthClientState::Set { client_id },
@@ -140,10 +142,10 @@ impl GoogleAccounts {
         };
         Ok(health_of(
             &client,
-            &rows.google_accounts,
-            &rows.source_connections,
-            &rows.google_drive_connections,
-            rows.drive_copy.clone(),
+            &google.accounts,
+            calendar_connections,
+            &google.drive_connections,
+            google.drive_copy.clone(),
         ))
     }
 

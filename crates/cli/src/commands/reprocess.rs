@@ -9,7 +9,7 @@ use std::io::Write as _;
 use std::process::ExitCode;
 
 use lifefs_core::{MeetingId, PipelineVersion};
-use lifefs_meetings::{EditPolicy, MeetingPipeline, ReprocessScope};
+use lifefs_meetings::{EditPolicy, MeetingPipeline, ReprocessRun, ReprocessScope};
 use lifefs_settings::{Settings, SettingsRepository as _};
 
 use crate::registry::{Context, RunCommand};
@@ -52,7 +52,7 @@ impl RunCommand for Reprocess {
             ReprocessScope::FromExtract
         };
         let report = pipeline
-            .reprocess(self.meeting, settings, edit_policy, scope)
+            .reprocess(self.meeting, ReprocessRun::start(), settings, edit_policy, scope)
             .await?;
         let mut out = std::io::stdout().lock();
         if self.json {

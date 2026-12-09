@@ -174,8 +174,11 @@ A job leased in between fails the run with `JobsPending`, and a changed revision
 `InputChanged`. No row lock spans a model run. The first check claims the meeting in
 `meeting_reprocess_runs` for this run, and each later check renews the claim for 30 min. A second
 reprocess of the meeting fails with `AlreadyRunning` before its model call, and the transcript-only
-queue leaves the meeting due until the claim ends. The run deletes the claim when it ends. A claim
-whose process died lapses after 30 min. It locks the meeting row after the model run, for the note's
+queue leaves the meeting due until the claim ends. The run deletes the claim when it returns, and
+also when a step panics. On the server, a reprocess task that stops without that delete has its
+claim deleted by the route. A killed or interrupted `lifefs reprocess` and a server crash delete
+nothing. Their claim lapses 30 min after its last renewal, and until then the meeting answers
+`AlreadyRunning` and the tray shows the note as still in work. It locks the meeting row after the model run, for the note's
 plan, the file write and the note record. A worker render that finished before the lock is then part
 of the plan, and call intake does not wait on the model. `--json` prints `{"bytes_written":N}`. Jobs
 always render with `EditPolicy::Keep`. `POST /meetings/{meeting_id}/reprocess` runs the same

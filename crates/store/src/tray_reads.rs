@@ -23,19 +23,29 @@ pub struct TrayReadLimits {
     pub jobs_per_state: u32,
 }
 
-/// Stored rows as read, before any view turns them into a reply.
+/// One part's rows, or the store error that kept it from being read.
+pub type TrayRead<T> = Result<T>;
+
+/// Stored rows as read, before any view turns them into a reply. Each part holds its own
+/// result, so a row one part cannot read costs only that part.
 #[derive(Debug)]
 pub struct TrayRows {
-    pub settings_row: Option<SettingsRow>,
+    pub live_calls: TrayRead<Vec<CallRecord>>,
+    pub settings_row: TrayRead<Option<SettingsRow>>,
+    pub recent_calls: TrayRead<Vec<RecentCall>>,
+    pub failed_jobs: TrayRead<Vec<JobSummary>>,
+    pub waiting_retry_jobs: TrayRead<Vec<JobSummary>>,
+    pub source_connections: TrayRead<Vec<(ConnectionKey, StoredConnection)>>,
+    pub google: TrayRead<GoogleRows>,
+}
+
+/// The rows only the Google accounts part reads.
+#[derive(Debug)]
+pub struct GoogleRows {
     /// The sealed Google client secret, which says whether the OAuth client is complete.
-    pub google_client_secret: Option<SealedSecret>,
-    pub live_calls: Vec<CallRecord>,
-    pub recent_calls: Vec<RecentCall>,
-    pub failed_jobs: Vec<JobSummary>,
-    pub waiting_retry_jobs: Vec<JobSummary>,
-    pub source_connections: Vec<(ConnectionKey, StoredConnection)>,
-    pub google_accounts: Vec<GoogleAccount>,
-    pub google_drive_connections: Vec<(String, SourceConnection)>,
+    pub client_secret: Option<SealedSecret>,
+    pub accounts: Vec<GoogleAccount>,
+    pub drive_connections: Vec<(String, SourceConnection)>,
     pub drive_copy: DriveCopy,
 }
 
@@ -44,8 +54,9 @@ impl Store {
     /// repeatable-read, so each query sees the same committed state.
     ///
     /// # Errors
-    /// [`crate::Error::Invalid`] for a limit outside its range, [`crate::Error::Database`] or a
-    /// stored-value error from any of the reads.
+    /// [`crate::Error::Database`] or [`crate::Error::Unreachable`] when the transaction cannot
+    /// start. A part that fails after the start, such as on a limit outside its range, holds its
+    /// error in its own field.
     pub async fn tray_rows(&self, limits: TrayReadLimits) -> Result<TrayRows> {
         let mut transaction = self.pool.begin().await?;
         // Must run before the first query: Postgres fixes the snapshot at that query.
@@ -58,19 +69,27 @@ impl Store {
             kind: None,
             limit: limits.jobs_per_state,
         };
+        // A statement error aborts the transaction, so every later read fails too. The live
+        // calls go first: the Mac stops its capture from them, so they depend on no other read.
+        let live_calls = call_reads::live(connection).await;
         Ok(TrayRows {
-            settings_row: settings_row_in(connection).await?,
-            google_client_secret: sealed_secret_in(connection, &SecretSlot::GoogleClientSecret)
-                .await?,
-            live_calls: call_reads::live(connection).await?,
-            recent_calls: call_reads::recent(connection, limits.recent_calls).await?,
-            failed_jobs: list_recent_jobs_in(connection, jobs_in(JobState::Failed)).await?,
+            live_calls,
+            settings_row: settings_row_in(connection).await,
+            recent_calls: call_reads::recent(connection, limits.recent_calls).await,
+            failed_jobs: list_recent_jobs_in(connection, jobs_in(JobState::Failed)).await,
             waiting_retry_jobs: list_recent_jobs_in(connection, jobs_in(JobState::WaitingRetry))
-                .await?,
-            source_connections: connections_in(connection).await?,
-            google_accounts: google_accounts_in(connection).await?,
-            google_drive_connections: google_drive_connections_in(connection).await?,
-            drive_copy: drive_copy_in(connection).await?,
+                .await,
+            source_connections: connections_in(connection).await,
+            google: google_rows_in(connection).await,
         })
     }
+}
+
+async fn google_rows_in(connection: &mut sqlx::PgConnection) -> Result<GoogleRows> {
+    Ok(GoogleRows {
+        client_secret: sealed_secret_in(connection, &SecretSlot::GoogleClientSecret).await?,
+        accounts: google_accounts_in(connection).await?,
+        drive_connections: google_drive_connections_in(connection).await?,
+        drive_copy: drive_copy_in(connection).await?,
+    })
 }
