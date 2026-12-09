@@ -188,7 +188,7 @@ compares the fresh sections with the stored hashes. When exactly one section cha
 that section alone. When none changed, it writes nothing and records a `note_writes` row with
 outcome `unchanged`. When several changed, or an edit cannot be placed, the render records a
 `note_writes` row with outcome `refused_for_edits` and 0 bytes, and the job fails as `NeedsUser`
-and waits for the owner. `--discard-edits` passes
+with cause `EditsRefused` and waits for the owner. Job reads tell this failure from a fault by that cause. `--discard-edits` passes
 `EditPolicy::Overwrite`: the new render replaces what the owner typed into the file, inside and
 outside the sections. Under both policies the projector first refuses a file at the path when
 lifefs knows no note hash for the meeting, so it never replaces a file lifefs did not write

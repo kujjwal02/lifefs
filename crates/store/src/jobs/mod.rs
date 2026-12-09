@@ -12,8 +12,8 @@ pub(crate) mod row;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    ClosedSet, InputRevision, JobEvent, JobEventKind, JobId, JobKind, JobProgress, JobState,
-    LeaseToken, MeetingId, PipelineVersion,
+    ClosedSet, FailureCause, InputRevision, JobEvent, JobEventKind, JobId, JobKind, JobProgress,
+    JobState, LeaseToken, MeetingId, PipelineVersion,
 };
 use sqlx::PgConnection;
 
@@ -30,7 +30,7 @@ macro_rules! select_jobs {
             $crate::jobs::row::JobRow,
             "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,
                     lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,
-                    transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,
+                    failure_cause, transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,
                     lease_expiries, last_error, updated_at
              FROM jobs " + $tail
             $(, $argument)*
@@ -68,6 +68,8 @@ pub struct JobSummary {
     pub kind: JobKind,
     pub progress: JobProgress,
     pub updated_at: Timestamp,
+    /// Set while the state is `failed`.
+    pub failure_cause: Option<FailureCause>,
     /// The text of the last failure. For display only; never logged.
     pub last_error: Option<String>,
 }
@@ -308,6 +310,7 @@ pub(crate) fn summary(row: &JobRow) -> Result<JobSummary> {
         kind: row.kind()?,
         progress: row.progress()?,
         updated_at: clock::from_db(row.updated_at, "updated_at")?,
+        failure_cause: row.failure_cause()?,
         last_error: row.last_error.clone(),
     })
 }

@@ -1,10 +1,6 @@
 {
   "db_name": "PostgreSQL",
-<<<<<<<< HEAD:.sqlx/query-e4220e86d386db566ba2ba27fa0595ffe17d1a21c6f18010c51d63ec59f089f8.json
-  "query": "INSERT INTO extraction_reruns_due (meeting_id)\n             SELECT m.id\n             FROM meetings m\n             JOIN meeting_transcripts t\n               ON t.meeting_id = m.id AND t.input_revision = m.input_revision\n                  AND t.verdict = 'kept'\n             JOIN jobs j\n               ON j.meeting_id = m.id AND j.kind = $1 AND j.state = $2\n                  AND j.input_revision = m.input_revision\n             WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)\n               AND NOT EXISTS (SELECT 1 FROM extractions e\n                               WHERE e.meeting_id = m.id AND e.status = 'complete'\n                                 AND e.transcript_sha256 = t.transcript_sha256)\n             ON CONFLICT DO NOTHING\n             RETURNING meeting_id",
-========
   "query": "INSERT INTO extraction_reruns_due (meeting_id)\n             SELECT m.id\n             FROM meetings m\n             JOIN meeting_transcripts t\n               ON t.meeting_id = m.id AND t.input_revision = m.input_revision\n                  AND t.verdict = 'kept'\n             JOIN jobs j\n               ON j.meeting_id = m.id AND j.kind = $1 AND j.state = $2\n                  AND j.input_revision = m.input_revision\n             WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)\n               AND NOT EXISTS (SELECT 1 FROM extractions e\n                               WHERE e.meeting_id = m.id\n                                 AND e.status IN ('complete', 'empty')\n                                 AND e.transcript_sha256 = t.transcript_sha256)\n             ON CONFLICT DO NOTHING\n             RETURNING meeting_id",
->>>>>>>> vm/port/sec-server:.sqlx/query-7790c8cd63c0c81d25f4096248296a98d5bb4ae59a5ac2e51b1e9bb92375d30c.json
   "describe": {
     "columns": [
       {
@@ -29,9 +25,5 @@
       false
     ]
   },
-<<<<<<<< HEAD:.sqlx/query-e4220e86d386db566ba2ba27fa0595ffe17d1a21c6f18010c51d63ec59f089f8.json
-  "hash": "e4220e86d386db566ba2ba27fa0595ffe17d1a21c6f18010c51d63ec59f089f8"
-========
   "hash": "7790c8cd63c0c81d25f4096248296a98d5bb4ae59a5ac2e51b1e9bb92375d30c"
->>>>>>>> vm/port/sec-server:.sqlx/query-7790c8cd63c0c81d25f4096248296a98d5bb4ae59a5ac2e51b1e9bb92375d30c.json
 }

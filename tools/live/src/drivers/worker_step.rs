@@ -147,7 +147,13 @@ async fn run_and_record(
             // The fault kind only: the error text can quote a transcript.
             say(format!("step fault: {:?}", fault.failure));
             let job_state = store
-                .fail(lease, fault.failure, &fault.error_text, version)
+                .fail(
+                    lease,
+                    fault.failure,
+                    fault.cause,
+                    &fault.error_text,
+                    version,
+                )
                 .await?;
             say(format!("fail recorded: {:?}", job_state.kind()));
             Ok(StepEnd::Failed)

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE state = 'leased' AND lease_expires_at <= $1 ORDER BY id FOR UPDATE SKIP LOCKED",
+  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    failure_cause, transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE id = $1 AND state = 'leased' AND lease_token = $2 AND lease_expires_at > $3\n         FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -137,6 +137,17 @@
       },
       {
         "ordinal": 12,
+        "name": "failure_cause",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "failure_cause"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
         "name": "transient_tries",
         "type_info": "Int4",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "network_tries",
         "type_info": "Int4",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "resource_held_tries",
         "type_info": "Int4",
         "origin": {
@@ -169,7 +180,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "out_of_run_time_tries",
         "type_info": "Int4",
         "origin": {
@@ -180,7 +191,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "lease_expiries",
         "type_info": "Int4",
         "origin": {
@@ -191,7 +202,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -202,7 +213,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -215,6 +226,8 @@
     ],
     "parameters": {
       "Left": [
+        "Int8",
+        "Uuid",
         "Timestamptz"
       ]
     },
@@ -231,6 +244,7 @@
       false,
       true,
       true,
+      true,
       false,
       false,
       false,
@@ -240,5 +254,5 @@
       false
     ]
   },
-  "hash": "cae0478d4f13e58640050f4a145d2f91aff8b9b5f85eb808fe385d239219423f"
+  "hash": "fbba1cfa5e41fb3c998f6275275f474198957d02cfac9eaf3ad522ae97539455"
 }

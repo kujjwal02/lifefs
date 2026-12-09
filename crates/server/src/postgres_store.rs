@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use lifefs_core::{Job, JobKind, JobTransitionError, PipelineVersion, Rejection, StepFailure};
+use lifefs_core::{
+    FailureCause, Job, JobKind, JobTransitionError, PipelineVersion, Rejection, StepFailure,
+};
 use lifefs_store::{Error, SecretHash, Store, UnreadableProbe};
 
 use crate::store_port::{
@@ -114,11 +116,12 @@ impl ServerStore for PostgresStore {
         &self,
         lease: &JobLease,
         failure: StepFailure,
+        cause: FailureCause,
         last_error: &str,
         version: &PipelineVersion,
     ) -> Result<Job, StoreError> {
         self.0
-            .fail(lease, failure, last_error, version)
+            .fail(lease, failure, cause, last_error, version)
             .await
             .map_err(StoreError::from)
     }

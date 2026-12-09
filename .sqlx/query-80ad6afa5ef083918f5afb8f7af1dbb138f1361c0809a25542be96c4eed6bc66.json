@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO jobs (meeting_id, kind, state, input_revision, lease_token, leased_at,\n                           lease_expires_at, wait_kind, run_after, failure_kind,\n                           failure_pipeline_version, transient_tries, network_tries,\n                           resource_held_tries, out_of_run_time_tries, lease_expiries, failure_cause,\n                           updated_at)\n         SELECT *, $18::timestamptz FROM UNNEST($1::uuid[], $2::text[], $3::text[], $4::bigint[],\n                                $5::uuid[], $6::timestamptz[], $7::timestamptz[], $8::text[],\n                                $9::timestamptz[], $10::text[], $11::text[], $12::int[],\n                                $13::int[], $14::int[], $15::int[], $16::int[], $17::text[])\n         ON CONFLICT (meeting_id, kind) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "UuidArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "TextArray",
+        "TimestamptzArray",
+        "TextArray",
+        "TextArray",
+        "Int4Array",
+        "Int4Array",
+        "Int4Array",
+        "Int4Array",
+        "Int4Array",
+        "TextArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "80ad6afa5ef083918f5afb8f7af1dbb138f1361c0809a25542be96c4eed6bc66"
+}

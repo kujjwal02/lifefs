@@ -105,6 +105,25 @@ impl ClosedSet for FailureKind {
     const FIELD: &'static str = "failure_kind";
 }
 
+/// What a failed job's own data says about the failure, beside its [`FailureKind`]. The worker
+/// sets it from the typed step outcome when it fails the job, so no reader parses `last_error`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum FailureCause {
+    /// The step ran into a fault. The owner did nothing wrong, and the job counts as a failure.
+    Fault,
+    /// The owner's edits refused the note write (decision 141). Nothing failed: the note holds
+    /// the owner's text, and "Overwrite my edits" is the way on.
+    EditsRefused,
+}
+
+impl ClosedSet for FailureCause {
+    const FIELD: &'static str = "failure_cause";
+}
+
 /// Why a job waits. Each kind has its own counter on the row (decision 19), so lock waits no
 /// longer use up extraction retries as in meeting-capture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

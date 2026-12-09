@@ -3,8 +3,8 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    FailureKind, InputRevision, Job, JobKind, JobProgress, MeetingId, PipelineVersion, SourceKind,
-    StepFailure,
+    FailureCause, FailureKind, InputRevision, Job, JobKind, JobProgress, MeetingId,
+    PipelineVersion, SourceKind, StepFailure,
 };
 use lifefs_store::{NewMeeting, NewObservation, Recorded, Store};
 
@@ -72,6 +72,7 @@ async fn add_jobs(
         .fail(
             &lease,
             StepFailure::NeedsCodeFix,
+            FailureCause::Fault,
             "calendar id was empty",
             version,
         )

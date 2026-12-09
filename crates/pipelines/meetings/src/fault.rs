@@ -1,6 +1,6 @@
 //! Why a step did not succeed, in the job's terms.
 
-use lifefs_core::{FailureKind, NetworkFault, Recurrence, RunProgress, StepFailure};
+use lifefs_core::{FailureCause, FailureKind, NetworkFault, Recurrence, RunProgress, StepFailure};
 
 /// A failed step. The failure kind picks the retry schedule (decisions 18, 39). `error_text` is
 /// kept on the job row and compared with the next failure; it is never logged.
@@ -8,6 +8,8 @@ use lifefs_core::{FailureKind, NetworkFault, Recurrence, RunProgress, StepFailur
 #[error("{error_text}")]
 pub struct StepFault {
     pub failure: StepFailure,
+    /// The job's own record of why it failed, set from the typed error, never from the text.
+    pub cause: FailureCause,
     pub error_text: String,
 }
 
@@ -31,6 +33,7 @@ impl StepFault {
                 // The store fills in the real recurrence from the row's last error.
                 recurrence: Recurrence::New,
             },
+            cause: FailureCause::Fault,
             error_text: format!("store: {error}"),
         }
     }
@@ -40,6 +43,7 @@ impl StepFault {
     pub(crate) fn needs_code_fix(error_text: String) -> Self {
         Self {
             failure: StepFailure::NeedsCodeFix,
+            cause: FailureCause::Fault,
             error_text,
         }
     }
@@ -48,6 +52,7 @@ impl StepFault {
     pub(crate) fn needs_user(error_text: String) -> Self {
         Self {
             failure: StepFailure::NeedsUser,
+            cause: FailureCause::Fault,
             error_text,
         }
     }
@@ -60,6 +65,17 @@ impl StepFault {
         };
         Self {
             failure,
+            cause: FailureCause::Fault,
+            error_text,
+        }
+    }
+
+    /// The owner's edits refused the note write (decision 141). The job waits for the owner, and
+    /// its stored cause lets a reader tell this from a fault without reading the text.
+    pub(crate) fn edits_refused(error_text: String) -> Self {
+        Self {
+            failure: StepFailure::NeedsUser,
+            cause: FailureCause::EditsRefused,
             error_text,
         }
     }

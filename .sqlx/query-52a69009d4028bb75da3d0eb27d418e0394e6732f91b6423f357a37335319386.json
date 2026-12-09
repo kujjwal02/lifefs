@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE id = $1 FOR UPDATE",
+  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    failure_cause, transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE state = 'leased' AND lease_expires_at <= $1 ORDER BY id FOR UPDATE SKIP LOCKED",
   "describe": {
     "columns": [
       {
@@ -137,6 +137,17 @@
       },
       {
         "ordinal": 12,
+        "name": "failure_cause",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "failure_cause"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
         "name": "transient_tries",
         "type_info": "Int4",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "network_tries",
         "type_info": "Int4",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "resource_held_tries",
         "type_info": "Int4",
         "origin": {
@@ -169,7 +180,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "out_of_run_time_tries",
         "type_info": "Int4",
         "origin": {
@@ -180,7 +191,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "lease_expiries",
         "type_info": "Int4",
         "origin": {
@@ -191,7 +202,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -202,7 +213,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -215,7 +226,7 @@
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Timestamptz"
       ]
     },
     "nullable": [
@@ -231,6 +242,7 @@
       false,
       true,
       true,
+      true,
       false,
       false,
       false,
@@ -240,5 +252,5 @@
       false
     ]
   },
-  "hash": "29892fbae61281ca3c6f94f76024aeccb196afee8f02bc8d1018f341f1bea5e6"
+  "hash": "52a69009d4028bb75da3d0eb27d418e0394e6732f91b6423f357a37335319386"
 }

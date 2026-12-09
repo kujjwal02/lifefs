@@ -3,8 +3,8 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    ClosedSet, FailureKind, InputRevision, Job, JobEvent, JobId, JobKind, JobProgress, JobState,
-    LeaseToken, MeetingId, PipelineVersion, RetryCounts, WaitKind, step,
+    ClosedSet, FailureCause, FailureKind, InputRevision, Job, JobEvent, JobId, JobKind,
+    JobProgress, JobState, LeaseToken, MeetingId, PipelineVersion, RetryCounts, WaitKind, step,
 };
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -32,6 +32,7 @@ pub(crate) struct JobRow {
     pub run_after: OffsetDateTime,
     pub failure_kind: Option<String>,
     pub failure_pipeline_version: Option<String>,
+    pub failure_cause: Option<String>,
     pub transient_tries: i32,
     pub network_tries: i32,
     pub resource_held_tries: i32,
@@ -41,12 +42,24 @@ pub(crate) struct JobRow {
     pub updated_at: OffsetDateTime,
 }
 
-/// What a write does to `last_error`.
+/// What a write does to `last_error`. A failure carries its cause: the job's own data says
+/// whether the owner's edits refused it, so no reader parses the text.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ErrorNote<'a> {
     Keep,
-    Record(&'a str),
+    Record { text: &'a str, cause: FailureCause },
     Clear,
+}
+
+impl ErrorNote<'_> {
+    /// The cause stored when this write leaves the job `Failed`. A failure no step reported,
+    /// such as a lease that ran out too often, is a fault.
+    fn failure_cause(self) -> FailureCause {
+        match self {
+            Self::Record { cause, .. } => cause,
+            Self::Keep | Self::Clear => FailureCause::Fault,
+        }
+    }
 }
 
 impl JobRow {
@@ -60,6 +73,14 @@ impl JobRow {
 
     pub fn kind(&self) -> Result<JobKind> {
         Ok(self.kind.parse()?)
+    }
+
+    /// Set while the state is `failed`.
+    pub fn failure_cause(&self) -> Result<Option<FailureCause>> {
+        self.failure_cause
+            .as_deref()
+            .map(|stored| stored.parse().map_err(Error::from))
+            .transpose()
     }
 
     pub fn progress(&self) -> Result<JobProgress> {
@@ -224,10 +245,17 @@ pub(crate) async fn apply_with_retry_delay(
     let next = step(&current, event)?;
     let last_error = match error_note {
         ErrorNote::Keep => row.last_error.as_deref(),
-        ErrorNote::Record(text) => Some(text),
+        ErrorNote::Record { text, .. } => Some(text),
         ErrorNote::Clear => None,
     };
-    write_progress(&mut *connection, row, &next, now, last_error, retry_delay).await?;
+    let failure_cause = error_note.failure_cause();
+    let write = ProgressWrite {
+        now,
+        last_error,
+        failure_cause,
+        retry_delay,
+    };
+    write_progress(&mut *connection, row, &next, &write).await?;
     let at = clock::to_db(now, "now")?;
     sqlx::query!(
         "INSERT INTO job_transitions (job_id, at, from_state, to_state, cause, event, input_revision)
@@ -252,33 +280,46 @@ pub(crate) async fn overwrite(
     progress: &JobProgress,
 ) -> Result<()> {
     let now = clock::now(&mut *connection).await?;
-    write_progress(
-        connection,
-        row,
-        progress,
+    let write = ProgressWrite {
         now,
-        row.last_error.as_deref(),
-        None,
-    )
-    .await
+        last_error: row.last_error.as_deref(),
+        failure_cause: FailureCause::Fault,
+        retry_delay: None,
+    };
+    write_progress(connection, row, progress, &write).await
+}
+
+/// What a row write sets besides the new progress.
+struct ProgressWrite<'a> {
+    now: Timestamp,
+    last_error: Option<&'a str>,
+    /// Stored only when the new state is `Failed`.
+    failure_cause: FailureCause,
+    retry_delay: Option<RetryDelayOverride>,
 }
 
 async fn write_progress(
     connection: &mut PgConnection,
     row: &JobRow,
     next: &JobProgress,
-    now: Timestamp,
-    last_error: Option<&str>,
-    retry_delay: Option<RetryDelayOverride>,
+    write: &ProgressWrite<'_>,
 ) -> Result<()> {
+    let ProgressWrite {
+        now,
+        last_error,
+        failure_cause,
+        retry_delay,
+    } = *write;
     let columns = state_columns(&next.state, row.run_after, now, retry_delay)?;
     let state = next.state.kind().as_str();
     let wait_kind = columns.wait_kind.map(WaitKind::as_str);
     let failure_kind = columns.failure_kind.map(FailureKind::as_str);
+    // Set in the statement that fails the job, so a failed row never lacks its cause.
+    let failure_cause = columns.failure_kind.map(|_| failure_cause.as_str());
     sqlx::query!(
         "UPDATE jobs SET state = $2, input_revision = $3, lease_token = $4, leased_at = $5,
              lease_expires_at = $6, wait_kind = $7, run_after = $8, failure_kind = $9,
-             failure_pipeline_version = $10
+             failure_pipeline_version = $10, failure_cause = $11
          WHERE id = $1",
         row.id,
         state,
@@ -290,6 +331,7 @@ async fn write_progress(
         columns.run_after,
         failure_kind,
         columns.failure_pipeline_version,
+        failure_cause,
     )
     .execute(&mut *connection)
     .await?;

@@ -57,7 +57,7 @@ pub use ids::{
     LeaseToken, MeetingId, ObservationId, TokenId,
 };
 pub use job::{
-    FailureKind, JOB_TRANSITIONS, Job, JobEvent, JobEventKind, JobProgress, JobState,
+    FailureCause, FailureKind, JOB_TRANSITIONS, Job, JobEvent, JobEventKind, JobProgress, JobState,
     JobTransitionError, JobTransitionRule, LEASE_DURATION, LEASE_RENEW_INTERVAL,
     MAX_LEASE_EXPIRIES, MAX_RUN_TIME, NETWORK_SCHEDULE, NetworkFault, OUT_OF_RUN_TIME_SCHEDULE,
     PastSchedule, RESOURCE_HELD_SCHEDULE, Recurrence, Rejection, RetryCounts, RetrySchedule,
