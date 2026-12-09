@@ -10,7 +10,8 @@ use rusqlite::params;
 use crate::{Outbox, OutboxError};
 
 /// Requests older than this belong to a capture whose host died before it saw the next state.
-/// The next request prunes them; a stale row costs at most 3 presses the extension ignores.
+/// The next request prunes them. The desktop presses only for a recent request, so a stale row
+/// costs no press.
 const KEPT_REQUEST_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// The presses the desktop made for one request.
@@ -26,6 +27,8 @@ pub struct ClickRequest {
     pub session_id: String,
     /// The browser that started the host, which is where the press goes.
     pub browser_pid: u32,
+    /// When the capture first reported `needs_click`. A repeat of the same wait keeps it.
+    pub requested_at: Timestamp,
     pub presses: ClickPresses,
 }
 
@@ -76,7 +79,7 @@ impl Outbox {
     pub fn click_requests(&self) -> Result<Vec<ClickRequest>, OutboxError> {
         self.read(|transaction| {
             let mut statement = transaction.prepare(
-                "SELECT session_id, browser_pid, presses, last_pressed_at_ms
+                "SELECT session_id, browser_pid, requested_at_ms, presses, last_pressed_at_ms
                  FROM click_requests ORDER BY requested_at_ms, session_id",
             )?;
             let rows = statement
@@ -85,16 +88,19 @@ impl Outbox {
                         row.get::<_, String>(0)?,
                         row.get::<_, i64>(1)?,
                         row.get::<_, i64>(2)?,
-                        row.get::<_, Option<i64>>(3)?,
+                        row.get::<_, i64>(3)?,
+                        row.get::<_, Option<i64>>(4)?,
                     ))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
             rows.into_iter()
-                .map(|(session_id, pid, count, last_ms)| {
+                .map(|(session_id, pid, requested_ms, count, last_ms)| {
                     let corrupt = || OutboxError::CorruptClickRequest {
                         session_id: session_id.clone(),
                     };
                     let browser_pid = u32::try_from(pid).map_err(|_| corrupt())?;
+                    let requested_at =
+                        Timestamp::from_millisecond(requested_ms).map_err(|_| corrupt())?;
                     let presses = match last_ms {
                         None => ClickPresses::None,
                         Some(ms) => ClickPresses::Pressed {
@@ -105,6 +111,7 @@ impl Outbox {
                     Ok(ClickRequest {
                         session_id,
                         browser_pid,
+                        requested_at,
                         presses,
                     })
                 })

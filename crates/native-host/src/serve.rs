@@ -7,13 +7,12 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use lifefs_outbox::{Outbox, OutboxError};
 
-use crate::click_request::follow_capture_state;
-use crate::event::decode_event;
-use crate::frame_reader::{self, QueuedFrame, ReadFrame, log_queue_drops};
+use crate::event::{check_session_id, decode_event};
+use crate::frame_reader::{self, PortFrame, QueuedFrame, ReadFrame, log_queue_drops};
 use crate::frames::{FrameFlow, write_frame};
 use crate::gate::{Admission, Refusal, admit};
 use crate::message::{ExtensionMessage, HostMessage, RejectionReason};
-use crate::port::{Port, PortPhase};
+use crate::port::{Port, PortPhase, checked_session_list};
 use crate::presence::{note_alive, note_hello};
 use crate::session_join;
 
@@ -37,7 +36,8 @@ pub enum HostError {
 
 /// Reads frames from `from_extension` until it ends and answers each on `to_extension`. An event is
 /// acked only after `enqueue` returned `Ok`. A frame that is not JSON ends the port: the extension
-/// never writes one. A known frame that does not decode is skipped, and an event is answered
+/// never writes one. A frame over the 8 MB limit is read, dropped and logged, and the port goes
+/// on. A known frame that does not decode is skipped, and an event is answered
 /// `rejected`, so it cannot block the frames behind it. Once the extension has said hello, the host
 /// also sends a `stop_session` or `resume_session` for each desktop request of a session it holds
 /// (kept until the worker confirms its id), checked on a 1 s timer. A session whose `call_started`
@@ -74,6 +74,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         &queue_drops,
     );
     log_queue_drops(&queue_drops);
+    port.clicks.settle_all(outbox, &port.held_sessions);
     // The detectors read the close as the extension and every call's port going away.
     port.lines.note_closed(Instant::now());
     ended
@@ -93,20 +94,23 @@ fn serve_port<W: Write>(
             .last_relay
             .map_or(STOP_POLL, |at| STOP_POLL.saturating_sub(at.elapsed()));
         match incoming.recv_timeout(wait) {
-            Ok(frame) => {
-                let Some(frame) = frame? else {
+            Ok(frame) => match frame? {
+                None => {
                     port.tab_videos.close_all();
                     return Ok(());
-                };
-                if let Some(reply) = answer(frame, outbox, data_dir, port)? {
-                    send(to_extension, &reply)?;
-                    // Frames from a peer on another version mean something else, so none is
-                    // stored or answered after the refusal.
-                    if matches!(reply, HostMessage::ProtocolMismatch { .. }) {
-                        return Ok(());
+                }
+                Some(PortFrame::Oversized { length_bytes }) => log_oversized(length_bytes),
+                Some(PortFrame::Message(frame)) => {
+                    if let Some(reply) = answer(frame, outbox, data_dir, port)? {
+                        send(to_extension, &reply)?;
+                        // Frames from a peer on another version mean something else, so none is
+                        // stored or answered after the refusal.
+                        if matches!(reply, HostMessage::ProtocolMismatch { .. }) {
+                            return Ok(());
+                        }
                     }
                 }
-            }
+            },
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
@@ -180,6 +184,7 @@ fn answer(
                 extension_version.as_deref(),
                 browser.as_deref(),
             );
+            let sessions = checked_session_list(sessions);
             // A reconnect after a host restart: the held sessions began under the earlier host.
             for session_id in &sessions {
                 session_join::join_from_outbox(outbox, &mut port.lines, session_id)?;
@@ -231,20 +236,26 @@ fn take_unanswered(
             .confirm_resume(outbox, &session_id, request_id)?,
         ExtensionMessage::VideoFragment(fragment) => {
             // The hello is the version gate, as for events.
-            if port.is_welcomed() {
+            if port.is_welcomed() && is_video_session_valid(&fragment.session_id) {
                 port.tab_videos.take_gated_fragment(outbox, &fragment)?;
             }
         }
         ExtensionMessage::VideoState(state) => {
-            port.tab_videos.take_state(&state);
+            if !is_video_session_valid(&state.session_id) {
+                return Ok(());
+            }
+            let is_held = port.held_sessions.contains(&state.session_id);
+            port.tab_videos.take_state(&state, is_held);
             if port.is_welcomed() {
-                follow_capture_state(outbox, &state);
+                port.clicks
+                    .follow_capture_state(outbox, &port.held_sessions, &state);
             }
         }
         ExtensionMessage::Telemetry(telemetry) => port.take_telemetry(&telemetry),
         ExtensionMessage::PagesAway { session_ids } => {
             if port.is_welcomed() {
-                port.lines.note_pages_away(&session_ids, Instant::now());
+                port.lines
+                    .note_pages_away(&checked_session_list(session_ids), Instant::now());
             }
         }
         // `answer` answers these.
@@ -254,6 +265,19 @@ fn take_unanswered(
         | ExtensionMessage::Event { .. } => {}
     }
     Ok(())
+}
+
+/// Whether a video frame's session id can name a session. Each id gets its own video state on
+/// the host, so an id no event could carry is refused before it takes any.
+fn is_video_session_valid(session_id: &str) -> bool {
+    let is_valid = check_session_id(session_id).is_ok();
+    if !is_valid {
+        tracing::debug!(
+            error.kind = "native_host.video_session_invalid",
+            "skipped a tab video frame whose session id cannot name a session"
+        );
+    }
+    is_valid
 }
 
 /// Stores one event from the tab, or refuses it: a session id that cannot name an observation,
@@ -294,6 +318,7 @@ fn take_event(
                 port.lines.note_call_started(&session_id, &meeting_code);
             }
             session_join::join_from_outbox(outbox, &mut port.lines, &session_id)?;
+            port.clicks.note_recorded(outbox, &session_id);
             port.lines
                 .note_stored(&session_id, &reading, Instant::now());
             return Ok(HostMessage::Ack { session_id, seq });
@@ -312,6 +337,16 @@ fn take_event(
         seq,
         reason,
     })
+}
+
+/// The extension bounds what it queues far below the frame limit, so an oversized frame is a page
+/// that got past those bounds or a fault. The size is the only field: the bytes are gone.
+fn log_oversized(length_bytes: u64) {
+    tracing::warn!(
+        error.kind = "native_host.frame_oversized",
+        native_message.frame_bytes = length_bytes,
+        "dropped a native message frame over the size limit"
+    );
 }
 
 /// The version gate is the hello. An event before it is not answered, so the extension keeps it

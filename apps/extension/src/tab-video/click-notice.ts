@@ -13,8 +13,14 @@ import { readSessionValue, VIDEO_CAPTURE_KEY } from "../shared/worker-state";
 import { captionLookOf, readCaptionLooks } from "../worker/caption-looks";
 import { type CaptureTarget, type TabCapture, tabCaptureSchema } from "./capture-rules";
 
-/** The manifest's `commands` entry. */
+/** The manifest's `commands` entry the user presses: it arms a waiting capture, or stops and
+ * resumes (`planShortcut`). */
 export const RECORD_TAB_COMMAND = "record-tab-video";
+/**
+ * The manifest's `commands` entry the desktop presses (decision 91). It only arms a waiting
+ * capture, so a stale or raced press can never stop or resume a recording.
+ */
+export const ARM_TAB_VIDEO_COMMAND = "arm-tab-video";
 const NOTICE_ID = "lifefs-meet-video-needs-click";
 /** The tab and session the notice last showed for, in session storage. */
 const NOTICED_KEY = "video_click_noticed";

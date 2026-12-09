@@ -33,7 +33,9 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   `failed_attempts` and sets its due time. The outbox alone keeps a session's order: `claim_batch`
   skips every row behind a waiting row of the same session, and `defer` takes back the session's
   rows claimed behind it and returns their ids, which the drainer must not send. Other sessions go
-  on. `stuck_sessions` lists the sessions held behind a failed row, with the rows waiting and when
+  on. A claim first looks for one due row in a read transaction and returns at once when none is
+  due, so the drainer's idle poll never takes the write lock; it then selects again under the write
+  lock, so two claimers cannot take the same row. `stuck_sessions` lists the sessions held behind a failed row, with the rows waiting and when
   the oldest was enqueued, for the menu's upload rows.
 - `mark_rejected(id, RowFault)` records a row the server refused for good. `RowFault` is `Invalid`,
   `Conflict` or `TooLarge`; the file stores its name and a read of any other name is `CorruptRow`.
@@ -49,7 +51,10 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   the host stored them before the request existed. A host reads
   `stop_requests_for(held sessions)` and calls `forget_stop_request` only after the extension
   confirmed the stop, so a lost frame loses no stop and a second Chrome profile's host never takes
-  another's. The newest 100 requests are kept.
+  another's. `stop_requests_for` runs in a read transaction, so the host's poll each second takes no
+  write lock. The newest 100 requests are kept. A request written after its session's `call_ended`
+  stays until that trim: it still refuses late content captured after the press, so the host does
+  not delete it when the session ends.
 - Resume requests (migration 10, table `resume_requests`): the menu's Resume writes
   `request_resume(session_id, stopped_at, resumed_at, is_content)`, which deletes the session's
   stop requests and keeps the stretch from the earlier of the press and the oldest stop request to

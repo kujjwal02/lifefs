@@ -193,6 +193,7 @@ static FIELDS: &[FieldSpec] = &[
     field("mic.reason", FieldClass::Code, "Why the mic rule chose the input"),
     field("mic.rule", FieldClass::Code, "Mic pick rule in force"),
     field("mic.transport", FieldClass::Code, "Transport of the picked mic, such as built_in or bluetooth"),
+    field("native_message.frame_bytes", FieldClass::Bytes, "Size of a native message frame the host dropped for the size limit"),
     field("note.bytes_written", FieldClass::Bytes, "Bytes a note render wrote, 0 when the note was unchanged"),
     field("note.status", FieldClass::Code, "Whether a written note is complete or partial"),
     field("notice.kind", FieldClass::Code, "Which desktop notice a recovery line reports"),

@@ -38,6 +38,12 @@
         "mac": "Command+Shift+U"
       },
       "description": "Record this Meet tab's video"
+    },
+    "arm-tab-video": {
+      "suggested_key": {
+        "mac": "MacCtrl+Shift+U"
+      },
+      "description": "Start a Meet tab video that waits for a click"
     }
   },
   "background": {

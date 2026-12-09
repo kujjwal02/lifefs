@@ -20,7 +20,7 @@ mod frames;
 mod stop_gate;
 
 use call_folder::{FolderWanted, PairedAudio, open_writer};
-use fragment_io::{close, decode, log_lost_fragment, write_logged};
+use fragment_io::{check_duration, close, decode, log_lost_fragment, write_logged};
 pub use frames::{VideoCaptureState, VideoFragmentFrame, VideoStateFrame};
 
 /// The folder under the data folder that holds one folder per call, as the desktop names it.
@@ -30,6 +30,11 @@ const CALLS_FOLDER: &str = "calls";
 /// yet, oldest dropped first.
 /// The extension holds as many while the host is away, about a second of video each.
 const MAX_HELD_FRAGMENTS: usize = 30;
+
+/// Sessions that may hold fragments at once while they wait. A tab records one capture at a time,
+/// so a few cover a reconnect; without a cap a peer that sends fragments under new session ids
+/// would hold 30 decoded fragments for each until the host runs out of memory.
+const MAX_WAITING_SESSIONS: usize = 4;
 
 /// While a call wants its tab video, the host repeats `call_status` this often, changed or not.
 /// The extension stops capturing after 10 s without one, so a lost stop cannot leave it recording.
@@ -56,12 +61,16 @@ enum TabVideoError {
     EndedWaiting,
     #[error("the session's call start has not reached the host yet")]
     Unjudged,
+    #[error("too many sessions already wait for a judgement, folder or audio")]
+    TooManyWaiting,
     #[error("cannot list the calls folder: {0}")]
     ListCalls(#[source] std::io::Error),
     #[error("a base64 field does not decode: {0}")]
     Base64(#[from] base64::DecodeError),
     #[error("the first frame time is outside the calendar")]
     FirstFrameTime,
+    #[error("the fragment duration is negative or not a number")]
+    Duration,
     #[error("the video writer failed: {0}")]
     Writer(#[from] video_capture::VideoWriterError),
 }
@@ -129,6 +138,12 @@ impl TabVideos {
         outbox: &Outbox,
         frame: &VideoFragmentFrame,
     ) -> Result<(), OutboxError> {
+        // Before the gate: a negative or non-finite duration gives it an inverted or empty span,
+        // which can miss a Stop-to-Resume stretch.
+        if let Err(error) = check_duration(frame) {
+            log_lost_fragment(&error);
+            return Ok(());
+        }
         let is_stopped = stop_gate::is_stopped(
             outbox,
             frame,
@@ -150,6 +165,9 @@ impl TabVideos {
     /// fragments that wait for a call folder. The first fragment after a `Record` judgement
     /// writes them; a `Decline` drops them.
     fn hold_unjudged(&mut self, frame: &VideoFragmentFrame) {
+        if !self.has_room_for(&frame.session_id) {
+            return log_no_room();
+        }
         let fragment = match decode(frame) {
             Ok(fragment) => fragment,
             Err(error) => return log_lost_fragment(&error),
@@ -175,6 +193,9 @@ impl TabVideos {
     /// Writes one fragment into its call folder, or holds it until the folder exists. A fault is
     /// logged and the fragment is lost.
     fn take_fragment(&mut self, frame: &VideoFragmentFrame) {
+        if !self.has_room_for(&frame.session_id) {
+            return log_no_room();
+        }
         let fragment = match decode(frame) {
             Ok(fragment) => fragment,
             Err(error) => return log_lost_fragment(&error),
@@ -195,14 +216,32 @@ impl TabVideos {
         self.sessions.insert(frame.session_id.clone(), next);
     }
 
+    /// Whether a fragment of `session_id` may start or join a session: one the host already
+    /// tracks, or a new one while fewer than `MAX_WAITING_SESSIONS` wait.
+    fn has_room_for(&self, session_id: &str) -> bool {
+        if self.sessions.contains_key(session_id) {
+            return true;
+        }
+        let waiting = self
+            .sessions
+            .values()
+            .filter(|session| matches!(session, SessionVideo::AwaitingFolder { .. }))
+            .count();
+        waiting < MAX_WAITING_SESSIONS
+    }
+
     /// Ends the session's open segment when its capture stopped or failed.
-    pub fn take_state(&mut self, frame: &VideoStateFrame) {
+    pub fn take_state(&mut self, frame: &VideoStateFrame, is_held: bool) {
         match frame.state {
             VideoCaptureState::NeedsClick | VideoCaptureState::Capturing => {
                 self.ended_captures.remove(&frame.session_id);
             }
             VideoCaptureState::Stopped | VideoCaptureState::Failed => {
-                self.ended_captures.insert(frame.session_id.clone());
+                // Only a session of this port or one with video here can have later fragments to
+                // refuse, so an unknown id adds nothing.
+                if is_held || self.sessions.contains_key(&frame.session_id) {
+                    self.ended_captures.insert(frame.session_id.clone());
+                }
                 if let Some(session) = self.sessions.remove(&frame.session_id) {
                     close(session);
                 }
@@ -216,6 +255,16 @@ impl TabVideos {
             close(session);
         }
     }
+}
+
+/// A fragment refused for the waiting cap. Debug only: a peer that hits the cap sends one each
+/// second per session, and a warn line each would flood the log.
+fn log_no_room() {
+    tracing::debug!(
+        error.kind = "native_host.tab_video_no_room",
+        exception.message = %TabVideoError::TooManyWaiting,
+        "a tab video fragment was not held: too many sessions wait"
+    );
 }
 
 /// One fragment's effect on its session: written, or held while the folder or its audio segment

@@ -7,6 +7,8 @@ use std::time::Instant;
 use crate::call_status::CallStatusReader;
 use crate::caption_counters::CaptionCounters;
 use crate::caption_events::{CaptionEventLog, FrameLayout, TelemetryFrame};
+use crate::click_request::ClickRequests;
+use crate::event::check_session_id;
 use crate::extension_folder::folder_version;
 use crate::meet_lines::MeetLines;
 use crate::message::{HostMessage, PROTOCOL_VERSION};
@@ -14,6 +16,30 @@ use crate::presence::SeenNote;
 use crate::relay::InFlight;
 use crate::settings::{MeetSettings, SettingsReader};
 use crate::video::TabVideos;
+
+/// Most sessions a `hello` or `pages_away` list may name. A worker holds a handful; each id costs
+/// an outbox read at the hello and a scan of the held list.
+const MAX_SESSION_LIST: usize = 256;
+
+/// The session ids of a `hello` or `pages_away` list that can name a session, each once, at most
+/// `MAX_SESSION_LIST`. A list over the cap is cut and logged.
+pub(crate) fn checked_session_list(session_ids: Vec<String>) -> Vec<String> {
+    let listed = session_ids.len();
+    let mut seen = HashSet::new();
+    let checked: Vec<String> = session_ids
+        .into_iter()
+        .filter(|session_id| check_session_id(session_id).is_ok())
+        .filter(|session_id| seen.insert(session_id.clone()))
+        .take(MAX_SESSION_LIST)
+        .collect();
+    if checked.len() < listed {
+        tracing::warn!(
+            error.kind = "native_host.session_list_invalid",
+            "a session list held invalid, repeated or too many session ids; they were skipped"
+        );
+    }
+    checked
+}
 
 /// Whether the extension's hello opened the port.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +63,8 @@ pub(crate) struct Port {
     pub(crate) last_relay: Option<Instant>,
     /// The Meet tab videos this port writes into call folders.
     pub(crate) tab_videos: TabVideos,
+    /// The click requests this port wrote for its tab videos (decision 91).
+    pub(crate) clicks: ClickRequests,
     /// When this port last told the outbox the extension is there.
     pub(crate) seen: SeenNote,
     /// Sessions this port refused as unjudged. The worker drops a session's queue at the first
@@ -60,6 +88,7 @@ impl Port {
             in_flight: InFlight::default(),
             last_relay: None,
             tab_videos: TabVideos::new(data_dir),
+            clicks: ClickRequests::default(),
             seen: SeenNote::NotYet,
             unjudged_sessions: HashSet::new(),
             caption_events: CaptionEventLog::default(),

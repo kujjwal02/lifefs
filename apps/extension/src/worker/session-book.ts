@@ -1,6 +1,7 @@
 // The worker's book of call sessions and the step helpers `decide` builds on. Pure.
 import { callEnded, type CallEndReason, type CallEvent } from "../shared/call-events";
 import { JUDGED_STARTS_SPAN_MS } from "../gen/JudgedStartsSpan";
+import { MAX_QUEUED_MESSAGE_BYTES } from "../shared/message-bounds";
 import { RESUME_WINDOW_MS } from "../shared/names";
 import { type Capture, isRefused } from "../shared/tab-messages";
 import type { CapturingSession } from "../tab-video/wanted-tab";
@@ -183,13 +184,25 @@ export function hasOpenSessions(book: SessionBook): boolean {
   return Object.values(book.sessions).some(isOpen);
 }
 
+const utf8 = new TextEncoder();
+
+/**
+ * Queues an event for the app, unless its message is over `MAX_QUEUED_MESSAGE_BYTES`. The host
+ * cannot take such a frame, and the worker replays its queue oldest first, so one queued would
+ * hold back every later event. The refusal is a fault in the debug report; the seq stays used.
+ */
 export function queueEvent(
   outcome: Outcome,
   sessionId: string,
   seq: number,
   event: CallEvent,
 ): void {
-  outcome.queued.push({ type: "event", seq, session_id: sessionId, event });
+  const message: QueuedEvent = { type: "event", seq, session_id: sessionId, event };
+  if (utf8.encode(JSON.stringify(message)).length > MAX_QUEUED_MESSAGE_BYTES) {
+    outcome.effects.push({ kind: "fault", fault: "event_oversized", sessionId, seq });
+    return;
+  }
+  outcome.queued.push(message);
 }
 
 /** The book without the ended sessions past their kept span. The same book when none is. */

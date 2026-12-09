@@ -112,6 +112,14 @@ only when the app acks it. A dropped port, a stopped worker or a closed desktop 
 on the next welcome the worker sends every unacked entry again. The host stores each
 `<session_id>:<seq>` once.
 
+A Meet page script can dispatch the page hook's events itself, so every schema on the path bounds
+its fields (`message-bounds.ts`): 16 KiB for a caption, chat line or other text, 256 characters
+for a name, id or time, 2,000 roster entries, and fixed counts and sizes for telemetry frames. A
+message over a bound does not parse and goes nowhere. The worker also refuses to queue an event
+whose message is over 1 MiB of JSON. It records an `event_oversized` fault with the seq, which
+stays used, so the queue never holds a message the host cannot take. The host drops an oversized
+frame and keeps the port (see Native messaging host).
+
 The native link is its own union, `closed`, `connecting`, `welcomed` or `retry_wait`, with a
 pure step. Retries back off from 1 s to 60 s.
 
@@ -166,8 +174,10 @@ session that captures. While the tab video waits for the user to click the exten
 shows `VID` and a notification asks for the click. Chrome grants the tab's stream on a click of the
 icon, its "Record this tab's video" menu entry, or the `record-tab-video` shortcut (Command+Shift+U
 on a Mac, Alt+Shift+U elsewhere, changed in chrome://extensions/shortcuts). On the Mac the desktop
-app presses that shortcut itself when it can (decision 91, see Native messaging host); the
-notification stays for when it cannot. While any capture waits for a press, a press only arms tab
+app presses a second command, `arm-tab-video` (Control+Shift+U), when it can (decision 91, see
+Native messaging host). That command only arms a capture that waits for a click and does nothing
+otherwise, so a stale desktop press cannot stop or resume a call. The notification stays for when
+the desktop cannot press. While any capture waits for a press, a press only arms tab
 video (decision 133). At other times the shortcut stops a recording call, resumes a stopped one,
 and, pressed away from a Meet call, stops every live call (decision 131). The offscreen capture
 steps through `running`, `stopping` (it sends what the encoder still holds) and `torn_down` in

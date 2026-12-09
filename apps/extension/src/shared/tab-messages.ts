@@ -2,6 +2,15 @@
 // parses with these schemas: a port carries plain JSON, and storage hands back what was stored.
 import { z } from "zod";
 import type { CallEvent } from "./call-events";
+import {
+  boundedName,
+  boundedText,
+  MAX_REPORTED_FRAME_BASE64_CHARS,
+  MAX_ROSTER_ENTRIES,
+  MAX_TELEMETRY_CHANNELS,
+  MAX_TELEMETRY_EVENTS,
+  MAX_TELEMETRY_FRAMES,
+} from "./message-bounds";
 import { channelCountsSchema, rawFrameSchema, telemetryEventSchema } from "./page-messages";
 
 const lineSource = z.enum(["channel", "dom"]);
@@ -10,57 +19,57 @@ const captionSource = z.enum(["none", "channel", "dom"]);
 export const callEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("call_started"),
-    at: z.string(),
+    at: boundedName,
     platform: z.literal("meet"),
-    meeting_code: z.string(),
-    title: z.string(),
+    meeting_code: boundedName,
+    title: boundedText,
     tab_id: z.number().nullable(),
   }),
   z.object({
     kind: z.literal("call_ended"),
-    at: z.string(),
+    at: boundedName,
     reason: z.enum(["left", "kicked", "tab_closed", "page_unload", "stopped"]),
   }),
   z.object({
     kind: z.literal("caption"),
-    at: z.string(),
-    device_id: z.string(),
-    utterance_id: z.string(),
+    at: boundedName,
+    device_id: boundedName,
+    utterance_id: boundedName,
     version: z.number(),
-    speaker: z.string(),
-    text: z.string(),
+    speaker: boundedName,
+    text: boundedText,
     source: lineSource,
   }),
   z.object({
     kind: z.literal("chat"),
-    at: z.string(),
-    message_id: z.string(),
-    device_id: z.string().exactOptional(),
-    sender: z.string(),
-    text: z.string(),
+    at: boundedName,
+    message_id: boundedName,
+    device_id: boundedName.exactOptional(),
+    sender: boundedName,
+    text: boundedText,
     source: lineSource,
   }),
   z.object({
     kind: z.literal("roster"),
-    at: z.string(),
-    participants: z.array(
-      z.object({ device_id: z.string(), name: z.string(), is_self: z.boolean() }),
-    ),
+    at: boundedName,
+    participants: z
+      .array(z.object({ device_id: boundedName, name: boundedName, is_self: z.boolean() }))
+      .max(MAX_ROSTER_ENTRIES),
   }),
   z.object({
     kind: z.literal("health"),
-    at: z.string(),
+    at: boundedName,
     source: captionSource,
     captions_on: z.boolean(),
     caption_box_shown: z.boolean(),
     captions_unavailable: z.boolean(),
     caption_frames_failing: z.boolean(),
     parse_failures: z.number(),
-    detail: z.string().nullable().exactOptional(),
+    detail: boundedText.nullable().exactOptional(),
   }),
-  z.object({ kind: z.literal("heartbeat"), at: z.string() }),
-  z.object({ kind: z.literal("recording_stopped"), at: z.string() }),
-  z.object({ kind: z.literal("recording_resumed"), at: z.string() }),
+  z.object({ kind: z.literal("heartbeat"), at: boundedName }),
+  z.object({ kind: z.literal("recording_stopped"), at: boundedName }),
+  z.object({ kind: z.literal("recording_resumed"), at: boundedName }),
 ]) satisfies z.ZodType<CallEvent>;
 
 const sessionId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
@@ -101,19 +110,19 @@ export const tabToWorkerSchema = z.discriminatedUnion("type", [
     type: z.literal("telemetry"),
     session_id: sessionId,
     at_ms: z.number(),
-    channels: z.array(channelCountsSchema),
-    events: z.array(telemetryEventSchema),
-    frames: z.array(rawFrameSchema),
+    channels: z.array(channelCountsSchema).max(MAX_TELEMETRY_CHANNELS),
+    events: z.array(telemetryEventSchema).max(MAX_TELEMETRY_EVENTS),
+    frames: z.array(rawFrameSchema).max(MAX_TELEMETRY_FRAMES),
   }),
   z.object({
     type: z.literal("frame_failed"),
     session_id: sessionId,
-    channel: z.string(),
-    at: z.string(),
-    reason: z.string(),
-    skeleton: z.string(),
+    channel: boundedName,
+    at: boundedName,
+    reason: boundedName,
+    skeleton: boundedText,
     byte_length: z.number(),
-    bytes_base64: z.string().nullable(),
+    bytes_base64: z.string().max(MAX_REPORTED_FRAME_BASE64_CHARS).nullable(),
   }),
   z.object({
     type: z.literal("page_snapshot"),
