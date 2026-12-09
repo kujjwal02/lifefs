@@ -98,6 +98,7 @@ pub struct CaptureDriver {
     video_permission: Arc<Mutex<VideoPermission>>,
     /// Stopped call folders whose job the queue refused. Each reconcile tries them again.
     unqueued_folders: Mutex<Vec<(CallKey, PathBuf)>>,
+    told_video_outages: notices::ToldVideoOutages,
 }
 
 /// Builds the supervisor and starts the reconcile loop and the report reader. With no helper
@@ -178,6 +179,7 @@ fn driver(
         call_log_key,
         video_permission: Arc::new(Mutex::new(VideoPermission::Unread)),
         unqueued_folders: Mutex::new(Vec::new()),
+        told_video_outages: notices::ToldVideoOutages::default(),
     })
 }
 

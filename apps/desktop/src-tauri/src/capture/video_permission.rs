@@ -13,7 +13,7 @@ use lifefs_permissions::{Permission, PermissionState, Permissions};
 use tauri::{AppHandle, Manager as _};
 
 use super::CaptureDriver;
-use super::notices::{self, CaptureNotice};
+use super::notices::CaptureNotice;
 
 /// What the app knows of Screen Recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,26 +104,22 @@ pub fn ask_screen_recording_at_launch(app: &AppHandle) {
 /// Whether the huddle video may start now. A huddle that finds the permission unread starts the
 /// read off this thread and answers `false` until it is in. A denial reaches the user once, named
 /// in the log by the log id of the huddle that met it.
-pub(super) fn allows_video(
-    app: &AppHandle,
-    permission: &Arc<Mutex<VideoPermission>>,
-    log_id: impl FnOnce() -> String,
-) -> bool {
+pub(super) fn allows_video(driver: &CaptureDriver, log_id: impl FnOnce() -> String) -> bool {
+    let permission = &driver.video_permission;
     let mut state = permission.lock().unwrap_or_else(PoisonError::into_inner);
     match *state {
         VideoPermission::Granted | VideoPermission::Unknown => true,
         VideoPermission::Reading | VideoPermission::DeniedTold => false,
         VideoPermission::DeniedUntold => {
             apply(&mut state, PermissionEvent::DenialTold);
-            notices::notify(
-                app,
+            driver.notify_capture(
                 CaptureNotice::PermissionMissing(PermissionService::ScreenRecording),
                 &log_id(),
             );
             false
         }
         VideoPermission::Unread => {
-            begin_read(app, permission, &mut state);
+            begin_read(&driver.app, permission, &mut state);
             false
         }
     }

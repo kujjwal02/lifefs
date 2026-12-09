@@ -50,9 +50,11 @@ pub enum Drain {
     Draining,
     /// No row was due.
     Idle,
-    /// A batch failed this many times in a row, the last one for `cause`.
+    /// A batch failed `failures` times in a row, the last one for `cause`. `server_down` of those
+    /// failures found the server out of reach.
     BackingOff {
         failures: u32,
+        server_down: u32,
         cause: BackoffCause,
     },
     Paused {
@@ -90,14 +92,25 @@ impl Drain {
             BatchEnd::ServerDown => BackoffCause::ServerDown,
             BatchEnd::OutboxFailed => BackoffCause::OutboxFailed,
         };
+        let new_server_down = match cause {
+            BackoffCause::ServerDown => 1,
+            BackoffCause::OutboxFailed => 0,
+        };
         match self {
-            Self::BackingOff { failures, .. } => Self::BackingOff {
+            Self::BackingOff {
+                failures,
+                server_down,
+                ..
+            } => Self::BackingOff {
                 failures: failures.saturating_add(1),
+                server_down: server_down.saturating_add(new_server_down),
                 cause,
             },
-            Self::Draining | Self::Idle | Self::Paused { .. } => {
-                Self::BackingOff { failures: 1, cause }
-            }
+            Self::Draining | Self::Idle | Self::Paused { .. } => Self::BackingOff {
+                failures: 1,
+                server_down: new_server_down,
+                cause,
+            },
         }
     }
 

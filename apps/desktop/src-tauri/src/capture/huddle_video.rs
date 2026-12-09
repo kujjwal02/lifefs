@@ -101,7 +101,7 @@ impl CaptureDriver {
             | CallAudio::ResumeDue { .. } => return Err(VideoSkip::AudioNotRecording),
         }
         let log_id = || self.call_log_key.log_id(call_key.as_str());
-        if !video_permission::allows_video(&self.app, &self.video_permission, log_id) {
+        if !video_permission::allows_video(self, log_id) {
             return Err(VideoSkip::ScreenRecordingNotGranted);
         }
         let HuddleWindowSeen::Seen { huddle_id, window } = self.huddle.window_seen() else {

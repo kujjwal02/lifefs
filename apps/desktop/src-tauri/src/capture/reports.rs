@@ -9,7 +9,7 @@ use lifefs_core::{CallKey, SourceKind};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::call_audio::CallAudio;
-use super::notices::{self, CaptureNotice};
+use super::notices::CaptureNotice;
 use super::{CaptureDriver, Driven};
 
 impl CaptureDriver {
@@ -152,11 +152,7 @@ impl CaptureDriver {
     }
 
     fn notify(&self, call_key: &CallKey, notice: CaptureNotice) {
-        notices::notify(
-            &self.app,
-            notice,
-            &self.call_log_key.log_id(call_key.as_str()),
-        );
+        self.notify_capture(notice, &self.call_log_key.log_id(call_key.as_str()));
     }
 
     fn enqueue_ended_call(&self, call_key: CallKey, folder: PathBuf) {
