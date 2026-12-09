@@ -7,6 +7,8 @@
 //! that still captures to stop. Any other end (a sibling's end, a split, the idle sweep) leaves
 //! the session's own lines in charge.
 
+mod session;
+
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -20,7 +22,8 @@ use super::call_vote::CallVote;
 use super::server_view::{
     ServerAudio, ServerEnd, ServerEndCause, ServerView, SessionCapture, log_server_view,
 };
-use crate::call_stop::mac_sessions::MacRecording;
+pub use session::LiveMeetSession;
+use session::{MeetSession, TabRecording};
 
 /// The tab sends a heartbeat every 60 s. Three missed ones mean the tab died with no end line.
 const SILENT_SESSION_AFTER: Duration = Duration::from_secs(180);
@@ -32,71 +35,6 @@ const HELD_SESSION_KEPT_FOR: Duration = Duration::from_hours(4);
 /// a call that started any time before an app restart is found.
 const FIRST_READ_REACH: Duration = HELD_SESSION_KEPT_FOR;
 const ROWS_PER_READ: usize = 500;
-
-/// Whether the tab records, as its own lines say.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TabRecording {
-    Recording,
-    StoppedByUser,
-    /// A line of the session did not read: it may have been a stop. Held until the tab says it
-    /// records again (fails closed).
-    Unread,
-}
-
-/// A Meet session this Mac follows, for the menu's Stop and Resume rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LiveMeetSession {
-    pub session_id: String,
-    /// The Meet title, or the meeting code when the tab read none.
-    pub title: String,
-    pub recording: MacRecording,
-}
-
-#[derive(Debug, Clone)]
-struct MeetSession {
-    call_key: CallKey,
-    title: String,
-    tab: TabRecording,
-    started_at: Timestamp,
-    last_line_at: Timestamp,
-    server: ServerView,
-}
-
-impl MeetSession {
-    /// A Meet call declined at its start has no lines here, since the host refused them all,
-    /// so only the tab's own state decides.
-    const fn wish(&self) -> CaptureWish {
-        match self.tab {
-            TabRecording::Recording => CaptureWish::Record,
-            TabRecording::StoppedByUser | TabRecording::Unread => CaptureWish::Hold,
-        }
-    }
-
-    /// The menu's view of the session. A tab the popup or the menu stopped, or whose server call
-    /// another client stopped, is stopped. A tab whose line did not read records here, so the
-    /// menu still offers its Stop. A tab silent past `SILENT_SESSION_AFTER` gets no Stop row, and
-    /// a Stop of it stays resumable until the session is dropped.
-    fn menu_recording(&self, now: Timestamp) -> MacRecording {
-        if self.silence(now) >= SILENT_SESSION_AFTER {
-            return MacRecording::Stopped;
-        }
-        match (self.tab, self.server.audio()) {
-            (
-                TabRecording::Recording | TabRecording::Unread,
-                ServerAudio::FollowsSession | ServerAudio::Held,
-            ) => MacRecording::Recording,
-            (TabRecording::Recording | TabRecording::Unread, ServerAudio::Stopped)
-            | (
-                TabRecording::StoppedByUser,
-                ServerAudio::FollowsSession | ServerAudio::Held | ServerAudio::Stopped,
-            ) => MacRecording::Stopped,
-        }
-    }
-
-    fn silence(&self, now: Timestamp) -> Duration {
-        now.duration_since(self.last_line_at).unsigned_abs()
-    }
-}
 
 /// Where the next outbox read starts.
 #[derive(Debug, Clone, Copy)]
