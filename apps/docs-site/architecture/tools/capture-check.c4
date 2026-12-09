@@ -1,0 +1,27 @@
+model {
+  extend lifefs {
+    capture-check = module 'capture-check' {
+      #crate
+      technology 'Rust'
+      description 'The lifefs-capture-check tool in tools/capture-check. Runs each LIFEFS_CAPTURE_INJECT fault through a debug capture helper, feeds the helper reports to the detectors as the desktop does, and checks that the expected problem is raised, the recorders dumped and lifefs debug replay agrees. It builds on macOS only. No product crate depends on it.'
+      summary 'Fault injection check for capture'
+      metadata { cargo 'lifefs-capture-check' }
+    }
+  }
+
+  lifefs.capture-check -> lifefs.detectors 'feeds helper reports, reads the verdict'
+  lifefs.capture-check -> lifefs.capture-protocol 'decodes the helper reports'
+  lifefs.capture-check -> lifefs.telemetry 'reads the replay and the recorder dumps'
+  lifefs.capture-check -> lifefs.video-capture 'runs the video helper'
+  lifefs.check -> lifefs.capture-check 'clippy, cargo deny' { #runtime }
+  owner -> lifefs.capture-check 'runs it on the Mac' { #runtime }
+}
+
+views {
+  view capture-check of lifefs.capture-check {
+    title 'capture-check'
+    description 'The fault injection tool and the detectors it checks.'
+    include owner, lifefs.capture-check, lifefs.detectors, lifefs.capture-protocol, lifefs.telemetry, lifefs.video-capture
+    autoLayout LeftRight
+  }
+}

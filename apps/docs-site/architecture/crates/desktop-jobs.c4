@@ -55,6 +55,7 @@ views {
     lifefs.desktop-jobs -> lifefs.outbox 'one TranscriptWindow line per window'
     lifefs.desktop-jobs -> lifefs.call-finalize 'finalize the folder'
     lifefs.desktop-jobs -> lifefs.diarize 'diarise the remote stem'
+    lifefs.desktop-jobs -> lifefs.stem-writer 'before the repair: wait up to 60 s for audio.lock'
     lifefs.desktop-jobs -> lifefs.stem-writer 'upload due and audio.lock held: wait 5 min'
     lifefs.desktop-jobs -> lifefs.media-archive 'archive_call with one Drive grant'
     lifefs.desktop-jobs -> lifefs.desktop-jobs 'store_step: the row and a transitions line'

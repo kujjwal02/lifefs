@@ -48,9 +48,13 @@ of the call clears it too. The host adds no proving: for `recorded`, the supervi
 of recording before it logged the line. The video track keeps its `restarting` and `failed`
 states, and a failed track stays down until the video records for 60 s.
 
-Some lines have no emitter in lifefs yet: the call's start, resume, end and stop, caption
-counts, Meet page health, huddle health, the extension connection, host sleep spans and stem
-levels. Their rules stay quiet until a module logs them.
+Every line the rules read has an emitter. The capture driver logs `call.started`,
+`call.resumed`, `call.recording_stopped`, `call.recording_resumed` and `call.ended` from the orders
+it sends, and only when the call's state changed. A Meet code names every meeting of a series, so a
+rejoin reads as `call.resumed`. A call whose start was refused and that then ends logs no
+`call.ended`. The native host logs the extension connection, Meet page health and caption counts.
+The huddle reader logs `call.captions` and `huddle.health`. The desktop reads the host's lines from
+`native-host-<date>.jsonl` every 500 ms, from the end of the current UTC day's file.
 
 ## Detectors
 

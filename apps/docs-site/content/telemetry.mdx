@@ -61,7 +61,8 @@ headed `app_request`. Each dump adds only the lines since the last one into that
 
 `telemetry::timeline::Timeline` reads the daily files of chosen services for a time window,
 merges them on one clock and prints each line with the time its caller words. The CLI shows it as
-`lifefs debug timeline`, in the server zone (see [CLI](/cli#times)).
+`lifefs debug timeline`, in the server zone (see [CLI](/cli#times)). `lifefs debug replay` feeds a
+saved bundle to the detectors and prints each call's problems and failing layer.
 
 ## Known limits
 
