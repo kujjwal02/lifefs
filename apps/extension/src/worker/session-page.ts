@@ -112,8 +112,6 @@ export function onTabClosed(outcome: Outcome, tabId: number, atMs: number) {
             break;
         }
         break;
-      case "ended":
-        break;
     }
   }
   schedulePendingEnds(outcome, atMs);
@@ -127,7 +125,6 @@ export function onTabsMissing(outcome: Outcome, tabIds: readonly number[], nowMs
     const held = sessionOfTab(outcome.book, tabId);
     if (!held) continue;
     const [sessionId, session] = held;
-    if (session.phase === "ended") continue;
     const next: Session = {
       phase: "away",
       tab: { kind: "lost" },

@@ -4,8 +4,8 @@ import type { CallEventRow, DesktopLogLine } from "./app-evidence";
 // Checks that need the run's own dev app: chat timing, stop and resume, tab video with the
 // shortcut press, and Meet's caption box staying hidden.
 
-export const CHAT_DEADLINE_MS = 15_000;
-export const SHORTCUT_PRESS_MESSAGE = "pressed the record tab video shortcut into the browser";
+const CHAT_DEADLINE_MS = 15_000;
+const SHORTCUT_PRESS_MESSAGE = "pressed the record tab video shortcut into the browser";
 const SHORTCUT_SKIP_MESSAGE = "the record tab video shortcut was not pressed";
 const MIN_CAPTIONS_AFTER_RESUME = 3;
 
@@ -36,7 +36,8 @@ function chatTiming(evidence: AppRunEvidence): CheckOutcome {
   const arrived = evidence.events.find(
     (event) => event.kind === "chat" && event.text === evidence.chat.text,
   );
-  if (!arrived) return outcome("chat time within 15 s of sending", false, "the chat line never arrived");
+  if (!arrived)
+    return outcome("chat time within 15 s of sending", false, "the chat line never arrived");
   // The fill and the Enter press each take seconds, so the send is bounded by the times around them.
   const isNotBeforeSend = atMs(arrived.atUtc) >= atMs(evidence.chat.fillStartedAtUtc) - 1000;
   const lagMs = atMs(arrived.atUtc) - atMs(evidence.chat.sentAtUtc);
@@ -78,7 +79,9 @@ function tabVideoAndShortcut(evidence: AppRunEvidence): CheckOutcome[] {
     outcome(
       "the app pressed the video shortcut with no click",
       presses.length > 0,
-      presses.length > 0 ? `${String(presses.length)} presses` : `skips: ${JSON.stringify(skipKinds)}`,
+      presses.length > 0
+        ? `${String(presses.length)} presses`
+        : `skips: ${JSON.stringify(skipKinds)}`,
     ),
     outcome(
       "the shortcut typed nothing into the page",

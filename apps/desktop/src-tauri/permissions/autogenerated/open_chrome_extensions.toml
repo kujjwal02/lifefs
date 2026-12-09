@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-chrome-extensions"
+description = "Enables the open_chrome_extensions command without any pre-configured scope."
+commands.allow = ["open_chrome_extensions"]
+
+[[permission]]
+identifier = "deny-open-chrome-extensions"
+description = "Denies the open_chrome_extensions command without any pre-configured scope."
+commands.deny = ["open_chrome_extensions"]

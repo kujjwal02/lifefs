@@ -39,7 +39,10 @@ enum FilePosition {
     /// The start day's file existed but could not be read, so its end is not known yet. The
     /// next read that succeeds starts following there.
     EndUnknown,
-    At { offset: u64, tail: LineTail },
+    At {
+        offset: u64,
+        tail: LineTail,
+    },
 }
 
 /// The bytes past the last newline read.
@@ -132,7 +135,10 @@ enum ReadTo {
 }
 
 enum Appended {
-    Bytes { bytes: Vec<u8>, read_to: ReadTo },
+    Bytes {
+        bytes: Vec<u8>,
+        read_to: ReadTo,
+    },
     /// The file is now shorter than the offset.
     Shrunk,
 }

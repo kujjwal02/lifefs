@@ -165,10 +165,7 @@ pub(super) fn capture_problem(problem: Problem, since: &str) -> String {
         | Layer::HuddleReader
         | Layer::Captions => "Caption",
     };
-    format!(
-        "{medium} problem: {}, since {since}",
-        problem.describe()
-    )
+    format!("{medium} problem: {}, since {since}", problem.describe())
 }
 
 pub(super) fn stop_recording_of(title: &str) -> String {

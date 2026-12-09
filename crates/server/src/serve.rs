@@ -2,31 +2,29 @@
 //! steps, the lease sweeper, the idle call sweeper and the pipeline sweep under one shutdown
 //! signal.
 
+mod tasks;
+
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{LEASE_RENEW_INTERVAL, ObservationId, PipelineVersion, SWEEP_INTERVAL};
+use lifefs_core::{ObservationId, PipelineVersion, SWEEP_INTERVAL};
 use lifefs_meetings::MeetingPipeline;
 use lifefs_settings::{SecretKey, SettingsService};
 use lifefs_store::Store;
 use telemetry::{LogSink, Service, TelemetryConfig};
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::app::{AppState, router};
-use crate::call_sweeper::CallSweeper;
 use crate::database::ServerDatabase;
-use crate::lease_sweeper::{LEASE_SWEEP_INTERVAL, LeaseSweeper};
 use crate::meeting_steps::MeetingStep;
 use crate::pipeline_sweep::PipelineSweep;
 use crate::postgres_store::PostgresStore;
 pub use crate::shutdown::StopWhen;
 use crate::shutdown::shutdown_signal;
 use crate::store_port::{ServerStore, StoreError};
-use crate::worker::{StepHandlers, Worker};
+use crate::worker::StepHandlers;
 use lifefs_server_config::{LogsConfig, SecretsKeyOrigin, ServerConfig};
 
 #[derive(Debug, thiserror::Error)]
@@ -174,13 +172,6 @@ fn log_unpinned_call(unreadable: &lifefs_store::call_audio::UnreadablePinLine) {
     }
 }
 
-/// Job workers, each running one job at a time. Two, so one slow step (a long transcription, an
-/// extraction that waits on the model) does not hold up every other meeting. Not more: a settings
-/// save can queue every old note's extraction at once, and that many model calls together hit
-/// the provider's rate limit together. A meeting still runs one job at a time
-/// (`Store::lease_next`).
-const PIPELINE_WORKERS: usize = 2;
-
 /// Runs the deploy check, then serves until a stop with the job workers, the lease sweeper, the
 /// idle call sweeper and the pipeline sweep beside it.
 async fn serve(
@@ -210,25 +201,15 @@ async fn serve(
         .map_err(ServeError::ChatRecovery)?;
     let (stop, stopping) = watch::channel(false);
     let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());
-    let sweeper_tasks = spawn_sweepers(&config, &store, &app, &pipeline_version, &stop);
+    let sweeper_tasks = tasks::spawn_sweepers(&config, &store, &app, &pipeline_version, &stop);
     let handlers = MeetingStep {
         pipeline,
         settings,
         store: store.clone(),
     }
     .register(StepHandlers::none());
-    let worker_tasks: Vec<JoinHandle<()>> = (0..PIPELINE_WORKERS)
-        .map(|_| {
-            let worker = Worker {
-                store: store.clone(),
-                handlers: handlers.clone(),
-                pipeline_version: pipeline_version.clone(),
-                poll_interval: Duration::from_millis(config.worker.poll_interval_ms),
-                renew_interval: LEASE_RENEW_INTERVAL,
-            };
-            tokio::spawn(worker.run(stopping.clone()))
-        })
-        .collect();
+    let worker_tasks =
+        tasks::spawn_workers(&config, &store, &handlers, &pipeline_version, &stopping);
     let served = serve_http(config.listen_addr, app, shutdown).await;
     let _was_stopping = stop.send(true);
     let mut is_clean_stop = true;
@@ -299,43 +280,6 @@ fn app_state(
         google,
         sign_ins,
     })
-}
-
-/// The loops beside the worker: idle calls, expired leases, and broken chains with calendar
-/// pulls. Each stops when `stop` flips.
-fn spawn_sweepers(
-    config: &ServerConfig,
-    store: &Arc<PostgresStore>,
-    app: &AppState,
-    pipeline_version: &PipelineVersion,
-    stop: &watch::Sender<bool>,
-) -> [JoinHandle<()>; 4] {
-    [
-        tokio::spawn(
-            crate::media::replay_job::MediaReplayJob {
-                media: store.clone(),
-                interval: crate::media::replay_job::REPLAY_SWEEP_INTERVAL,
-            }
-            .run(stop.subscribe()),
-        ),
-        tokio::spawn(
-            CallSweeper {
-                calls: store.clone(),
-                pipeline_version: pipeline_version.clone(),
-                interval: Duration::from_millis(config.calls.idle_sweep_interval_ms),
-            }
-            .run(stop.subscribe()),
-        ),
-        tokio::spawn(
-            LeaseSweeper {
-                store: store.clone(),
-                pipeline_version: pipeline_version.clone(),
-                interval: LEASE_SWEEP_INTERVAL,
-            }
-            .run(stop.subscribe()),
-        ),
-        tokio::spawn(Arc::clone(&app.pipeline_sweep).run(stop.subscribe())),
-    ]
 }
 
 /// Runs once at start, after migrations: a new pipeline version gets another try at the jobs

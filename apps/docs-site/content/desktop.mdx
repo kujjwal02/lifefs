@@ -526,9 +526,9 @@ logs `token_file.dir_relative`.
 The app runs the `huddle-captions` reader. A huddle that started while the `slack-huddle` source was
 paused is declined and sends nothing (decision 72). While the user has stopped a recorded huddle, it
 sends the huddle's end and heartbeats but no caption or tile line. It presses Slack's Captions tab
-only while recording, and only when the Recording setting "Start captions automatically" is on
-(the default; per Mac, read before each poll). It needs the Accessibility permission; macOS asks once. Each caption line goes
-into the outbox, and the drainer sends it like a Meet line.
+only while recording, and only when the Recording setting "Start captions automatically" is on (the
+default; per Mac, read before each poll). It needs the Accessibility permission; macOS asks once.
+Each caption line goes into the outbox, and the drainer sends it like a Meet line.
 
 After each batch the outbox takes, the app stores the reader's cursor (huddle id, a keyed hash of
 the channel, last seq, last line hash) in the outbox at once, and sends a copy with

@@ -8,6 +8,7 @@ import { commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { useSetOauthClient } from "../server/google-queries";
 import type { OAuthClient, OAuthClientChange } from "../server/schema";
+import { ClientFileButton } from "./oauth-client-file";
 import { oauthClientStatus } from "./row-status";
 import { SettingError } from "./rows";
 import { StatusBadge } from "./status-badge";
@@ -17,54 +18,6 @@ import { StatusBadge } from "./status-badge";
  * authority; this copy only spares a round trip for a wrong paste.
  */
 const CLIENT_ID_SUFFIX = ".apps.googleusercontent.com";
-
-type ClientFile =
-  | { readonly outcome: "desktop"; readonly clientId: string; readonly clientSecret: string }
-  | { readonly outcome: "refused"; readonly problem: string };
-
-function textField(entry: unknown, field: string): string | null {
-  if (typeof entry !== "object" || entry === null) return null;
-  const value = (entry as Record<string, unknown>)[field];
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-}
-
-/**
- * Reads the `client_secret_*.json` that Google Cloud downloads. Only a Desktop app client has
- * an `installed` entry; the refusal names the field that is wrong.
- */
-function readClientFile(text: string): ClientFile {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return {
-      outcome: "refused",
-      problem: "This file is not JSON. Pick the file Google Cloud downloaded.",
-    };
-  }
-  const installed =
-    typeof parsed === "object" && parsed !== null
-      ? (parsed as Record<string, unknown>).installed
-      : undefined;
-  if (installed === undefined) {
-    return {
-      outcome: "refused",
-      problem: 'The file has no "installed" entry. Create the client with type Desktop app.',
-    };
-  }
-  const clientId = textField(installed, "client_id");
-  if (clientId === null) {
-    return { outcome: "refused", problem: 'The file has no "client_id" in its "installed" entry.' };
-  }
-  const clientSecret = textField(installed, "client_secret");
-  if (clientSecret === null) {
-    return {
-      outcome: "refused",
-      problem: 'The file has no "client_secret" in its "installed" entry.',
-    };
-  }
-  return { outcome: "desktop", clientId, clientSecret };
-}
 
 function inputText(input: HTMLInputElement | null): string {
   return input?.value.trim() ?? "";
@@ -118,58 +71,6 @@ function ClientHeading({ client }: { readonly client: OAuthClient }) {
           : "lifefs signs in to Google through a client from your own Google Cloud project. Create it once."}
       </span>
     </div>
-  );
-}
-
-/** Fills the two fields from Google's download. The secret goes to its input only. */
-function ClientFileButton({
-  idInput,
-  secretInput,
-  onProblem,
-}: {
-  readonly idInput: RefObject<HTMLInputElement | null>;
-  readonly secretInput: RefObject<HTMLInputElement | null>;
-  readonly onProblem: (problem: string | null) => void;
-}) {
-  const picker = useRef<HTMLInputElement>(null);
-  const load = async (file: File) => {
-    const parsed = readClientFile(await file.text());
-    switch (parsed.outcome) {
-      case "refused":
-        onProblem(parsed.problem);
-        return;
-      case "desktop":
-        if (idInput.current !== null) idInput.current.value = parsed.clientId;
-        if (secretInput.current !== null) secretInput.current.value = parsed.clientSecret;
-        onProblem(null);
-        return;
-    }
-  };
-  return (
-    <>
-      <input
-        ref={picker}
-        type="file"
-        accept="application/json,.json"
-        aria-label="Google client file"
-        hidden
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file !== undefined) void load(file);
-        }}
-      />
-      <Button
-        size="sm"
-        variant="tinted"
-        className="self-start"
-        onClick={() => {
-          picker.current?.click();
-        }}
-      >
-        Load the downloaded file
-      </Button>
-    </>
   );
 }
 
@@ -288,10 +189,17 @@ function useClientSubmit(
     }
     send();
   };
+  // The form owns the inputs, so a loaded file fills them here.
+  const fillFromFile = (clientId: string, clientSecret: string) => {
+    if (idInput.current !== null) idInput.current.value = clientId;
+    if (secretInput.current !== null) secretInput.current.value = clientSecret;
+    setIdProblem(null);
+  };
   return {
     idInput,
     secretInput,
     idProblem,
+    fillFromFile,
     isConfirmingChange,
     setIsConfirmingChange,
     save,
@@ -321,11 +229,7 @@ export function OAuthClientForm({
     >
       {client.client === "set" ? null : <ClientHeading client={client} />}
       <GuideSteps />
-      <ClientFileButton
-        idInput={form.idInput}
-        secretInput={form.secretInput}
-        onProblem={form.setIdProblem}
-      />
+      <ClientFileButton onLoaded={form.fillFromFile} onProblem={form.setIdProblem} />
       <ClientFields
         client={client}
         idProblem={form.idProblem}

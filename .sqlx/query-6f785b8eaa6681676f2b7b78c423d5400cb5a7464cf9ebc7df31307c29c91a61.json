@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,\n                    call_folder,\n                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,\n                    purged_at, restored_at, erase_requested_at, erased_at\n             FROM call_media WHERE call_id = $1",
+  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, drive_account,\n                    call_folder,\n                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,\n                    purged_at, restored_at, erase_requested_at, erased_at,\n                    fragments_release, fragments_kept_reason, fragments_reported_at\n             FROM call_media WHERE fragments_release IN ('kept', 'gave_up') ORDER BY media_at",
   "describe": {
     "columns": [
       {
@@ -189,12 +189,43 @@
             "name": "erased_at"
           }
         }
+      },
+      {
+        "ordinal": 17,
+        "name": "fragments_release",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "fragments_release"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "fragments_kept_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "fragments_kept_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "fragments_reported_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "fragments_reported_at"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": [
-        "Uuid"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -213,8 +244,11 @@
       true,
       true,
       true,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "39a36a6852c9076887f9bc5dc7f8b090bd85d6dc9625b7063fcddac294debc1c"
+  "hash": "6f785b8eaa6681676f2b7b78c423d5400cb5a7464cf9ebc7df31307c29c91a61"
 }

@@ -42,7 +42,7 @@ pub enum FieldChange {
     NotesFolder(PathBuf),
     /// Applies only while the Drive copy is on: the purge needs a verified Drive copy.
     MediaPurgeEnabled(bool),
-    /// The folder in My Drive new recordings go to.
+    /// The folder in My Drive new recordings go to. `validate` refuses a blank name or a `/`.
     DriveRootFolder(String),
 }
 

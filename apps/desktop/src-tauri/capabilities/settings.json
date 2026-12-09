@@ -33,6 +33,7 @@
     "allow-extension-status",
     "allow-extension-install-route",
     "allow-reveal-extension-folder",
+    "allow-open-chrome-extensions",
     "allow-setup-facts",
     "allow-server-choice",
     "allow-set-server-choice",

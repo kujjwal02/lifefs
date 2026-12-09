@@ -37,6 +37,8 @@ export const commands = {
 	 *  call within a second.
 	 */
 	setMeetHideCaptions: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_meet_hide_captions", { isOn }, options),
+	/**  Opens a huddle's Captions tab at its start, or not. The reader reads it before each poll. */
+	setSlackAutoStartCaptions: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_slack_auto_start_captions", { isOn }, options),
 	/**
 	 *  Sets the language of this Mac's calls. A call whose job has started keeps the language it
 	 *  pinned; the next call reads this one.
@@ -190,6 +192,14 @@ export const commands = {
 	 *  A `CommandError` when the folder is not built, the copy failed or Finder did not open.
 	 */
 	revealExtensionFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_extension_folder", undefined, options),
+	/**
+	 *  Opens Chrome's extensions page, where the user loads the unpacked folder.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when Chrome did not open the page.
+	 */
+	openChromeExtensions: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_chrome_extensions", undefined, options),
 	/**
 	 *  The local facts of the Setup checklist. Never prompts.
 	 * 
@@ -443,6 +453,8 @@ export type DesktopPreferences = {
 	media_video_purge_without_drive_copy: boolean,
 	/**  The Meet extension hides Meet's caption box while lifefs reads the captions. */
 	meet_hide_captions: boolean,
+	/**  The huddle reader opens a huddle's Captions tab when the huddle starts. */
+	slack_auto_start_captions: boolean,
 	open_at_login: boolean,
 	/**
 	 *  The IANA zone the windows show times in: the server's, as the settings file caches it

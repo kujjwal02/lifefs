@@ -21,4 +21,4 @@ browser?: string, } | { "type": "event", seq: bigint, session_id: string,
  * An object with a `kind` such as `caption`, `chat` or `roster`. serde cannot hold a raw
  * value inside a tagged enum, so the host stores it re-encoded, keys sorted.
  */
-event: unknown, } | { "type": "get_appearance" } | { "type": "stop_applied", session_id: string, request_id: number, } | { "type": "resume_applied", session_id: string, request_id: number, } | { "type": "video_fragment" } & VideoFragmentFrame | { "type": "video_state" } & VideoStateFrame | { "type": "telemetry" } & TelemetryFrame;
+event: unknown, } | { "type": "get_appearance" } | { "type": "stop_applied", session_id: string, request_id: number, } | { "type": "resume_applied", session_id: string, request_id: number, } | { "type": "video_fragment" } & VideoFragmentFrame | { "type": "video_state" } & VideoStateFrame | { "type": "telemetry" } & TelemetryFrame | { "type": "pages_away", session_ids: Array<string>, };

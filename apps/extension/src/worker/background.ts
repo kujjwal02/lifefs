@@ -5,6 +5,7 @@
 import { MEET_ORIGIN, MEET_TABS, POPUP_PORT_NAME, TAB_PORT_NAME } from "../shared/names";
 import { tabToWorkerSchema } from "../shared/tab-messages";
 import { VIDEO_CAPTURE_KEY } from "../tab-video/capture-driver";
+import { settleClickNotice } from "../tab-video/click-notice";
 import { createTabVideo } from "../tab-video/tab-video";
 import { CALL_STATUS_KEY, DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
 import { closeIfIdle, onAppMessage, reloadForMismatch } from "./app-messages";
@@ -123,7 +124,10 @@ function connectTab(port: chrome.runtime.Port): void {
         return;
       case "caption_look":
         serially(async () => {
-          if (await noteCaptionLook(tabId, message.session_id, message.look)) await refreshLooks();
+          if (await noteCaptionLook(tabId, message.session_id, message.look)) {
+            await refreshLooks();
+            await settleClickNotice();
+          }
         });
         return;
       case "ping":

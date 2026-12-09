@@ -172,17 +172,16 @@ does not wait on the model.
 `--json` prints `{"bytes_written":N}`. Jobs always render with `EditPolicy::Keep`, and no server
 route or screen starts a reprocess.
 
-An edit inside a section lifefs owns stops a whole-note write under `Keep`. The render then
-compares the fresh sections with the stored hashes. When exactly one section changed, it writes
-that section alone. When none changed, it writes nothing and records a `note_writes` row with
-outcome `unchanged`. When several changed, the job fails as `NeedsUser` and waits for the owner. `--discard-edits` passes
-`EditPolicy::Overwrite`: the new render replaces what the owner typed into the file, inside and
-outside the sections. Under both policies the projector first refuses a file at the path when
-lifefs knows no note hash for the meeting, so it never replaces a file lifefs did not write
-(decision 101). It then runs
-`correct` after the fit (decision 76): the corrections the store keeps are replayed on the new
-render, and one that no longer applies is reported on the meeting. The `rendered` revision is the
-pure render. Your notes come from the store, so they survive.
+An edit inside a section lifefs owns stops a whole-note write under `Keep`. The render then compares
+the fresh sections with the stored hashes. When exactly one section changed, it writes that section
+alone. When none changed, it writes nothing and records a `note_writes` row with outcome
+`unchanged`. When several changed, the job fails as `NeedsUser` and waits for the owner.
+`--discard-edits` passes `EditPolicy::Overwrite`: the new render replaces what the owner typed into
+the file, inside and outside the sections. Under both policies the projector first refuses a file at
+the path when lifefs knows no note hash for the meeting, so it never replaces a file lifefs did not
+write (decision 101). It then runs `correct` after the fit (decision 76): the corrections the store
+keeps are replayed on the new render, and one that no longer applies is reported on the meeting. The
+`rendered` revision is the pure render. Your notes come from the store, so they survive.
 
 ## The sweep
 
