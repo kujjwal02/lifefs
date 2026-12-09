@@ -4,10 +4,11 @@ import { Button, Notice } from "@lifefs/ui";
 import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { commands as appCommands } from "../../gen/bindings";
-import { keptReasonText } from "../../media-kept";
+import { fragmentsKeptNote, keptReasonText } from "../../media-kept";
 import { useOpenSettings } from "../../open-settings";
 import { useShownTimes } from "../../shell/shown-zone";
 import { failureMessage } from "../../server/api";
+import type { KeptFragments } from "../client/schema";
 import { type PlayedClock, sideWords } from "./played-file";
 import type {
   DriveFallback,
@@ -112,8 +113,8 @@ function dueText(removal: Removal): string {
   }
 }
 
-/** Says when the files on show are due to leave this Mac, or why the last removal kept them. */
-export function RemovalNote({
+/** Says when the files on show are due to leave this Mac. */
+function DueLine({
   localFiles,
   removal,
 }: {
@@ -123,6 +124,7 @@ export function RemovalNote({
   const times = useShownTimes();
   switch (localFiles.local_files) {
     case "on_disk":
+    case "kept":
       return null;
     case "delete_due":
       return <p className="text-caption text-muted">{dueText(removal)}</p>;
@@ -133,17 +135,47 @@ export function RemovalNote({
           stays here.
         </p>
       );
-    case "kept":
-      return (
+  }
+}
+
+/** Every reason the last checks kept files on this Mac: the purge's, then the fragment release's. */
+function keptTexts(localFiles: PlayableLocalFiles, keptFragments: KeptFragments): string[] {
+  const texts = localFiles.local_files === "kept" ? [keptReasonText(localFiles.reason)] : [];
+  const fragments = fragmentsKeptNote(keptFragments);
+  return fragments === null ? texts : [...texts, fragments.text];
+}
+
+/**
+ * Says when the files on show are due to leave this Mac, and why the last purge or fragment
+ * release kept files here (decisions 79 and 128).
+ */
+export function RemovalNote({
+  localFiles,
+  keptFragments,
+  removal,
+}: {
+  readonly localFiles: PlayableLocalFiles;
+  readonly keptFragments: KeptFragments;
+  readonly removal: Removal;
+}) {
+  const texts = keptTexts(localFiles, keptFragments);
+  return (
+    <>
+      <DueLine localFiles={localFiles} removal={removal} />
+      {texts.length === 0 ? null : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="text-caption text-muted">
-            <span className="font-medium text-ink">Kept on this Mac:</span>{" "}
-            {keptReasonText(localFiles.reason)}
-          </p>
+          <div className="flex flex-col gap-1">
+            {texts.map((text) => (
+              <p key={text} className="text-caption text-muted">
+                <span className="font-medium text-ink">Kept on this Mac:</span> {text}
+              </p>
+            ))}
+          </div>
           <OpenStorageSettings />
         </div>
-      );
-  }
+      )}
+    </>
+  );
 }
 
 /**

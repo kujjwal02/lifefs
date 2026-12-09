@@ -11,10 +11,12 @@ import { googleHandlers } from "./google-mock";
 import { inspectorHandlers } from "./inspector-mock";
 import type {
   ApiKeys,
+  FragmentsKeptReason,
   KeptRecording,
   LiveCall,
   NotesSettings,
   OwnerSettings,
+  PurgeKeptReason,
   SettingChange,
   SourceHealth,
 } from "./schema";
@@ -60,7 +62,7 @@ function populatedSources(): SourceHealth[] {
 function keptMock(
   callKey: string,
   daysOld: number,
-  reason: KeptRecording["reason"],
+  reason: PurgeKeptReason,
   title?: string,
 ): KeptRecording {
   return {
@@ -73,6 +75,24 @@ function keptMock(
     marked_at: minutesAgo(60),
     reason,
     kept_at: minutesAgo(40),
+    kept_fragments: { state: "none_kept" },
+  };
+}
+
+function fragmentsKeptMock(
+  callKey: string,
+  daysOld: number,
+  reason: FragmentsKeptReason,
+  title: string,
+): KeptRecording {
+  return {
+    local_files: "on_disk",
+    call_id: crypto.randomUUID(),
+    call_key: callKey,
+    title,
+    media_at: minutesAgo(60 * 24 * daysOld),
+    state: "finalized",
+    kept_fragments: { state: "retrying", reason, kept_at: minutesAgo(90) },
   };
 }
 
@@ -80,6 +100,7 @@ function populatedKept(): KeptRecording[] {
   return [
     keptMock("abc-defg-hij", 95, "archive_not_verified", "Weekly design sync"),
     keptMock("huddle-T0123-C0456", 92, "job_open"),
+    fragmentsKeptMock("klm-nopq-rst", 3, "call_file_changed", "Hiring loop debrief"),
   ];
 }
 
@@ -100,6 +121,8 @@ function changedOwner(owner: OwnerSettings, change: SettingChange): OwnerSetting
       };
     case "media_purge_enabled":
       return { ...owner, media_purge_enabled: change.value };
+    case "drive_root_folder":
+      return { ...owner, drive_root_folder: change.value };
   }
 }
 
@@ -111,6 +134,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
   let owner: OwnerSettings = {
     llm: { provider: null },
     media_purge_enabled: false,
+    drive_root_folder: "Meeting capture",
     time_zone_in_effect: "Asia/Kolkata",
     default_time_zone: "Asia/Kolkata",
   };
