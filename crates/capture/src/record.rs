@@ -369,10 +369,12 @@ fn report_closed_segment(report: SegmentReport, observer: &mut impl SegmentObser
 }
 
 /// Starts the listeners a recording process needs: device changes, and sleep and wake sent to
-/// `on_power`.
+/// `on_power`. Debug builds also start the injected timetable.
 pub(crate) fn watch_devices_and_power(
     on_power: impl Fn(PowerEvent) + Clone + Send + Sync + 'static,
 ) -> Result<(), CaptureError> {
+    #[cfg(debug_assertions)]
+    crate::inject::start(on_power.clone());
     let devices = capture::watch_hal_changes();
     let power = capture::watch_system_power(on_power);
     if let (Err(_), Err(error)) = (&devices, &power) {

@@ -15,11 +15,15 @@ use crate::ring::{MonoPusher, stem_ring};
 use crate::{CaptureError, StemFormat, StemReader};
 
 mod aggregate;
+#[cfg(debug_assertions)]
+mod fault;
 mod io_proc;
 mod watch;
 
 pub(crate) use aggregate::AGGREGATE_DEVICE_NAME;
 use aggregate::{AGGREGATE_UIDS, LIVE_AGGREGATES, create_aggregate, destroy_stale_aggregates};
+#[cfg(debug_assertions)]
+pub use fault::probe_device_list_listener;
 use io_proc::io_proc;
 use watch::{alive_address, whole_hz};
 

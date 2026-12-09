@@ -7,7 +7,7 @@ use capture::{BufferStamp, MicStream, Stem, StemLosses, StemReader};
 use stem_writer::{Segment, SegmentEvent};
 
 use super::{SegmentError, SegmentObserver, StemStart, mic_route};
-use crate::devices::DeliveredRate;
+use crate::devices::{DeliveredRate, Delivery};
 
 /// One stem's reader-side state: the reused drain buffers and the ring's loss counters.
 pub(super) struct RecordStem {
@@ -133,6 +133,10 @@ impl RecordStem {
             self.first_delivery.get_or_insert(now);
             self.reader_first_delivery.get_or_insert(now);
         }
+        #[cfg(debug_assertions)]
+        if self.stem == Stem::Mic {
+            crate::inject::zero_mic_samples(&mut self.samples);
+        }
         self.drain_peak = self
             .samples
             .iter()
@@ -216,10 +220,15 @@ pub(super) struct StemFeed {
     pub(super) reader_opened_at: Instant,
     /// The name of the device the newest reader came from. `None` before any.
     pub(super) device_name: Option<String>,
+    pub(super) delivery: Delivery,
 }
 
 impl StemFeed {
     pub(super) fn new(stem: RecordStem, reader: Option<StemReader>) -> Self {
+        let delivery = match stem.stem {
+            Stem::Remote => Delivery::of_new_tap(),
+            Stem::Mic => Delivery::Recorded,
+        };
         Self {
             stem,
             device_name: reader
@@ -227,12 +236,16 @@ impl StemFeed {
                 .map(|reader| reader.format().device_name.clone()),
             reader,
             reader_opened_at: Instant::now(),
+            delivery,
         }
     }
 
     pub(super) fn drain(&mut self, segment: &mut Segment) -> anyhow::Result<()> {
         if let Some(reader) = self.reader.as_mut() {
-            return self.stem.drain(segment, reader);
+            match self.delivery {
+                Delivery::Recorded => return self.stem.drain(segment, reader),
+                Delivery::Discarded => reader.drain(|_| {}, |_| {}),
+            }
         }
         // The rate check reads `stamps` after each drain; old ones would count twice.
         self.stem.stamps.clear();

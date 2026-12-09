@@ -197,6 +197,20 @@ pub fn take_hal_changes() -> HalChanges {
     }
 }
 
+/// Adds changes as if the listeners had seen them. For debug builds' injected events.
+#[cfg(debug_assertions)]
+pub fn inject_hal_changes(changes: HalChanges) {
+    let bits = [
+        (changes.default_input, DEFAULT_INPUT_CHANGED),
+        (changes.default_output, DEFAULT_OUTPUT_CHANGED),
+        (changes.device_list, DEVICE_LIST_CHANGED),
+    ]
+    .into_iter()
+    .filter(|(is_changed, _)| *is_changed)
+    .fold(0, |bits, (_, bit)| bits | bit);
+    HAL_CHANGES.fetch_or(bits, Ordering::AcqRel);
+}
+
 fn note_change(bit: u32, name: &'static str) -> os::Status {
     HAL_CHANGES.fetch_or(bit, Ordering::AcqRel);
     tracing::info!(hal.property = name, "hal.changed");

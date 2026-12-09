@@ -33,6 +33,9 @@ pub use mac::power::IdleSleepBlock;
 pub use mac::sleep::{PowerEvent, SleepAck, is_lid_closed, watch_system_power};
 #[cfg(target_os = "macos")]
 pub use mac::tap::{RemoteSource, TapHealth};
+// The capture helper's fault injection, for debug builds only.
+#[cfg(all(target_os = "macos", debug_assertions))]
+pub use mac::{hal::inject_hal_changes, sleep::inject_powered_on, tap::probe_device_list_listener};
 
 /// About 1.4 s at 48 kHz: room for the writer to stall on a slow disk without dropping samples.
 pub const RING_CAPACITY_SAMPLES: usize = 65_536;

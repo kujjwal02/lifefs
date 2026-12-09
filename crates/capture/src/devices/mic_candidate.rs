@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 use capture::{BufferStamp, MicStream, StemReader};
 use capture_protocol::DeviceChangeCause;
 
+use super::Delivery;
+
 /// A new mic stream that delivers only digital zeros this long after its first buffer takes
 /// over anyway: the rule chose it, and the old one may be gone.
 const MIC_SWAP_SILENCE_LIMIT: Duration = Duration::from_secs(2);
@@ -31,6 +33,7 @@ pub(crate) struct MicCandidate {
     first_sound_index: Option<u64>,
     opened_at: Instant,
     first_buffer_at: Option<Instant>,
+    delivery: Delivery,
 }
 
 /// What a candidate hands the stem at takeover: its buffers from the switch point on,
@@ -54,10 +57,18 @@ impl MicCandidate {
             first_sound_index: None,
             opened_at: Instant::now(),
             first_buffer_at: None,
+            delivery: Delivery::of_new_candidate(),
         }
     }
 
     pub(crate) fn collect(&mut self) {
+        match self.delivery {
+            Delivery::Recorded => {}
+            Delivery::Discarded => {
+                self.reader.drain(|_| {}, |_| {});
+                return;
+            }
+        }
         let start = self.samples.len();
         let (stamps, samples) = (&mut self.stamps, &mut self.samples);
         self.reader.drain(

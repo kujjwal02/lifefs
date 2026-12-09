@@ -251,6 +251,10 @@ impl Segment<'_> {
         let generation = self.next_stream_generation;
         let channel = self.channels.stream.clone();
         let sink: StreamSink = Arc::new(move |event| {
+            #[cfg(debug_assertions)]
+            let Some(event) = crate::inject::pass_video_event(event) else {
+                return;
+            };
             let _unheard = channel.send((generation, event));
         });
         tracing::info!(

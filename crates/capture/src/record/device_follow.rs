@@ -9,7 +9,7 @@ use stem_writer::Segment;
 
 use super::feeds::{Feeds, StemFeed};
 use super::{DeviceChange, LiveDevices, SegmentError, SegmentObserver, check_permissions};
-use crate::devices::{DeliveredRate, DeviceWatch, RebuildDecision};
+use crate::devices::{DeliveredRate, Delivery, DeviceWatch, RebuildDecision};
 
 mod mic;
 
@@ -22,6 +22,8 @@ pub(super) fn follow_devices(
     observer: &mut impl SegmentObserver,
     devices: &mut LiveDevices,
 ) -> Result<(), SegmentError> {
+    #[cfg(debug_assertions)]
+    crate::inject::apply_due_audio_events(&mut devices.source);
     let now = Instant::now();
     let changes = devices.watch.take_changes(now);
     if changes.default_output || changes.device_list {
@@ -181,6 +183,7 @@ fn continue_on_new_tap(
     }
     remote.reader = Some(opened.reader);
     remote.reader_opened_at = Instant::now();
+    remote.delivery = Delivery::of_new_tap();
     remote.device_name = Some(new_device.clone());
     Ok(DeviceChange {
         stem: Stem::Remote,

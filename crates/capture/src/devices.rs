@@ -304,8 +304,48 @@ impl DeviceWatch {
     }
 }
 
-/// Whether the lid is closed.
+/// Whether a reader's buffers reach their stem, or a new mic stream's reach its takeover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    Recorded,
+    /// Thrown away, as a stream that opens silent delivers nothing.
+    #[cfg_attr(
+        not(debug_assertions),
+        expect(
+            dead_code,
+            reason = "only a debug build's injected event discards a reader"
+        )
+    )]
+    Discarded,
+}
+
+impl Delivery {
+    /// What a tap that opens now delivers. Debug builds can inject a silent one.
+    pub(crate) fn of_new_tap() -> Self {
+        #[cfg(debug_assertions)]
+        if crate::inject::take_next_tap() == crate::inject::NextStream::Silenced {
+            return Self::Discarded;
+        }
+        Self::Recorded
+    }
+
+    /// What a new mic stream beside the recording one delivers. Debug builds can inject one
+    /// with no buffers.
+    pub(crate) fn of_new_candidate() -> Self {
+        #[cfg(debug_assertions)]
+        if crate::inject::take_next_candidate() == crate::inject::NextStream::Silenced {
+            return Self::Discarded;
+        }
+        Self::Recorded
+    }
+}
+
+/// Whether the lid is closed. Debug builds can inject the state.
 pub(crate) fn is_lid_closed() -> Option<bool> {
+    #[cfg(debug_assertions)]
+    if let Some(is_closed) = crate::inject::lid_closed() {
+        return Some(is_closed);
+    }
     capture::is_lid_closed()
 }
 

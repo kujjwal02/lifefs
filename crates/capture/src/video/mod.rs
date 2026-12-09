@@ -35,6 +35,8 @@ fn serve_commands() -> anyhow::Result<()> {
     video_capture::mac::window::connect_window_server();
     let writer = ReportWriter::new();
     let (inputs, stops) = stdio::start_reader(&writer)?;
+    #[cfg(debug_assertions)]
+    crate::inject::start(|_| {});
     tracing::info!(process.pid = std::process::id(), "video.ready");
     loop {
         let Ok(input) = inputs.recv() else {
@@ -127,7 +129,12 @@ fn serve_segment(
     }
 }
 
-/// Screen Recording as the preflight reads it.
+/// Screen Recording as the preflight reads it. A debug build's injection can report it refused.
 fn screen_recording_state() -> PermissionState {
+    #[cfg(debug_assertions)]
+    if let Some(state) = crate::inject::screen_recording_state() {
+        tracing::info!(permission.state = %state, "inject.screen_recording_state");
+        return state;
+    }
     capture::permission_state(PermissionService::ScreenRecording)
 }
