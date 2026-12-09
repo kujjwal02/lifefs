@@ -887,6 +887,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meetings/{meeting_id}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Runs extraction and render again on the meeting's current input. A stored extraction of an
+         *     equal transcript is reused. A failed extraction still writes the transcript-only note, and
+         *     the note state then reads `summary_failed`.
+         */
+        post: operations["reprocess_meeting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/meetings/{meeting_id}/restore": {
         parameters: {
             query?: never;
@@ -2266,6 +2287,14 @@ export interface components {
             /** @description The owner's title, 1 to 256 characters after trimming. No later step replaces it. */
             title: string;
         };
+        MeetingReprocess: {
+            /**
+             * @description Replace the note file with the new render, also where the owner edited it by hand.
+             *     Corrections made in the lifefs editor are applied again; a file lifefs did not write is
+             *     never replaced. `false` keeps the owner's edits and refuses the write as a render does.
+             */
+            discard_edits: boolean;
+        };
         MeetingSummaryView: {
             attendees: string[];
             /**
@@ -2326,10 +2355,10 @@ export interface components {
          */
         NoteOriginView: "rendered" | "user_edit" | "agent_edit";
         /**
-         * @description How far a call's note got: open, or one of the tray's six note states.
+         * @description How far a call's note got: open, or one of the tray's seven note states.
          * @enum {string}
          */
-        NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed" | "cancelled";
+        NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed" | "cancelled" | "edits_block_note";
         NoteView: {
             /** Format: date-time */
             made_at: string;
@@ -2613,7 +2642,7 @@ export interface components {
             /**
              * Format: int64
              * @description The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is
-             *     `summary_failed`, `note_failed` or `cancelled`.
+             *     `summary_failed`, `note_failed`, `cancelled` or `edits_block_note`.
              */
             failed_job_id?: number | null;
             /**
@@ -2904,7 +2933,7 @@ export interface components {
         SweepView: {
             /**
              * Format: int64
-             * @description Google Calendar accounts pulled.
+             * @description Google Calendar accounts whose pull succeeded.
              */
             calendar_accounts_pulled: number;
             /**
@@ -6543,6 +6572,94 @@ export interface operations {
                 };
             };
             /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    reprocess_meeting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingReprocess"];
+            };
+        };
+        responses: {
+            /** @description The note is written */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting, or it is deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A job of the meeting runs, the input changed, there is no transcript or notes folder, or the owner's edits refused the write */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The body is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The render failed in a way only a code change fixes */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database or the note folder failed; try again */
             503: {
                 headers: {
                     [name: string]: unknown;

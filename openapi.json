@@ -10683,7 +10683,7 @@
           "calendar_accounts_pulled": {
             "type": "integer",
             "format": "int64",
-            "description": "Google Calendar accounts pulled.",
+            "description": "Google Calendar accounts whose pull succeeded.",
             "minimum": 0
           },
           "extraction_reruns_queued": {
