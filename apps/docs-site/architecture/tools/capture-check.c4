@@ -13,6 +13,7 @@ model {
   lifefs.capture-check -> lifefs.capture-protocol 'decodes the helper reports'
   lifefs.capture-check -> lifefs.telemetry 'reads the replay and the recorder dumps'
   lifefs.capture-check -> lifefs.video-capture 'runs the video helper'
+  lifefs.capture-check -> lifefs.capture-supervisor 'tracks the mic floor as the supervisor does'
   lifefs.check -> lifefs.capture-check 'clippy, cargo deny' { #runtime }
   owner -> lifefs.capture-check 'runs it on the Mac' { #runtime }
 }
@@ -21,7 +22,7 @@ views {
   view capture-check of lifefs.capture-check {
     title 'capture-check'
     description 'The fault injection tool and the detectors it checks.'
-    include owner, lifefs.capture-check, lifefs.detectors, lifefs.capture-protocol, lifefs.telemetry, lifefs.video-capture
+    include owner, lifefs.capture-check, lifefs.detectors, lifefs.capture-protocol, lifefs.telemetry, lifefs.video-capture, lifefs.capture-supervisor
     autoLayout LeftRight
   }
 }
