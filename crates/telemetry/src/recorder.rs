@@ -21,6 +21,10 @@ use crate::line::{LineSink, RecordKind, ResourceLine, encode};
 use crate::private_file::{create_folder, open_append};
 use crate::resource::Resource;
 
+mod dump_retention;
+
+pub use dump_retention::prune_dump_folders;
+
 const MAX_AGE: Duration = Duration::from_mins(10);
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 /// A call with a problem every few minutes would otherwise grow its dump file without end.

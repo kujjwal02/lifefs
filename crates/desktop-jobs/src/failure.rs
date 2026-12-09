@@ -188,7 +188,8 @@ fn finalize_outcome(error: &FinalizeError) -> RunOutcome {
         | FinalizeError::Record { .. }
         | FinalizeError::Unsupported
         | FinalizeError::NoMedia
-        | FinalizeError::MediaPath(_) => RunOutcome::ForGood(JobFailure::Local),
+        | FinalizeError::MediaPath(_)
+        | FinalizeError::TimedOut => RunOutcome::ForGood(JobFailure::Local),
     }
 }
 

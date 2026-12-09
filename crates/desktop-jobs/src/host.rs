@@ -18,8 +18,8 @@ use lifefs_device_token::DeviceTokenFile;
 use lifefs_outbox::Outbox;
 
 use crate::archive_sweep::ArchiveSweep;
-use crate::call_job::{FailedRun, FinishedRun, JobContext, run_call_job};
-use crate::drive_grant::{DriveGrantClient, GrantFailure};
+use crate::call_job::{JobContext, run_call_job};
+use crate::drive_grant::DriveGrantClient;
 use crate::engines::{
     LocalModel, deepgram_proxy, is_local_model_installed, is_local_model_stale, load_local_model,
 };
@@ -27,9 +27,13 @@ use crate::error::DesktopJobError;
 use crate::failure::failure_event;
 use crate::fragment_pass::FragmentPass;
 use crate::host_lock::HostLock;
-use crate::job::{DesktopJobEvent, DesktopJobId, JobFailure, OwnerAction, Unfinished};
+use crate::job::{DesktopJobEvent, DesktopJobId, Unfinished};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
-use crate::speaker_models::{SpeakerModels, SpeakerStep, SpeakerStepSkip};
+use crate::speaker_models::SpeakerModels;
+
+mod run_end;
+
+use run_end::{AfterRun, ended_run, log_failed_run, panicked_run, waits_for_speech_set};
 
 /// How long the host waits before it looks at an empty queue again.
 const IDLE_POLL: Duration = Duration::from_secs(2);
@@ -126,19 +130,20 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
                 queue: &queue,
                 desktop_settings: options.desktop_settings.as_deref(),
             };
-            finished_event(&job, run_call_job(&job, &context, speaker_models))
+            ended_run(&job, run_call_job(&job, &context, speaker_models))
         };
         // A panic in a step fails this one job for good; the host keeps serving the queue.
-        let event = std::panic::catch_unwind(AssertUnwindSafe(|| match &local_model {
-            LocalModel::NotInstalled => waits_for_speech_set(job.job_id),
+        let ran = std::panic::catch_unwind(AssertUnwindSafe(|| match &local_model {
+            LocalModel::NotInstalled => (waits_for_speech_set(job.job_id), AfterRun::KeepServing),
             LocalModel::DetectorOnly(detector) => run_with(None, detector, &mut speaker_models),
             LocalModel::Loaded { parakeet, detector } => {
                 run_with(Some(parakeet), detector, &mut speaker_models)
             }
-        }))
-        .unwrap_or_else(|_panic| panicked_run(job.job_id));
+        }));
+        let (event, after) =
+            ran.unwrap_or_else(|_panic| panicked_run(&job, &mut speaker_models, &options.models));
         finish(&queue, &slot, job.job_id, event)?;
-        stop_after_hung_finalize();
+        after.follow();
     }
 }
 
@@ -246,125 +251,10 @@ fn job_span(options: &HostOptions, job: &ClaimedJob) -> tracing::Span {
     )
 }
 
-fn finished_event(job: &ClaimedJob, run: Result<FinishedRun, FailedRun>) -> DesktopJobEvent {
-    match run {
-        Ok(FinishedRun { speakers, archive }) => {
-            match speakers {
-                SpeakerStep::Diarized => log_job_done(job.job_id),
-                SpeakerStep::Skipped {
-                    reason:
-                        SpeakerStepSkip::ModelsNotInstalled
-                        | SpeakerStepSkip::MediaGone
-                        | SpeakerStepSkip::ModelsUnreadable,
-                } => log_diarize_skipped(job.job_id),
-            }
-            DesktopJobEvent::RunSucceeded { speakers, archive }
-        }
-        Err(FailedRun {
-            error: DesktopJobError::LiveCallHold,
-            unfinished,
-        }) => {
-            log_held_for_live_call(job.job_id);
-            failure_event(&DesktopJobError::LiveCallHold, Timestamp::now(), unfinished)
-        }
-        Err(FailedRun { error, unfinished }) => {
-            log_failed_run(job.job_id, &error);
-            let event = failure_event(&error, Timestamp::now(), unfinished);
-            if let DesktopJobEvent::RunFailedAwaitingOwner { action, .. } = event {
-                log_awaiting_owner(job.job_id, action);
-            }
-            event
-        }
-    }
-}
-
-// One tracing macro per function: with `tracing/log` on, each macro adds enough branches to push
-// a caller over the cognitive complexity limit.
-fn log_job_done(job_id: DesktopJobId) {
-    tracing::info!(job.id = job_id.as_i64(), "call media job done");
-}
-
-fn log_diarize_skipped(job_id: DesktopJobId) {
-    tracing::info!(
-        job.id = job_id.as_i64(),
-        "call media job done; diarise skipped"
-    );
-}
-
 fn log_loaded_model_kept(error: &DesktopJobError) {
     tracing::warn!(
         error.kind = error.kind(),
         "the models folder did not read; the loaded speech model stays"
-    );
-}
-
-fn log_held_for_live_call(job_id: DesktopJobId) {
-    tracing::info!(
-        job.id = job_id.as_i64(),
-        "call media job waits for a live call to end before its archive"
-    );
-}
-
-fn log_awaiting_owner(job_id: DesktopJobId, action: OwnerAction) {
-    tracing::warn!(
-        job.id = job_id.as_i64(),
-        job.owner_action = action.as_str(),
-        "call media job waits for the owner"
-    );
-}
-
-/// A job with no voice detector on disk fails for good, and `requeue_for_installed_models`
-/// queues it again once the speech set is installed. The log line says why the call has no
-/// audio lines until then.
-fn waits_for_speech_set(job_id: DesktopJobId) -> DesktopJobEvent {
-    tracing::warn!(
-        job.id = job_id.as_i64(),
-        "call media job failed; the voice detector is not installed, so it waits for the speech set"
-    );
-    DesktopJobEvent::RunFailedForGood {
-        failure: JobFailure::ModelNotInstalled,
-        unfinished: Unfinished::EarlierStep,
-    }
-}
-
-/// The panic's text stays out of the log: it can quote call content. The panic hook has already
-/// written the panic to the crash dump.
-fn panicked_run(job_id: DesktopJobId) -> DesktopJobEvent {
-    tracing::error!(
-        job.id = job_id.as_i64(),
-        error.kind = "step_panicked",
-        "call media job panicked; it fails for good"
-    );
-    DesktopJobEvent::RunFailedForGood {
-        failure: JobFailure::Local,
-        unfinished: Unfinished::EarlierStep,
-    }
-}
-
-/// A finalize past its limit left a mux running that cannot be cancelled. The job's failure is
-/// stored, so the host exits and the app starts a clean one.
-fn stop_after_hung_finalize() {
-    if call_finalize::has_hung_run() {
-        log_hung_finalize();
-        std::process::exit(1);
-    }
-}
-
-fn log_hung_finalize() {
-    tracing::error!(
-        error.kind = "finalize_hung",
-        "a finalize passed its limit; the job host exits"
-    );
-}
-
-fn log_failed_run(job_id: DesktopJobId, error: &DesktopJobError) {
-    let grant_failure = error.grant_failure();
-    tracing::warn!(
-        job.id = job_id.as_i64(),
-        error.kind = error.kind(),
-        error.type = grant_failure.map(GrantFailure::error_type),
-        http.response.status_code = grant_failure.and_then(GrantFailure::status_code),
-        "call media job failed"
     );
 }
 
