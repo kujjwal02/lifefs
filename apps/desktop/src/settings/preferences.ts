@@ -26,6 +26,7 @@ type Change =
   | { readonly setting: "media_retention_days"; readonly days: number }
   | { readonly setting: "media_video_purge_without_drive_copy"; readonly isOn: boolean }
   | { readonly setting: "meet_hide_captions"; readonly isOn: boolean }
+  | { readonly setting: "slack_auto_start_captions"; readonly isOn: boolean }
   | { readonly setting: "call_language"; readonly language: CallLanguage };
 
 /** Saves one setting and returns the field as the app now holds it. */
@@ -49,6 +50,9 @@ async function save(change: Change): Promise<Partial<DesktopPreferences>> {
     case "meet_hide_captions":
       await commands.setMeetHideCaptions(change.isOn);
       return { meet_hide_captions: change.isOn };
+    case "slack_auto_start_captions":
+      await commands.setSlackAutoStartCaptions(change.isOn);
+      return { slack_auto_start_captions: change.isOn };
     case "call_language":
       await commands.setCallLanguage(change.language);
       return { call_language: change.language };

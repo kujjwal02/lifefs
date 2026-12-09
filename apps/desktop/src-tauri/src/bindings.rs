@@ -24,6 +24,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::set_media_retention_days,
             commands::set_media_video_purge_without_drive_copy,
             commands::set_meet_hide_captions,
+            commands::set_slack_auto_start_captions,
             commands::set_call_language,
             commands::set_open_at_login,
             commands::open_settings,

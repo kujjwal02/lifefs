@@ -7,7 +7,7 @@ use lifefs_capture_supervisor::call_key_of_folder;
 use lifefs_core::{CallKey, Platform, SourceKind};
 
 use super::CaptureDriver;
-use super::call_audio::{CallAudio, CaptureOrder};
+use super::call_audio::{CallAudio, CaptureOrder, CaptureWish};
 
 /// What happened to the call, as the detectors read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +86,33 @@ fn order_moment(current: CallAudio, order: CaptureOrder, next: CallAudio) -> Opt
     }
 }
 
+/// The moment a call marks when `wish` moves it from `current` to `next` with no order sent.
+/// A call whose start the supervisor refused, and that then ends, has no stop to send, yet the
+/// detectors still need its end. Pure.
+fn unordered_moment(current: CallAudio, wish: CaptureWish, next: CallAudio) -> Option<CallMoment> {
+    if next == current {
+        return None;
+    }
+    match (current, wish) {
+        (CallAudio::StartDue { .. }, CaptureWish::Ended) => Some(CallMoment::Ended),
+        (
+            CallAudio::Absent
+            | CallAudio::Recording
+            | CallAudio::Held
+            | CallAudio::StartDue { .. }
+            | CallAudio::ResumeDue { .. },
+            CaptureWish::Record | CaptureWish::Hold,
+        )
+        | (
+            CallAudio::Absent
+            | CallAudio::Recording
+            | CallAudio::Held
+            | CallAudio::ResumeDue { .. },
+            CaptureWish::Ended,
+        ) => None,
+    }
+}
+
 /// Whether a call that opens has been open before, as its call folders tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallOpening {
@@ -140,6 +167,22 @@ impl CaptureDriver {
                 CallOpening::New | CallOpening::NotOpening => CallMoment::Started,
             },
         };
+        self.log_call_moment(call_key, moment);
+    }
+
+    /// Logs the moment `wish` marked for `call_key` when it moved the call from `current` to
+    /// `next` with no order sent, if any.
+    pub(super) fn log_unordered_moment(
+        &self,
+        call_key: &CallKey,
+        (current, wish, next): (CallAudio, CaptureWish, CallAudio),
+    ) {
+        if let Some(moment) = unordered_moment(current, wish, next) {
+            self.log_call_moment(call_key, moment);
+        }
+    }
+
+    fn log_call_moment(&self, call_key: &CallKey, moment: CallMoment) {
         let log_id = self.call_log_key.log_id(call_key.as_str());
         let source_kind = source_of(call_key).map(<&'static str>::from);
         tracing::info!(

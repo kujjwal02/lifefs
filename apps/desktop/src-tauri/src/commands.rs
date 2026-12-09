@@ -125,6 +125,8 @@ pub struct DesktopPreferences {
     pub media_video_purge_without_drive_copy: bool,
     /// The Meet extension hides Meet's caption box while lifefs reads the captions.
     pub meet_hide_captions: bool,
+    /// The huddle reader opens a huddle's Captions tab when the huddle starts.
+    pub slack_auto_start_captions: bool,
     pub open_at_login: bool,
     /// The IANA zone the windows show times in: the server's, as the settings file caches it
     /// (decision 127). `TimeZoneChanged` tells the windows of a new one.
@@ -143,6 +145,7 @@ pub fn desktop_preferences(app: AppHandle, state: State<'_, DesktopState>) -> De
         media_retention_days: settings.media_retention_days.days(),
         media_video_purge_without_drive_copy: settings.media_video_purge_without_drive_copy,
         meet_hide_captions: settings.meet_hide_captions,
+        slack_auto_start_captions: settings.slack_auto_start_captions,
         // An unreadable login item reads as off; turning it on rewrites it.
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
         time_zone: ZoneName::of(&settings.time_zone.shown()),
@@ -231,6 +234,19 @@ pub fn set_meet_hide_captions(
 ) -> Result<(), CommandError> {
     state
         .change_settings(|settings| settings.meet_hide_captions = is_on)
+        .map(|_| ())
+        .map_err(|error| CommandError::new(error.to_string()))
+}
+
+/// Opens a huddle's Captions tab at its start, or not. The reader reads it before each poll.
+#[tauri::command]
+#[specta::specta]
+pub fn set_slack_auto_start_captions(
+    state: State<'_, DesktopState>,
+    is_on: bool,
+) -> Result<(), CommandError> {
+    state
+        .change_settings(|settings| settings.slack_auto_start_captions = is_on)
         .map(|_| ())
         .map_err(|error| CommandError::new(error.to_string()))
 }

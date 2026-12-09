@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "set_media_retention_days",
     "set_media_video_purge_without_drive_copy",
     "set_meet_hide_captions",
+    "set_slack_auto_start_captions",
     "set_call_language",
     "call_language_route",
     "set_open_at_login",

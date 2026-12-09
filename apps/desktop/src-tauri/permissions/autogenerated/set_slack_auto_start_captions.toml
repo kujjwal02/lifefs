@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-slack-auto-start-captions"
+description = "Enables the set_slack_auto_start_captions command without any pre-configured scope."
+commands.allow = ["set_slack_auto_start_captions"]
+
+[[permission]]
+identifier = "deny-set-slack-auto-start-captions"
+description = "Denies the set_slack_auto_start_captions command without any pre-configured scope."
+commands.deny = ["set_slack_auto_start_captions"]

@@ -1,8 +1,7 @@
 //! Every line name and field key the detectors read, spelled once.
 //!
 //! A line is named by its `event.name`. `EMITTED` lines are logged by lifefs code today;
-//! `AWAITED` lines have no emitter yet (the call lifecycle lines and `huddle.health`), and their
-//! rules stay quiet until one logs them. Every
+//! `AWAITED` lines have no emitter yet, and their rules stay quiet until one logs them. Every
 //! line of a call carries `call.id`, the keyed-hash log id.
 
 pub(crate) const CALL_ID: &str = "call.id";
@@ -89,7 +88,7 @@ pub(crate) const MIC_IS_SPEAKING: &str = "mic.is_speaking";
 pub(crate) const DEADLINE: &str = "deadline";
 
 /// The lines lifefs code logs today.
-pub(crate) const EMITTED: [&str; 29] = [
+pub(crate) const EMITTED: [&str; 35] = [
     AUDIO_RECORDING,
     AUDIO_GAP,
     AUDIO_ROTATED,
@@ -119,10 +118,6 @@ pub(crate) const EMITTED: [&str; 29] = [
     MEET_PAGES_AWAY,
     EXTENSION_CONNECTION,
     CALL_CAPTIONS,
-];
-
-/// The lines no lifefs code logs yet.
-pub(crate) const AWAITED: [&str; 6] = [
     CALL_STARTED,
     CALL_RESUMED,
     CALL_ENDED,
@@ -130,6 +125,9 @@ pub(crate) const AWAITED: [&str; 6] = [
     CALL_RECORDING_RESUMED,
     HUDDLE_HEALTH,
 ];
+
+/// The lines no lifefs code logs yet.
+pub(crate) const AWAITED: [&str; 0] = [];
 
 /// Whether a log line with this `event.name` is one the detectors read. The desktop's telemetry
 /// tap copies only these lines to the host.

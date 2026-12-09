@@ -15,6 +15,7 @@
     "allow-set-media-retention-days",
     "allow-set-media-video-purge-without-drive-copy",
     "allow-set-meet-hide-captions",
+    "allow-set-slack-auto-start-captions",
     "allow-set-call-language",
     "allow-call-language-route",
     "allow-set-open-at-login",

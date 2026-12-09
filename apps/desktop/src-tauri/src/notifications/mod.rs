@@ -3,10 +3,6 @@
 //! inspector on a failed job. Submission acceptance is not proof that a banner showed: Focus and
 //! the user's settings decide that.
 
-#[expect(
-    dead_code,
-    reason = "setup starts it once the detectors stream manages the DetectorFeed"
-)]
 pub mod call_notices;
 pub mod clicks;
 #[cfg(target_os = "macos")]

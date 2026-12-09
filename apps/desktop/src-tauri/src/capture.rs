@@ -246,6 +246,9 @@ impl CaptureDriver {
             Some(order) => self.send(driving, &call_key, order, current, wanted, now),
             None => wanted,
         };
+        if order.is_none() {
+            self.log_unordered_moment(&call_key, (current, wish, next));
+        }
         if next != current {
             log_transition(current, next);
         }
