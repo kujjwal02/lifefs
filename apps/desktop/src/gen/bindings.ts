@@ -37,6 +37,8 @@ export const commands = {
 	 *  call within a second.
 	 */
 	setMeetHideCaptions: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_meet_hide_captions", { isOn }, options),
+	/**  Opens a huddle's Captions tab at its start, or not. The reader reads it before each poll. */
+	setSlackAutoStartCaptions: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_slack_auto_start_captions", { isOn }, options),
 	/**
 	 *  Sets the language of this Mac's calls. A call whose job has started keeps the language it
 	 *  pinned; the next call reads this one.
@@ -443,6 +445,8 @@ export type DesktopPreferences = {
 	media_video_purge_without_drive_copy: boolean,
 	/**  The Meet extension hides Meet's caption box while lifefs reads the captions. */
 	meet_hide_captions: boolean,
+	/**  The huddle reader opens a huddle's Captions tab when the huddle starts. */
+	slack_auto_start_captions: boolean,
 	open_at_login: boolean,
 	/**
 	 *  The IANA zone the windows show times in: the server's, as the settings file caches it
@@ -527,6 +531,14 @@ export type ModelSet = "speech" | "speakers";
 
 export type ModelSetInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
 
+/**
+ *  Whether the next call on this Mac asks for a permission, so Settings marks a refusal as
+ *  needing the user by the same rule as the menu's refusal rows.
+ */
+export type NextCall = "asks" | 
+/**  The permission is no call permission, or the source that needs it is paused here. */
+"skips";
+
 /**  The template row: the file's place and what notes render with. */
 export type NoteTemplateRow = 
 /**  The server runs on this Mac and reads this file. */
@@ -551,14 +563,24 @@ export type NotesAiFact = {
 /**  A token the user pasted. `Debug` prints `<set>`. */
 export type PastedToken = string;
 
-export type PermissionAnswer = "granted" | "denied" | "not_determined" | "unknown";
-
 export type PermissionKind = "microphone" | "system_audio" | "screen_recording" | "accessibility" | "input_monitoring" | "calendar" | "notifications";
 
 export type PermissionRow = {
 	permission: PermissionKind,
-	answer: PermissionAnswer,
+	answer: PermissionState,
+	next_call: NextCall,
 };
+
+/**  A permission's answer. */
+export type PermissionState = 
+/**  Allowed. */
+"granted" | 
+/**  Refused; only System Settings can change it. */
+"denied" | 
+/**  Never asked; a request shows the system prompt. */
+"not_determined" | 
+/**  The answer could not be read; an explicit request still works. */
+"unknown";
 
 /**  The call file the player opens: what the media link named. */
 export type PlayedMedia = 
@@ -620,10 +642,10 @@ export type SettingsRow =
 "call-audio" | "meet" | "slack-huddle" | "speech-model" | "chrome-extension" | "google" | "notes-ai";
 
 export type SetupFacts = {
-	microphone: PermissionAnswer,
+	microphone: PermissionState,
 	/**  `unknown` when macOS's record cannot be read and no capture has met a refusal yet. */
-	system_audio: PermissionAnswer,
-	accessibility: PermissionAnswer,
+	system_audio: PermissionState,
+	accessibility: PermissionState,
 	speech_model: ModelSetInstall,
 	extension: ExtensionStatus,
 };

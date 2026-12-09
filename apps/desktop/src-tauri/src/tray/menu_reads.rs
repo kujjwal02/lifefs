@@ -3,7 +3,6 @@
 //! and the permissions a call needs. Each read replaces the last; a failed server read keeps the
 //! rows of the last answer, since the status row already says the server is not answering.
 
-use lifefs_permissions::PermissionState;
 use tauri::AppHandle;
 
 use super::model::{
@@ -11,7 +10,7 @@ use super::model::{
     KeeperGrant, PermissionAnswers, ReadFailure, WaitingJobRow,
 };
 use super::{Rebuild, update};
-use crate::permission_rows::{self, PermissionAnswer, PermissionKind, PermissionRow};
+use crate::permission_rows::{self, PermissionKind};
 use crate::server::{ServerClient, ServerError};
 use crate::server_replies::{
     ConnectionStatus, DriveCopyView, GoogleAccountsView, JobView, UseHealthView,
@@ -50,10 +49,10 @@ pub async fn refresh(app: &AppHandle, server: &ServerClient) {
 pub async fn show_permissions(app: &AppHandle) {
     let answers = match permission_rows::read_rows(app).await {
         Ok(rows) => PermissionAnswers {
-            microphone: answer_of(&rows, PermissionKind::Microphone),
-            system_audio: answer_of(&rows, PermissionKind::SystemAudio),
-            screen_recording: answer_of(&rows, PermissionKind::ScreenRecording),
-            accessibility: answer_of(&rows, PermissionKind::Accessibility),
+            microphone: permission_rows::answer_in(&rows, PermissionKind::Microphone),
+            system_audio: permission_rows::answer_in(&rows, PermissionKind::SystemAudio),
+            screen_recording: permission_rows::answer_in(&rows, PermissionKind::ScreenRecording),
+            accessibility: permission_rows::answer_in(&rows, PermissionKind::Accessibility),
         },
         // `read_rows` says why in its error; a refusal is not guessed from a failed read.
         Err(_) => PermissionAnswers::UNREAD,
@@ -63,15 +62,6 @@ pub async fn show_permissions(app: &AppHandle) {
         state.permissions = answers;
         state.call_audio = call_audio;
     });
-}
-
-fn answer_of(rows: &[PermissionRow], permission: PermissionKind) -> PermissionState {
-    match permission_rows::answer_in(rows, permission) {
-        PermissionAnswer::Granted => PermissionState::Granted,
-        PermissionAnswer::Denied => PermissionState::Denied,
-        PermissionAnswer::NotDetermined => PermissionState::NotDetermined,
-        PermissionAnswer::Unknown => PermissionState::Unknown,
-    }
 }
 
 /// `GET /google/accounts`, with the Drive copy the Setup read leaves out.

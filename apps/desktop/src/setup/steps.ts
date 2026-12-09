@@ -14,7 +14,7 @@ import type {
   GoogleFact,
   ModelSetInstall,
   NotesAiFact,
-  PermissionAnswer,
+  PermissionState,
   SetupFacts,
   SetupServerFacts,
 } from "../gen/bindings";
@@ -32,8 +32,8 @@ export type SetupStep = RequiredStep | OptionalStep;
 export type SetupChecklist = Readonly<Record<SetupStep, StepReadiness>>;
 
 function hearCallsReadiness(
-  microphone: PermissionAnswer,
-  systemAudio: PermissionAnswer,
+  microphone: PermissionState,
+  systemAudio: PermissionState,
 ): StepReadiness {
   const fix = { row: "call-audio", label: "Grant" } as const;
   const statuses = [
@@ -168,7 +168,7 @@ function notesAiReadiness(ai: NotesAiFact): StepReadiness {
 }
 
 /** Optional: a refusal reads Off, because the user may never use huddle captions. */
-function huddleCaptionsReadiness(accessibility: PermissionAnswer): StepReadiness {
+function huddleCaptionsReadiness(accessibility: PermissionState): StepReadiness {
   const fix = { row: "slack-huddle", label: "Turn on" } as const;
   const status = permissionStatus("accessibility", accessibility, "optional");
   switch (accessibility) {

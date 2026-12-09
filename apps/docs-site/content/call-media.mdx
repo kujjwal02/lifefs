@@ -31,7 +31,13 @@ exists, and until its `audio.json` lists an audio segment, it holds up to 30 fra
 session, oldest dropped first, and writes them in order when the audio starts. The video pairs
 with the newest audio segment `audio.json` lists, and names the call by the log id it finds there.
 A capture that ends first drops what it held. The host logs the first lost
-fragment of a session once. Each fragment names its meeting code, so the worker forwards it at
+fragment of a session once. The host reads frames through a queue of 48. When it is full, the
+reader drops the newest video fragment and keeps every other frame, since the extension resends
+only frames the host did not ack. The host logs the count of a burst once as
+`native_host.video_fragments_dropped` with `video.fragments_dropped`. A pending Stop still takes
+the capture's tail: fragments whose first frame precedes the press are stored until the capture
+reports `stopped` or `failed`, or 2 s pass. A fragment that starts at or after the press is
+refused. Each fragment names its meeting code, so the worker forwards it at
 once, ahead of the state that ends its capture.
 
 Video follows the audio. The supervisor runs one `lifefs-capture video` process beside the audio
@@ -143,8 +149,10 @@ Every other move is refused. `is_purge_due`, beside `step`, decides before the p
 folder: a `Purged` that kept no folder gets no purge, and a `Purged` that kept folders gets one
 only with the switch on. A `Purged` record holds the last purge's `file_count`, `bytes` and
 `purged_at`: a later purge overwrites them. After 4 kept tries the pass stops and logs a warning
-once: `GaveUp` stays until a media purge deletes the fragments. It is log-only and shows nowhere in
-Settings (decision 123). Both purge scopes delete the `NNN-video` folders directly in the call
+once: `GaveUp` stays until a media purge deletes the fragments. Each pass that keeps fragments
+sends a `media_fragments` line, and the server stores the reason and time in the `fragments_*`
+columns of `call_media` (decision 128; see "The media record"). The line is not rebuilt by
+`replay_media_lines`, and a report for a call with no record is stored and not applied later. Both purge scopes delete the `NNN-video` folders directly in the call
 folder through `purge_fragments`, under the folder's `archive.lock`, before the media files. A
 folder `call.mp4` does not fully hold has frames no verified Drive copy holds. The purge asks
 which those are of the function the release pass asks, with the record's manifest the gate
@@ -183,6 +191,20 @@ Any failed check keeps every fragment and steps to `Kept` with one reason: `not_
 `fragments_in_manifest`, `unsafe_path`, `delete_failed` or `local_fault`. A release logs
 `media.fragment_bytes_freed`, and a refusal logs a warning with `media.fragments_kept`.
 
+### Fragments of calls purged earlier
+
+A call purged before the release pass existed can still hold its `NNN-video` folders. `lifefs-jobs
+purged-fragments plan --calls-dir <calls> --plan <file>` lists each such folder with its bytes, file
+count and what verified it, plus the folders that stay, and writes the plan. `lifefs-jobs
+purged-fragments delete --plan <file>` deletes exactly that list (decision 119). A folder qualifies
+when `media-purge.json` and an archive receipt name `call.mp4` in its original form with the
+manifest's size and SHA-256 (`plan_purged_fragments`), or when an mc `drive.json` records the
+video deleted with an equal hash (`mc_drive_record`). A Mac read of mc's files needs no Drive call.
+Every segment folder of a qualifying call goes, also one `call.mp4` did not fully hold. A folder
+whose fragment record is already `Purged` stays, so the segments decision 126 kept stay. `delete`
+checks each folder again under `finalize.lock` and `archive.lock`, and a folder that changed keeps
+every file.
+
 ## The media record
 
 `CallMedia` is the lifecycle of the media of a call. It is one enum with a pure `step` in
@@ -211,7 +233,12 @@ also when its bytes differ from a line stored before. `media_purged` moves a `pu
 `purge_kept` record to `purged`. `media_purge_kept` moves it to `purge_kept` and stores why the
 desktop kept the files and when its pass ran (decision 79). `GET /calls/{call_id}/media` then shows
 `local_files: kept` with the reason, and `GET /media/purge-kept` lists those records for Settings,
-each with `title` (the meeting's title, else the call's, absent when it has none). `media_restored`
+each with `title` (the meeting's title, else the call's, absent when it has none). A `media_fragments`
+line stores why the release pass kept the call's video fragments and whether it will try again.
+`GET /calls/{call_id}/media` returns it as `kept_fragments`, tagged by `state`: `none_kept`,
+`retrying` or `gave_up`, the last two with `reason` and `kept_at`. `GET /media/purge-kept` also lists
+the call, once, even with the purge switch off. The report stops showing once the video leaves the
+Mac or a restore comes after it. `media_restored`
 moves a record back to `archived` with its files on disk, and the retention counts again from the
 restore. `media_erased` moves an `erase_due` record to `erased`. Each of these lines carries
 `reported_at`, the Mac's time of the report, and its external id holds the capture end and that

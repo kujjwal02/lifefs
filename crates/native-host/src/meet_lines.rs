@@ -5,8 +5,8 @@
 //! capture lines use, so every process's lines join one trace.
 //!
 //! A session names its call at its `call_started`. A session this host has not seen start (a
-//! call that began under an earlier host) joins from the `call_started` row the outbox holds,
-//! which `session_join` reads. A session whose call ended is dropped, and a call with no session
+//! call that began under an earlier host) joins through the meeting code the outbox keeps in
+//! its session judgement, which `session_join` reads. A session whose call ended is dropped, and a call with no session
 //! left goes with it, so a meeting code that comes back starts a call with fresh counts.
 //! Behaviour from meeting-capture `crates/app/src/browser_calls.rs:85-150` and
 //! `crates/app/src/call_status.rs:255-300,729-775` at 9ea7e3a.

@@ -11,6 +11,7 @@
 pub mod extension_status;
 pub mod server_facts;
 
+use lifefs_permissions::PermissionState;
 use serde::Serialize;
 use tauri::AppHandle;
 
@@ -18,15 +19,15 @@ use self::extension_status::ExtensionStatus;
 use crate::commands::CommandError;
 use crate::local_models::{self, ModelSet, ModelSetInstall};
 use crate::log;
-use crate::permission_rows::{self, PermissionAnswer, PermissionKind, PermissionRow};
+use crate::permission_rows::{self, PermissionKind, PermissionRow};
 use crate::windows::{self, SettingsPane};
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct SetupFacts {
-    pub microphone: PermissionAnswer,
+    pub microphone: PermissionState,
     /// `unknown` when macOS's record cannot be read and no capture has met a refusal yet.
-    pub system_audio: PermissionAnswer,
-    pub accessibility: PermissionAnswer,
+    pub system_audio: PermissionState,
+    pub accessibility: PermissionState,
     pub speech_model: ModelSetInstall,
     pub extension: ExtensionStatus,
 }
@@ -70,10 +71,10 @@ pub async fn setup_facts(app: AppHandle) -> Result<SetupFacts, CommandError> {
 /// macOS often cannot report that permission until a capture meets a refusal, and a Setup window
 /// at every launch for a fact nobody can read would teach the user to close it. The microphone
 /// is always readable, so its `unknown` is not done.
-const fn is_answered(permission: PermissionKind, answer: PermissionAnswer) -> bool {
+const fn is_answered(permission: PermissionKind, answer: PermissionState) -> bool {
     match answer {
-        PermissionAnswer::Granted => true,
-        PermissionAnswer::Unknown => match permission {
+        PermissionState::Granted => true,
+        PermissionState::Unknown => match permission {
             PermissionKind::SystemAudio => true,
             PermissionKind::Microphone
             | PermissionKind::ScreenRecording
@@ -82,13 +83,13 @@ const fn is_answered(permission: PermissionKind, answer: PermissionAnswer) -> bo
             | PermissionKind::Calendar
             | PermissionKind::Notifications => false,
         },
-        PermissionAnswer::Denied | PermissionAnswer::NotDetermined => false,
+        PermissionState::Denied | PermissionState::NotDetermined => false,
     }
 }
 
 fn is_ready_for_calls(
-    microphone: PermissionAnswer,
-    system_audio: PermissionAnswer,
+    microphone: PermissionState,
+    system_audio: PermissionState,
     speech_model: &ModelSetInstall,
 ) -> bool {
     let is_model_ready = match speech_model {

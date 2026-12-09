@@ -93,9 +93,11 @@ window keeps its time, length and speech spans. Every call audio line takes the 
 call that opens at the same moment cannot change the answer.
 
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `HeldUnstarted`,
-`StartDue` and `ResumeDue`. A call whose first read says hold goes to `HeldUnstarted`: it logs
+`StartDue`, `HeldStartDue` and `ResumeDue`. A call whose first read says hold goes to `HeldUnstarted`: it logs
 `call.started` and `call.recording_stopped` once and starts no helper. A record read then sends the
-start; the call's end goes to `Absent`. A start or resume the supervisor refuses is tried again after 5 s, 30 s, then every
+start; the call's end goes to `Absent`. A call held while a refused start waits goes to `HeldStartDue`:
+it logs `call.recording_stopped` once and keeps the retry time, and its next record read logs
+`call.recording_resumed`. A start or resume the supervisor refuses is tried again after 5 s, 30 s, then every
 2 min while the call wants to record. A pause the call thread did not answer in time counts as a
 pause: the supervisor killed the helper, and the next resume writes into the same folder.
 
@@ -292,14 +294,17 @@ The server holds the
 Deepgram key and forwards the request. It limits each device token to 30 requests a minute and
 512 MiB of audio a day. Over a limit it answers 429 with `Retry-After`. A reply from Deepgram
 carries the header `lifefs-upstream: deepgram`, so the job tells Deepgram's status from the
-server's own.
+server's own. A window with less than 0.5 s of speech left after the cut sends no request. It
+gets an empty line with provider Deepgram, as a window with no speech does.
 
 Each window becomes one `TranscriptWindow` line in the outbox. Its `audio` holds the window's length
 from its sample count and the VAD's speech stretches, on every route. When every window has a line,
 the job writes one `transcripts_complete` line. The job saves each provider reply in the call
 folder. A killed run starts over from the first window, and the saved replies answer the windows it
 already did. The outbox keeps one row per line id, so no line is written twice. After the closing
-line, the job saves `transcript-record.json` and deletes the saved replies.
+line, the job saves `transcript-record.json`. The saved replies stay in `stt/`, so a job queued
+again after the record sends no request. The media purge deletes `stt/` after the archive line. A
+call with the Drive copy off has no purge, so `stt/` stays until the owner purges it.
 
 When a Deepgram request fails, the run asks Deepgram for no later window. It still writes the
 lines Parakeet answers and ends without the closing line.
@@ -348,8 +353,8 @@ call. A failure before the check, in the step's start or the folder repair,
 is the run's own and settles nothing either. Deepgram hears
 both stems of each `not_english` window in `multi`, with silences over 1 s cut. Those lines carry
 `heard_as: not_english` and their own external id, ending in `:not_english`. The step ends with
-one `language_check_complete` line, whose `at` is the capture's end, then settles the record and
-deletes the saved replies. The server queues `transcribe` again on that line alone, once, when the
+one `language_check_complete` line, whose `at` is the capture's end, then settles the record. The
+saved replies stay for the purge. The server queues `transcribe` again on that line alone, once, when the
 capture holds its `transcripts_complete` line and a `not_english` window, so the step costs one
 revision. A `not_english` line queues nothing, unless it reaches the server after both closing
 lines. The outbox keeps a session's rows in order through its retries, so that happens only when

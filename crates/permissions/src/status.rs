@@ -37,6 +37,7 @@ impl Permission {
 
 /// A permission's answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionState {
     /// Allowed.

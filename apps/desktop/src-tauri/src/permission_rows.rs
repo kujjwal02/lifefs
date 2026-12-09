@@ -27,15 +27,6 @@ pub enum PermissionKind {
     Notifications,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum PermissionAnswer {
-    Granted,
-    Denied,
-    NotDetermined,
-    Unknown,
-}
-
 /// Whether the next call on this Mac asks for a permission, so Settings marks a refusal as
 /// needing the user by the same rule as the menu's refusal rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
@@ -49,7 +40,7 @@ pub enum NextCall {
 #[derive(Debug, Clone, Copy, Serialize, specta::Type)]
 pub struct PermissionRow {
     pub permission: PermissionKind,
-    pub answer: PermissionAnswer,
+    pub answer: PermissionState,
     pub next_call: NextCall,
 }
 
@@ -97,15 +88,6 @@ fn next_call_of(
     match call_permission_of(kind) {
         Some(permission) if permission.is_used(paused_here, call_audio) => NextCall::Asks,
         Some(_) | None => NextCall::Skips,
-    }
-}
-
-const fn answer_of(state: PermissionState) -> PermissionAnswer {
-    match state {
-        PermissionState::Granted => PermissionAnswer::Granted,
-        PermissionState::Denied => PermissionAnswer::Denied,
-        PermissionState::NotDetermined => PermissionAnswer::NotDetermined,
-        PermissionState::Unknown => PermissionAnswer::Unknown,
     }
 }
 
@@ -206,7 +188,7 @@ async fn rows(
             let permission = kind_of(status.permission);
             PermissionRow {
                 permission,
-                answer: answer_of(state),
+                answer: state,
                 next_call: next_call_of(permission, &paused_here, call_audio),
             }
         })
@@ -237,10 +219,10 @@ pub async fn read_rows(app: &AppHandle) -> Result<Vec<PermissionRow>, CommandErr
 }
 
 #[must_use]
-pub fn answer_in(rows: &[PermissionRow], permission: PermissionKind) -> PermissionAnswer {
+pub fn answer_in(rows: &[PermissionRow], permission: PermissionKind) -> PermissionState {
     rows.iter()
         .find(|row| row.permission == permission)
-        .map_or(PermissionAnswer::Unknown, |row| row.answer)
+        .map_or(PermissionState::Unknown, |row| row.answer)
 }
 
 /// The Request button: asks macOS, which may prompt, or opens System Settings on a second ask.
