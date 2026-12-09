@@ -6,9 +6,10 @@ use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use lifefs_core::StepFailure;
 use lifefs_meetings::{EditPolicy, ReprocessError, ReprocessScope, StepFault};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::meetings::{MeetingKey, invalid, meeting_id, no_such_meeting};
@@ -28,6 +29,57 @@ pub struct MeetingReprocess {
     pub discard_edits: bool,
 }
 
+/// Why the server refused a reprocess with 409. A client words each cause on its own: a busy
+/// meeting clears by waiting, a changed note by opening it, a missing notes folder in Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReprocessRefusal {
+    /// A job of the meeting is queued, leased or waiting.
+    JobsPending,
+    /// Another reprocess of the meeting runs.
+    AlreadyRunning,
+    /// A call ended while the model ran, so the notes belong to an older input.
+    InputChanged,
+    /// `discard_edits` targets a note whose newest render was not refused for edits.
+    OverwriteNotRefused,
+    NoTranscript,
+    NoNotesFolder,
+    /// The render stopped on a fault only the owner fixes, such as a runner to sign in to or a
+    /// note name other files hold.
+    NeedsUser,
+}
+
+/// The 409 body: `ApiError`'s fields, `code` always `conflict`, and the closed cause.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ReprocessRefused {
+    pub code: ErrorCode,
+    /// A sentence a client can show as is.
+    pub message: String,
+    pub refusal: ReprocessRefusal,
+}
+
+/// The route's failure: a 409 names its cause, every other status is an `ApiError`.
+#[derive(Debug)]
+pub enum ReprocessFailure {
+    Refused(ReprocessRefused),
+    Other(ApiError),
+}
+
+impl From<ApiError> for ReprocessFailure {
+    fn from(error: ApiError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl IntoResponse for ReprocessFailure {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Refused(refused) => (refused.code.status(), Json(refused)).into_response(),
+            Self::Other(error) => error.into_response(),
+        }
+    }
+}
+
 /// Runs extraction and render again on the meeting's current input. A stored extraction of an
 /// equal transcript is reused. A failed extraction still writes the transcript-only note, and
 /// the note state then reads `summary_failed`.
@@ -45,7 +97,7 @@ pub struct MeetingReprocess {
         (status = 404, description = "No such meeting, or it is deleted", body = ApiError),
         (status = 409, description = "A job or another reprocess of the meeting runs, the input changed, there is no \
             transcript or notes folder, the owner's edits refused the write, or `discard_edits` \
-            targets a note whose newest render was not refused for edits", body = ApiError),
+            targets a note whose newest render was not refused for edits. `refusal` names the cause", body = ReprocessRefused),
         (status = 422, description = "The body is invalid", body = ApiError),
         (status = 500, description = "The render failed in a way only a code change fixes", body = ApiError),
         (status = 503, description = "The database or the note folder failed; try again", body = ApiError),
@@ -55,7 +107,7 @@ pub async fn reprocess_meeting(
     State(app): State<AppState>,
     path: Result<Path<MeetingKey>, PathRejection>,
     body: Result<Json<MeetingReprocess>, JsonRejection>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<StatusCode, ReprocessFailure> {
     let meeting = meeting_id(path)?;
     let Json(request) =
         body.map_err(|_rejection| invalid("The body must be JSON with discard_edits only."))?;
@@ -90,30 +142,42 @@ pub async fn reprocess_meeting(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn reprocess_failure(error: ReprocessError) -> ApiError {
-    match error {
+fn reprocess_failure(error: ReprocessError) -> ReprocessFailure {
+    let message = error.to_string();
+    let refusal = match error {
         ReprocessError::Store(lifefs_store::Error::MeetingNotFound(_))
-        | ReprocessError::Deleted => no_such_meeting(),
-        ReprocessError::Store(store_error) => store_failure(StoreError::from(store_error)),
-        ReprocessError::JobsPending(_)
-        | ReprocessError::AlreadyRunning
-        | ReprocessError::InputChanged
-        | ReprocessError::OverwriteNotRefused
-        | ReprocessError::NoTranscript(_)
-        | ReprocessError::NoNotesFolder => ApiError::new(ErrorCode::Conflict, error.to_string()),
-        ReprocessError::Step(fault) => step_failure(fault),
-    }
+        | ReprocessError::Deleted => return no_such_meeting().into(),
+        ReprocessError::Store(store_error) => {
+            return store_failure(StoreError::from(store_error)).into();
+        }
+        ReprocessError::Step(fault) => return step_failure(fault),
+        ReprocessError::JobsPending(_) => ReprocessRefusal::JobsPending,
+        ReprocessError::AlreadyRunning => ReprocessRefusal::AlreadyRunning,
+        ReprocessError::InputChanged => ReprocessRefusal::InputChanged,
+        ReprocessError::OverwriteNotRefused => ReprocessRefusal::OverwriteNotRefused,
+        ReprocessError::NoTranscript(_) => ReprocessRefusal::NoTranscript,
+        ReprocessError::NoNotesFolder => ReprocessRefusal::NoNotesFolder,
+    };
+    refused(refusal, message)
+}
+
+fn refused(refusal: ReprocessRefusal, message: String) -> ReprocessFailure {
+    ReprocessFailure::Refused(ReprocessRefused {
+        code: ErrorCode::Conflict,
+        message,
+        refusal,
+    })
 }
 
 /// The fault's text goes to the owner's own client, as the CLI prints it, and never to the log.
-fn step_failure(fault: StepFault) -> ApiError {
+fn step_failure(fault: StepFault) -> ReprocessFailure {
     let code = match fault.failure {
-        StepFailure::NeedsUser => ErrorCode::Conflict,
+        StepFailure::NeedsUser => return refused(ReprocessRefusal::NeedsUser, fault.error_text),
         StepFailure::NeedsCodeFix => ErrorCode::Internal,
         StepFailure::Transient
         | StepFailure::Network { .. }
         | StepFailure::ResourceHeld
         | StepFailure::OutOfRunTime => ErrorCode::Unavailable,
     };
-    ApiError::new(code, fault.error_text)
+    ApiError::new(code, fault.error_text).into()
 }

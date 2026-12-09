@@ -7,8 +7,8 @@ mod setup_words;
 
 pub use self::history_words::step_name;
 pub(super) use self::history_words::{
-    OPEN_NOTE, OVERWRITE_EDITS, OVERWRITE_FAILED, OVERWRITE_REFUSED, OVERWRITING, RECENT_CALLS,
-    RETRY, RecentCallWords, job_failed, job_waiting, recent_call,
+    OPEN_NOTE, OVERWRITE_EDITS, OVERWRITE_FAILED, OVERWRITING, RECENT_CALLS, RETRY,
+    RecentCallWords, awaiting_meeting, job_failed, job_waiting, overwrite_refused, recent_call,
 };
 pub(super) use self::setup_words::{
     EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS, EXTENSION_SILENT,
@@ -37,9 +37,9 @@ pub(super) const RESUME_RECORDING: &str = "Resume recording";
 /// A huddle row's name: the huddle reader keeps no channel name.
 pub(super) const SLACK_HUDDLE: &str = "Slack huddle";
 pub(super) const RECONNECT: &str = "Reconnect to server";
-// Meet tab video comes from the extension and needs no Screen Recording.
-pub(super) const SCREEN_RECORDING_REFUSED: &str = "Screen Recording access is off: call window video is not recorded; Meet tab video \
-     still records";
+// Only huddle video needs Screen Recording; Meet tab video comes from the extension.
+pub(super) const SCREEN_RECORDING_REFUSED: &str =
+    "Screen Recording access is off: huddle video is not recorded";
 pub(super) const OPEN_LIFEFS: &str = "Open lifefs";
 pub(super) const RECENT_NOTES: &str = "Recent notes";
 pub(super) const SOURCES: &str = "Sources";

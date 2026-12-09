@@ -101,8 +101,8 @@ impl PermissionUse {
         match self.need() {
             PermissionNeed::Optional => false,
             PermissionNeed::Required => match self {
-                Self::CallAudioMicrophone | Self::HuddleVideo | Self::HuddleCaptions => true,
-                Self::CallAudioSystemAudio | Self::MeetTabVideoPress => false,
+                Self::CallAudioMicrophone | Self::HuddleCaptions => true,
+                Self::CallAudioSystemAudio | Self::HuddleVideo | Self::MeetTabVideoPress => false,
             },
         }
     }
@@ -120,10 +120,8 @@ impl PermissionUse {
     /// The Settings row that lists the permission under the source that uses it.
     const fn settings_row(self) -> SettingsRow {
         match self {
-            Self::CallAudioMicrophone | Self::CallAudioSystemAudio | Self::HuddleVideo => {
-                SettingsRow::CallAudio
-            }
-            Self::HuddleCaptions => SettingsRow::SlackHuddle,
+            Self::CallAudioMicrophone | Self::CallAudioSystemAudio => SettingsRow::CallAudio,
+            Self::HuddleVideo | Self::HuddleCaptions => SettingsRow::SlackHuddle,
             Self::MeetTabVideoPress => SettingsRow::Meet,
         }
     }

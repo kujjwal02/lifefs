@@ -373,7 +373,7 @@ impl ServerClient {
     }
 }
 
-fn status_error(status: StatusCode) -> ServerError {
+pub(crate) fn status_error(status: StatusCode) -> ServerError {
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ServerError::Refused(status),
         status => ServerError::Status(status),

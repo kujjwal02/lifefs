@@ -43,19 +43,19 @@ enum EndedCallMeeting {
 pub enum CallOutcome {
     Recorded,
     RecordedWithProblems,
-    NoTranscript,
+    NoCaptions,
 }
 
 impl CallOutcome {
-    /// A call-audio call has no captions, so its transcript comes from the audio and a zero count
-    /// says nothing about it.
+    /// A call-audio call has no captions, so a zero count says nothing about it. The row says
+    /// "no captions", not "no transcript": call audio may still give the meeting a transcript.
     const fn of(source: SourceKind, tally: CallTally) -> Self {
         let has_captions = match source {
             SourceKind::Meet | SourceKind::SlackHuddle => true,
             SourceKind::CallAudio | SourceKind::GoogleCalendar | SourceKind::McLegacy => false,
         };
         match (has_captions, tally.caption_count, tally.problems) {
-            (true, 0, _) => Self::NoTranscript,
+            (true, 0, _) => Self::NoCaptions,
             (_, _, ProblemHistory::NoneRaised) => Self::Recorded,
             (_, _, ProblemHistory::SomeRaised) => Self::RecordedWithProblems,
         }
@@ -127,7 +127,8 @@ impl TrayState {
 }
 
 /// The Recent calls submenu, when an ended call has a tally. A call this Mac did not capture has
-/// no detector trace, so it has no row. A row with no meeting yet stays disabled.
+/// no detector trace, so it has no row. A row with no meeting yet stays disabled and says so, since
+/// a call the server makes no meeting for, such as one stopped at once, never opens.
 pub(super) fn recent_calls_entry(state: &TrayState) -> Option<MenuEntry> {
     let entries: Vec<MenuEntry> = state
         .recent_calls
@@ -136,7 +137,7 @@ pub(super) fn recent_calls_entry(state: &TrayState) -> Option<MenuEntry> {
             CallWatch::Ended(tally) => {
                 let words = summary(row, tally, &state.time_zone);
                 Some(match &row.meeting {
-                    EndedCallMeeting::NotMade => MenuEntry::Status(words),
+                    EndedCallMeeting::NotMade => MenuEntry::Status(text::awaiting_meeting(&words)),
                     EndedCallMeeting::Made(meeting_id) => {
                         action(&words, TrayAction::OpenMeeting(meeting_id.clone()), None)
                     }

@@ -69,7 +69,7 @@ function capturingLook(tabId: number, sessionId: string, facts: TabFacts): Look 
       icon: "recording",
       badge: "VID",
       tone: "recording",
-      title: "lifefs: capturing this call; click to record its video too",
+      title: "lifefs: recording this call; click to record its video too",
     };
   }
   const cause = currentProblemText(callOfSession(facts.appCalls, sessionId));
@@ -87,7 +87,7 @@ function capturingLook(tabId: number, sessionId: string, facts: TabFacts): Look 
           icon: "recording",
           badge: "!",
           tone: "problem",
-          title: `lifefs: capturing this call; ${cause}`,
+          title: `lifefs: recording this call; ${cause}`,
         };
   }
   // A tab that has not posted yet has read no caption.
@@ -96,7 +96,7 @@ function capturingLook(tabId: number, sessionId: string, facts: TabFacts): Look 
   };
   switch (look.kind) {
     case "flowing":
-      return { icon: "recording", badge: "", tone: "none", title: "lifefs: capturing this call" };
+      return { icon: "recording", badge: "", tone: "none", title: "lifefs: recording this call" };
     case "waiting":
       return { icon: "idle", badge: "…", tone: "off", title: "lifefs: waiting for captions" };
     case "problem":
@@ -136,7 +136,7 @@ function lookOf(
     case "away":
       switch (session.recording.kind) {
         case "stopped":
-          return idle("lifefs: capture stopped");
+          return idle("lifefs: recording stopped");
         case "declined":
           return idle("lifefs: not recorded, Meet was paused");
         case "unjudged":

@@ -27,6 +27,7 @@ function needsOf(source: RecordedSource): readonly PermissionNeed[] {
         {
           permission: "accessibility",
           purpose: "The key press that starts Meet tab video",
+          refusedReason: "Meet tab video needs a click. Turn on lifefs in System Settings.",
           importance: "optional",
         },
       ];
@@ -35,22 +36,34 @@ function needsOf(source: RecordedSource): readonly PermissionNeed[] {
         {
           permission: "accessibility",
           purpose: "Reads the huddle captions, and opens the Captions tab when a huddle starts",
+          refusedReason: "Huddle captions are not read. Turn on lifefs in System Settings.",
           // The huddle reader reads captions through it, so a refusal matters while huddles record.
           importance: "while_next_call_asks",
         },
+        {
+          permission: "screen_recording",
+          purpose: "Huddle video",
+          refusedReason: "Huddle video is not recorded. Turn on lifefs in System Settings.",
+          // The huddle still records its audio and captions without its video (decision 149).
+          importance: "optional",
+        },
       ];
     case "call-audio":
+      // Call audio follows the pause of every device source, so a refusal matters only while
+      // the next call records audio.
       return [
-        { permission: "microphone", purpose: "Your voice in calls", importance: "required" },
+        {
+          permission: "microphone",
+          purpose: "Your voice in calls",
+          refusedReason: "Your voice is not recorded. Turn on lifefs in System Settings.",
+          importance: "while_next_call_asks",
+        },
         {
           permission: "system_audio",
           purpose: "The other people in a call",
-          importance: "required",
-        },
-        {
-          permission: "screen_recording",
-          purpose: "Call window video. Meet tab video records without it",
-          importance: "optional",
+          refusedReason:
+            "The other people in a call are not recorded. Turn on lifefs in System Settings.",
+          importance: "while_next_call_asks",
         },
       ];
   }

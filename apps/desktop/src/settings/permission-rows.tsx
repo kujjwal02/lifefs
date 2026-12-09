@@ -25,22 +25,6 @@ function permissionName(permission: ListedPermission): string {
   }
 }
 
-/** Why a refusal matters, as the row's one-sentence reason. */
-function refusedReason(permission: ListedPermission): string {
-  switch (permission) {
-    case "microphone":
-      return "Your voice is not recorded. Turn on lifefs in System Settings.";
-    case "system_audio":
-      return "The other people in a call are not recorded. Turn on lifefs in System Settings.";
-    case "screen_recording":
-      return "Call window video is not recorded; Meet tab video still records. Turn on lifefs in System Settings.";
-    case "accessibility":
-      return "Huddle captions are not read, and Meet tab video needs a click. Turn on lifefs in System Settings.";
-    case "notifications":
-      return "macOS hides lifefs alerts. Turn them on in System Settings.";
-  }
-}
-
 /** The button names what a click does: a first ask shows the macOS prompt. */
 function actionWords(answer: PermissionState): string | null {
   switch (answer) {
@@ -83,21 +67,19 @@ function nextCallImportance(nextCall: NextCall): PermissionImportance {
 
 function OnePermission({
   row,
-  purpose,
-  importance,
+  need,
 }: {
   readonly row: PermissionRow & { readonly permission: ListedPermission };
-  readonly purpose: string;
-  readonly importance: NeedImportance;
+  readonly need: PermissionNeed;
 }) {
   const request = useRequestPermission();
   const words = actionWords(row.answer);
-  const status = permissionStatus(row.permission, row.answer, importanceOf(importance, row));
+  const status = permissionStatus(row.permission, row.answer, importanceOf(need.importance, row));
   return (
     <div className="flex flex-col">
       <RequirementRow
         title={permissionName(row.permission)}
-        subtitle={row.answer === "denied" ? refusedReason(row.permission) : purpose}
+        subtitle={row.answer === "denied" ? need.refusedReason : need.purpose}
         status={status}
         control={
           words === null ? undefined : (
@@ -131,6 +113,11 @@ function isListed(
 export interface PermissionNeed {
   readonly permission: ListedPermission;
   readonly purpose: string;
+  /**
+   * What the feature loses on a refusal, and the fix, as the row's subtitle. It sits on the need,
+   * not the permission: one permission can serve two features, and each row names only its own loss.
+   */
+  readonly refusedReason: string;
   /** Required when a feature the user turned on needs it; optional when only an extra does. */
   readonly importance: NeedImportance;
 }
@@ -171,12 +158,7 @@ export function PermissionNeeds({ needs }: { readonly needs: readonly Permission
         rows
           .filter((row) => isListed(row, need.permission))
           .map((row) => (
-            <OnePermission
-              key={need.permission}
-              row={row}
-              purpose={need.purpose}
-              importance={need.importance}
-            />
+            <OnePermission key={need.permission} row={row} need={need} />
           )),
       )}
     </div>

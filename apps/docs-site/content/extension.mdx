@@ -175,7 +175,10 @@ shows `VID` and a notification asks for the click. Chrome grants the tab's strea
 icon, its "Record this tab's video" menu entry, or the `record-tab-video` shortcut (Command+Shift+U
 on a Mac, Alt+Shift+U elsewhere, changed in chrome://extensions/shortcuts). On the Mac the desktop
 app presses a second command, `arm-tab-video` (Control+Shift+U), when it can (decision 91, see
-Native messaging host). That command only arms a capture that waits for a click and does nothing
+Native messaging host). Its chrome://extensions/shortcuts entry reads "Used by the lifefs app to
+start tab video. Keep a shortcut set.", so a user who tidies shortcuts does not take it for a
+second record command. With no key bound the app skips the press, and the notification asks for
+the click. That command only arms a capture that waits for a click and does nothing
 otherwise, so a stale desktop press cannot stop or resume a call. The notification stays for when
 the desktop cannot press. While any capture waits for a press, a press only arms tab
 video (decision 133). At other times the shortcut stops a recording call, resumes a stopped one,
@@ -216,6 +219,8 @@ Each tab posts its caption look to the worker when it changes and with each keep
 (`no_captions`, or `captions_refused` when Meet refuses captions), or where caption frames fail to
 decode with no reader left (`frames_failing`). The worker keeps the looks in session storage, each
 with the session it was read in, so a new call in the same tab never shows the last call's look.
+The popup and the toolbar title say "record", as the desktop menu does: "Recording captions",
+"Recording stopped", "Recorded so far", "lifefs: recording this call".
 
 | Badge | Tab state |
 |---|---|
@@ -228,7 +233,7 @@ with the session it was read in, so a new call in the same tab never shows the l
 
 The app's `call_status` names each call's caption state. Its `problem` covers captions only:
 audio and tab video keep recording. So the toolbar keeps the live icon with `!` or `REC!`, and the
-popup shows a "Captions problem" badge with the app's reason. The worker and the popup drop the
+popup shows a "Captions problem" badge with the app's reason and the call's age, in place of the tab's own captions badge, as the toolbar ranks the app's problem first. The worker and the popup drop the
 app's calls once the app has been silent for 10 s, so a quit app leaves no stale problem.
 
 The popup shows the call's start as a clock time, the age of the last caption line, the

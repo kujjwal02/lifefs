@@ -18,7 +18,7 @@ async function ensureOffscreen(): Promise<void> {
   await chrome.offscreen.createDocument({
     url: OFFSCREEN_PATH,
     reasons: [chrome.offscreen.Reason.USER_MEDIA, chrome.offscreen.Reason.AUDIO_PLAYBACK],
-    justification: "Record the Meet tab's video and play its audio back while it is captured.",
+    justification: "Record the Meet tab's video and play its audio back while it records.",
   });
 }
 

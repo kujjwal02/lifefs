@@ -131,7 +131,8 @@ impl CallWatch {
         }
     }
 
-    /// Whether a caption or capture problem is in view: the menu bar icon turns amber.
+    /// Whether a caption or capture problem is in view: the menu bar icon turns amber. The
+    /// refusal of a permission no call needs still shows as a row, but leaves the icon as it is.
     #[must_use]
     pub fn has_problem(&self) -> bool {
         match self {
@@ -140,13 +141,15 @@ impl CallWatch {
                 captions,
                 capture_problems,
             } => {
-                !capture_problems.is_empty()
-                    || match captions {
-                        CaptionRow::Problem { .. } => true,
-                        CaptionRow::Waiting { .. }
-                        | CaptionRow::Recording { .. }
-                        | CaptionRow::StoppedByUser { .. } => false,
-                    }
+                capture_problems.iter().any(|open| {
+                    CallPermission::refused_by(open.problem)
+                        .is_none_or(CallPermission::has_required_use)
+                }) || match captions {
+                    CaptionRow::Problem { .. } => true,
+                    CaptionRow::Waiting { .. }
+                    | CaptionRow::Recording { .. }
+                    | CaptionRow::StoppedByUser { .. } => false,
+                }
             }
         }
     }

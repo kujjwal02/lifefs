@@ -97,7 +97,7 @@ impl CallPermission {
     }
 
     /// Whether a use the next call makes requires the permission. An optional use alone, such
-    /// as Meet tab video's press, leaves a refusal as no problem.
+    /// as Meet tab video's press or huddle video, leaves a refusal as no problem.
     #[must_use]
     pub fn is_required(
         self,
@@ -106,6 +106,16 @@ impl CallPermission {
     ) -> bool {
         self.uses_on(paused_here, call_audio)
             .any(|used| used.need() == PermissionNeed::Required)
+    }
+
+    /// Whether any call needs the permission. A refusal of one that no call needs, such as
+    /// Screen Recording for huddle video, never turns the icon amber, even mid-call
+    /// (decision 149).
+    #[must_use]
+    pub fn has_required_use(self) -> bool {
+        PermissionUse::ALL
+            .into_iter()
+            .any(|used| used.permission() == self && used.need() == PermissionNeed::Required)
     }
 }
 
@@ -119,7 +129,7 @@ pub enum PermissionNeed {
 
 /// A part of a call that asks for one permission, named by the source that runs it. One
 /// permission can have uses of both needs: Accessibility is required for huddles and optional
-/// for Meet.
+/// for Meet. Screen Recording has one use, huddle video, and it is optional.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PermissionUse {
     /// Call audio records your voice for every device source.
@@ -156,11 +166,11 @@ impl PermissionUse {
     #[must_use]
     pub const fn need(self) -> PermissionNeed {
         match self {
-            Self::CallAudioMicrophone
-            | Self::CallAudioSystemAudio
-            | Self::HuddleVideo
-            | Self::HuddleCaptions => PermissionNeed::Required,
-            Self::MeetTabVideoPress => PermissionNeed::Optional,
+            Self::CallAudioMicrophone | Self::CallAudioSystemAudio | Self::HuddleCaptions => {
+                PermissionNeed::Required
+            }
+            // The huddle still records its audio and captions without its video (decision 149).
+            Self::HuddleVideo | Self::MeetTabVideoPress => PermissionNeed::Optional,
         }
     }
 
