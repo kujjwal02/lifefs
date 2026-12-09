@@ -13,6 +13,8 @@ pub enum FieldClass {
     Bytes,
     Version,
     Timestamp,
+    /// A measured quantity, not a count, in the unit its key names, such as dBFS.
+    Measure,
     /// Path with the home folder and personal names replaced.
     PathRedacted,
     /// Free text. Stays in local `debug/<scope>/text.jsonl`, never uploaded or kept in daily logs.
@@ -109,6 +111,7 @@ static FIELDS: &[FieldSpec] = &[
     field("hal.default_output_changed", FieldClass::Code, "Whether the default output changed since the last read"),
     field("hal.device_list_changed", FieldClass::Code, "Whether the audio device list changed since the last read"),
     field("hal.property", FieldClass::Code, "HAL property a change listener fired for"),
+    field("host.suspended_ms", FieldClass::DurationMs, "How long the host slept, from the wall clock moving past the monotonic clock"),
     field("http.request.method", FieldClass::Code, "HTTP method of a request"),
     field("http.response.status_code", FieldClass::Code, "HTTP status code of a response"),
     field("http.route", FieldClass::Code, "Route template of a request, without ids"),
@@ -172,6 +175,7 @@ static FIELDS: &[FieldSpec] = &[
     field("mic.dropped_samples", FieldClass::Count, "Samples of a new mic dropped before its first written sample"),
     field("mic.has_sound", FieldClass::Code, "Whether a new mic delivered sound before the swap"),
     field("mic.is_lost", FieldClass::Code, "Whether a mic stream error ended the stream"),
+    field("mic.is_speaking", FieldClass::Code, "Whether the user spoke in an audio heartbeat, by the mic level over its noise floor"),
     field("mic.reason", FieldClass::Code, "Why the mic rule chose the input"),
     field("mic.rule", FieldClass::Code, "Mic pick rule in force"),
     field("mic.transport", FieldClass::Code, "Transport of the picked mic, such as built_in or bluetooth"),
@@ -215,7 +219,9 @@ static FIELDS: &[FieldSpec] = &[
     field("source.kind", FieldClass::Code, "SourceKind variant"),
     field("stem.ahead_ms", FieldClass::DurationMs, "How far a stem file runs ahead of host time"),
     field("stem.first_host_time_ns", FieldClass::Count, "Host clock time of the first buffer of a stem, in ns"),
+    field("stem.mic_peak_dbfs", FieldClass::Measure, "Peak of the mic stem over an audio heartbeat, in dBFS"),
     field("stem.position_ms", FieldClass::DurationMs, "Position in the stem file where an event applies"),
+    field("stem.remote_peak_dbfs", FieldClass::Measure, "Peak of the remote stem over an audio heartbeat, in dBFS"),
     field("stt.clip_ms", FieldClass::DurationMs, "Audio the spoken-language check sent to Deepgram, gaps included"),
     field("stt.language", FieldClass::Code, "Call language code a desktop job transcribes in"),
     field("stt.limit", FieldClass::Code, "Which proxy limit refused a request: requests or bytes"),
@@ -232,6 +238,7 @@ static FIELDS: &[FieldSpec] = &[
     field("telemetry.dropped.lines_over_disk_cap", FieldClass::Count, "Lines dropped at the 1 GB log cap since start"),
     field("telemetry.dropped.lines_over_size_cap", FieldClass::Count, "Lines over 16 KiB replaced since start"),
     field("telemetry.dropped.secret_fields", FieldClass::Count, "Secret-named keys dropped since start"),
+    field("telemetry.dropped.tap_lines", FieldClass::Count, "Lines the detector tap dropped since start, its channel full or its reader gone"),
     field("telemetry.dropped.unknown_fields", FieldClass::Count, "Unknown keys dropped since start"),
     field("thread.name", FieldClass::Code, "Thread name of a panic"),
     field("tool.name", FieldClass::Code, "Name of the MCP tool called"),

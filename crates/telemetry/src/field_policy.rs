@@ -111,6 +111,7 @@ impl FieldCollector {
             | FieldClass::Bytes
             | FieldClass::Version
             | FieldClass::Timestamp
+            | FieldClass::Measure
             | FieldClass::PathRedacted => {
                 self.attributes.insert(name.to_owned(), value);
             }

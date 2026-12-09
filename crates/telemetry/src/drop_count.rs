@@ -18,6 +18,8 @@ pub(crate) enum Dropped {
     LineOverSizeCap,
     /// A line that would take the service's log files past 1 GB.
     LineOverDiskCap,
+    /// A line the detector tap could not take: its channel was full or its reader gone.
+    TapLine,
 }
 
 static UNKNOWN_FIELDS: AtomicU64 = AtomicU64::new(0);
@@ -25,6 +27,7 @@ static SECRET_FIELDS: AtomicU64 = AtomicU64::new(0);
 static FIELDS_OVER_CAP: AtomicU64 = AtomicU64::new(0);
 static LINES_OVER_SIZE_CAP: AtomicU64 = AtomicU64::new(0);
 static LINES_OVER_DISK_CAP: AtomicU64 = AtomicU64::new(0);
+static TAP_LINES: AtomicU64 = AtomicU64::new(0);
 
 impl Dropped {
     fn counter(self) -> &'static AtomicU64 {
@@ -34,6 +37,7 @@ impl Dropped {
             Self::FieldOverCap => &FIELDS_OVER_CAP,
             Self::LineOverSizeCap => &LINES_OVER_SIZE_CAP,
             Self::LineOverDiskCap => &LINES_OVER_DISK_CAP,
+            Self::TapLine => &TAP_LINES,
         }
     }
 }
@@ -50,6 +54,7 @@ pub struct DropCounts {
     pub fields_over_cap: u64,
     pub lines_over_size_cap: u64,
     pub lines_over_disk_cap: u64,
+    pub tap_lines: u64,
 }
 
 #[must_use]
@@ -61,5 +66,6 @@ pub fn drop_counts() -> DropCounts {
         fields_over_cap: read(Dropped::FieldOverCap),
         lines_over_size_cap: read(Dropped::LineOverSizeCap),
         lines_over_disk_cap: read(Dropped::LineOverDiskCap),
+        tap_lines: read(Dropped::TapLine),
     }
 }

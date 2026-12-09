@@ -88,7 +88,7 @@ pub(crate) const MIC_IS_SPEAKING: &str = "mic.is_speaking";
 pub(crate) const DEADLINE: &str = "deadline";
 
 /// The lines lifefs code logs today.
-pub(crate) const EMITTED: [&str; 22] = [
+pub(crate) const EMITTED: [&str; 24] = [
     AUDIO_RECORDING,
     AUDIO_GAP,
     AUDIO_ROTATED,
@@ -111,10 +111,12 @@ pub(crate) const EMITTED: [&str; 22] = [
     START_FAILED,
     AUDIO_DOWN,
     AUDIO_BACK,
+    HOST_SUSPENDED,
+    AUDIO_LEVEL,
 ];
 
 /// The lines no lifefs code logs yet.
-pub(crate) const AWAITED: [&str; 13] = [
+pub(crate) const AWAITED: [&str; 11] = [
     CALL_STARTED,
     CALL_RESUMED,
     CALL_ENDED,
@@ -126,6 +128,11 @@ pub(crate) const AWAITED: [&str; 13] = [
     MEET_PAGES_AWAY,
     EXTENSION_CONNECTION,
     HUDDLE_HEALTH,
-    HOST_SUSPENDED,
-    AUDIO_LEVEL,
 ];
+
+/// Whether a log line with this `event.name` is one the detectors read. The desktop's telemetry
+/// tap copies only these lines to the host.
+#[must_use]
+pub fn is_detector_line(event_name: &str) -> bool {
+    EMITTED.contains(&event_name) || AWAITED.contains(&event_name)
+}
