@@ -221,6 +221,7 @@ model {
   lifefs.desktop -> lifefs.media-archive 'takes the folder lock, writes the purge record before the media purge'
   lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due with the retention and the video purge switch' { #runtime }
   lifefs.desktop.settings-window.storage-pane -> lifefs.desktop.media-purge 'Try again wakes a pass now' { #runtime }
+  lifefs.desktop.shell -> lifefs.detectors 'call notices: recording, no captions, video back' { #runtime }
   lifefs.desktop.live-calls -> lifefs.server 'GET /calls/live every 10 s' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.live-calls 'shows its live calls' { #runtime }
   lifefs.desktop.shown-zone -> lifefs.server 'GET /settings time_zone_in_effect every 10 s' { #runtime }

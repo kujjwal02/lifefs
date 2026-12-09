@@ -23,10 +23,6 @@ pub(super) enum CaptureNotice {
     /// The call's audio has recorded steadily again after an `AudioDown`.
     AudioBack,
     /// The call window records again after a video outage the detectors announced.
-    #[expect(
-        dead_code,
-        reason = "the call notices start once the detectors stream manages the DetectorFeed"
-    )]
     VideoBack,
     /// A resume is not in the call folder, and the job queue keeps it for the call's job.
     ResumeNotNoted,
@@ -174,10 +170,6 @@ fn permission_text(service: PermissionService) -> (&'static str, &'static str) {
     }
 }
 
-#[expect(
-    dead_code,
-    reason = "the call notices start once the detectors stream manages the DetectorFeed"
-)]
 impl CaptureDriver {
     /// The call window of the call whose lines carry `log_id` records again. The detector feed
     /// tells it, since the supervisor reports only the video's failure.

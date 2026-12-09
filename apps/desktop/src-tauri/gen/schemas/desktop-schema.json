@@ -717,6 +717,12 @@
           "markdownDescription": "Enables the set_server_choice command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_slack_auto_start_captions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-slack-auto-start-captions",
+          "markdownDescription": "Enables the set_slack_auto_start_captions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the setup_facts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-setup-facts",
@@ -973,6 +979,12 @@
           "type": "string",
           "const": "deny-set-server-choice",
           "markdownDescription": "Denies the set_server_choice command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_slack_auto_start_captions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-slack-auto-start-captions",
+          "markdownDescription": "Denies the set_slack_auto_start_captions command without any pre-configured scope."
         },
         {
           "description": "Denies the setup_facts command without any pre-configured scope.",

@@ -300,6 +300,7 @@ fn setup(
     allow_server_http(&handle, state.server().base_url())?;
     state::apply_appearance(&handle, state.settings().appearance);
     detectors::start(&handle);
+    notifications::call_notices::start(&handle, &handle.state::<detectors::DetectorFeed>());
     tauri::async_runtime::spawn(extension_call_status::run(
         handle.clone(),
         handle.state::<detectors::DetectorFeed>().inner().clone(),

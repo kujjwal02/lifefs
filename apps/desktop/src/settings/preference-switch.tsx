@@ -10,7 +10,8 @@ type SwitchSetting =
   | "notify_note_ready"
   | "remind_calendar_events"
   | "media_video_purge_without_drive_copy"
-  | "meet_hide_captions";
+  | "meet_hide_captions"
+  | "slack_auto_start_captions";
 
 /** One switch with its own save, so a press waits for that save and no other. */
 export function PreferenceSwitch({
