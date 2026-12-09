@@ -215,5 +215,6 @@ const fn finalize_kind(error: &call_finalize::FinalizeError) -> &'static str {
         FinalizeError::MediaPath(_) => "finalize_bad_media_path",
         FinalizeError::StemCut(_) => "finalize_stem_cut",
         FinalizeError::VideoCut(_) => "finalize_video_cut",
+        FinalizeError::TimedOut => "finalize_timed_out",
     }
 }

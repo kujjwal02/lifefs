@@ -14,7 +14,6 @@
 //! was encoded, and only the mix is encoded.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -62,18 +61,6 @@ pub const MIX_BIT_RATE_BPS: u32 = 48_000;
 /// waiting for another run on the same folder.
 const FINALIZE_LIMIT: Duration = Duration::from_mins(20);
 
-/// Set when a run passed `FINALIZE_LIMIT`. Its thread cannot be stopped, so the process that
-/// ran it must exit; see `has_hung_run`.
-static HUNG_RUN_ALIVE: AtomicBool = AtomicBool::new(false);
-
-/// Whether a finalize run of this process passed its limit and is still running. A mux inside
-/// `AVFoundation` cannot be cancelled, so the caller ends the process once it has recorded the
-/// failure, as mc killed its helper.
-#[must_use]
-pub fn has_hung_run() -> bool {
-    HUNG_RUN_ALIVE.load(Ordering::SeqCst)
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum FinalizeError {
     #[error("{}: {source}", path.display())]
@@ -113,6 +100,11 @@ pub enum FinalizeError {
     /// A user Stop's cut did not end the video. Nothing may read it until it does.
     #[error("a user Stop's cut did not end the video: {0}")]
     VideoCut(#[source] video_capture::VideoWriterError),
+    /// The run passed `FINALIZE_LIMIT` and its thread still writes in the folder. A mux inside
+    /// `AVFoundation` cannot be cancelled, so the process that ran it exits once it has stored
+    /// the failure, as mc killed its helper.
+    #[error("the run passed its 20 minute limit and still runs")]
+    TimedOut,
 }
 
 /// Repairs what a dead writer left open, then writes `call.mp4` from every closed or recovered
@@ -124,7 +116,7 @@ pub enum FinalizeError {
 ///
 /// `Recording` while a capture writes the folder, `NoMedia` when nothing can be placed, and
 /// `StemCut` or `VideoCut` when a held cut did not run. Any other error is a failed run, kept in
-/// the finalize record.
+/// the finalize record. `TimedOut` is one too, and the caller's process must then exit.
 pub fn finalize_folder(held: &HeldFolder) -> Result<MediaManifest, FinalizeError> {
     let folder = held.folder();
     match finalize_within_limit(folder) {
@@ -145,9 +137,8 @@ pub fn finalize_folder(held: &HeldFolder) -> Result<MediaManifest, FinalizeError
                 log_cleanup_failed("finalize.failure_record_not_written", &cleanup);
             }
             // A hung run still writes in the folder; the next run removes its stray files first.
-            if !has_hung_run()
-                && let Err(cleanup) = remove_stray_files(folder)
-            {
+            let is_run_alive = matches!(error, FinalizeError::TimedOut);
+            if !is_run_alive && let Err(cleanup) = remove_stray_files(folder) {
                 log_cleanup_failed("finalize.stray_files_not_removed", &cleanup);
             }
             // The run's own error says why the call has no `call.mp4`; a cleanup error after it
@@ -181,13 +172,7 @@ fn finalize_within_limit(folder: &Path) -> Result<MediaManifest, FinalizeError> 
             runner.join().ok();
             outcome
         }
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            HUNG_RUN_ALIVE.store(true, Ordering::SeqCst);
-            Err(FinalizeError::Mp4Write {
-                path: folder.join(OUTPUT_FILE_NAME),
-                message: "the run passed its 20 minute limit".to_owned(),
-            })
-        }
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(FinalizeError::TimedOut),
         Err(mpsc::RecvTimeoutError::Disconnected) => match runner.join() {
             Err(panic) => std::panic::resume_unwind(panic),
             Ok(()) => Err(FinalizeError::Io {
