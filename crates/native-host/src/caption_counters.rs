@@ -21,9 +21,6 @@ const ROW_INTERVAL_MS: u32 = 1_000;
 /// A scope no row used for this long is closed. The tab posts every second while its call is
 /// live, so a gap this long means the call is over.
 const SCOPE_IDLE: Duration = Duration::from_secs(120);
-/// The desktop's dump folder under the data folder, `AppDirs::crash_dumps`. Each call's rows go
-/// in its log id's folder there, next to its recorder dumps.
-const DUMPS_FOLDER: &str = "dumps";
 
 /// One caption channel's cumulative counts since `started_at`.
 #[derive(Deserialize)]
@@ -80,9 +77,11 @@ struct CallScope {
 }
 
 impl CaptionCounters {
-    pub(crate) fn new(data_dir: &Path) -> Self {
+    /// `dumps` is the host's telemetry dump folder. Each call's rows go in its log id's folder
+    /// there, next to its recorder dumps.
+    pub(crate) fn new(dumps: &Path) -> Self {
         Self {
-            dumps: data_dir.join(DUMPS_FOLDER),
+            dumps: dumps.to_path_buf(),
             scopes: Vec::new(),
             skipped_frame: SkipWarning::NotLogged,
         }

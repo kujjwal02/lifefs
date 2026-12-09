@@ -8,6 +8,7 @@
 
 use std::fs;
 use std::io::Write as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -46,6 +47,7 @@ pub enum CaptionSourceWord {
 
 /// One caption problem the call had.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ProblemStatus {
     /// The problem's code, such as `captions_off`.
@@ -60,6 +62,7 @@ pub struct ProblemStatus {
 /// One Meet call as the desktop publishes it. `call_id` is the call's log id, which the host
 /// matches with the id of each session's meeting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct PublishedCall {
     pub call_id: String,
@@ -84,6 +87,7 @@ pub struct PublishedCall {
 
 /// The file's content.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PublishedCalls {
     pub calls: Vec<PublishedCall>,
 }
@@ -105,7 +109,13 @@ pub struct MeetCallStatus {
 pub fn publish(data_dir: &Path, published: &PublishedCalls) -> std::io::Result<()> {
     let file = file_in(data_dir);
     let staging = file.with_extension("json.tmp");
-    let mut staged = fs::File::create(&staging)?;
+    // Titles and times of the user's calls: owner-only, whatever the umask says.
+    let mut staged = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&staging)?;
     staged.write_all(&serde_json::to_vec(published).map_err(std::io::Error::other)?)?;
     staged.sync_all()?;
     fs::rename(&staging, &file)

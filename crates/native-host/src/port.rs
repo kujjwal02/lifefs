@@ -53,7 +53,7 @@ pub(crate) struct Port {
 }
 
 impl Port {
-    pub(crate) fn new(data_dir: &Path) -> Self {
+    pub(crate) fn new(data_dir: &Path, dump_dir: &Path) -> Self {
         Self {
             phase: PortPhase::AwaitingHello,
             held_sessions: Vec::new(),
@@ -63,7 +63,7 @@ impl Port {
             seen: SeenNote::NotYet,
             unjudged_sessions: HashSet::new(),
             caption_events: CaptionEventLog::default(),
-            caption_counters: CaptionCounters::new(data_dir),
+            caption_counters: CaptionCounters::new(dump_dir),
             lines: MeetLines::new(data_dir),
             call_status: CallStatusReader::new(data_dir),
             settings: SettingsReader::new(data_dir),
