@@ -263,7 +263,7 @@ fn start_drainer(app: &tauri::AppHandle) {
         purge_retry,
     ));
     let drainer = app.clone();
-    tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, move || {
+    tauri::async_runtime::spawn(outbox_drain::run(app.clone(), outbox, drain, move || {
         drainer.state::<DesktopState>().server()
     }));
 }
@@ -323,6 +323,7 @@ fn setup(
     start_drainer(&handle);
     jobs::start(&handle);
     permission_rows::start(&handle);
+    capture::ask_screen_recording_at_launch(&handle);
     let arguments: Vec<String> = std::env::args().collect();
     match windows::requested_pane(&arguments) {
         Some(pane) => windows::open_settings(&handle, pane),
