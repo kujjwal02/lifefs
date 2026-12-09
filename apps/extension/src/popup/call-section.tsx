@@ -1,6 +1,7 @@
 // The popup's call section: its state, line counts, facts and last problems.
 import { LiveBadge } from "./live-badge";
 import { isRefused, type TabStatus } from "../shared/tab-messages";
+import type { CallStatus } from "../shared/native-messages";
 import type { ErrorRecord } from "../shared/worker-state";
 import { CallFacts, LastProblems } from "./call-facts";
 import type { PopupView, TabVideo } from "./popup-state";
@@ -71,21 +72,35 @@ function Count({ label, value }: { readonly label: string; readonly value: numbe
   );
 }
 
+// What the app says is wrong with the call: its detectors see the extension link and the capture,
+// which a tab cannot.
+function AppProblem({ appCall }: { readonly appCall: CallStatus | undefined }) {
+  if (appCall?.state !== "problem") return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <LiveBadge tone="warning">Not recording</LiveBadge>
+      <p className="text-caption text-muted">{appCall.reason_text ?? "The app reports a problem."}</p>
+    </div>
+  );
+}
+
 interface DetailsProps {
   readonly call: InCall;
+  readonly appCall: CallStatus | undefined;
   readonly video: TabVideo;
   readonly errors: readonly ErrorRecord[];
   readonly nowMs: number;
   readonly timeZone: string;
 }
 
-function CallDetails({ call, video, errors, nowMs, timeZone }: DetailsProps) {
+function CallDetails({ call, appCall, video, errors, nowMs, timeZone }: DetailsProps) {
   return (
     <>
       <section className="flex flex-col gap-2" aria-label="Call">
         <h2 className="truncate text-title text-ink">{call.title || "Untitled call"}</h2>
         <p className="font-mono text-caption text-muted">meet.google.com/{call.meeting_code}</p>
         <CaptureLine call={call} nowMs={nowMs} />
+        <AppProblem appCall={appCall} />
       </section>
       {!isRefused(call.capture) && (
         <>
@@ -95,7 +110,7 @@ function CallDetails({ call, video, errors, nowMs, timeZone }: DetailsProps) {
             <Count label="People" value={call.people} />
           </dl>
           <CallFacts call={call} video={video} nowMs={nowMs} timeZone={timeZone} />
-          <LastProblems call={call} errors={errors} timeZone={timeZone} />
+          <LastProblems call={call} appCall={appCall} errors={errors} timeZone={timeZone} />
         </>
       )}
     </>
@@ -104,7 +119,7 @@ function CallDetails({ call, video, errors, nowMs, timeZone }: DetailsProps) {
 
 /** The call part of the popup, from one read of `view`; relative times count from its read. */
 export function CallSection({ view }: { readonly view: PopupView }) {
-  const { tab, video, errors, timeZone } = view;
+  const { tab, video, appCall, errors, timeZone } = view;
   const nowMs = view.readAtMs;
   switch (tab.kind) {
     case "loading":
@@ -121,6 +136,7 @@ export function CallSection({ view }: { readonly view: PopupView }) {
       return tab.status.kind === "in_call" ? (
         <CallDetails
           call={tab.status}
+          appCall={appCall}
           video={video}
           errors={errors}
           nowMs={nowMs}

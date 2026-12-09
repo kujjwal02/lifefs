@@ -3,6 +3,7 @@
 import { type Effect, type SessionBook } from "./session-book";
 import { noteError } from "./error-log";
 import { decide, type SessionInput } from "./session-rules";
+import { reportPagesAway } from "./pages-away";
 import { refreshLooks, type WorkerContext } from "./worker-context";
 import { commit, readBook } from "./worker-storage";
 
@@ -61,6 +62,9 @@ export async function apply(context: WorkerContext, input: SessionInput): Promis
     if (!context.native.sendEvent(message)) void context.native.ensure();
   }
   for (const effect of decision.effects) await runEffect(context, effect);
-  if (decision.book !== book) await refreshLooks();
+  if (decision.book !== book) {
+    reportPagesAway(context, decision.book);
+    await refreshLooks();
+  }
   return decision.book;
 }

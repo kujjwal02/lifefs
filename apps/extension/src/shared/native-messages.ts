@@ -37,6 +37,40 @@ export const hostGreetingSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
+const problemStatusSchema = z.object({
+  reason: z.string(),
+  reason_text: z.string(),
+  at: z.string(),
+  at_label: z.string(),
+});
+
+/** One open Meet call as the desktop app reports it: the app's view of its state and problems. */
+export const callStatusSchema = z.object({
+  session_ids: z.array(z.string()),
+  call_id: z.string(),
+  title: z.string().nullable(),
+  state: z.enum(["waiting", "recording", "problem", "stopped"]),
+  reason: z.string().nullable(),
+  reason_text: z.string().nullable(),
+  started_at: z.string(),
+  started_at_label: z.string(),
+  recording_since_label: z.string().nullable(),
+  caption_count: z.number(),
+  last_caption_at: z.string().nullable(),
+  caption_source: z.enum(["channel", "dom", "none"]).nullable(),
+  problems: z.array(problemStatusSchema),
+  is_video_wanted: z.boolean(),
+});
+export type CallStatus = z.infer<typeof callStatusSchema>;
+
+/** The last `call_status` and when the worker stored it, so a stopped worker still knows how old
+ * the app's last word is. */
+export const storedCallStatusSchema = z.object({
+  at_ms: z.number(),
+  calls: z.array(callStatusSchema),
+});
+export type StoredCallStatus = z.infer<typeof storedCallStatusSchema>;
+
 export const appMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("welcome"),
@@ -74,6 +108,8 @@ export const appMessageSchema = z.discriminatedUnion("type", [
   // The user pressed Resume on a call the desktop app stopped. Sent again by a new host until the
   // worker confirms its id, so the worker applies each id once.
   z.object({ type: z.literal("resume_session"), session_id: z.string(), request_id: z.number() }),
+  // The open calls as the app sees them. The host repeats it every 5 s while a call wants video.
+  z.object({ type: z.literal("call_status"), calls: z.array(callStatusSchema) }),
 ]);
 /** `Super`, when `Sub` is assignable to it; a compile error otherwise. */
 type Within<Sub extends Super, Super> = Sub extends Super ? Super : never;

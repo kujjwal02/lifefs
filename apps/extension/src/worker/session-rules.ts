@@ -28,6 +28,7 @@ import {
   onRefused,
   onResumeRecording,
   onStop,
+  onStopEvery,
 } from "./session-recording";
 
 export type SessionInput =
@@ -38,6 +39,8 @@ export type SessionInput =
   | { readonly kind: "pending_due" }
   | { readonly kind: "tabs_missing"; readonly tabIds: readonly number[] }
   | { readonly kind: "stop"; readonly tabId: number }
+  /** The shortcut pressed away from a Meet call stops every session that records. */
+  | { readonly kind: "stop_every" }
   | { readonly kind: "stop_session"; readonly sessionId: string; readonly requestId: number }
   | { readonly kind: "resume_session"; readonly sessionId: string; readonly requestId: number }
   | { readonly kind: "resume_recording"; readonly tabId: number }
@@ -185,6 +188,9 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       return;
     case "stop":
       onStop(outcome, input.tabId, nowMs);
+      return;
+    case "stop_every":
+      onStopEvery(outcome, nowMs);
       return;
     case "stop_session":
       desktopStop(outcome, input.sessionId, input.requestId, nowMs);

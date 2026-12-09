@@ -6,14 +6,17 @@ import {
   appearanceSchema,
   type Appearance,
   linkStatusSchema,
+  type CallStatus,
   type LinkStatus,
   meetSettingsSchema,
+  storedCallStatusSchema,
 } from "../shared/native-messages";
 import { MEET_ORIGIN, POPUP_PORT_NAME } from "../shared/names";
 import { type TabStatus, tabStatusSchema } from "../shared/tab-messages";
 import { tabCaptureSchema } from "../tab-video/capture-rules";
 import {
   APPEARANCE_KEY,
+  CALL_STATUS_KEY,
   ERROR_KINDS_KEY,
   type ErrorRecord,
   errorRecordsSchema,
@@ -44,6 +47,8 @@ export interface PopupView {
   readonly timeZone: string;
   readonly unackedLines: number;
   readonly video: TabVideo;
+  /** The app's call for this tab's session. Undefined while the app has not named it. */
+  readonly appCall: CallStatus | undefined;
   readonly errors: readonly ErrorRecord[];
   /** When this view was read; relative times count from it. */
   readonly readAtMs: number;
@@ -56,6 +61,7 @@ const initialView: PopupView = {
   timeZone: UTC_ZONE,
   unackedLines: 0,
   video: "off",
+  appCall: undefined,
   errors: [],
   readAtMs: 0,
 };
@@ -101,6 +107,7 @@ async function readView(): Promise<PopupView> {
     APPEARANCE_KEY,
     ERROR_KINDS_KEY,
     VIDEO_CAPTURE_KEY,
+    CALL_STATUS_KEY,
   ]);
   const local = await chrome.storage.local.get(MEET_SETTINGS_KEY);
   const settings = meetSettingsSchema.safeParse(local[MEET_SETTINGS_KEY]);
@@ -108,6 +115,11 @@ async function readView(): Promise<PopupView> {
   const appearance = appearanceSchema.safeParse(stored[APPEARANCE_KEY]);
   const errors = errorRecordsSchema.safeParse(stored[ERROR_KINDS_KEY]);
   const isInCall = tab.kind === "meet" && tab.status.kind === "in_call";
+  const callStatus = storedCallStatusSchema.safeParse(stored[CALL_STATUS_KEY]);
+  const sessionId = tab.kind === "meet" && tab.status.kind === "in_call" ? tab.status.session_id : "";
+  const appCall = callStatus.success
+    ? callStatus.data.calls.find((call) => call.session_ids.includes(sessionId))
+    : undefined;
   return {
     tab,
     link: link.success ? link.data : undefined,
@@ -120,6 +132,7 @@ async function readView(): Promise<PopupView> {
     timeZone: settings.success ? settings.data.time_zone : UTC_ZONE,
     unackedLines: isInCall ? await countUnacked(tab.status.session_id) : 0,
     video: videoOf(stored[VIDEO_CAPTURE_KEY], tab),
+    appCall,
     errors: errors.success ? errors.data : [],
     readAtMs: Date.now(),
   };
