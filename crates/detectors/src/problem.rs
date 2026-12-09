@@ -115,6 +115,33 @@ impl Problem {
         }
     }
 
+    /// What the user reads about the problem, lower case, in meeting-capture's words. The tray
+    /// and the notifications show the same words for one problem.
+    #[must_use]
+    pub const fn describe(self) -> &'static str {
+        match self {
+            Self::MeetCaptionsOff | Self::HuddleCaptionsOff => "captions are off",
+            Self::MeetCaptionsUnavailable => "Meet captions unavailable (Google)",
+            Self::CaptionParseFailures => "captions arrive but cannot be read",
+            Self::CaptionsSilent => "no caption for 2 min while captions are on",
+            Self::NoCaptions => "no caption for 2 min",
+            Self::ExtensionDisconnected => "the lifefs extension disconnected",
+            Self::MeetPageAway => "the Meet tab closed or reloaded",
+            Self::HuddleCaptionsUnreadable => "the huddle window cannot be read",
+            Self::MicPermissionRefused => "the Microphone permission is off",
+            Self::MicLost => "your mic is lost",
+            Self::MicDigitalSilence => "your mic records only silence",
+            Self::AudioCapturePermissionRefused => "the System Audio Recording permission is off",
+            Self::RemoteLost => "the call's sound is lost",
+            Self::RemoteDigitalSilence => "the call's sound records only silence",
+            Self::AudioHelperDown => "the audio recorder stopped",
+            Self::AudioNotResumed => "audio did not restart after sleep",
+            Self::ScreenRecordingRefused => "the Screen Recording permission is off",
+            Self::VideoHelperDown => "the video recorder stopped",
+            Self::VideoStreamLost => "the window video stopped",
+        }
+    }
+
     #[must_use]
     pub fn layer(self) -> Layer {
         match self {
