@@ -13,7 +13,7 @@ import { driveHuddle, runSpike, type HuddleOptions } from "./huddle";
 import {
   checkQuotes,
   meetingIdOfNote,
-  waitForMeetingJobs,
+  waitForMeetingSettled,
   observationStats,
   reprocess,
   requireSubcommands,
@@ -21,7 +21,7 @@ import {
 import { step } from "./log";
 import { driveMeet } from "./meet";
 import { readCallEvents, readDesktopLog, videoFragmentCount } from "./app-evidence";
-import { evaluateAppRun } from "./meet-app-checks";
+import { type ChatSend, evaluateAppRun } from "./meet-app-checks";
 import { pointHostAtWrapper, startOwnApp, type OwnApp } from "./own-app";
 import { waitForNote } from "./notes";
 import { reportFolder, writeReport } from "./report";
@@ -113,10 +113,19 @@ async function finishRun(
   const firstNotes = await waitForNote(notesDir, startedAt.getTime(), NOTE_DEADLINE_MS);
   const firstNote = firstNotes[0];
   const meetingId = firstNote ? meetingIdOfNote(firstNote.text) : undefined;
+  let settled: CheckOutcome | undefined;
   if (meetingId) {
-    step("waiting for the meeting's jobs");
-    await waitForMeetingJobs(meetingId, MEETING_JOBS_MS);
+    step("waiting for the meeting's media and jobs");
+    settled = await waitForMeetingSettled(meetingId, MEETING_JOBS_MS).then(
+      () => ({ name: "meeting media and jobs settled", isPassing: true, detail: "settled" }),
+      (error: unknown) => ({
+        name: "meeting media and jobs settled",
+        isPassing: false,
+        detail: error instanceof Error ? error.message : String(error),
+      }),
+    );
   }
+  const isSettled = settled?.isPassing === true;
   // The audio's extraction can write the note again, so the checks read it after the jobs.
   const notes = meetingId
     ? await waitForNote(notesDir, startedAt.getTime(), NOTE_DEADLINE_MS)
@@ -124,7 +133,8 @@ async function finishRun(
   const note = notes[0];
   const stats = await observationStats(kind, startedAt.toISOString());
   const quotes = meetingId ? await checkQuotes(meetingId) : { checked: 0, failed: 0 };
-  const rewrite = meetingId ? await reprocess(meetingId) : { bytes_written: -1 };
+  // Reprocess refuses a meeting with open jobs; -1 fails the reprocess check with the run's report.
+  const rewrite = meetingId && isSettled ? await reprocess(meetingId) : { bytes_written: -1 };
   const evidence: RunEvidence = {
     kind,
     runId,
@@ -138,7 +148,7 @@ async function finishRun(
     reprocessBytesWritten: rewrite.bytes_written,
     isSolo: call.isSolo ?? false,
   };
-  return report(evidence, extraOutcomes());
+  return report(evidence, [...(settled ? [settled] : []), ...extraOutcomes()]);
 }
 
 async function report(
@@ -151,6 +161,21 @@ async function report(
   const path = await writeReport(reportFolder(repoRoot, startedAt), evidence, outcomes);
   step(`report ${path}`);
   return outcomes.every((check) => check.isPassing);
+}
+
+// The checks that read the app's own data folder: chat, Stop and Resume, tab video.
+function appOutcomes(
+  dataFolder: string,
+  chat: ChatSend,
+  hasPressTypedText: boolean,
+): CheckOutcome[] {
+  return evaluateAppRun({
+    chat,
+    events: readCallEvents(dataFolder, startedAt.toISOString()),
+    desktopLog: readDesktopLog(dataFolder, startedAt.toISOString()),
+    videoFragmentCount: videoFragmentCount(join(dataFolder, "calls")),
+    hasPressTypedText,
+  });
 }
 
 async function runMeetOnOwnApp(): Promise<boolean> {
@@ -171,13 +196,7 @@ async function runMeetOnOwnApp(): Promise<boolean> {
       throw new Error("the driver did not record the chat send and the shortcut check");
     }
     return await finishRun("meet", callFacts, () =>
-      evaluateAppRun({
-        chat,
-        events: readCallEvents(app.dataFolder, startedAt.toISOString()),
-        desktopLog: readDesktopLog(app.dataFolder, startedAt.toISOString()),
-        videoFragmentCount: videoFragmentCount(join(app.dataFolder, "calls")),
-        hasPressTypedText,
-      }),
+      appOutcomes(app.dataFolder, chat, hasPressTypedText),
     );
   } finally {
     app.stop();
@@ -202,15 +221,7 @@ async function runMeet(): Promise<boolean> {
   if (!chat || hasPressTypedText === undefined) {
     throw new Error("the driver did not record the chat send and the shortcut check");
   }
-  return finishRun("meet", callFacts, () =>
-    evaluateAppRun({
-      chat,
-      events: readCallEvents(appDataDir, startedAt.toISOString()),
-      desktopLog: readDesktopLog(appDataDir, startedAt.toISOString()),
-      videoFragmentCount: videoFragmentCount(join(appDataDir, "calls")),
-      hasPressTypedText,
-    }),
-  );
+  return finishRun("meet", callFacts, () => appOutcomes(appDataDir, chat, hasPressTypedText));
 }
 
 async function run(command: Command): Promise<boolean> {

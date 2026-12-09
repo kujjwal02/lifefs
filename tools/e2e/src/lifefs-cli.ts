@@ -79,23 +79,33 @@ export const observationStats = (source: "meet" | "huddle", sinceUtc: string) =>
     observationStatsReply,
   );
 
-const openJobCount = z.object({ open: z.coerce.number().int() });
+// Media states at or past `finalized`: the desktop's call media job, which uploads the call's
+// audio, is done. `untracked`, `stems` and `finalizing` come before it.
+const UNSETTLED_MEDIA = new Set(["untracked", "stems", "finalizing"]);
 
-// Waits until no job of the meeting is queued, leased or waiting. A note is written before the
-// call's audio is transcribed and extracted again, and `reprocess` refuses a meeting with open
-// jobs. The jobs table has no CLI filter by meeting, so this reads it.
-export async function waitForMeetingJobs(meetingId: string, timeoutMs: number): Promise<void> {
-  const databaseUrl = process.env["DATABASE_URL"];
-  if (!databaseUrl) throw new Error("DATABASE_URL is not set; the jobs wait reads the database");
-  const database = new Bun.SQL(databaseUrl);
-  try {
-    await until("the meeting's jobs to finish", timeoutMs, async () => {
-      const rows: unknown = await database`SELECT count(*) AS open FROM jobs
-        WHERE meeting_id = ${meetingId} AND state IN ('queued', 'leased', 'waiting')`;
-      const [row] = z.array(openJobCount).length(1).parse(rows);
-      return row?.open === 0;
-    });
-  } finally {
-    await database.close();
-  }
+// Waits until the call's media is finalized and the meeting has no open job. A note is written
+// before the desktop uploads the call's audio, which queues a new revision's jobs, and
+// `reprocess` refuses a meeting with open jobs. `meetings show` applies the store's own rule.
+export async function waitForMeetingSettled(meetingId: string, timeoutMs: number): Promise<void> {
+  let last = "no reply yet";
+  await until("the meeting's media and jobs to settle", timeoutMs, async () => {
+    const reply = await lifefs(["meetings", "show", meetingId]);
+    if (reply.exitCode !== 0)
+      throw new Error(
+        `lifefs meetings show exited ${String(reply.exitCode)}: ${reply.stderr.trim()}`,
+      );
+    const media = /^media\s+(\S+)$/m.exec(reply.stdout)?.[1];
+    const openJobs = /^open jobs\s+(\d+)$/m.exec(reply.stdout)?.[1];
+    if (media === undefined || openJobs === undefined) {
+      throw new Error(
+        `lifefs meetings show printed no media or open jobs line: ${reply.stdout.trim()}`,
+      );
+    }
+    last = `media ${media}, open jobs ${openJobs}`;
+    return !UNSETTLED_MEDIA.has(media) && openJobs === "0";
+  }).catch((error: unknown) => {
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}; last read: ${last}`,
+    );
+  });
 }

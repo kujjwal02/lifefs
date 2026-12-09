@@ -53,7 +53,9 @@ app.
    whether the profile is signed in. Sign in once with the `login` line it prints.
 3. `LIFEFS_BIN=<target>/debug/lifefs DATABASE_URL=postgres://lifefs@127.0.0.1:54329/lifefs
    just e2e meet --solo --notes-dir ~/.config/lifefs-devbuild/notes`. The CLI reads the
-   database directly for its stats and quote checks.
+   database directly for its stats and quote checks. Add
+   `--app-data-dir "~/Library/Application Support/app.lifefs.dev.desktop"` for the app checks:
+   chat, popup Stop and Resume, the video shortcut and tab video fragments.
 
 `--solo` needs no bot account: the host speaks both parts of the script through the fake mic and
 stays in the call, so a solo run does not cover a participant who leaves and rejoins.
@@ -83,8 +85,9 @@ stays in the call, so a solo run does not cover a participant who leaves and rej
 - `patchrome open` makes a new tab; `goto` keeps the current one.
 - `fake-mic.js` names `__SPEECH_PARTS__` in its `global` comment too: `fakeMicScript` fills only
   the `const parts` line, and fails if that line is gone.
-- An extension loaded with `Extensions.loadUnpacked` is gone after Chrome restarts, and the patchrome
-  daemon restarts Chrome on a new release or a `login`. The solo driver loads it at every run start.
+- An extension loaded with `Extensions.loadUnpacked` is gone after Chrome restarts, and the
+  patchrome daemon restarts Chrome on a new release or a `login`. The solo driver loads it at every
+  run start.
 - `patchrome cdp` talks to a tab. `Extensions.loadUnpacked` is browser-level and needs the
   DevTools endpoint in `<user data>/DevToolsActivePort`; `host-setup.ts` does this.
 - `patchrome state import google.com` cannot read Chrome's data folder from a terminal on
@@ -110,19 +113,17 @@ stays in the call, so a solo run does not cover a participant who leaves and rej
 - `cargo tauri dev` rebuilds and restarts the dev app on any Rust edit. A restart ends a model
   install or a capture in progress. Make Rust edits before a live run, not during it.
 - The extension's worker takes Stop and Resume only from the toolbar popup. A popup page opened
-  in a tab has a sender tab, and the worker drops it with no log line. The driver opens the real
-  popup with `chrome.action.openPopup()` from the worker over DevTools and clicks its buttons.
+  in a tab has a sender tab, and the worker drops it with no log line. A toolbar popup over a
+  window in the background closes at once. The driver raises the Meet tab with
+  `Page.bringToFront`, calls `chrome.action.openPopup()` from the worker over DevTools, detaches
+  from the worker, and clicks the new popup's buttons.
 - The desktop app logs "pressed the arm tab video shortcut into the browser". The shortcut check
   matches that text.
 - A dev data folder with no speech set holds every call media job ("the voice detector is not
   installed"). Install speech recognition in Settings, Recording, before a run that checks
   `call.mp4`.
-- A toolbar popup opened over a window in the background closes at once. The driver raises the
-  Meet tab with `Page.bringToFront`, then calls `chrome.action.openPopup()` from the worker.
-- A note is written before the call's audio is transcribed and extracted again. The driver waits
-  until the meeting has no queued, leased or waiting job, then reads the note, checks quotes and
-  reprocesses.
-- Known gap, 2026-12-09: the chat check fails. Meet shows the sent line, but neither `fetch`,
-  XHR nor `sendBeacon` in the page carries it after load, so the extension's
-  `CreateMeetingMessage` hook never sees it. meeting-capture has the same hook. A Network trace
-  of the send is the next step.
+- A note is written before the desktop uploads the call's audio, which queues new jobs. The
+  driver waits until `lifefs meetings show` reports the media at `finalized` or later and
+  `open jobs 0`, then reads the note, checks quotes and reprocesses.
+- The chat check fails while the extension misses the owner's own chat line: see the
+  tech-debt entry "Meet own chat".

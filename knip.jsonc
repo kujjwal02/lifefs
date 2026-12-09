@@ -9,7 +9,12 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.ts", "tools/e2e/src/main.ts", "tools/e2e/src/slack-live.ts"],
+      "entry": [
+        "scripts/*.ts",
+        "tools/e2e/src/main.ts",
+        "tools/e2e/src/slack-live.ts",
+        "tools/e2e/src/host-setup.ts"
+      ],
       "project": ["scripts/**/*.ts", "tools/e2e/src/**/*.ts"]
     },
     "apps/desktop": {

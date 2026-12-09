@@ -126,19 +126,42 @@ export class TabDevTools {
     devtools: BrowserDevTools,
     type: "page" | "service_worker",
     urlPrefix: string,
+    ignoredTargetIds: readonly string[] = [],
   ): Promise<TabDevTools | undefined> {
-    const { targetInfos } = await devtools.send("Target.getTargets", targetList);
-    const found = targetInfos.find(
-      (target) => target.type === type && target.url.startsWith(urlPrefix),
+    const matches = (await TabDevTools.targetIds(devtools, type, urlPrefix)).filter(
+      (targetId) => !ignoredTargetIds.includes(targetId),
     );
-    if (!found) return undefined;
+    // Two matches, such as two tabs on one Meet call, would make the pick arbitrary.
+    if (matches.length > 1) {
+      throw new Error(`${String(matches.length)} ${type} targets start with ${urlPrefix}`);
+    }
+    const [targetId] = matches;
+    if (targetId === undefined) return undefined;
     const { sessionId } = await devtools.send(
       "Target.attachToTarget",
       z.object({ sessionId: z.string() }),
-      { targetId: found.targetId, flatten: true },
+      { targetId, flatten: true },
     );
     if (type === "page") await devtools.send("Page.enable", noReply, {}, sessionId);
     return new TabDevTools(devtools, sessionId);
+  }
+
+  // The ids of the open targets of `type` whose URL starts with `urlPrefix`.
+  static async targetIds(
+    devtools: BrowserDevTools,
+    type: "page" | "service_worker",
+    urlPrefix: string,
+  ): Promise<string[]> {
+    const { targetInfos } = await devtools.send("Target.getTargets", targetList);
+    return targetInfos
+      .filter((target) => target.type === type && target.url.startsWith(urlPrefix))
+      .map((target) => target.targetId);
+  }
+
+  // Ends this session. An attached session keeps an extension worker alive, which would hide
+  // the worker restarts a real browser makes.
+  async detach(): Promise<void> {
+    await this.devtools.send("Target.detachFromTarget", noReply, { sessionId: this.sessionId });
   }
 
   // Runs `source` before any page script on every page the tab loads.

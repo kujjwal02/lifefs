@@ -60,12 +60,19 @@ async function openToolbarPopup(
   extensionId: string,
 ): Promise<TabDevTools> {
   const origin = `chrome-extension://${extensionId}/`;
+  const popupUrl = `${origin}popup/popup.html`;
+  // A popup page already open, such as one in a tab, is not the toolbar popup.
+  const earlierPopups = await TabDevTools.targetIds(devtools, "page", popupUrl);
   const worker = await TabDevTools.attachFirst(devtools, "service_worker", origin);
   if (!worker) throw new Error(`the extension ${extensionId} has no running worker`);
   await meetTab.bringToFront();
-  await worker.evaluateAsGesture("chrome.action.openPopup()");
+  try {
+    await worker.evaluateAsGesture("chrome.action.openPopup()");
+  } finally {
+    await worker.detach();
+  }
   return until("the toolbar popup opens", POPUP_OPEN_MS, () =>
-    TabDevTools.attachFirst(devtools, "page", `${origin}popup/popup.html`),
+    TabDevTools.attachFirst(devtools, "page", popupUrl, earlierPopups),
   );
 }
 
@@ -102,6 +109,7 @@ export async function stopThenResume(
   await sleep(RESUME_GAP_MS);
   await pressPopupButton(popup, "Resume");
   step("popup Resume pressed");
+  // The popup can close before this call answers, so its session may be gone already.
   await popup.evaluateAsGesture("window.close()").catch(() => undefined);
 }
 
