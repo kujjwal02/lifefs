@@ -4,8 +4,8 @@
 //! for the user.
 
 use super::{
-    Feed, MenuEntry, OwnServerShown, STATUS_TITLE_CHARS, TrayAction, TrayState, action, shorten,
-    text,
+    CallWatch, Feed, MenuEntry, OwnServerShown, STATUS_TITLE_CHARS, TrayAction, TrayState, action,
+    shorten, text,
 };
 use crate::call_stop::mac_sessions::{MacRecording, MacSession};
 use crate::call_stop::owed_stops::{MenuStop, PressedIn};
@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 
 use jiff::Timestamp;
 use lifefs_capture_supervisor::CallAudioState;
+use lifefs_detectors::TraceKey;
 use lifefs_settings::ServerZone;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +25,7 @@ pub enum CallNow {
     Idle,
     /// The server's live calls in its order. `first` is the one the status line names.
     Live {
-        first: LiveCallRow,
+        first: Box<LiveCallRow>,
         others: Vec<LiveCallRow>,
     },
 }
@@ -36,6 +37,9 @@ pub struct LiveCallRow {
     pub started_at: Timestamp,
     pub stop: StopTarget,
     pub audio: AudioRow,
+    /// The call's traces in the detector feed: one for each call key this Mac captures.
+    pub traces: Vec<TraceKey>,
+    pub watch: CallWatch,
 }
 
 /// The audio row under a live call, from this Mac's capture of it (decision 71).
@@ -81,7 +85,7 @@ impl CallNow {
         match calls.next() {
             None => Self::Idle,
             Some(first) => Self::Live {
-                first,
+                first: Box::new(first),
                 others: calls.collect(),
             },
         }
@@ -98,10 +102,10 @@ impl CallNow {
         )
     }
 
-    fn calls(&self) -> impl Iterator<Item = &LiveCallRow> {
+    pub(super) fn calls(&self) -> impl Iterator<Item = &LiveCallRow> {
         let (first, others) = match self {
             Self::Idle => (None, [].as_slice()),
-            Self::Live { first, others } => (Some(first), others.as_slice()),
+            Self::Live { first, others } => (Some(&**first), others.as_slice()),
         };
         first.into_iter().chain(others)
     }
@@ -169,7 +173,8 @@ impl TrayState {
 }
 
 /// The disabled first rows: the live call and its start time in `time_zone`, or why there is
-/// none. Then an audio row for each live call this Mac captures, named when more than one is live.
+/// none. Then for each live call its caption row, its capture problem rows and its audio row,
+/// named when more than one call is live.
 pub(super) fn status_entries(
     call: &Feed<CallNow>,
     own_server: OwnServerShown,
@@ -188,29 +193,33 @@ pub(super) fn status_entries(
                 ),
                 text::live_since(&time_zone.clock(first.started_at)),
             ];
-            rows.extend(audio_rows(first, others, time_zone));
+            rows.extend(detail_rows(first, others, time_zone));
             rows
         }
     };
     rows.into_iter().map(MenuEntry::Status).collect()
 }
 
-fn audio_rows<'a>(
+fn detail_rows<'a>(
     first: &'a LiveCallRow,
     others: &'a [LiveCallRow],
     time_zone: &'a ServerZone,
 ) -> impl Iterator<Item = String> + 'a {
     let is_alone = others.is_empty();
-    std::iter::once(first)
-        .chain(others)
-        .filter_map(move |live| {
-            let audio = text::audio(live.audio, |since| time_zone.clock(since))?;
-            Some(if is_alone {
-                audio
-            } else {
-                text::audio_of_call(&shorten(title_of(live), STATUS_TITLE_CHARS), &audio)
-            })
-        })
+    std::iter::once(first).chain(others).flat_map(move |live| {
+        let clock = |at| time_zone.clock(at);
+        let rows = live
+            .watch
+            .rows(clock)
+            .into_iter()
+            .chain(text::audio(live.audio, clock));
+        if is_alone {
+            rows.collect::<Vec<_>>()
+        } else {
+            let title = shorten(title_of(live), STATUS_TITLE_CHARS);
+            rows.map(|row| text::row_of_call(&title, &row)).collect()
+        }
+    })
 }
 
 /// For each call stopped here: a disabled row while the server owes or refused the Stop, or

@@ -3,12 +3,16 @@
 
 use lifefs_core::SourceKind;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
+use lifefs_detectors::{Layer, Problem};
 
+use super::call_watch::{CaptionNote, CaptionRow, CaptionTally};
 use super::{AudioRow, CallPhase, NoteProgress, OwnServerShown, PauseLabel, ReadFailure};
 use crate::outbox_drain::PauseCause;
 use crate::server_host::StartRefusal;
 
+/// The tooltip's first line, above the status rows.
+pub(super) const TOOLTIP_HEADING: &str = "lifefs";
 pub(super) const CHECKING_FOR_CALL: &str = "Checking for a call…";
 pub(super) const NO_CALL: &str = "No call right now";
 pub(super) const UNTITLED_CALL: &str = "Untitled call";
@@ -80,9 +84,101 @@ pub(super) fn audio(row: AudioRow, clock: impl Fn(Timestamp) -> String) -> Optio
     }
 }
 
-/// An audio row named for its call, when more than one call is live.
-pub(super) fn audio_of_call(title: &str, audio: &str) -> String {
-    format!("{title} · {audio}")
+/// A row under a live call named for its call, when more than one call is live.
+pub(super) fn row_of_call(title: &str, row: &str) -> String {
+    format!("{title} · {row}")
+}
+
+/// The caption row under a live call. `clock` writes a time with its zone.
+pub(super) fn captions(row: CaptionRow, clock: impl Fn(Timestamp) -> String) -> String {
+    match row {
+        CaptionRow::Waiting { since } => format!("Captions: waiting since {}", clock(since)),
+        CaptionRow::Recording { tally, note } => {
+            format!("Captions: {}{}", caption_tally(tally), caption_note(note))
+        }
+        CaptionRow::Problem { problem, tally } => format!(
+            "Captions: problem, {}; {}",
+            problem_words(problem),
+            caption_tally(tally)
+        ),
+        CaptionRow::StoppedByUser { tally } => {
+            format!("Captions: stopped by you; {}", caption_tally(tally))
+        }
+    }
+}
+
+fn caption_tally(tally: CaptionTally) -> String {
+    match tally {
+        CaptionTally::NoneYet => "no captions yet".to_owned(),
+        CaptionTally::Counted { count: 1, last_age } => {
+            format!("1 caption, last {} ago", short_age(last_age))
+        }
+        CaptionTally::Counted { count, last_age } => {
+            format!("{count} captions, last {} ago", short_age(last_age))
+        }
+    }
+}
+
+const fn caption_note(note: CaptionNote) -> &'static str {
+    match note {
+        CaptionNote::Unremarkable => "",
+        CaptionNote::FromThePage => ", from the page",
+        CaptionNote::PartlyRead => ", partly read",
+        CaptionNote::UntestedSlackVersion => ", untested Slack version",
+    }
+}
+
+/// `5 s`, `3 min` or `2 h`: the row is redrawn every second, so seconds are exact enough.
+fn short_age(age: SignedDuration) -> String {
+    match age.as_secs() {
+        seconds @ ..60 => format!("{seconds} s"),
+        seconds @ 60..3600 => format!("{} min", seconds / 60),
+        seconds => format!("{} h", seconds / 3600),
+    }
+}
+
+/// A capture problem row, such as `Audio problem: your mic is lost, since 10:35 (UTC+05:30)`.
+pub(super) fn capture_problem(problem: Problem, since: &str) -> String {
+    let medium = match problem.layer() {
+        Layer::Video => "Video",
+        Layer::AudioHelper | Layer::AudioRemote | Layer::AudioMic => "Audio",
+        // The snapshot lists capture layers only; the caption row names a caption problem.
+        Layer::Extension
+        | Layer::MeetPage
+        | Layer::MeetCaptions
+        | Layer::CaptionDecoder
+        | Layer::HuddleReader
+        | Layer::Captions => "Caption",
+    };
+    format!(
+        "{medium} problem: {}, since {since}",
+        problem_words(problem)
+    )
+}
+
+/// What a detector's problem means, in the user's words.
+const fn problem_words(problem: Problem) -> &'static str {
+    match problem {
+        Problem::MeetCaptionsOff | Problem::HuddleCaptionsOff => "captions are off",
+        Problem::MeetCaptionsUnavailable => "Meet captions unavailable (Google)",
+        Problem::CaptionParseFailures => "captions arrive but cannot be read",
+        Problem::CaptionsSilent => "no caption for 2 min while captions are on",
+        Problem::NoCaptions => "no caption for 2 min",
+        Problem::ExtensionDisconnected => "the Meet extension disconnected",
+        Problem::MeetPageAway => "the Meet tab closed or reloaded",
+        Problem::HuddleCaptionsUnreadable => "the huddle window cannot be read",
+        Problem::MicPermissionRefused => "the Microphone permission is off",
+        Problem::MicLost => "your mic is lost",
+        Problem::MicDigitalSilence => "your mic records only silence",
+        Problem::AudioCapturePermissionRefused => "the System Audio Recording permission is off",
+        Problem::RemoteLost => "the call's sound is lost",
+        Problem::RemoteDigitalSilence => "the call's sound records only silence",
+        Problem::AudioHelperDown => "the audio recorder stopped",
+        Problem::AudioNotResumed => "audio did not restart after sleep",
+        Problem::ScreenRecordingRefused => "the Screen Recording permission is off",
+        Problem::VideoHelperDown => "the video recorder stopped",
+        Problem::VideoStreamLost => "the window video stopped",
+    }
 }
 
 pub(super) fn stop_recording_of(title: &str) -> String {
