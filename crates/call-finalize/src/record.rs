@@ -8,7 +8,7 @@ use std::path::Path;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::outcome::FinalizeOutcome;
+use crate::outcome::{FinalizeOutcome, WrittenVideoPart};
 use crate::{FinalizeError, InputTrack, OUTPUT_FILE_NAME, SkipReason, SkippedInput};
 
 pub const FINALIZE_RECORD_FILE_NAME: &str = "finalize.json";
@@ -54,6 +54,10 @@ enum RecordedRun {
         /// `call.mp4`'s length when the run wrote it. Records from before it was kept have none.
         #[serde(default)]
         call_file_bytes: Option<u64>,
+        /// The frames the mux appended from each placed video part. Records from before it was
+        /// kept have none, so no fragment of theirs counts as held by `call.mp4`.
+        #[serde(default)]
+        written_video: Vec<WrittenVideoPart>,
     },
     NoMedia {
         skipped_video: Vec<SkippedVideo>,
@@ -143,11 +147,13 @@ pub(crate) fn finalize_standing(folder: &Path) -> FinalizeStanding {
 }
 
 /// The run that wrote `call.mp4`, as its record keeps it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WrittenRun {
     pub(crate) recorded_at: Timestamp,
     /// `None` in a record from before the length was kept.
     pub(crate) call_file_bytes: Option<u64>,
+    /// Empty in a record from before the spans were kept.
+    pub(crate) written_video: Vec<WrittenVideoPart>,
 }
 
 /// The run that wrote `call.mp4` from the manifests as they are now, while `call.mp4` is still
@@ -158,14 +164,18 @@ pub(crate) fn written_run(folder: &Path) -> Option<WrittenRun> {
     }
     match read_record(folder)? {
         FinalizeRecord {
-            run: RecordedRun::Written {
-                call_file_bytes, ..
-            },
+            run:
+                RecordedRun::Written {
+                    call_file_bytes,
+                    written_video,
+                    ..
+                },
             recorded_at,
             ..
         } => Some(WrittenRun {
             recorded_at,
             call_file_bytes,
+            written_video,
         }),
         FinalizeRecord {
             run: RecordedRun::Started | RecordedRun::NoMedia { .. } | RecordedRun::Failed { .. },
@@ -188,10 +198,13 @@ pub(crate) fn written_run_of_deleted_call_file(folder: &Path) -> Option<WrittenR
     }
     match record.run {
         RecordedRun::Written {
-            call_file_bytes, ..
+            call_file_bytes,
+            written_video,
+            ..
         } => Some(WrittenRun {
             recorded_at: record.recorded_at,
             call_file_bytes,
+            written_video,
         }),
         RecordedRun::Started | RecordedRun::NoMedia { .. } | RecordedRun::Failed { .. } => None,
     }
@@ -249,6 +262,7 @@ pub(crate) fn write_finished(
                     })?
                     .len(),
             ),
+            written_video: summary.written_video.clone(),
         },
         FinalizeOutcome::Failed { message } => RecordedRun::Failed {
             message: message.clone(),

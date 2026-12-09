@@ -26,6 +26,22 @@ pub(crate) struct Mp4Summary {
     pub file: PathBuf,
     pub length_ms: f64,
     pub skipped: Vec<SkippedInput>,
+    pub written_video: Vec<WrittenVideoPart>,
+}
+
+/// The frames the mux appended to `call.mp4` from one placed video part, on the call timeline.
+/// The release pass compares it with the part's planned span: a reader that ends a part early
+/// without failing leaves a short span, and the part's fragments are then the only copy of the
+/// rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WrittenVideoPart {
+    pub(crate) segment: u32,
+    pub(crate) part: u32,
+    pub(crate) first_pts_ns: u64,
+    pub(crate) last_pts_ns: u64,
+    /// Where the last frame stops showing.
+    pub(crate) end_ns: u64,
+    pub(crate) frame_count: u64,
 }
 
 /// A track of one segment that `call.mp4` leaves out.

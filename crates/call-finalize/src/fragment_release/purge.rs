@@ -63,7 +63,7 @@ impl FragmentPurgeError {
 /// [`UnplacedVideo::Keep`] each folder `call.mp4` does not fully hold stays, by the checks the
 /// release pass makes against `manifest`, the manifest the purge's gate verified. Every folder
 /// stays when those checks cannot say which segments `call.mp4` holds: the record or plan does
-/// not read or match, the manifest has no video, or `call.mp4` is shorter than its placed parts. A folder whose fragments
+/// not read or match, or the manifest has no video. A folder whose fragments
 /// are purged already is left as it is, unless the purge kept folders and may now delete them.
 /// The caller holds the folder's `archive.lock`, so no release pass, archive or restore works in
 /// it meanwhile. Every folder to delete is checked before the first delete, so an unsafe entry
