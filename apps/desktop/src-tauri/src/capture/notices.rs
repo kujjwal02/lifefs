@@ -6,7 +6,6 @@ use std::sync::{Mutex, PoisonError};
 
 use lifefs_capture_supervisor::PermissionService;
 use lifefs_core::SourceKind;
-use tauri::{AppHandle, Manager as _};
 
 use super::CaptureDriver;
 use crate::notifications::{self, NoteAlert};
@@ -200,8 +199,8 @@ impl CaptureDriver {
     /// read that its video stopped hears it is back (decision 136): a short outage the
     /// supervisor never told recovers silently.
     pub fn notify_video_back(&self, log_id: &str) {
-        if told_video_outages(&self.app).end(log_id) == VideoOutage::Told {
-            notify(&self.app, CaptureNotice::VideoBack, log_id);
+        if self.told_video_outages.end(log_id) == VideoOutage::Told {
+            self.notify_capture(CaptureNotice::VideoBack, log_id);
         }
     }
 
@@ -213,22 +212,22 @@ impl CaptureDriver {
             .map(|call_key| self.call_log_key.log_id(call_key.as_str()))
             .collect()
     }
-}
 
-/// Logs the notice with the call's log id and submits its notification. `send` logs its own
-/// failure.
-pub(super) fn notify(app: &AppHandle, notice: CaptureNotice, log_id: &str) {
-    log_notice(notice, log_id);
-    if notice.stops_video() {
-        told_video_outages(app).tell(log_id);
+    /// Logs the notice with the call's log id and submits its notification. `send` logs its own
+    /// failure.
+    pub(super) fn notify_capture(&self, notice: CaptureNotice, log_id: &str) {
+        log_notice(notice, log_id);
+        if notice.stops_video() {
+            self.told_video_outages.tell(log_id);
+        }
+        if notice == CaptureNotice::PermissionMissing(PermissionService::AudioCapture) {
+            crate::permission_rows::note_system_audio_refused(&self.app);
+        }
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            notifications::send(&app, notice.alert()).await.ok();
+        });
     }
-    if notice == CaptureNotice::PermissionMissing(PermissionService::AudioCapture) {
-        crate::permission_rows::note_system_audio_refused(app);
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        notifications::send(&app, notice.alert()).await.ok();
-    });
 }
 
 fn log_notice(notice: CaptureNotice, log_id: &str) {
@@ -292,9 +291,9 @@ enum VideoOutage {
 const KEPT_VIDEO_OUTAGES: usize = 64;
 
 /// The `call.id` of each call whose user read that its video stopped, and not yet that it is
-/// back. Newest last.
+/// back. Newest last. The driver holds the one list.
 #[derive(Default)]
-struct ToldVideoOutages(Mutex<VecDeque<String>>);
+pub(super) struct ToldVideoOutages(Mutex<VecDeque<String>>);
 
 impl ToldVideoOutages {
     fn tell(&self, log_id: &str) {
@@ -317,11 +316,4 @@ impl ToldVideoOutages {
             VideoOutage::Told
         }
     }
-}
-
-/// The app's one list. Both callers hold only the app, so the list lives in its state; `manage`
-/// keeps a list already there.
-fn told_video_outages(app: &AppHandle) -> tauri::State<'_, ToldVideoOutages> {
-    app.manage(ToldVideoOutages::default());
-    app.state::<ToldVideoOutages>()
 }

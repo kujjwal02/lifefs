@@ -2,12 +2,16 @@
 //! each notice once per call, so every notice it sends is shown. A capture problem and the
 //! audio's return already have the capture supervisor's own notifications (`capture::notices`),
 //! so of the feed's capture notices only the video's return is shown: the supervisor reports no
-//! return of the video.
+//! return of the video. A reader that falls behind the feed loses notices; it then reads the
+//! feed's snapshots and shows each caption problem the feed noticed that it has not shown.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use lifefs_detectors::{CallLogId, CallNotice, CallPlatform, HostOutput, Layer, Notice, Problem};
+use lifefs_detectors::{
+    CallLogId, CallNotice, CallPhase, CallPlatform, CaptionState, HostOutput, Layer, Notice,
+    Problem, SpanEnd, TraceKey,
+};
 use tauri::{AppHandle, Manager as _};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
@@ -23,6 +27,9 @@ const TITLE_GRAPHEMES: usize = 40;
 /// Titles of calls that left the live list stay this many calls, so the "no captions" notice
 /// at a call's end still names it.
 const KEPT_TITLES: usize = 64;
+/// Calls up to this many keep their shown caption problems, so the list stays small for the
+/// app's whole run.
+const KEPT_TOLD_TROUBLES: usize = 64;
 
 /// Who tells the user about one notice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +90,7 @@ impl CaptionAlert {
                 format!("No captions from {name}"),
                 format!(
                     "{}. Audio and video have their own notices.",
-                    capitalised(problem.describe())
+                    problem_sentence(problem)
                 ),
             ),
             Self::RecordingAgain => (
@@ -111,27 +118,33 @@ impl CaptionAlert {
 pub fn start(app: &AppHandle, feed: &DetectorFeed) {
     let notices = feed.subscribe();
     let reads = app.state::<LiveCalls>().subscribe();
-    tauri::async_runtime::spawn(follow(app.clone(), notices, reads));
+    tauri::async_runtime::spawn(follow(app.clone(), feed.clone(), notices, reads));
 }
 
 async fn follow(
     app: AppHandle,
+    feed: DetectorFeed,
     mut notices: broadcast::Receiver<Arc<HostOutput>>,
     mut reads: watch::Receiver<Arc<LiveCallsRead>>,
 ) {
     let mut titles = CallTitles::default();
+    let mut told = ToldTroubles::default();
     loop {
         tokio::select! {
             output = notices.recv() => match output {
                 Ok(output) => {
                     for notice in &output.notices {
+                        told.follow(notice);
                         show(&app, &titles, notice);
                     }
                 }
-                Err(RecvError::Lagged(_)) => crate::log::warn(
-                    "notification.call_notices_lagged",
-                    "call notices were dropped before they were shown",
-                ),
+                Err(RecvError::Lagged(_)) => {
+                    crate::log::warn(
+                        "notification.call_notices_lagged",
+                        "call notices were dropped before they were shown",
+                    );
+                    show_missed_troubles(&app, &feed, &titles, &mut told);
+                }
                 Err(RecvError::Closed) => return,
             },
             changed = reads.changed() => {
@@ -187,6 +200,12 @@ fn shortened(text: &str) -> String {
         .take(TITLE_GRAPHEMES.saturating_sub(1))
         .collect();
     format!("{}…", kept.trim_end())
+}
+
+/// What the user reads about `problem`, as the start of a sentence. The detectors give one text
+/// per problem; the notifications and the extension popup show it this way.
+pub fn problem_sentence(problem: Problem) -> String {
+    capitalised(problem.describe())
 }
 
 fn capitalised(text: &str) -> String {
@@ -249,5 +268,88 @@ impl CallTitles {
             .rev()
             .find(|(known_id, _)| known_id == log_id)
             .map(|(_, call_title)| call_title.as_str())
+    }
+}
+
+/// Shows the caption problem of each open call that the feed noticed and this reader has not
+/// shown. A call whose captions record again has no outage left to tell.
+fn show_missed_troubles(
+    app: &AppHandle,
+    feed: &DetectorFeed,
+    titles: &CallTitles,
+    told: &mut ToldTroubles,
+) {
+    for call in feed.calls() {
+        let Some(snapshot) = feed.snapshot(&call) else {
+            continue;
+        };
+        let problem = match (snapshot.phase, snapshot.caption_state) {
+            (CallPhase::Open, CaptionState::Problem(problem)) => problem,
+            (CallPhase::Open, CaptionState::Recording) => {
+                told.forget(&call);
+                continue;
+            }
+            (CallPhase::Open, CaptionState::Waiting | CaptionState::Stopped)
+            | (CallPhase::Ended { .. }, _) => continue,
+        };
+        // The feed tells a problem only once it has lasted; an unnoticed one still may be told.
+        let is_noticed = snapshot.history.iter().any(|span| {
+            span.problem == problem && span.end == SpanEnd::Open && span.is_noticed()
+        });
+        if !is_noticed || told.has_told(&call, problem) {
+            continue;
+        }
+        let notice = CallNotice {
+            call,
+            call_id: snapshot.call_id,
+            platform: snapshot.platform,
+            at: jiff::Timestamp::now(),
+            notice: Notice::CaptionTrouble(problem),
+        };
+        told.follow(&notice);
+        show(app, titles, &notice);
+    }
+}
+
+/// The caption problems shown for each call's current outage, newest call last. The feed tells
+/// a problem once per outage, and a caption after it ends the outage.
+#[derive(Default)]
+struct ToldTroubles {
+    known: VecDeque<(TraceKey, Vec<Problem>)>,
+}
+
+impl ToldTroubles {
+    fn follow(&mut self, notice: &CallNotice) {
+        match notice.notice {
+            Notice::CaptionTrouble(problem) => self.tell(&notice.call, problem),
+            Notice::RecordingAgain | Notice::NoTranscript => self.forget(&notice.call),
+            Notice::Recording | Notice::CaptureTrouble(_) | Notice::CaptureBack(_) => {}
+        }
+    }
+
+    fn tell(&mut self, call: &TraceKey, problem: Problem) {
+        let mut problems = self
+            .known
+            .iter()
+            .position(|(known, _)| known == call)
+            .and_then(|index| self.known.remove(index))
+            .map_or_else(Vec::new, |(_, problems)| problems);
+        if !problems.contains(&problem) {
+            problems.push(problem);
+        }
+        self.known.push_back((call.clone(), problems));
+        while self.known.len() > KEPT_TOLD_TROUBLES {
+            self.known.pop_front();
+        }
+    }
+
+    fn forget(&mut self, call: &TraceKey) {
+        self.known.retain(|(known, _)| known != call);
+    }
+
+    fn has_told(&self, call: &TraceKey, problem: Problem) -> bool {
+        self.known
+            .iter()
+            .any(|(known, problems)| known == call && problems.contains(&problem))
     }
 }
