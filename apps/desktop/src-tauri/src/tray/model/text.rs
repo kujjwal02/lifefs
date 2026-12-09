@@ -37,9 +37,9 @@ pub(super) const RESUME_RECORDING: &str = "Resume recording";
 /// A huddle row's name: the huddle reader keeps no channel name.
 pub(super) const SLACK_HUDDLE: &str = "Slack huddle";
 pub(super) const RECONNECT: &str = "Reconnect to server";
-// Meet tab video comes from the extension and needs no Screen Recording.
-pub(super) const SCREEN_RECORDING_REFUSED: &str = "Screen Recording access is off: call window video is not recorded; Meet tab video \
-     still records";
+// Only huddle video needs Screen Recording; Meet tab video comes from the extension.
+pub(super) const SCREEN_RECORDING_REFUSED: &str =
+    "Screen Recording access is off: huddle video is not recorded";
 pub(super) const OPEN_LIFEFS: &str = "Open lifefs";
 pub(super) const RECENT_NOTES: &str = "Recent notes";
 pub(super) const SOURCES: &str = "Sources";

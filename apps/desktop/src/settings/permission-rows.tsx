@@ -33,7 +33,7 @@ function refusedReason(permission: ListedPermission): string {
     case "system_audio":
       return "The other people in a call are not recorded. Turn on lifefs in System Settings.";
     case "screen_recording":
-      return "Call window video is not recorded; Meet tab video still records. Turn on lifefs in System Settings.";
+      return "Huddle video is not recorded. Turn on lifefs in System Settings.";
     case "accessibility":
       return "Huddle captions are not read, and Meet tab video needs a click. Turn on lifefs in System Settings.";
     case "notifications":

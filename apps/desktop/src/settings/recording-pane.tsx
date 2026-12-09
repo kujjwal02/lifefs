@@ -40,7 +40,7 @@ function needsOf(source: RecordedSource): readonly PermissionNeed[] {
         },
         {
           permission: "screen_recording",
-          purpose: "Call window video. Meet tab video records without it",
+          purpose: "Huddle video",
           // The huddle still records its audio and captions without its video (decision 149).
           importance: "optional",
         },
