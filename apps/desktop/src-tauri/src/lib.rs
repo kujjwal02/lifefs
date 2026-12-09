@@ -34,6 +34,7 @@ mod live_calls;
 mod local_models;
 mod log;
 mod logs_folder;
+mod mac_calls;
 mod main_view_ids;
 // macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
 mod io_failure;
@@ -77,6 +78,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use lifefs_capture_supervisor::HostGauges;
 use lifefs_settings::DesktopSettings;
 use tauri::Manager as _;
 use tauri_plugin_autostart::MacosLauncher;
@@ -175,6 +177,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(windows::MainDraft::default())
         .manage(purge_retry::PurgeWake::default())
         .manage(live_calls::LiveCalls::default())
+        .manage(mac_calls::MacCalls::default())
         .manage(server_watch::PollWake::default())
         .manage(tray::menu_reads::PermissionReads::default())
         .manage(permission_rows::HelperAudioAnswer::default())
@@ -257,8 +260,9 @@ fn start_drainer(app: &tauri::AppHandle) {
     tauri::async_runtime::spawn(async move { pause_menu::refresh(&menu_app).await });
     #[cfg(target_os = "macos")]
     click_press::start_click_presser(Arc::clone(&outbox), lifefs_native_host::EXTENSION_ID);
-    let huddle = huddle::start(app, Arc::clone(&outbox), pauses);
-    capture::start(app, &dirs, Arc::clone(&outbox), huddle);
+    let reconcile_wake = capture::ReconcileWake::default();
+    let huddle = huddle::start(app, Arc::clone(&outbox), pauses, reconcile_wake.clone());
+    capture::start(app, &dirs, Arc::clone(&outbox), huddle, reconcile_wake);
     let purger = app.clone();
     let settings_reader = app.clone();
     let purge_retry = app.state::<purge_retry::PurgeWake>().waiter();
@@ -311,9 +315,9 @@ fn setup(
     tauri::async_runtime::spawn(extension_call_status::run(
         handle.clone(),
         handle.state::<detectors::DetectorFeed>().inner().clone(),
+        handle.state::<mac_calls::MacCalls>().follow(),
     ));
     problem_dumps::start(&handle);
-    host_metrics::start(&handle);
     notifications::initialize(&handle);
     tray::install(&handle, menu_actions::run)?;
     let zone_read = shown_zone::show_cached(&handle);
@@ -336,6 +340,12 @@ fn setup(
     call_stop::owed_stops::start(&handle);
     call_stop::mac_sessions::start(&handle);
     start_drainer(&handle);
+    // After the drainer, which starts the capture supervisor whose helpers the sampler reads.
+    // With call audio off the book stays empty.
+    let host_gauges = handle
+        .try_state::<Arc<capture::CaptureDriver>>()
+        .map_or_else(HostGauges::default, |driver| driver.host_gauges());
+    host_metrics::start(&handle, host_gauges);
     jobs::start(&handle);
     permission_rows::start(&handle);
     tauri::async_runtime::spawn(tray::menu_reads::run_permission_reads(handle.clone()));

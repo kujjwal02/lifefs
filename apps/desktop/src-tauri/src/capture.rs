@@ -1,6 +1,6 @@
-//! Drives the capture supervisor from the call sources. Twice a second while a call is live, and
-//! every 2 s otherwise, it reads what each live call wants (record, hold, ended) and sends the
-//! supervisor the one order that gets there.
+//! Drives the capture supervisor from the call sources. Each pass reads what each live call
+//! wants (record, hold, ended), sends the supervisor the one order that gets there, and publishes
+//! the calls live on this Mac to `MacCalls`. `pass_wakes` sets when the next pass runs.
 //!
 //! Every Stop ends in the same place. The popup's Stop and the tray's Stop each change a fact
 //! this module reads (a Meet line in the outbox, a stop request, the huddle cursor), and
@@ -16,6 +16,7 @@ mod meet_follower;
 mod moments;
 mod notices;
 mod orders;
+mod pass_wakes;
 mod quit;
 mod reports;
 mod server_calls;
@@ -24,13 +25,12 @@ mod stop_cut;
 mod stopped_folders;
 mod video_permission;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_capture_supervisor::{HelperLogFolders, Supervisor, WindowHint};
+use lifefs_capture_supervisor::{HelperLogFolders, HostGauges, Supervisor, WindowHint};
 use lifefs_core::CallKey;
 use lifefs_desktop_jobs::DesktopJobQueue;
 use lifefs_outbox::Outbox;
@@ -39,6 +39,7 @@ use telemetry::CallLogKey;
 
 use crate::app_dirs::AppDirs;
 use crate::huddle::HuddleControl;
+use crate::mac_calls::MacCalls;
 use crate::sibling_binary::{self, SiblingBinary};
 use call_audio::CallAudio;
 pub use call_audio::CaptureWish;
@@ -46,27 +47,13 @@ use huddle_server::HuddleServer;
 pub use meet_calls::LiveMeetSession;
 use meet_calls::MeetCalls;
 pub use meet_follower::MeetSessionReader;
+use pass_wakes::PassWakes;
+pub use pass_wakes::ReconcileWake;
 pub use quit::QuitProgress;
 pub use server_view::{ServerEndCause, SessionCapture};
 use video_permission::VideoPermission;
 pub use video_permission::ask_screen_recording_at_launch;
 
-/// How often the reconcile runs, from what it drives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReconcilePace {
-    /// A Meet session, a huddle or a driven call is live.
-    CallLive,
-    NoCall,
-}
-
-/// A popup Stop reaches the outbox in well under a second, so 500 ms in a call bounds what is
-/// recorded after it. With no call the reconcile only waits for a start, which may come 2 s late.
-fn reconcile_interval(pace: ReconcilePace) -> Duration {
-    match pace {
-        ReconcilePace::CallLive => Duration::from_millis(500),
-        ReconcilePace::NoCall => Duration::from_secs(2),
-    }
-}
 /// Slack's desktop app, whose huddle window the video records.
 const SLACK_BUNDLE_ID: &str = "com.tinyspeck.slackmacgap";
 
@@ -84,16 +71,23 @@ struct DrivenCalls {
 }
 
 impl DrivenCalls {
-    fn pace(&self) -> ReconcilePace {
-        let is_huddle_followed = match self.huddle_server {
-            HuddleServer::NoHuddle => false,
-            HuddleServer::Followed { .. } => true,
-        };
-        if self.meet.has_sessions() || is_huddle_followed || !self.calls.is_empty() {
-            ReconcilePace::CallLive
-        } else {
-            ReconcilePace::NoCall
+    /// The calls live on this Mac: a Meet tab heard lately, the huddle the reader follows, and
+    /// any call whose audio records.
+    fn live_calls(&self, now: Timestamp) -> BTreeSet<CallKey> {
+        let mut live = self.meet.live_call_keys(now);
+        match &self.huddle_server {
+            HuddleServer::NoHuddle => {}
+            HuddleServer::Followed { call_key, .. } => {
+                live.insert(call_key.clone());
+            }
         }
+        live.extend(
+            self.calls
+                .iter()
+                .filter(|(_, audio)| audio.is_recording())
+                .map(|(call_key, _)| call_key.clone()),
+        );
+        live
     }
 
     /// The supervisor no longer holds a capture for the call.
@@ -120,6 +114,9 @@ pub struct CaptureDriver {
     huddle: Arc<HuddleControl>,
     call_media: PathBuf,
     driven: Mutex<Driven>,
+    mac_calls: MacCalls,
+    /// Woken when the server ends a call, so the next pass acts on it at once.
+    reconcile_wake: ReconcileWake,
     /// Names a call in the desktop's own capture lines, as the supervisor does in its lines.
     call_log_key: CallLogKey,
     video_permission: Arc<Mutex<VideoPermission>>,
@@ -130,10 +127,19 @@ pub struct CaptureDriver {
 
 /// Builds the supervisor and starts the reconcile loop and the report reader. With no helper
 /// binary or no supervisor, call audio is off and the rest of the app runs; the menu then reads
-/// the Meet sessions on its own. Either way a [`MeetSessionReader`] is managed.
-pub fn start(app: &AppHandle, dirs: &AppDirs, outbox: Arc<Outbox>, huddle: Arc<HuddleControl>) {
-    let Some(driver) = driver(app, dirs, Arc::clone(&outbox), huddle) else {
-        meet_follower::follow_menu_only(app, outbox);
+/// the Meet sessions on its own. Either way a [`MeetSessionReader`] is managed, and the live
+/// calls reach `MacCalls`. `reconcile_wake` is the one the huddle reader wakes.
+pub fn start(
+    app: &AppHandle,
+    dirs: &AppDirs,
+    outbox: Arc<Outbox>,
+    huddle: Arc<HuddleControl>,
+    reconcile_wake: ReconcileWake,
+) {
+    let mac_calls = app.state::<MacCalls>().inner().clone();
+    let mut wakes = PassWakes::new(&dirs.outbox(), reconcile_wake.clone(), mac_calls.follow());
+    let Some(driver) = driver(app, dirs, Arc::clone(&outbox), huddle, reconcile_wake) else {
+        meet_follower::follow_menu_only(app, outbox, mac_calls, wakes);
         return;
     };
     let driver = Arc::new(driver);
@@ -162,18 +168,14 @@ pub fn start(app: &AppHandle, dirs: &AppDirs, outbox: Arc<Outbox>, huddle: Arc<H
         }
         loop {
             let tick = Arc::clone(&driver);
-            let pace =
-                tauri::async_runtime::spawn_blocking(move || tick.reconcile(Timestamp::now()))
-                    .await
-                    .unwrap_or_else(|_| {
-                        crate::log::error(
-                            "capture.reconcile_panicked",
-                            "a capture reconcile panicked",
-                        );
-                        // A call may be live; the short wait is the safe side.
-                        ReconcilePace::CallLive
-                    });
-            tokio::time::sleep(reconcile_interval(pace)).await;
+            // A panicked pass leaves the live calls as the last pass published them.
+            if tauri::async_runtime::spawn_blocking(move || tick.reconcile(Timestamp::now()))
+                .await
+                .is_err()
+            {
+                crate::log::error("capture.reconcile_panicked", "a capture reconcile panicked");
+            }
+            wakes.next_pass().await;
         }
     });
 }
@@ -183,6 +185,7 @@ fn driver(
     dirs: &AppDirs,
     outbox: Arc<Outbox>,
     huddle: Arc<HuddleControl>,
+    reconcile_wake: ReconcileWake,
 ) -> Option<CaptureDriver> {
     let call_log_key = call_log_key(dirs)?;
     let job_queue = match DesktopJobQueue::open(&dirs.desktop_jobs()) {
@@ -208,6 +211,8 @@ fn driver(
             windows: BTreeMap::new(),
             video_skip: None,
         }))),
+        mac_calls: app.state::<MacCalls>().inner().clone(),
+        reconcile_wake,
         call_log_key,
         video_permission: Arc::new(Mutex::new(VideoPermission::Unread)),
         unqueued_folders: Mutex::new(Vec::new()),
@@ -216,14 +221,14 @@ fn driver(
 }
 
 impl CaptureDriver {
-    /// One pass, and the pace for the next.
-    fn reconcile(&self, now: Timestamp) -> ReconcilePace {
+    /// One pass, which ends by publishing the calls live on this Mac.
+    fn reconcile(&self, now: Timestamp) {
         self.retry_unqueued_folders();
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
         let driving = match &mut *driven {
             Driven::Driving(driving) => driving,
             // A start after the quit's stops would leave a helper and a folder with no job.
-            Driven::Closing | Driven::Closed => return ReconcilePace::NoCall,
+            Driven::Closing | Driven::Closed => return,
         };
         let known: Vec<CallKey> = driving.calls.keys().cloned().collect();
         let mut wishes = driving.meet.wishes(&self.outbox, now).unwrap_or_else(|_| {
@@ -261,7 +266,7 @@ impl CaptureDriver {
                 .unwrap_or(CallAudio::Absent);
             self.start_huddle_video(driving, &call_key, state);
         }
-        driving.pace()
+        self.mac_calls.publish(driving.live_calls(now));
     }
 
     /// Steps one call and sends its order.
@@ -304,6 +309,11 @@ impl CaptureDriver {
                 driving.calls.insert(call_key, next);
             }
         }
+    }
+
+    /// The supervisor's book of live helpers and recording calls, for the host sampler.
+    pub fn host_gauges(&self) -> HostGauges {
+        self.supervisor.host_gauges()
     }
 
     /// The Meet sessions as of the last reconcile. Empty while the app quits.

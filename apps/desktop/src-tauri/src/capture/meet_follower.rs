@@ -10,8 +10,10 @@ use jiff::Timestamp;
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
 
+use super::CaptureDriver;
 use super::meet_calls::{LiveMeetSession, MeetCalls};
-use super::{CaptureDriver, ReconcilePace, reconcile_interval};
+use super::pass_wakes::PassWakes;
+use crate::mac_calls::MacCalls;
 
 /// The Meet sessions' reader. Managed state.
 pub enum MeetSessionReader {
@@ -38,11 +40,13 @@ impl MeetSessionReader {
 pub struct MenuMeetCalls {
     outbox: Arc<Outbox>,
     meet: Mutex<MeetCalls>,
+    /// With no driver, this reader is where the live Meet calls come from.
+    mac_calls: MacCalls,
 }
 
 impl MenuMeetCalls {
-    /// One read, and the pace for the next.
-    fn read(&self, now: Timestamp) -> ReconcilePace {
+    /// One read, which ends by publishing the live Meet calls.
+    fn read(&self, now: Timestamp) {
         let mut meet = self.meet.lock().unwrap_or_else(PoisonError::into_inner);
         if meet.wishes(&self.outbox, now).is_err() {
             crate::log::warn(
@@ -52,11 +56,7 @@ impl MenuMeetCalls {
         }
         // No call audio runs on this Mac, so a popup Stop has no audio to cut.
         meet.take_popup_stops();
-        if meet.has_sessions() {
-            ReconcilePace::CallLive
-        } else {
-            ReconcilePace::NoCall
-        }
+        self.mac_calls.publish(meet.live_call_keys(now));
     }
 }
 
@@ -65,26 +65,32 @@ pub(super) fn follow_with_driver(app: &AppHandle, driver: &Arc<CaptureDriver>) {
     app.manage(MeetSessionReader::Driver(Arc::clone(driver)));
 }
 
-/// Reads the Meet lines for the menu at the driver's pace, until the app quits.
-pub(super) fn follow_menu_only(app: &AppHandle, outbox: Arc<Outbox>) {
+/// Reads the Meet lines for the menu when the driver would pass, until the app quits.
+pub(super) fn follow_menu_only(
+    app: &AppHandle,
+    outbox: Arc<Outbox>,
+    mac_calls: MacCalls,
+    mut wakes: PassWakes,
+) {
     let calls = Arc::new(MenuMeetCalls {
         outbox,
         meet: Mutex::new(MeetCalls::new()),
+        mac_calls,
     });
     app.manage(MeetSessionReader::MenuOnly(Arc::clone(&calls)));
     tauri::async_runtime::spawn(async move {
         loop {
             let tick = Arc::clone(&calls);
-            let pace = tauri::async_runtime::spawn_blocking(move || tick.read(Timestamp::now()))
+            if tauri::async_runtime::spawn_blocking(move || tick.read(Timestamp::now()))
                 .await
-                .unwrap_or_else(|_| {
-                    crate::log::error(
-                        "capture.meet_read_panicked",
-                        "a read of the Meet lines for the menu panicked",
-                    );
-                    ReconcilePace::CallLive
-                });
-            tokio::time::sleep(reconcile_interval(pace)).await;
+                .is_err()
+            {
+                crate::log::error(
+                    "capture.meet_read_panicked",
+                    "a read of the Meet lines for the menu panicked",
+                );
+            }
+            wakes.next_pass().await;
         }
     });
 }

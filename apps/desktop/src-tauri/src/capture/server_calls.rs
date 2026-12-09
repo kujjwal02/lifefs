@@ -126,7 +126,8 @@ impl CaptureDriver {
         }
     }
 
-    /// Takes why the server ended a session's call. The next reconcile acts on it.
+    /// Takes why the server ended a session's call, and wakes the reconcile to act on it: a
+    /// session kept past its tab's silence keeps no pace of its own.
     fn take_end_cause(&self, end: &ServerEnd, cause: ServerEndCause) {
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
         let driving = match &mut *driven {
@@ -134,9 +135,12 @@ impl CaptureDriver {
             Driven::Closing | Driven::Closed => return,
         };
         match end.source {
-            SourceKind::Meet => driving
-                .meet
-                .take_end_cause(&end.session_id, &end.call_id, cause),
+            SourceKind::Meet => {
+                driving
+                    .meet
+                    .take_end_cause(&end.session_id, &end.call_id, cause);
+                self.reconcile_wake.wake();
+            }
             // The huddle's audio follows the reader's cursor, which a Stop moves.
             SourceKind::SlackHuddle
             | SourceKind::GoogleCalendar

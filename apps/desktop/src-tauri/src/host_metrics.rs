@@ -1,10 +1,11 @@
 //! Host gauges: CPU and memory of the app and of each capture helper, free space on the call
 //! media's disk, and the Mac's power. One thread samples them and writes the day's metrics row:
-//! every 60 s while no call records, every 10 s while one does. Each sample also goes into every
-//! recording call's rows. Also writes the environment row at app start.
+//! every 60 s while no call is live on this Mac, every 10 s while one is (`MacCalls`). Each sample
+//! also goes into every recording call's rows. Also writes the environment row at app start.
 //!
 //! `sysinfo` reads CPU, memory and disk. Power needs `IOKit` calls, which live in
-//! `lifefs_desktop_macos::power`.
+//! `lifefs_desktop_macos::power`. The helpers and the recording calls come from the capture
+//! supervisor's `HostGauges` book.
 //! Behaviour from meeting-capture `crates/app/src/host_metrics.rs:20-218` and
 //! `crates/app/src/host_power.rs:52-85` at 9ea7e3a.
 
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use lifefs_capture_supervisor::{live_helpers, set_host_samples, wait_recording_calls};
+use lifefs_capture_supervisor::HostGauges;
 use serde_json::Value;
 use sysinfo::{DiskRefreshKind, Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, Manager as _};
@@ -21,35 +22,19 @@ use telemetry::env::{EnvReason, EnvSnapshot, PowerState};
 use telemetry::metrics::{DailyMetrics, GaugeAttributes, GaugeSample, RowPoints};
 
 use crate::DesktopState;
+use crate::mac_calls::{CallPresence, MacCalls, MacCallsFollower, PresenceWait};
 
-/// Whether any call records now, which sets how often the host is sampled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CallRecording {
-    NoCall,
-    Recording,
-}
-
-impl CallRecording {
-    fn of(recording_calls: usize) -> Self {
-        if recording_calls == 0 {
-            Self::NoCall
-        } else {
-            Self::Recording
-        }
-    }
-}
-
-/// The time between two host samples. A recording call gets 10 s rows so a CPU or memory spike
-/// shows beside its audio; an idle app needs only the trend.
-fn sample_interval_ms(recording: CallRecording) -> u32 {
-    match recording {
-        CallRecording::NoCall => 60_000,
-        CallRecording::Recording => 10_000,
+/// The time between two host samples. A live call gets 10 s rows so a CPU or memory spike shows
+/// beside its audio; an idle app needs only the trend.
+const fn sample_interval_ms(presence: CallPresence) -> u32 {
+    match presence {
+        CallPresence::NoCall => 60_000,
+        CallPresence::CallLive => 10_000,
     }
 }
 
 /// Writes the app-start environment row, then samples the host for the app's life.
-pub fn start(app: &AppHandle) {
+pub fn start(app: &AppHandle, host_gauges: HostGauges) {
     let dirs = app.state::<DesktopState>().dirs().clone();
     let log_dir = dirs.logs();
     let start_log_dir = log_dir.clone();
@@ -59,15 +44,21 @@ pub fn start(app: &AppHandle) {
         }
     });
     let media_dir = dirs.call_media();
+    let mac_calls = app.state::<MacCalls>().follow();
     let spawned = std::thread::Builder::new()
         .name("host-metrics".to_owned())
-        .spawn(move || sample_forever(&log_dir, media_dir));
+        .spawn(move || sample_forever(&log_dir, media_dir, &host_gauges, mac_calls));
     if let Err(error) = spawned {
         tracing::warn!(exception.message = %error, "could not start the host metrics");
     }
 }
 
-fn sample_forever(log_dir: &Path, media_dir: PathBuf) {
+fn sample_forever(
+    log_dir: &Path,
+    media_dir: PathBuf,
+    host_gauges: &HostGauges,
+    mut mac_calls: MacCallsFollower,
+) {
     let daily = DailyMetrics::open(log_dir);
     let mut probe = match HostProbe::new(media_dir) {
         Ok(probe) => probe,
@@ -79,23 +70,22 @@ fn sample_forever(log_dir: &Path, media_dir: PathBuf) {
             return;
         }
     };
-    let mut recording_calls = wait_recording_calls(0, Instant::now());
+    let mut presence = mac_calls.presence();
     loop {
         let sampled_at = Instant::now();
-        let samples = probe.sample();
-        let interval_ms = sample_interval_ms(CallRecording::of(recording_calls));
+        let samples = probe.sample(host_gauges);
+        let interval_ms = sample_interval_ms(presence);
         daily.write_row(Timestamp::now(), interval_ms, &row_points(&samples));
-        set_host_samples(&samples);
-        // A call that starts or stops recording moves the next sample to its own interval.
-        // `Instant` stops while the Mac sleeps, so a wake takes one sample, not the missed ones.
+        host_gauges.set_host_samples(&samples);
+        // A call that opens or ends moves the next sample to its own interval, counted from this
+        // sample. `Instant` stops while the Mac sleeps, so a wake takes one sample, not the
+        // missed ones.
         loop {
-            let interval_ms = sample_interval_ms(CallRecording::of(recording_calls));
-            let next_sample_at = sampled_at + Duration::from_millis(u64::from(interval_ms));
-            let now_recording = wait_recording_calls(recording_calls, next_sample_at);
-            if now_recording == recording_calls {
-                break;
+            let interval = Duration::from_millis(u64::from(sample_interval_ms(presence)));
+            match mac_calls.wait_blocking(sampled_at + interval) {
+                PresenceWait::Due => break,
+                PresenceWait::Changed(now) => presence = now,
             }
-            recording_calls = now_recording;
         }
     }
 }
@@ -136,10 +126,10 @@ impl HostProbe {
         })
     }
 
-    fn sample(&mut self) -> Vec<GaugeSample> {
+    fn sample(&mut self, host_gauges: &HostGauges) -> Vec<GaugeSample> {
         // Only the app and the helpers the supervisor spawned: a refresh of every process costs
         // one `proc_pidinfo` per process on the Mac, hundreds per sample.
-        let helpers = live_helpers();
+        let helpers = host_gauges.live_helpers();
         let mut pids = vec![self.app_pid];
         pids.extend(helpers.iter().map(|helper| Pid::from_u32(helper.pid)));
         self.system.refresh_processes_specifics(

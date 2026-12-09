@@ -1,12 +1,13 @@
 //! The desktop's live detector feed. One `lifefs_detectors::Host` reads the telemetry lines of the
 //! app and its helpers, and every change it finds goes to the subscribers: notifications, the
-//! tray and the extension's call status. Readers ask for a call's snapshot rather than keep
-//! their own copy of call state.
+//! tray and the extension's call status. A change is an edge, a notice, or a call that opened or
+//! ended, which raises neither yet is news to the extension's call list. Readers ask for a call's
+//! snapshot rather than keep their own copy of call state.
 //!
 //! The telemetry tap copies each detector line into a bounded channel as the log layer writes
 //! it. The native host logs from its own process, so `host_log_lines` follows its log file and
-//! offers the host's detector lines to the same channel. Once a second the tick drains the channel into the host and steps every detector's
-//! deadline, so a timer fires with no new line. A tick that finds the wall clock far ahead of
+//! offers the host's detector lines to the same channel. Once a second the tick drains the
+//! channel into the host and steps every detector's deadline, so a timer fires with no new line. A tick that finds the wall clock far ahead of
 //! the monotonic clock logs `host.suspended` first, so the detectors skip the sleep.
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,6 +17,7 @@ use jiff::Timestamp;
 use lifefs_detectors::{CallPhase, CallSnapshot, Host, HostOutput, TraceKey, problem_lines};
 use tauri::{AppHandle, Manager};
 
+use crate::mac_calls::MacCalls;
 use crate::state::DesktopState;
 use telemetry::TappedLines;
 use telemetry::parsed::{Line, LineError};
@@ -33,6 +35,13 @@ const SUSPEND_LIMIT: Duration = Duration::from_secs(5);
 /// The ended calls the host keeps for their snapshots. An older one is forgotten.
 const KEPT_ENDED_CALLS: usize = 5;
 
+/// Whether a tick opened or ended a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenCalls {
+    Same,
+    Moved,
+}
+
 /// Held in Tauri state. Cloning shares the same host and channel.
 #[derive(Clone)]
 pub struct DetectorFeed {
@@ -49,18 +58,14 @@ impl DetectorFeed {
         }
     }
 
-    /// Every feed's edges and notices from now on, oldest first.
+    /// Every tick's news from now on, oldest first: edges, notices, or an empty output for a
+    /// call that opened or ended.
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<HostOutput>> {
         self.outputs.subscribe()
     }
 
     pub fn snapshot(&self, call: &TraceKey) -> Option<CallSnapshot> {
         self.lock().snapshot(call)
-    }
-
-    /// How many calls are open now, Meet or huddle.
-    pub fn open_call_count(&self) -> usize {
-        self.lock().open_call_count()
     }
 
     /// The calls the host holds, open or ended and not yet forgotten.
@@ -72,13 +77,20 @@ impl DetectorFeed {
         self.host.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Feeds one tick's lines, logs the problem lines, and hands any change to the subscribers.
-    fn take(&self, lines: &[Line], now: Timestamp) -> HostOutput {
-        let output = {
+    /// Feeds one tick's lines and logs the problem lines. Returns the output and whether a call
+    /// opened or ended in the tick.
+    fn take(&self, lines: &[Line], now: Timestamp) -> (HostOutput, OpenCalls) {
+        let (output, open_calls) = {
             let mut host = self.lock();
+            let open_before = host.open_calls();
             let output = host.feed(lines, now);
             forget_old_ended_calls(&mut host);
-            output
+            let open_calls = if host.open_calls() == open_before {
+                OpenCalls::Same
+            } else {
+                OpenCalls::Moved
+            };
+            (output, open_calls)
         };
         for edge in &output.edges {
             problem_lines::log_edge(edge);
@@ -86,11 +98,15 @@ impl DetectorFeed {
         for notice in &output.notices {
             problem_lines::log_notice(notice);
         }
-        output
+        (output, open_calls)
     }
 
-    fn publish(&self, output: HostOutput) {
-        if output.edges.is_empty() && output.notices.is_empty() {
+    fn publish(&self, output: HostOutput, open_calls: OpenCalls) {
+        let is_news = match open_calls {
+            OpenCalls::Moved => true,
+            OpenCalls::Same => !output.edges.is_empty() || !output.notices.is_empty(),
+        };
+        if !is_news {
             return;
         }
         // No subscriber yet is fine: each one reads snapshots when it starts.
@@ -105,7 +121,10 @@ pub fn start(app: &AppHandle) {
     match telemetry::install_line_tap(lifefs_detectors::is_detector_line, TAP_CAPACITY) {
         Ok(lines) => {
             tauri::async_runtime::spawn(run(feed.clone(), lines));
-            crate::host_log_lines::start(app.state::<DesktopState>().dirs().logs(), feed.clone());
+            crate::host_log_lines::start(
+                app.state::<DesktopState>().dirs().logs(),
+                app.state::<MacCalls>().follow(),
+            );
         }
         Err(error) => tracing::error!(
             exception.message = %error,
@@ -130,9 +149,9 @@ async fn run(feed: DetectorFeed, lines: TappedLines) {
         clock = TickClock::After { last: now };
         reports.note_tap_drops();
         let parsed = keep_parsed_lines(lines.drain(), &mut reports);
-        let output = feed.take(&parsed, now.timestamp);
+        let (output, open_calls) = feed.take(&parsed, now.timestamp);
         reports.note_refused(&output);
-        feed.publish(output);
+        feed.publish(output, open_calls);
     }
 }
 

@@ -6,48 +6,32 @@
 //!
 //! The thread polls the file rather than watch it: a stat of the held file costs less than a file
 //! watcher's own thread and its day roll-over handling. It polls once a second while a call is
-//! open, which matches the tick that reads the tap, and every 5 s otherwise, which delays only
-//! the first lines of a new call.
+//! live on this Mac (`MacCalls`), which matches the tick that reads the tap, and every 5 s
+//! otherwise. A call that opens wakes it at once, so the idle pace delays none of the call's lines.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use telemetry::Service;
 use telemetry::log_follow::DailyLogFollower;
 
-use crate::detectors::{DetectorFeed, FirstReport};
+use crate::detectors::FirstReport;
+use crate::mac_calls::{CallPresence, MacCallsFollower};
 
-/// Whether the detectors hold an open call, which sets how often the host's file is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CallOpen {
-    NoCall,
-    Open,
-}
-
-impl CallOpen {
-    fn of(feed: &DetectorFeed) -> Self {
-        if feed.open_call_count() == 0 {
-            Self::NoCall
-        } else {
-            Self::Open
-        }
-    }
-}
-
-fn poll_interval(call: CallOpen) -> Duration {
-    match call {
-        CallOpen::NoCall => Duration::from_secs(5),
-        CallOpen::Open => Duration::from_secs(1),
+const fn poll_interval(presence: CallPresence) -> Duration {
+    match presence {
+        CallPresence::NoCall => Duration::from_secs(5),
+        CallPresence::CallLive => Duration::from_secs(1),
     }
 }
 
 /// Follows the native host's log file in `log_dir` from its current end, on a thread of its own
 /// so a slow disk never holds up the tick. Start it after the tap is installed.
-pub fn start(log_dir: PathBuf, feed: DetectorFeed) {
+pub fn start(log_dir: PathBuf, mac_calls: MacCallsFollower) {
     let spawned = std::thread::Builder::new()
         .name("host-log-lines".into())
-        .spawn(move || follow(log_dir, &feed));
+        .spawn(move || follow(log_dir, mac_calls));
     if let Err(error) = spawned {
         tracing::error!(
             exception.message = %error,
@@ -56,7 +40,7 @@ pub fn start(log_dir: PathBuf, feed: DetectorFeed) {
     }
 }
 
-fn follow(log_dir: PathBuf, feed: &DetectorFeed) {
+fn follow(log_dir: PathBuf, mut mac_calls: MacCallsFollower) {
     let mut follower = DailyLogFollower::from_end(log_dir, Service::NativeHost, Timestamp::now());
     let mut read_failure = FirstReport::default();
     loop {
@@ -73,6 +57,8 @@ fn follow(log_dir: PathBuf, feed: &DetectorFeed) {
                 }
             }
         }
-        std::thread::sleep(poll_interval(CallOpen::of(feed)));
+        // A change ends the wait early too: a call that opened has lines to read now.
+        let next_read_at = Instant::now() + poll_interval(mac_calls.presence());
+        mac_calls.wait_blocking(next_read_at);
     }
 }

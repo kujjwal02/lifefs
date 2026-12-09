@@ -25,7 +25,7 @@ use telemetry::CallLogKey;
 use tokio::sync::{mpsc, watch};
 
 use crate::DesktopState;
-use crate::capture::CaptureWish;
+use crate::capture::{CaptureWish, ReconcileWake};
 use crate::device_pauses::{DevicePauses, DeviceSource};
 use call_lines::HuddleCallLines;
 use cursor::{CursorEvent, HuddleCursor};
@@ -78,6 +78,8 @@ pub struct HuddleControl {
     cursor: watch::Sender<HuddleCursor>,
     pauses: Arc<DevicePauses>,
     messages: mpsc::UnboundedSender<ReaderMessage>,
+    /// Woken when `capture_wish` may have changed, so a huddle's start reaches the capture at once.
+    reconcile_wake: ReconcileWake,
 }
 
 impl HuddleControl {
@@ -101,6 +103,7 @@ impl HuddleControl {
         };
         self.cursor
             .send_modify(|cursor| *cursor = cursor.clone().step(event));
+        self.reconcile_wake.wake();
         if !matches!(*self.cursor.borrow(), HuddleCursor::Stopped { .. }) {
             tracing::info!("a Stop named a huddle the reader no longer follows");
         }
@@ -134,6 +137,7 @@ impl HuddleControl {
             }
             *cursor = next;
         });
+        self.reconcile_wake.wake();
         resume
     }
 
@@ -211,7 +215,11 @@ impl HuddleControl {
         let mut view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
         let from = view.name();
         let is_no_window = event == ReaderEvent::NoWindowYet;
-        *view = view.clone().step(event);
+        let next = view.clone().step(event);
+        if next != *view {
+            self.reconcile_wake.wake();
+        }
+        *view = next;
         if from != view.name() {
             log_transition(from, view.name());
         }
@@ -235,6 +243,7 @@ pub fn start(
     app: &AppHandle,
     outbox: Arc<Outbox>,
     pauses: Arc<DevicePauses>,
+    reconcile_wake: ReconcileWake,
 ) -> Arc<HuddleControl> {
     let (messages, received) = mpsc::unbounded_channel();
     let control = Arc::new(HuddleControl {
@@ -243,6 +252,7 @@ pub fn start(
         cursor: watch::Sender::new(HuddleCursor::Closed),
         pauses,
         messages,
+        reconcile_wake,
     });
     app.manage(Arc::clone(&control));
     let held = Arc::clone(&control);
