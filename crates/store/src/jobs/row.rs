@@ -10,6 +10,7 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::retry_schedule;
 use crate::{Error, Result, clock};
 
 /// Every `jobs` column the store reads. Queries list the columns in this order.
@@ -170,7 +171,11 @@ fn state_columns(job: &Job, run_after: OffsetDateTime, now: Timestamp) -> Result
         }
         Job::WaitingRetry { wait, due_at } => {
             columns.wait_kind = Some(*wait);
-            columns.run_after = clock::to_db(*due_at, "run_after")?;
+            columns.run_after = retry_schedule::run_after(
+                clock::to_db(*due_at, "run_after")?,
+                run_after,
+                now,
+            )?;
         }
         Job::Failed {
             kind,
