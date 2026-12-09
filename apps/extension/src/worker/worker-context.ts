@@ -7,7 +7,7 @@ import type { NativeConnection } from "./native-port";
 import { hasOpenSessions } from "./session-book";
 import { readBook, unackedCounts } from "./worker-storage";
 import { needsClickTabId, recordingTabId } from "../tab-video/capture-driver";
-import { readCallStatus } from "./call-status";
+import { liveAppCalls, readCallStatus } from "./call-status";
 import { readCaptionLooks } from "./caption-looks";
 import { showLooks } from "./toolbar";
 
@@ -77,6 +77,6 @@ export async function refreshLooks(): Promise<void> {
     clickTabId: await needsClickTabId(),
     recordingTabId: await recordingTabId(),
     captionLooks: await readCaptionLooks(),
-    appCalls: (await readCallStatus())?.calls ?? [],
+    appCalls: liveAppCalls(await readCallStatus(), Date.now()),
   });
 }

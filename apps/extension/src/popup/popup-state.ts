@@ -14,6 +14,7 @@ import {
 import { MEET_ORIGIN, POPUP_PORT_NAME } from "../shared/names";
 import { type TabStatus, tabStatusSchema } from "../shared/tab-messages";
 import { tabCaptureSchema } from "../tab-video/capture-rules";
+import { callOfSession, liveAppCalls } from "../worker/call-status";
 import {
   APPEARANCE_KEY,
   CALL_STATUS_KEY,
@@ -47,7 +48,8 @@ export interface PopupView {
   readonly timeZone: string;
   readonly unackedLines: number;
   readonly video: TabVideo;
-  /** The app's call for this tab's session. Undefined while the app has not named it. */
+  /** The app's call for this tab's session. Undefined while the app has not named it, or once
+   * the app has been silent past its heartbeat limit. */
   readonly appCall: CallStatus | undefined;
   readonly errors: readonly ErrorRecord[];
   /** When this view was read; relative times count from it. */
@@ -117,9 +119,11 @@ async function readView(): Promise<PopupView> {
   const isInCall = tab.kind === "meet" && tab.status.kind === "in_call";
   const callStatus = storedCallStatusSchema.safeParse(stored[CALL_STATUS_KEY]);
   const sessionId = tab.kind === "meet" && tab.status.kind === "in_call" ? tab.status.session_id : "";
-  const appCall = callStatus.success
-    ? callStatus.data.calls.find((call) => call.session_ids.includes(sessionId))
-    : undefined;
+  const readAtMs = Date.now();
+  const appCall = callOfSession(
+    liveAppCalls(callStatus.success ? callStatus.data : undefined, readAtMs),
+    sessionId,
+  );
   return {
     tab,
     link: link.success ? link.data : undefined,
@@ -134,7 +138,7 @@ async function readView(): Promise<PopupView> {
     video: videoOf(stored[VIDEO_CAPTURE_KEY], tab),
     appCall,
     errors: errors.success ? errors.data : [],
-    readAtMs: Date.now(),
+    readAtMs,
   };
 }
 
