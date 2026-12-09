@@ -4,8 +4,10 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::Instant;
 
+use crate::call_status::CallStatusReader;
 use crate::caption_events::{CaptionEventLog, TelemetryFrame};
 use crate::extension_folder::folder_version;
+use crate::meet_lines::MeetLines;
 use crate::message::{HostMessage, PROTOCOL_VERSION};
 use crate::presence::SeenNote;
 use crate::relay::InFlight;
@@ -41,6 +43,9 @@ pub(crate) struct Port {
     /// it all. A new host logs a session again.
     pub(crate) unjudged_sessions: HashSet<String>,
     caption_events: CaptionEventLog,
+    /// The detector lines about the calls this port carries.
+    pub(crate) lines: MeetLines,
+    pub(crate) call_status: CallStatusReader,
     /// The desktop settings, read for each hello, appearance ask and settings check.
     pub(crate) settings: SettingsReader,
 }
@@ -56,6 +61,8 @@ impl Port {
             seen: SeenNote::NotYet,
             unjudged_sessions: HashSet::new(),
             caption_events: CaptionEventLog::default(),
+            lines: MeetLines::new(data_dir),
+            call_status: CallStatusReader::new(data_dir),
             settings: SettingsReader::new(data_dir),
         }
     }
@@ -97,6 +104,7 @@ impl Port {
         for session_id in sessions {
             self.hold(session_id);
         }
+        self.lines.note_connected(&self.held_sessions);
         let settings = self.settings.meet_settings();
         self.phase = PortPhase::Welcomed {
             settings_sent: settings.clone(),

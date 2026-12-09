@@ -77,6 +77,19 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         }
     });
     let mut port = Port::new(data_dir);
+    let ended = serve_port(&incoming, to_extension, outbox, data_dir, &mut port);
+    // The detectors read the close as the extension and every call's port going away.
+    port.lines.note_closed(Instant::now());
+    ended
+}
+
+fn serve_port<W: Write>(
+    incoming: &mpsc::Receiver<io::Result<Option<Vec<u8>>>>,
+    to_extension: &mut W,
+    outbox: &Outbox,
+    data_dir: &Path,
+    port: &mut Port,
+) -> Result<(), HostError> {
     loop {
         let wait = port
             .last_relay
@@ -87,7 +100,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
                     port.tab_videos.close_all();
                     return Ok(());
                 };
-                if let Some(reply) = answer(&frame, outbox, data_dir, &mut port)? {
+                if let Some(reply) = answer(&frame, outbox, data_dir, port)? {
                     send(to_extension, &reply)?;
                     // Frames from a peer on another version mean something else, so none is
                     // stored or answered after the refusal.
@@ -116,7 +129,12 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
                     settings_sent: settings,
                 };
             }
-            port.last_relay = Some(Instant::now());
+            let now = Instant::now();
+            port.lines.tick(now);
+            if let Some(calls) = port.call_status.due(&port.lines, now) {
+                send(to_extension, &HostMessage::CallStatus { calls })?;
+            }
+            port.last_relay = Some(now);
             port.seen = note_alive(outbox, port.seen);
         }
     }
@@ -167,7 +185,8 @@ fn answer(
         | ExtensionMessage::ResumeApplied { .. }
         | ExtensionMessage::VideoFragment(_)
         | ExtensionMessage::VideoState(_)
-        | ExtensionMessage::Telemetry(_)) => {
+        | ExtensionMessage::Telemetry(_)
+        | ExtensionMessage::PagesAway { .. }) => {
             take_unanswered(outbox, port, quiet)?;
             return Ok(None);
         }
@@ -215,6 +234,11 @@ fn take_unanswered(
             }
         }
         ExtensionMessage::Telemetry(telemetry) => port.take_telemetry(&telemetry),
+        ExtensionMessage::PagesAway { session_ids } => {
+            if port.is_welcomed() {
+                port.lines.note_pages_away(&session_ids);
+            }
+        }
         // `answer` answers these.
         ExtensionMessage::Ping
         | ExtensionMessage::Hello { .. }
@@ -251,12 +275,17 @@ fn take_event(
     };
     port.hold(&session_id);
     let call_started_at = decoded.call_start_at();
+    let meeting_code = decoded.meeting_code().map(str::to_owned);
     let reason = match admit(outbox, &session_id, decoded)? {
-        Admission::Store(upload) => {
+        Admission::Store { upload, reading } => {
             outbox.enqueue(upload)?;
             if let Some(at) = call_started_at {
                 port.tab_videos.note_call_started(&session_id, at);
             }
+            if let Some(meeting_code) = meeting_code {
+                port.lines.note_call_started(&session_id, &meeting_code);
+            }
+            port.lines.note_stored(&session_id, &reading, Instant::now());
             return Ok(HostMessage::Ack { session_id, seq });
         }
         Admission::Refused(Refusal::Stopped) => RejectionReason::Stopped,
