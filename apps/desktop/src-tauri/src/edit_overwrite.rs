@@ -13,7 +13,7 @@ use tracing::{Instrument as _, Span};
 
 use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
-use crate::server::{self, ServerError};
+use crate::server::{self, ServerClient, ServerError};
 use crate::server_replies::{MeetingReprocess, ReprocessRefusal, ReprocessRefused};
 use crate::tray::model::{EditOverwrite, OverwriteRefusal};
 use crate::tray::{self, Rebuild};
@@ -178,11 +178,9 @@ async fn send_reprocess(request: reqwest::RequestBuilder) -> Result<ReprocessRep
     };
     match response.status() {
         status if status.is_success() => Ok(ReprocessReply::Written),
-        StatusCode::CONFLICT => response
-            .json::<ReprocessRefused>()
+        StatusCode::CONFLICT => ServerClient::read_reply::<ReprocessRefused>(response)
             .await
-            .map(ReprocessReply::Refused)
-            .map_err(ServerError::Reply),
+            .map(ReprocessReply::Refused),
         status => Err(server::status_error(status)),
     }
 }
