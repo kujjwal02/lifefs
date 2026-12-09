@@ -138,7 +138,10 @@ fn meeting_entry(state: &TrayState, row: &NoteRow) -> MenuEntry {
     if row.progress == NoteProgress::EditsBlockNote {
         entries.push(action(
             text::OVERWRITE_EDITS,
-            TrayAction::OverwriteEdits(row.meeting_id.clone()),
+            TrayAction::OverwriteEdits {
+                meeting_id: row.meeting_id.clone(),
+                meeting_title: row.title.clone(),
+            },
             None,
         ));
     }

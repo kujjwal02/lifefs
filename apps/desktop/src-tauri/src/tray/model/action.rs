@@ -26,8 +26,11 @@ pub enum TrayAction {
         job_id: i64,
     },
     /// Reprocesses a note whose render the owner's edits refused, discarding the edits, after a
-    /// confirm.
-    OverwriteEdits(MeetingId),
+    /// confirm. The title names the note in the confirm.
+    OverwriteEdits {
+        meeting_id: MeetingId,
+        meeting_title: String,
+    },
     OpenMain,
     OpenMeeting(MeetingId),
     OpenNotesFolder,
@@ -61,7 +64,7 @@ impl TrayAction {
             Self::RetryUploads => "retry-uploads".to_owned(),
             Self::RetryFailedJobs => "retry-failed-jobs".to_owned(),
             Self::RetryJob { job_id } => format!("retry-job:{job_id}"),
-            Self::OverwriteEdits(meeting_id) => {
+            Self::OverwriteEdits { meeting_id, .. } => {
                 format!("overwrite-edits:{}", meeting_id.as_str())
             }
             Self::OpenMain => "main".to_owned(),

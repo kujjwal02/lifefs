@@ -40,7 +40,10 @@ pub fn run(app: &AppHandle, action: TrayAction) {
             job_retry::retry_failed(&app).await;
         }),
         TrayAction::RetryJob { job_id } => retry_job(app, span.clone(), job_id),
-        TrayAction::OverwriteEdits(meeting) => edit_overwrite::confirm(app, span.clone(), meeting),
+        TrayAction::OverwriteEdits {
+            meeting_id,
+            meeting_title,
+        } => edit_overwrite::confirm(app, span.clone(), meeting_id, &meeting_title),
         TrayAction::OpenMain => windows::open_main(app, MainTarget::Today),
         TrayAction::OpenMeeting(meeting_id) => windows::open_main(
             app,
@@ -125,7 +128,7 @@ fn span_of(action: &TrayAction) -> Span {
         TrayAction::RetryUploads => tracing::info_span!("tray.retry_uploads"),
         TrayAction::RetryFailedJobs => tracing::info_span!("tray.retry_failed_jobs"),
         TrayAction::RetryJob { .. } => tracing::info_span!("tray.retry_job"),
-        TrayAction::OverwriteEdits(_) => tracing::info_span!("tray.overwrite_edits"),
+        TrayAction::OverwriteEdits { .. } => tracing::info_span!("tray.overwrite_edits"),
         TrayAction::OpenMain => tracing::info_span!("tray.open_main"),
         TrayAction::OpenMeeting(_) => tracing::info_span!("tray.open_meeting"),
         TrayAction::OpenNotesFolder => tracing::info_span!("tray.open_notes_folder"),
