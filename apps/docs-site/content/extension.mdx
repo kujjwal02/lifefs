@@ -212,9 +212,16 @@ with the session it was read in, so a new call in the same tab never shows the l
 | `VID` | The tab video waits for a click |
 | `OFF` | The desktop app is not reachable, or speaks another protocol version |
 
+The app's `call_status` names each call's caption state. Its `problem` covers captions only:
+audio and tab video keep recording. So the toolbar keeps the live icon with `!` or `REC!`, and the
+popup shows a "Captions problem" badge with the app's reason. The worker and the popup drop the
+app's calls once the app has been silent for 10 s, so a quit app leaves no stale problem.
+
 The popup shows the call's start as a clock time, the age of the last caption line, the
 caption source, the tab video state and the last 5 problems since the call began: the tab's
-caption problems and the worker's faults, each with its time. No caption text reaches the popup.
+caption problems, the app's caption problems and the worker's faults, each with its time. Each
+problem shows once: a tab problem the app also names shows in the app's words, and the app's
+current problem shows under its badge only. No caption text reaches the popup.
 Times are in the server's `time_zone` setting, as the host sends it in `settings` (decision 127),
 with the zone label every surface shows, such as `15:40 UTC+05:30` (`zoneLabel` in `@lifefs/ui`).
 The problems heading states the zone once and each row shows `15:40`; a row on the other side of
