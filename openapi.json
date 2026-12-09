@@ -2630,7 +2630,7 @@
     "/media/purge-kept": {
       "get": {
         "tags": ["media"],
-        "summary": "The records due for purge whose files the desktop kept, oldest first, for the Settings list\nof refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while\n`media.purge_enabled` or the Drive copy is off.",
+        "summary": "The records whose files the desktop kept, oldest first, for the Settings list of refused\npurges (decision 79). Retry runs the desktop's purge pass again. Purge-kept records are absent\nwhile `media.purge_enabled` or the Drive copy is off. It also lists the calls whose video\nfragments a release kept (decision 128).",
         "operationId": "media_purge_kept",
         "responses": {
           "200": {
@@ -7198,7 +7198,7 @@
           },
           {
             "type": "object",
-            "required": ["call_id", "call_key", "media_at", "state"],
+            "required": ["call_id", "call_key", "media_at", "state", "kept_fragments"],
             "properties": {
               "archived_at": {
                 "type": ["string", "null"],
@@ -7228,6 +7228,9 @@
                 "type": ["string", "null"],
                 "format": "date-time",
                 "description": "Absent in state `finalize_failed`."
+              },
+              "kept_fragments": {
+                "$ref": "#/components/schemas/KeptFragmentsView"
               },
               "manifest": {
                 "type": ["object", "null"],
@@ -8295,6 +8298,31 @@
           }
         }
       },
+      "FragmentsKeptView": {
+        "type": "object",
+        "description": "Why a fragment release pass kept the call's video fragments, and when, by the Mac's clock.",
+        "required": ["reason", "kept_at"],
+        "properties": {
+          "kept_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "not_finalized",
+              "call_file_not_regular",
+              "call_file_changed",
+              "no_video_in_call_file",
+              "call_file_short",
+              "fragments_in_manifest",
+              "unsafe_path",
+              "delete_failed",
+              "local_fault"
+            ]
+          }
+        }
+      },
       "GoogleAccountView": {
         "type": "object",
         "required": [
@@ -8673,6 +8701,60 @@
             }
           }
         }
+      },
+      "KeptFragmentsView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "No pass kept the fragments, the last one released them, or the report no longer stands.",
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["none_kept"]
+              }
+            }
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FragmentsKeptView",
+                "description": "The last pass kept every fragment. A later pass tries again."
+              },
+              {
+                "type": "object",
+                "required": ["state"],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": ["retrying"]
+                  }
+                }
+              }
+            ],
+            "description": "The last pass kept every fragment. A later pass tries again."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FragmentsKeptView",
+                "description": "The last allowed pass kept every fragment. They stay until the media purge."
+              },
+              {
+                "type": "object",
+                "required": ["state"],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": ["gave_up"]
+                  }
+                }
+              }
+            ],
+            "description": "The last allowed pass kept every fragment. They stay until the media purge."
+          }
+        ],
+        "description": "The last fragment release report that still stands for the call's video on the Mac\n(decision 128)."
       },
       "LlmChoice": {
         "oneOf": [
@@ -9591,11 +9673,21 @@
       },
       "OwnerSettingsView": {
         "type": "object",
-        "required": ["llm", "time_zone_in_effect", "default_time_zone", "media_purge_enabled"],
+        "required": [
+          "llm",
+          "time_zone_in_effect",
+          "default_time_zone",
+          "media_purge_enabled",
+          "drive_root_folder"
+        ],
         "properties": {
           "default_time_zone": {
             "type": "string",
             "description": "The zone notes use while `time_zone` is absent. The field shows it as the fallback."
+          },
+          "drive_root_folder": {
+            "type": "string",
+            "description": "The folder in My Drive new recordings go to."
           },
           "llm": {
             "$ref": "#/components/schemas/LlmView"
@@ -10040,6 +10132,19 @@
               },
               "value": {
                 "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["value", "field"],
+            "properties": {
+              "field": {
+                "type": "string",
+                "enum": ["drive_root_folder"]
+              },
+              "value": {
+                "type": "string"
               }
             }
           }

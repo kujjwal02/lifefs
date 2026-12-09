@@ -582,9 +582,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The records due for purge whose files the desktop kept, oldest first, for the Settings list
-         *     of refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while
-         *     `media.purge_enabled` or the Drive copy is off.
+         * The records whose files the desktop kept, oldest first, for the Settings list of refused
+         *     purges (decision 79). Retry runs the desktop's purge pass again. Purge-kept records are absent
+         *     while `media.purge_enabled` or the Drive copy is off. It also lists the calls whose video
+         *     fragments a release kept (decision 128).
          */
         get: operations["media_purge_kept"];
         put?: never;
@@ -1534,6 +1535,7 @@ export interface components {
              * @description Absent in state `finalize_failed`.
              */
             finalized_at?: string | null;
+            kept_fragments: components["schemas"]["KeptFragmentsView"];
             /**
              * @description core's `MediaManifest` plus `segment` per stem file: `files` (role, `relative_path`, bytes,
              *     sha256, `segment`), `duration_ms`, `video`. Absent in state `finalize_failed`, where no file was
@@ -1958,6 +1960,13 @@ export interface components {
             /** Format: int32 */
             note_revision: number;
         };
+        /** @description Why a fragment release pass kept the call's video fragments, and when, by the Mac's clock. */
+        FragmentsKeptView: {
+            /** Format: date-time */
+            kept_at: string;
+            /** @enum {string} */
+            reason: "not_finalized" | "call_file_not_regular" | "call_file_changed" | "no_video_in_call_file" | "call_file_short" | "fragments_in_manifest" | "unsafe_path" | "delete_failed" | "local_fault";
+        };
         GoogleAccountView: {
             calendar: components["schemas"]["UseHealthView"];
             /**
@@ -2108,6 +2117,20 @@ export interface components {
             meetings: components["schemas"]["JourneyMeetingView"][];
             observed: components["schemas"]["JourneySourceView"][];
         };
+        /**
+         * @description The last fragment release report that still stands for the call's video on the Mac
+         *     (decision 128).
+         */
+        KeptFragmentsView: {
+            /** @enum {string} */
+            state: "none_kept";
+        } | (components["schemas"]["FragmentsKeptView"] & {
+            /** @enum {string} */
+            state: "retrying";
+        }) | (components["schemas"]["FragmentsKeptView"] & {
+            /** @enum {string} */
+            state: "gave_up";
+        });
         /**
          * @description The model that writes notes. Claude Code is the only provider with a runner, so it is the
          *     only one a caller can choose.
@@ -2477,6 +2500,8 @@ export interface components {
         OwnerSettingsView: {
             /** @description The zone notes use while `time_zone` is absent. The field shows it as the fallback. */
             default_time_zone: string;
+            /** @description The folder in My Drive new recordings go to. */
+            drive_root_folder: string;
             llm: components["schemas"]["LlmView"];
             /**
              * @description Lets the Mac delete a call's local media after its retention, once Drive holds a copy.
@@ -2675,6 +2700,10 @@ export interface components {
             /** @enum {string} */
             field: "media_purge_enabled";
             value: boolean;
+        } | {
+            /** @enum {string} */
+            field: "drive_root_folder";
+            value: string;
         };
         /** @description The uses to sign in for, and the account to preset on Google's chooser. */
         SignInInput: {
