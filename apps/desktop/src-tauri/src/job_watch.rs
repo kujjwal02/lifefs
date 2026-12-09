@@ -40,7 +40,7 @@ fn alert(job: &FailedJob) -> NoteAlert {
     NoteAlert {
         title: "Job failed".to_owned(),
         body: format!(
-            "The {} step of job {} failed. Choose Retry failed in the lifefs menu to retry it.",
+            "The {} step of job {} failed. Choose Retry failed jobs in the lifefs menu to retry it.",
             job.kind.as_str(),
             job.id
         ),

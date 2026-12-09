@@ -58,12 +58,12 @@ impl ExtensionShown {
     }
 }
 
-/// The extension's row. A row that needs the user opens the Settings row that installs it.
+/// The extension's row, only while it needs the user: the status group holds what needs the
+/// user, so a connected extension has no row. The row opens the Settings row that installs it.
 pub(super) fn extension_entry(shown: ExtensionShown) -> Option<MenuEntry> {
     let fix = TrayAction::OpenSettingsAt(SettingsPlace::Row(SettingsRow::ChromeExtension));
     match shown {
-        ExtensionShown::Unread => None,
-        ExtensionShown::Connected => Some(MenuEntry::Status(text::EXTENSION_CONNECTED.to_owned())),
+        ExtensionShown::Unread | ExtensionShown::Connected => None,
         ExtensionShown::NeverSeen => Some(action(text::EXTENSION_NEVER_SEEN, fix, None)),
         ExtensionShown::Silent => Some(action(text::EXTENSION_SILENT, fix, None)),
         ExtensionShown::ProtocolDiffers => {
@@ -183,7 +183,11 @@ pub(super) fn refusal_entries(
     refused_in_use(answers, paused_here, call_audio)
         .map(|permission| {
             let fix = SettingsPlace::Row(permission.settings_row());
-            action(permission.refusal_words(), TrayAction::OpenSettingsAt(fix), None)
+            action(
+                permission.refusal_words(),
+                TrayAction::OpenSettingsAt(fix),
+                None,
+            )
         })
         .collect()
 }

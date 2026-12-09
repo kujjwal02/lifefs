@@ -9,10 +9,9 @@ pub(super) use self::history_words::{
     OPEN_NOTE, RECENT_CALLS, RETRY, RecentCallWords, job_failed, job_waiting, recent_call,
 };
 pub(super) use self::setup_words::{
-    ACCESSIBILITY_REFUSED, EXTENSION_CONNECTED, EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS,
-    EXTENSION_SILENT, MICROPHONE_REFUSED, SOURCE_SIGN_IN_AGAIN, SYSTEM_AUDIO_REFUSED,
-    calendar_account, drive_archived, drive_not_archived, drive_on, drive_sign_in_again,
-    drive_uploading,
+    ACCESSIBILITY_REFUSED, EXTENSION_NEVER_SEEN, EXTENSION_PROTOCOL_DIFFERS, EXTENSION_SILENT,
+    MICROPHONE_REFUSED, SOURCE_SIGN_IN_AGAIN, SYSTEM_AUDIO_REFUSED, calendar_account,
+    drive_archived, drive_not_archived, drive_on, drive_sign_in_again, drive_uploading,
 };
 
 use lifefs_core::SourceKind;
@@ -57,7 +56,7 @@ pub(super) const SOURCE_NEEDS_ATTENTION: &str = " (Needs attention)";
 pub(super) const HUDDLE_OUTBOX_UNREADABLE: &str =
     "Huddle capture is off: the outbox file cannot be read";
 pub(super) const HUDDLE_DECLINED: &str =
-    "Huddle not recorded: Slack huddles was paused when it started";
+    "Huddle not recorded: the Slack huddle source was paused when it started";
 pub(super) const RETRY_ONE_UPLOAD: &str = "Retry 1 rejected upload";
 
 pub(super) const fn phase(phase: CallPhase) -> &'static str {
@@ -111,13 +110,16 @@ pub(super) fn captions(row: CaptionRow, clock: impl Fn(Timestamp) -> String) -> 
         CaptionRow::Recording { tally, note } => {
             format!("Captions: {}{}", caption_tally(tally), caption_note(note))
         }
-        CaptionRow::Problem { problem, tally } => format!(
-            "Captions: problem, {}; {}",
-            problem.describe(),
-            caption_tally(tally)
-        ),
+        // " · " parts the row as the other rows do; the problem keeps the detectors' words.
+        CaptionRow::Problem { problem, tally } => {
+            format!(
+                "Captions: {} · {}",
+                problem.describe(),
+                caption_tally(tally)
+            )
+        }
         CaptionRow::StoppedByUser { tally } => {
-            format!("Captions: stopped by you; {}", caption_tally(tally))
+            format!("Captions: stopped by you · {}", caption_tally(tally))
         }
     }
 }
@@ -165,10 +167,7 @@ pub(super) fn capture_problem(problem: Problem, since: &str) -> String {
         | Layer::HuddleReader
         | Layer::Captions => "Caption",
     };
-    format!(
-        "{medium} problem: {}, since {since}",
-        problem.describe()
-    )
+    format!("{medium} problem: {}, since {since}", problem.describe())
 }
 
 pub(super) fn stop_recording_of(title: &str) -> String {
@@ -198,7 +197,7 @@ const fn progress(progress: NoteProgress) -> &'static str {
 /// meeting-capture import, so its name is only the fallback a closed match needs.
 pub(super) const fn source_name(source: SourceKind) -> &'static str {
     match source {
-        SourceKind::Meet => "Meet extension",
+        SourceKind::Meet => "Meet",
         SourceKind::SlackHuddle => "Slack huddle captions",
         SourceKind::GoogleCalendar => "Google Calendar",
         SourceKind::McLegacy => "meeting-capture import",
@@ -313,18 +312,23 @@ pub(super) fn retry_uploads(rows: u32) -> String {
     format!("Retry {rows} rejected uploads")
 }
 
+/// Counts in words, as Retry N rejected uploads does beside it. Notices name it "Retry failed
+/// jobs".
 pub(super) fn retry_failed(jobs: u32) -> String {
-    format!("Retry failed ({jobs})")
+    match jobs {
+        1 => "Retry 1 failed job".to_owned(),
+        jobs => format!("Retry {jobs} failed jobs"),
+    }
 }
 
 /// A call stopped on this Mac whose Stop the server has not recorded yet.
 pub(super) fn stop_owed(title: &str) -> String {
-    format!("Stopped: {title} · the server gets the Stop when it answers")
+    format!("Stopped: {title} · saved on this Mac, sent when the server answers")
 }
 
 /// A call stopped on this Mac whose Stop the server would not record.
 pub(super) fn stop_refused(title: &str) -> String {
-    format!("Stopped: {title} · the server did not record the Stop")
+    format!("Stopped: {title} · the server refused the Stop; see the inspector")
 }
 
 pub(super) fn resume_recording_of(title: &str) -> String {

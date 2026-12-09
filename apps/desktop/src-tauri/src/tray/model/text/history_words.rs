@@ -9,38 +9,33 @@ pub(in crate::tray::model) const RECENT_CALLS: &str = "Recent calls";
 pub(in crate::tray::model) const OPEN_NOTE: &str = "Open note";
 pub(in crate::tray::model) const RETRY: &str = "Retry";
 
-/// What one Recent calls row says. `started` is a day and time, `ended` a clock with its zone.
+/// What one Recent calls row says. `started` is a day and time with its zone.
 pub(in crate::tray::model) struct RecentCallWords<'a> {
     pub source: SourceKind,
     pub title: Option<&'a str>,
     pub started: &'a str,
-    pub ended: &'a str,
-    pub caption_count: u64,
     pub minutes: u64,
     pub outcome: CallOutcome,
 }
 
-/// `09 Dec 10:30 to 11:02 UTC+05:30 · Meet Standup: 120 captions in 32 min, recorded`.
+/// `Standup (Meet) · 09 Dec 10:30 UTC+05:30, 32 min · recorded`. The caption count stays off the
+/// row: it keeps the submenu narrow, and a call-audio call has no captions to count.
 pub(in crate::tray::model) fn recent_call(words: &RecentCallWords<'_>) -> String {
     let outcome = match words.outcome {
         CallOutcome::Recorded => "recorded",
         CallOutcome::RecordedWithProblems => "recorded with problems",
         CallOutcome::NoTranscript => "no transcript",
     };
-    let captions = match words.caption_count {
-        1 => "1 caption".to_owned(),
-        count => format!("{count} captions"),
-    };
     format!(
-        "{} to {} · {}: {captions} in {} min, {outcome}",
-        words.started,
-        words.ended,
+        "{} · {}, {} min · {outcome}",
         call_name(words.source, words.title),
+        words.started,
         words.minutes
     )
 }
 
-/// "Meet <title>" or "Slack huddle <channel>".
+/// "Standup (Meet)", or the kind alone for a call with no title. The brackets keep the kind
+/// apart from a title.
 fn call_name(source: SourceKind, title: Option<&str>) -> String {
     let kind = match source {
         SourceKind::Meet => "Meet",
@@ -48,7 +43,7 @@ fn call_name(source: SourceKind, title: Option<&str>) -> String {
         SourceKind::CallAudio | SourceKind::GoogleCalendar | SourceKind::McLegacy => "Call",
     };
     match title {
-        Some(title) => format!("{kind} {title}"),
+        Some(title) => format!("{title} ({kind})"),
         None => kind.to_owned(),
     }
 }

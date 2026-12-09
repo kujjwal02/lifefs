@@ -5,7 +5,7 @@ import type { SourceKind } from "./server/schema";
 export function sourceName(source: SourceKind): string {
   switch (source) {
     case "meet":
-      return "Meet extension";
+      return "Meet";
     case "slack-huddle":
       return "Slack huddle captions";
     case "google-calendar":

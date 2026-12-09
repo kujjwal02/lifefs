@@ -79,8 +79,7 @@ fn published_call(snapshot: &CallSnapshot, zone: &ServerZone) -> Option<Publishe
     };
     let last_caption_at = match snapshot.caption_flow {
         CaptionFlow::Silent => None,
-        CaptionFlow::Waiting { last_at }
-        | CaptionFlow::Recording { last_at } => Some(last_at),
+        CaptionFlow::Waiting { last_at } | CaptionFlow::Recording { last_at } => Some(last_at),
     };
     Some(PublishedCall {
         call_id,
@@ -96,7 +95,9 @@ fn published_call(snapshot: &CallSnapshot, zone: &ServerZone) -> Option<Publishe
         last_caption_at: last_caption_at.map(|at: Timestamp| at.to_string()),
         caption_source: match snapshot.caption_source {
             CaptionSourceReport::Unreported => None,
-            CaptionSourceReport::Reported(CaptionSource::Channel) => Some(CaptionSourceWord::Channel),
+            CaptionSourceReport::Reported(CaptionSource::Channel) => {
+                Some(CaptionSourceWord::Channel)
+            }
             CaptionSourceReport::Reported(CaptionSource::Dom) => Some(CaptionSourceWord::Dom),
             CaptionSourceReport::Reported(CaptionSource::Neither) => Some(CaptionSourceWord::None),
         },
