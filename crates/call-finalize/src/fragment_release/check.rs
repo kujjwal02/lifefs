@@ -17,6 +17,9 @@
 //!    segment: `call.mp4` holds only a lossy copy of those frames.
 //! 6. Each file to delete is a placed part's init or fragment, a regular file directly in a real
 //!    `NNN-video` folder directly in the call folder.
+//! 7. Each `video.json` segment names the folder of its own number, and no two name one folder.
+//!    The plan keys segments by record number and the purge keys folders by name, so a record
+//!    whose folder and number disagree could make the purge delete another segment's frames.
 
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -170,6 +173,7 @@ fn holds_of_run(
     manifest: &MediaManifest,
     run: &WrittenRun,
 ) -> Result<CallFileHolds, FragmentsKept> {
+    check_segment_folder_names(folder)?;
     let timeline = plan_folder(folder).map_err(|_| FragmentsKept::LocalFault)?;
     let placement = placement(&timeline, &run.written_video);
     if !placement.released.is_empty() {
@@ -182,6 +186,20 @@ fn holds_of_run(
         timeline,
         placement,
     })
+}
+
+/// Check 7: every segment record's folder is `NNN-video` of its own number, once.
+fn check_segment_folder_names(folder: &Path) -> Result<(), FragmentsKept> {
+    let video = video_capture::VideoManifest::load_or_new(folder)
+        .map_err(|_| FragmentsKept::LocalFault)?;
+    let mut named = BTreeSet::new();
+    for segment in &video.segments {
+        let is_own_folder = segment.folder == video_capture::segment_folder_name(segment.number);
+        if !is_own_folder || !named.insert(segment.number) {
+            return Err(FragmentsKept::UnsafePath);
+        }
+    }
+    Ok(())
 }
 
 /// The segments with no frame outside `call.mp4`, by the checks of [`call_file_holds`]: those it

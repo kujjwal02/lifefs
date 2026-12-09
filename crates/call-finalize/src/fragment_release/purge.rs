@@ -147,15 +147,17 @@ pub(super) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> FragmentPu
 }
 
 /// The real `NNN-video` folders directly in `folder`, with their segment numbers. A symlink
-/// with such a name is no segment folder and stays.
+/// with such a name is no segment folder and stays. So does a folder whose name is not the one
+/// the writer gives its number, as `0001-video`: two folders of one number would both count as
+/// that segment's.
 pub(super) fn segment_folders(folder: &Path) -> Result<Vec<(u32, PathBuf)>, FragmentPurgeError> {
     let mut segment_folders = Vec::new();
     for entry in std::fs::read_dir(folder).map_err(io_error(folder))? {
         let entry = entry.map_err(io_error(folder))?;
-        let segment = entry
-            .file_name()
-            .to_str()
-            .and_then(video_capture::segment_number_of_folder);
+        let segment = entry.file_name().to_str().and_then(|name| {
+            video_capture::segment_number_of_folder(name)
+                .filter(|number| name == video_capture::segment_folder_name(*number))
+        });
         if let Some(segment) = segment
             && entry.file_type().map_err(io_error(folder))?.is_dir()
         {

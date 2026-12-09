@@ -194,6 +194,9 @@ all of these hold:
    its folder whole and is listed in `unplaced_segments`.
 6. The file is a placed part's init or fragment file, directly in a real `NNN-video` directory
    directly in the call folder. The playlist and the directory go only when nothing else is left.
+7. Each `video.json` segment names the folder of its own number (`segment_folder_name`), and no
+   two segments share a number. Else every fragment stays as `unsafe_path`. The purge counts a
+   folder as a segment's only under that exact name.
 
 Any failed check keeps every fragment and steps to `Kept` with one reason: `not_finalized`,
 `call_file_not_regular`, `call_file_changed`, `no_video_in_call_file`,
