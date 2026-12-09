@@ -22,6 +22,10 @@ pub struct PurgeRecord {
     pub schema_version: u32,
     pub purged_at: Timestamp,
     pub call_ended_at: Timestamp,
+    /// The `reported_at` of the `media_restored` line a restore began to send. A rerun after a
+    /// lost reply resends it, so the line keeps one external id and the retention restarts once.
+    #[serde(default)]
+    pub restore_reported_at: Option<Timestamp>,
 }
 
 impl PurgeRecord {
@@ -31,6 +35,7 @@ impl PurgeRecord {
             schema_version: PURGE_RECORD_SCHEMA_VERSION,
             purged_at,
             call_ended_at,
+            restore_reported_at: None,
         }
     }
 

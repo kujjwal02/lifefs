@@ -6,6 +6,7 @@
 //! is found before any file is written, so a call the server does not know restores nothing.
 
 use std::io::Write as _;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -46,8 +47,9 @@ impl RunCommand for Restore {
         let drive = DriveGrants::connect(&context.config, purpose)?
             .drive()
             .await?;
-        let restored_line = if PurgeRecord::read(&folder).is_some() {
-            Some(restored_line(&context.store().await?, &name).await?)
+        let restored_line = if let Some(record) = PurgeRecord::read(&folder) {
+            let reported_at = first_reported_at(&record, &folder)?;
+            Some(restored_line(&context.store().await?, &name, reported_at).await?)
         } else {
             None
         };
@@ -69,9 +71,28 @@ impl RunCommand for Restore {
     }
 }
 
+/// The `reported_at` of the first run, kept in the purge record before any file is written. A run
+/// after a lost reply must send the same line, since `reported_at` is part of its external id.
+fn first_reported_at(record: &PurgeRecord, folder: &Path) -> anyhow::Result<Timestamp> {
+    if let Some(reported_at) = record.restore_reported_at {
+        return Ok(reported_at);
+    }
+    let reported_at = Timestamp::now();
+    PurgeRecord {
+        restore_reported_at: Some(reported_at),
+        ..record.clone()
+    }
+    .write(folder)?;
+    Ok(reported_at)
+}
+
 /// The `media_restored` line of the capture the folder holds, joined to the server's media
 /// record by the call key and the capture end.
-async fn restored_line(store: &Store, folder_name: &str) -> anyhow::Result<CallAudioLine> {
+async fn restored_line(
+    store: &Store,
+    folder_name: &str,
+    reported_at: Timestamp,
+) -> anyhow::Result<CallAudioLine> {
     let folder = CallFolderName::parse(folder_name)
         .with_context(|| format!("{folder_name:?} is not a call folder name"))?;
     let meeting = store
@@ -88,7 +109,7 @@ async fn restored_line(store: &Store, folder_name: &str) -> anyhow::Result<CallA
     Ok(CallAudioLine::MediaRestored {
         call_key: CallKey::parse(&record.call_key)?,
         at: record.media_at,
-        reported_at: Timestamp::now(),
+        reported_at,
     })
 }
 
