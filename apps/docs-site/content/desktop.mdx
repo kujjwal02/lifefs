@@ -415,9 +415,21 @@ the record of told video outages (`ToldVideoOutages`) and posts the capture noti
 (`notify_capture`).
 
 The app rewrites `extension-call-status.json` when the published calls differ from the last write.
-While any call is published it also writes 5 s after the last write, since the host reads a file
-older than 15 s as no calls and a stopped call would leave the popup. With no open Meet call it does
+It checks at each detector feed output, and the feed sends one when a call opens or ends, so a new
+call reaches the file within one 1 s detector tick. While any call is published or live on this
+Mac it also checks 5 s after the last write, and writes the same calls again, since the host reads
+a file older than 15 s as no calls and a stopped call would leave the popup. With no call it does
 not write. A failed write makes the next pass write again.
+
+### Calls live on this Mac
+
+`MacCalls` (`mac_calls.rs`) holds the one set of calls live on this Mac. A call is live while its
+source reports it now: a Meet tab heard in the last 180 s, the huddle the reader follows, or a call
+whose audio records. A session kept only so a late Resume finds it is not live. The capture driver
+publishes the set after each pass; with call audio off, the menu's own Meet reader does. Four loops
+take their pace from it and wake at once when it changes: the capture pass (500 ms or 2 s), the
+call status file's 5 s heartbeat, the native host log reader (1 s or 5 s) and the host metrics
+sampler (10 s or 60 s).
 
 ### Calendar reminders
 

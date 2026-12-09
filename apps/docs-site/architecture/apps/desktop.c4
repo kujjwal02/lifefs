@@ -139,13 +139,18 @@ model {
       }
       capture-driver = module 'Capture driver' {
         technology 'Rust, tokio'
-        description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. The popup Stop and the menu Stop end in Supervisor::pause; a source pause never reaches a call that records. Before that pause, a user Stop hands the supervisor its instant (Supervisor::cut), which does not wait for the call thread, so no media after the Stop leaves the Mac; a popup Stop is cut at the time of the tab line, the menu Stop at the press, and a Stop from another client at the stop time of the server. When a call ends, it enqueues the call folder as a desktop job. call_audio_state hands the menu the supervisor\'s CallAudioState of a call\'s capture.'
+        description 'In each pass it reads what each live Meet call and huddle wants (record, hold, ended), sends the capture supervisor the one order that gets there, and publishes the calls live on this Mac to MacCalls. A pass runs every 500 ms while a call is live and every 2 s otherwise; a new outbox row (a 500 ms probe of SQLite data_version), a huddle reader change or a server end runs one at once. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. The popup Stop and the menu Stop end in Supervisor::pause; a source pause never reaches a call that records. Before that pause, a user Stop hands the supervisor its instant (Supervisor::cut), which does not wait for the call thread, so no media after the Stop leaves the Mac; a popup Stop is cut at the time of the tab line, the menu Stop at the press, and a Stop from another client at the stop time of the server. When a call ends, it enqueues the call folder as a desktop job. call_audio_state hands the menu the supervisor\'s CallAudioState of a call\'s capture.'
         summary 'Call wishes to supervisor orders'
       }
       extension-call-status = module 'Extension call status' {
         technology 'Rust, tokio'
-        description 'Writes extension-call-status.json in the data folder from DetectorFeed::snapshot: when the published calls change and 5 s after the last write, which is the heartbeat that keeps the extension\'s tab video running. It keeps no call state. The native host reads the file and sends the extension call_status (protocol 12).'
+        description 'Writes extension-call-status.json in the data folder from DetectorFeed::snapshot: when the published calls change, checked at each feed output (the feed sends one when a call opens or ends) and each MacCalls change, and 5 s after the last write while a call is published or live on this Mac, which is the heartbeat that keeps the extension\'s tab video running. It keeps no call state. The native host reads the file and sends the extension call_status (protocol 12).'
         summary 'Open Meet calls for the extension'
+      }
+      mac-calls = module 'Calls live on this Mac' {
+        technology 'Rust, tokio watch'
+        description 'MacCalls holds the one set of calls live on this Mac: a Meet tab heard in the last 180 s, the huddle the reader follows, or a call whose audio records. The capture driver publishes it after each pass, or the menu\'s Meet reader with call audio off. The capture pass, the extension call status heartbeat, the native host log reader and the host metrics sampler take their pace from it and wake at once when it changes.'
+        summary 'One owner of which calls are live'
       }
       job-host = module 'Job host keeper' {
         technology 'Rust, tokio'
@@ -227,7 +232,11 @@ model {
   lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due with the retention and the video purge switch' { #runtime }
   lifefs.desktop.settings-window.storage-pane -> lifefs.desktop.media-purge 'Try again wakes a pass now' { #runtime }
   lifefs.desktop.shell -> lifefs.detectors 'call notices: recording, no captions, video back' { #runtime }
-  lifefs.desktop.shell -> lifefs.native-host 'reads native-host-<date>.jsonl every 500 ms for the detector tap' { #runtime }
+  lifefs.desktop.shell -> lifefs.native-host 'reads native-host-<date>.jsonl every 1 s in a call, 5 s otherwise, for the detector tap' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.desktop.mac-calls 'publishes the live calls after each pass' { #runtime }
+  lifefs.desktop.extension-call-status -> lifefs.desktop.mac-calls 'arms its heartbeat while a call is live' { #runtime }
+  lifefs.desktop.shell -> lifefs.desktop.mac-calls 'paces the host log reader and the host metrics sampler' { #runtime }
+  lifefs.desktop.shell -> lifefs.capture-supervisor 'reads the HostGauges book of live helpers and recording calls' { #runtime }
   lifefs.desktop.live-calls -> lifefs.server 'GET /calls/live every 10 s' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.live-calls 'shows its live calls' { #runtime }
   lifefs.desktop.shown-zone -> lifefs.server 'GET /settings time_zone_in_effect every 10 s' { #runtime }
@@ -256,7 +265,7 @@ model {
   lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin, the extension folder\'s version'
   lifefs.desktop -> lifefs.projector 'the owner template\'s path and check for the Note template row'
   lifefs.desktop -> lifefs.outbox 'drains rows, writes stop requests and source pauses, reads click requests and counts presses'
-  lifefs.desktop -> lifefs.telemetry 'logs and crash dumps, host metrics every 10 s, env rows'
+  lifefs.desktop -> lifefs.telemetry 'logs and crash dumps, host metrics every 10 s in a call and 60 s otherwise, env rows'
   lifefs.desktop -> lifefs.detectors 'problem_dumps: recorder dumps at a raised problem'
   lifefs.desktop -> lifefs.ui 'tokens and components'
   lifefs.desktop -> lifefs.api-client 'error shape'
