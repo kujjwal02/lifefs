@@ -52,8 +52,8 @@ impl SharedWindow {
         self.0.id()
     }
 
-    /// The window's width and height in pixels of the display it is on, as its frames report
-    /// them in `CapturedFrame::content_size_px`, so a stream started at this size never resizes.
+    /// The window's size in pixels, as `CapturedFrame::content_size_px` reports it. A stream
+    /// started at it keeps it, unless the window changed since this snapshot's listing.
     #[must_use]
     pub fn size_px(&self) -> (f64, f64) {
         let filter = sc::ContentFilter::with_desktop_independent_window(&self.0);

@@ -118,9 +118,9 @@ A queue row whose state this build cannot read, such as one a newer build wrote,
 The host passes over it, and the job list shows it as unreadable.
 
 `finalize_folder` writes `call.mp4`. The video segments become one track, and each part passes
-through as it was encoded unless its codec or size differs from the track's. The mic and remote stems become one mixed AAC track. Each input lands
-at its place in time. A call with no video gets a `call.mp4` with the mix alone. AVFoundation
-writes the file, with no ffmpeg.
+through as it was encoded unless its codec or size differs from the track's. The mic and remote
+stems become one mixed AAC track. Each input lands at its place in time. A call with no video gets a
+`call.mp4` with the mix alone. AVFoundation writes the file, with no ffmpeg.
 
 The video track writer records, per placed part, the span of frames it appended to `call.mp4`:
 segment, part, first and last presentation time, where the last frame ends, the frame count, and
