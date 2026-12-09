@@ -38,8 +38,8 @@ mod settings;
 mod sources;
 mod token;
 mod token_files;
-mod tray_reads;
 mod transcript_pages;
+mod tray_reads;
 pub mod voice_redaction;
 
 use std::time::Duration;
@@ -76,8 +76,9 @@ pub use library::{
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, ChainLink, ImportedNoteSource, InputObservation, InputOrigin,
     MeetingHold, NewNoteWrite, NewTranscript, NoMatchReason, NoteHashes, NoteState, NoteStatus,
-    NoteWriteOutcome, RefusedNoteWrite, ReprocessRun, Resubmit, RetryChange, StepTarget, StoredNoteProjection,
-    StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe, WhenDone,
+    NoteWriteOutcome, RefusedNoteWrite, ReprocessRun, Resubmit, RetryChange, StepTarget,
+    StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
+    WhenDone,
 };
 pub use meeting_titles::{GeneratedTitleOutcome, MeetingTitle, TitleFailure, UserTitleOutcome};
 pub use meetings::{NewMeeting, SpeechMark};
@@ -97,8 +98,8 @@ pub use search::{NoteHit, SearchHit, SearchQuery, SearchTarget};
 pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
 pub use token_files::IssueToFileError;
-pub use tray_reads::{TrayReadLimits, TrayRows};
 pub use transcript_pages::{TranscriptLine, TranscriptPage};
+pub use tray_reads::{TrayReadLimits, TrayRows};
 
 /// How long a caller waits for a free connection before the call fails.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);

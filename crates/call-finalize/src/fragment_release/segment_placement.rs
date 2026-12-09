@@ -116,8 +116,8 @@ fn is_copied_whole(part: &PlacedPart, written_video: &[WrittenVideoPart]) -> boo
 
 /// Check 7: every segment record's folder is `NNN-video` of its own number, once.
 pub(super) fn check_segment_folder_names(folder: &Path) -> Result<(), FragmentsKept> {
-    let video = video_capture::VideoManifest::load_or_new(folder)
-        .map_err(|_| FragmentsKept::LocalFault)?;
+    let video =
+        video_capture::VideoManifest::load_or_new(folder).map_err(|_| FragmentsKept::LocalFault)?;
     let mut named = BTreeSet::new();
     for segment in &video.segments {
         let is_own_folder = segment.folder == video_capture::segment_folder_name(segment.number);

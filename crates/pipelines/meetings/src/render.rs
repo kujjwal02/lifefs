@@ -219,11 +219,17 @@ pub(crate) fn projector_fault(error: &ProjectorError) -> StepFault {
         ),
         ProjectorError::WriteNote { source, .. } => (
             FailureKind::Transient,
-            format!("write_note: the note could not be written ({})", source.kind()),
+            format!(
+                "write_note: the note could not be written ({})",
+                source.kind()
+            ),
         ),
         ProjectorError::EraseNote { source, .. } => (
             FailureKind::Transient,
-            format!("erase_note: the note could not be deleted ({})", source.kind()),
+            format!(
+                "erase_note: the note could not be deleted ({})",
+                source.kind()
+            ),
         ),
         ProjectorError::Template(_) => (
             FailureKind::NeedsCodeFix,
