@@ -174,8 +174,25 @@ export function decodeCollections(bytes: Uint8Array): Decoded<DecodedCollections
   }
 }
 
-/** meet_messages: the collections chat nesting, or a bare chat message. */
+// Meet sends CreateMeetingMessage over meet_messages, not HTTP: { 1: { 1: { 1: call id, 3: {
+// 1: { 2: chat } } } } } out, and the reply { 1: { 1: { 1: call id, 4: { 1: chat } } } } in.
+// The reply is the only copy of the user's own chat line this page receives.
+const CREATE_MESSAGE_REPLY_PATH = [1, 1, 4, 1];
+
+function decodeCreateMessageReply(bytes: Uint8Array): DecodedChat[] {
+  // A bare chat's field 1 is a string, so reading it as a message level throws.
+  try {
+    const chat = descend(parseFields(bytes), CREATE_MESSAGE_REPLY_PATH);
+    return chat ? decodeChatMessage(chat) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** meet_messages: a CreateMeetingMessage reply, the collections chat nesting, or a bare chat. */
 export function decodeMeetMessage(bytes: Uint8Array): Decoded<readonly DecodedChat[]> {
+  const reply = decodeCreateMessageReply(bytes);
+  if (reply.length > 0) return parsed(reply);
   const nested = decodeCollections(bytes);
   if (nested.kind === "parsed" && nested.value.chats.length > 0) return parsed(nested.value.chats);
   try {

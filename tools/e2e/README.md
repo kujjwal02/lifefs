@@ -125,5 +125,3 @@ stays in the call, so a solo run does not cover a participant who leaves and rej
 - A note is written before the desktop uploads the call's audio, which queues new jobs. The
   driver waits until `lifefs meetings show` reports the media at `finalized` or later and
   `open jobs 0`, then reads the note, checks quotes and reprocesses.
-- The chat check fails while the extension misses the owner's own chat line: see the
-  tech-debt entry "Meet own chat".

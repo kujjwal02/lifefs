@@ -99,4 +99,3 @@ are not published.
 | Live | Live: pause steps 1 to 8 (decision 72: pause during a call, new call while paused, spans and outages, outbox upgrade) | Not run | Pause handoff |
 | Live | Live: menu bar steps 1 to 10, with b11 steps 8 and 9 from the menu | Not run; the menu did not open from a synthetic click | Tray handoff; tray merge |
 | Live | Live: gates steps for video, finalize, the window merge log line, the extension hello and the server reply shapes | Not run | Gates capture, video, rest, server and web handoffs |
-| Meet own chat | Find how Meet sends the owner's chat line now (a DevTools Network trace of a send) and read it there | The `CreateMeetingMessage` fetch hook sees no request: neither `fetch`, XHR nor `sendBeacon` in the page carries the line, so the owner's own chat lines are missing. Others' chat lines arrive on the data channel. meeting-capture has the same hook | e2e `meet --solo --app-data-dir` |

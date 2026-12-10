@@ -49,8 +49,10 @@ offset 3 (legacy captions). Source: T:10409-10413.
 | chat message | `4.1` varint, `4.2` varint | sent time: seconds since the epoch, then nanos | live frame |
 | chat message | `5.1` string | text | T:6471, T:6526, A:1794-1800 |
 | `meet_messages` frame | collections chat nesting, or a bare chat message | chat | T:9623 (`Bu`), T:10808 |
+| `meet_messages` frame (we read) | `1.1.4.1` | chat message: Meet's reply to its own `CreateMeetingMessage` call, the only copy of the user's own sent chat | live frame, 2026-12-10 |
+| `meet_messages` frame (Meet sends) | `1.1.1` varint, `1.1.3.1.2` | call ID, chat message with no name, device or sent time | live frame, 2026-12-10 |
 | `SyncMeetingSpaceCollections` response | base64 text, then `2.2.2` repeated | participant | T:7684-7899 (`BMeetingCollection`), T:10971, A:1896-1908 |
-| `CreateMeetingMessage` response | base64 text, then a chat message | own sent chat | T:10986 |
+| `CreateMeetingMessage` HTTP response | base64 text, then a chat message | own sent chat; Meet sent no such request on 2026-12-10 and used `meet_messages` | T:10986 |
 | `CreateMeetingDevice` response, `SyncMeetingSpaceCollections` request | first `spaces/<id>/devices/<id>` | local device, used when no participant has field `7` | T:10879-10886, T:10926-10935 |
 
 RPC URLs are under `https://meet.google.com/$rpc/google.rtc.meetings.v1.` (T:10286-10300):
