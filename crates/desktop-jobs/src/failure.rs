@@ -7,10 +7,11 @@ use jiff::Timestamp;
 use lifefs_media_archive::{ArchiveError, DriveError};
 use lifefs_stt::{FailureClass, OwnerFix};
 
-use crate::drive_grant::GrantFailure;
+use crate::call_job::FailedRun;
 use crate::error::DesktopJobError;
 use crate::job::{ClaimedRun, DesktopJobEvent, JobFailure, OwnerAction, Unfinished};
 use crate::job_transitions::is_ended_by;
+use crate::server_failure::ServerFailure;
 
 /// The class of a failure, before it becomes an event with a time.
 enum RunOutcome {
@@ -24,6 +25,8 @@ enum RunOutcome {
     AwaitingOwner(OwnerAction),
     /// The archive waits for a live call to end. It costs no attempt.
     LiveCall,
+    /// The transcribe step waits for the call's captions to settle. It costs no attempt.
+    CaptionsUnsettled,
     /// The lifefs server was out of reach or failed inside. It costs no attempt.
     ServerDown,
     ForGood(JobFailure),
@@ -42,6 +45,7 @@ pub(crate) fn failure_event(
         }
         RunOutcome::AwaitingOwner(action) => DesktopJobEvent::RunFailedAwaitingOwner { at, action },
         RunOutcome::LiveCall => DesktopJobEvent::ArchiveHeldForLiveCall { at },
+        RunOutcome::CaptionsUnsettled => DesktopJobEvent::TranscribeHeldForCaptions { at },
         RunOutcome::ServerDown => DesktopJobEvent::RunFailedServerDown { at },
         RunOutcome::ForGood(failure) => DesktopJobEvent::RunFailedForGood {
             failure,
@@ -67,10 +71,11 @@ pub(crate) fn settles_language_check(
     at: Timestamp,
 ) -> bool {
     let event = failure_event(error, at, Unfinished::SpokenLanguageOnly);
+    // The owner may run with no Deepgram key, or with the provider `local`.
     let is_server_key_missing = matches!(
         event,
         DesktopJobEvent::RunFailedAwaitingOwner {
-            action: OwnerAction::SetServerKey,
+            action: OwnerAction::SetServerKey | OwnerAction::SetDeepgramProvider,
             ..
         }
     );
@@ -83,6 +88,7 @@ pub(crate) fn may_pass(error: &DesktopJobError) -> bool {
         RunOutcome::Passing
         | RunOutcome::OverBudget { .. }
         | RunOutcome::LiveCall
+        | RunOutcome::CaptionsUnsettled
         | RunOutcome::ServerDown => true,
         RunOutcome::AwaitingOwner(_) | RunOutcome::ForGood(_) => false,
     }
@@ -90,18 +96,7 @@ pub(crate) fn may_pass(error: &DesktopJobError) -> bool {
 
 fn outcome_of(error: &DesktopJobError) -> RunOutcome {
     match error {
-        DesktopJobError::Speech(speech_error) => match speech_error.class() {
-            FailureClass::Passing => RunOutcome::Passing,
-            FailureClass::WaitFor { retry_after_s } => RunOutcome::OverBudget { retry_after_s },
-            FailureClass::AwaitingOwner(OwnerFix::PairDevice) => {
-                RunOutcome::AwaitingOwner(OwnerAction::PairDevice)
-            }
-            FailureClass::AwaitingOwner(OwnerFix::SetServerKey) => {
-                RunOutcome::AwaitingOwner(OwnerAction::SetServerKey)
-            }
-            FailureClass::Refused => RunOutcome::ForGood(JobFailure::Refused),
-            FailureClass::Local => RunOutcome::ForGood(JobFailure::Local),
-        },
+        DesktopJobError::Speech(speech_error) => speech_outcome(speech_error.class()),
         DesktopJobError::Finalize(finalize_error) => finalize_outcome(finalize_error),
         DesktopJobError::Archive(archive_error) => archive_outcome(archive_error),
         // Another process held the database lock longer than the busy timeout.
@@ -116,7 +111,10 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
             RunOutcome::AwaitingOwner(OwnerAction::PairDevice)
         }
         DesktopJobError::LiveCallHold => RunOutcome::LiveCall,
-        DesktopJobError::DriveGrant { failure } => grant_outcome(*failure),
+        DesktopJobError::CaptionsUnsettled => RunOutcome::CaptionsUnsettled,
+        DesktopJobError::DriveGrant { failure } | DesktopJobError::CallCaptions { failure } => {
+            server_outcome(*failure)
+        }
         // A settings file that does not read is fixed in the app, not by a retry.
         DesktopJobError::Settings(_) => RunOutcome::AwaitingOwner(OwnerAction::FixSettingsFile),
         // The host queues the job again once the speech set is on disk.
@@ -125,6 +123,9 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         }
         DesktopJobError::LanguageNeedsLocalModel { .. } => {
             RunOutcome::AwaitingOwner(OwnerAction::InstallMultilingualModel)
+        }
+        DesktopJobError::LanguageNeedsDeepgram { .. } => {
+            RunOutcome::AwaitingOwner(OwnerAction::SetDeepgramProvider)
         }
         // Only the owner's Google sign-in clears it; `requeue_failed` or the next archive sweep
         // then runs the archive.
@@ -152,6 +153,7 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         | DesktopJobError::ServerUrl { .. }
         | DesktopJobError::UnreadableRecord { .. }
         | DesktopJobError::ManifestMissing { .. }
+        | DesktopJobError::LanguagePinMissing { .. }
         | DesktopJobError::StopMarkUnreadable { .. }
         // `call.mp4` and the `media_finalized` line hold the media from before the cut; only a
         // new mux could leave it out, and the sent line cannot change.
@@ -161,9 +163,27 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
     }
 }
 
+fn speech_outcome(class: FailureClass) -> RunOutcome {
+    match class {
+        FailureClass::Passing => RunOutcome::Passing,
+        FailureClass::WaitFor { retry_after_s } => RunOutcome::OverBudget { retry_after_s },
+        FailureClass::AwaitingOwner(OwnerFix::PairDevice) => {
+            RunOutcome::AwaitingOwner(OwnerAction::PairDevice)
+        }
+        FailureClass::AwaitingOwner(OwnerFix::SetServerKey) => {
+            RunOutcome::AwaitingOwner(OwnerAction::SetServerKey)
+        }
+        FailureClass::AwaitingOwner(OwnerFix::SetDeepgramProvider) => {
+            RunOutcome::AwaitingOwner(OwnerAction::SetDeepgramProvider)
+        }
+        FailureClass::Refused => RunOutcome::ForGood(JobFailure::Refused),
+        FailureClass::Local => RunOutcome::ForGood(JobFailure::Local),
+    }
+}
+
 /// A down server fails every call it ends on, so its wait spends no retry. Another status or an
 /// unreadable grant may be this build's fault, so it spends the retries.
-const fn grant_outcome(failure: GrantFailure) -> RunOutcome {
+const fn server_outcome(failure: ServerFailure) -> RunOutcome {
     if failure.is_server_down() {
         RunOutcome::ServerDown
     } else {
@@ -227,4 +247,47 @@ fn archive_outcome(error: &ArchiveError) -> RunOutcome {
         | ArchiveError::NotACallFolder
         | ArchiveError::HolderUnknown => RunOutcome::ForGood(JobFailure::Local),
     }
+}
+
+/// What the later steps gave once the transcribe step is done, or the run's failure when it is
+/// not. A captions wait spends no attempt, so a later step's failure that needs the owner or
+/// ends the job outranks it: behind the wait it would rerun every 2 min with no attempt spent.
+/// The transcribe step stays unfinished either way, so the next run takes it again.
+#[expect(
+    clippy::type_complexity,
+    reason = "the step results pass through unchanged once the transcribe step is done"
+)]
+pub(crate) fn transcribed_first<Archive, Speakers>(
+    transcribed: Result<u32, DesktopJobError>,
+    archived: Result<Result<Archive, DesktopJobError>, DesktopJobError>,
+    diarized: Result<Speakers, DesktopJobError>,
+) -> Result<
+    (
+        u32,
+        Result<Result<Archive, DesktopJobError>, DesktopJobError>,
+        Result<Speakers, DesktopJobError>,
+    ),
+    FailedRun,
+> {
+    match transcribed {
+        Ok(window_count) => Ok((window_count, archived, diarized)),
+        Err(DesktopJobError::CaptionsUnsettled) => Err(captions_wait_or_later(archived, diarized)),
+        Err(error) => Err(FailedRun::from(error)),
+    }
+}
+
+fn captions_wait_or_later<Archive, Speakers>(
+    archived: Result<Result<Archive, DesktopJobError>, DesktopJobError>,
+    diarized: Result<Speakers, DesktopJobError>,
+) -> FailedRun {
+    let archive_error = match archived {
+        Err(error) | Ok(Err(error)) => Some(error),
+        Ok(Ok(_)) => None,
+    };
+    let error = [archive_error, diarized.err()]
+        .into_iter()
+        .flatten()
+        .find(|later| !may_pass(later))
+        .unwrap_or(DesktopJobError::CaptionsUnsettled);
+    FailedRun::from(error)
 }

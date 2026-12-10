@@ -4,6 +4,7 @@
 pub mod api_keys;
 pub mod ask;
 pub mod backups;
+pub mod call_captions;
 pub mod calls;
 pub mod debug_bundle;
 pub mod drive_token;

@@ -1,8 +1,9 @@
-//! One call folder's job: repair, the clean mic stem, speech-to-text, finalize, diarise, the
-//! archive when it is on, then the spoken-language check when the transcribe step left it
-//! pending; a check whose failure would end the job settles English, and the job is done. The
-//! archive waits while a capture records a call on this Mac, so an upload never competes with a
-//! live call for the uplink.
+//! One call folder's job: repair, the clean mic stem, speech-to-text for a call without captions
+//! (decision 151), finalize, diarise, the archive when it is on, then the spoken-language check
+//! when the transcribe step left it pending; a check whose failure would end the job settles
+//! English, and the job is done. The archive waits while a capture records a call on this Mac,
+//! so an upload never competes with a live call for the uplink. The transcribe step waits while
+//! the call may still get captions; the steps after it still run.
 //!
 //! Each step leaves a record in the call folder (`transcript-record.json`,
 //! `media-manifest.json`, `diarization.json`, `archive-receipt.json`) and the outbox keeps one
@@ -37,13 +38,15 @@ use lifefs_stt::DeepgramProxy;
 use lifefs_stt_local::{Parakeet, SpeechDetector};
 
 use crate::archive_step::archive_finalized_call;
+use crate::call_captions::CallCaptionsClient;
 use crate::diarize_step::diarize_call;
-use crate::drive_grant::{DriveGrantClient, GrantFailure};
+use crate::drive_grant::DriveGrantClient;
 use crate::error::DesktopJobError;
-use crate::failure::{is_for_good, settles_language_check};
+use crate::failure::{is_for_good, settles_language_check, transcribed_first};
 use crate::finalize_step::{finalize_call, report_finalize_failed};
 use crate::job::{ArchiveRun, DesktopJobEvent, DesktopJobId, JobStep, Unfinished};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
+use crate::server_failure::ServerFailure;
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
 use crate::stems::{CaptureSpan, capture_span};
 use crate::transcribe::{
@@ -62,6 +65,7 @@ pub(crate) struct JobContext<'host> {
     pub parakeet: Option<&'host Parakeet>,
     pub detector: &'host SpeechDetector,
     pub deepgram: &'host DeepgramProxy,
+    pub captions: &'host CallCaptionsClient,
     pub outbox: &'host Outbox,
     pub drive_grants: &'host DriveGrantClient,
     pub queue: &'host DesktopJobQueue,
@@ -148,6 +152,7 @@ pub(crate) fn run_call_job(
         parakeet: context.parakeet,
         detector: context.detector,
         deepgram: context.deepgram,
+        captions: context.captions,
         desktop_settings: context.desktop_settings,
     };
     let transcribed = clean_and_transcribe(job, context, &held, &progress, &engines, &capture);
@@ -179,7 +184,7 @@ pub(crate) fn run_call_job(
     });
     // Last, so no earlier step waits on Deepgram.
     let rechecked = spoken_language_if_pending(job, context, &held, &progress, &engines, &capture);
-    let window_count = transcribed?;
+    let (window_count, archived, diarized) = transcribed_first(transcribed, archived, diarized)?;
     let archived = archived?;
     let speaker_step = diarized?;
     let archive = archived.map_err(|error| FailedRun {
@@ -336,17 +341,21 @@ fn log_failed_step<Output>(
     step: &'static str,
     outcome: &Result<Output, DesktopJobError>,
 ) {
-    // A hold is no failure; the host logs it once for the run.
+    // A hold is no failure. The host logs a live-call hold once for the run, and the transcribe
+    // step logs a captions wait once at each look.
     if let Err(error) = outcome
-        && !matches!(error, DesktopJobError::LiveCallHold)
+        && !matches!(
+            error,
+            DesktopJobError::LiveCallHold | DesktopJobError::CaptionsUnsettled
+        )
     {
-        let grant_failure = error.grant_failure();
+        let server_failure = error.server_failure();
         tracing::warn!(
             job.id = job_id.as_i64(),
             job.step = step,
             error.kind = error.kind(),
-            error.type = grant_failure.map(GrantFailure::error_type),
-            http.response.status_code = grant_failure.and_then(GrantFailure::status_code),
+            error.type = server_failure.map(ServerFailure::error_type),
+            http.response.status_code = server_failure.and_then(ServerFailure::status_code),
             "a job step failed"
         );
     }

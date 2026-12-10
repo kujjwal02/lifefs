@@ -12,6 +12,7 @@
 
 mod calendar;
 mod caption_check;
+mod caption_parse;
 mod coherence;
 mod echo;
 mod extract;
@@ -41,6 +42,7 @@ use lifefs_store::{Advance, ChainLink, StepTarget, Store, WhenDone};
 
 use crate::transcribe::Transcribed;
 
+pub use caption_parse::{CaptionPresence, caption_presence, unreadable_count};
 pub use extract::ExtractionUse;
 pub use fault::StepFault;
 pub use lifefs_projector::EditPolicy;
@@ -48,7 +50,6 @@ pub use lifefs_store::ReprocessRun;
 pub use reprocess::{ReprocessError, ReprocessReport, ReprocessScope};
 pub use short_call::MIN_CAPTION_SEGMENTS;
 pub use title::generate_title;
-pub use transcribe::unreadable_count;
 
 /// The settings' `notes.folder`, or `~/Documents/lifefs/Meetings`. `None` when the settings name
 /// no folder and no home folder is known.

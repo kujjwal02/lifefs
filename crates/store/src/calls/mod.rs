@@ -7,6 +7,7 @@
 //! open two calls. Call traffic is a few lines a second, so one lock costs nothing.
 
 mod book;
+mod capture_call;
 mod end;
 mod join;
 mod late_route;
@@ -28,6 +29,7 @@ use sqlx::PgConnection;
 use crate::observations::put_in;
 use crate::{Error, NewObservation, ObservationWrite, Result, Store, clock};
 
+pub use capture_call::CaptureCall;
 pub use read::{NoteProgress, RecentCall};
 
 /// The lock every call book write holds. Any constant works; this one spells "call" in ASCII.

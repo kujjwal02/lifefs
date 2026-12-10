@@ -3,15 +3,18 @@
 //! call records on this Mac. Each step
 //! writes one kind of line to the outbox and leaves a record in the call folder.
 //!
-//! The speech-to-text step picks its route from the call language: Parakeet on the Mac with
-//! Deepgram for a window Parakeet leaves empty, or Deepgram for every window with speech when
-//! Parakeet does not cover the language. Deepgram is reached through the server's proxy.
+//! The speech-to-text step runs only for a call with no caption line (decision 151). It picks its
+//! route from the call language and `transcription.provider`: Parakeet on the Mac alone for
+//! `local`; for `deepgram`, Parakeet with Deepgram for a window Parakeet leaves empty, or
+//! Deepgram for every window with speech when Parakeet does not cover the language. Deepgram is
+//! reached through the server's proxy.
 //!
 //! The queue is a SQLite file this crate owns. The app enqueues and lists; the `lifefs-jobs`
 //! process runs.
 
 mod archive_step;
 mod archive_sweep;
+mod call_captions;
 mod call_job;
 mod diarize_step;
 mod drive_grant;
@@ -35,7 +38,9 @@ mod purged_fragments;
 mod queue;
 mod queue_read;
 mod restore_gate;
+mod server_failure;
 mod speaker_models;
+mod speech_need;
 mod stems;
 mod step_record;
 mod stop_marks;

@@ -159,12 +159,12 @@ export const commands = {
 	 */
 	openGoogleCloudCredentials: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_google_cloud_credentials", undefined, options),
 	/**
-	 *  The route of the next call in `language`. The models folder is read on a blocking thread,
-	 *  off the main thread.
+	 *  The route of the next call without captions in `language`. The provider comes from the
+	 *  server's settings. The models folder is read on a blocking thread, off the main thread.
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` when the folder read stops on a panic.
+	 *  A `CommandError` when the server does not answer, or the folder read stops on a panic.
 	 */
 	callLanguageRoute: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<CallRoute>("call_language_route", { language }, options),
 	/**  Logs `failure` with its `error.kind`. */
@@ -344,6 +344,12 @@ export type CallJobOwnerAction =
  *  loads the new model before its next job.
  */
 "install_multilingual_model" | 
+/**
+ *  The call language is one Parakeet does not cover, and the server's
+ *  `transcription.provider` is `local`, so no engine may hear a call without captions. The
+ *  owner sets the provider to `deepgram`, or picks a language Parakeet covers.
+ */
+"set_deepgram_provider" | 
 /**  A user Stop's cut did not end the call's media. Nothing is sent or archived until it does. */
 "retry_stop_cut";
 
@@ -398,14 +404,16 @@ export type CallLanguage = "bg" | "hr" | "cs" | "da" | "nl" | "en" | "et" | "fi"
 export type CallRoute = 
 /**  On this Mac. Deepgram hears only a stretch the Mac found speech in and no words. */
 "on_mac" | 
-/**  On this Mac. Deepgram does not take the language. */
+/**  On this Mac alone: the provider is `local`, or Deepgram does not take the language. */
 "on_mac_only" | 
 /**  Deepgram hears every stretch of speech. Silence is not sent. */
 "deepgram" | 
 /**  No speech model is installed; every call waits for it. */
 "needs_speech_model" | 
-/**  No installed model covers the language and Deepgram does not take it. */
+/**  No installed model covers the language, and Deepgram does not take it or the provider is `local`. */
 "needs_multilingual_model" | 
+/**  Only Deepgram takes the language, and the server's provider is `local`. */
+"needs_deepgram" | 
 /**  The models folder did not read, so the route is unknown and the next call fails. */
 "models_unreadable";
 

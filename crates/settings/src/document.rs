@@ -128,25 +128,44 @@ pub enum Effort {
     High,
 }
 
-/// The speech-to-text service that transcribes the parts of a call its captions got wrong.
+/// The speech-to-text engine for a call with no caption lines (decision 151). A call with
+/// captions gets no speech-to-text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct TranscriptionSettings {
-    /// Absent: captions only, no fallback.
+    /// Absent: `local`. An import keeps the absent value apart from one the owner set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<TranscriptionProvider>,
-    /// The provider's default when absent.
+    /// Kept from an import. No request reads it: the Mac picks its Deepgram model.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// The provider's default when absent.
+    /// Kept from an import. No request reads it: the desktop `call_language` names the language.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+impl TranscriptionSettings {
+    /// The engine a call with no captions is transcribed on: the stored provider, else `local`.
+    #[must_use]
+    pub fn provider_in_effect(&self) -> TranscriptionProvider {
+        self.provider.unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[cfg_attr(
+    feature = "utoipa",
+    derive(utoipa::ToSchema),
+    schema(as = TranscriptionProviderName)
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum TranscriptionProvider {
-    /// Deepgram's prerecorded API, with the `transcription_api_key` secret.
+    /// Parakeet and the voice detector on the Mac. No audio leaves the Mac.
+    #[default]
+    Local,
+    /// Parakeet on the Mac, and Deepgram's prerecorded API through the server, with the
+    /// `transcription_api_key` secret, for the speech Parakeet cannot hear: a window Parakeet
+    /// left empty, a language it does not cover, and the spoken-language check (decision 120).
     Deepgram,
 }
 
@@ -154,24 +173,8 @@ impl TranscriptionProvider {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Local => "local",
             Self::Deepgram => "deepgram",
-        }
-    }
-
-    /// The model used when the settings name none.
-    #[must_use]
-    pub const fn default_model(self) -> &'static str {
-        match self {
-            Self::Deepgram => "nova-3",
-        }
-    }
-
-    /// The language used when the settings name none. `multi` covers Hindi-English
-    /// code-switching.
-    #[must_use]
-    pub const fn default_language(self) -> &'static str {
-        match self {
-            Self::Deepgram => "multi",
         }
     }
 }

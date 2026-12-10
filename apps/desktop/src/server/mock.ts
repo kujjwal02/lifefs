@@ -137,6 +137,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
     drive_root_folder: "Meeting capture",
     time_zone_in_effect: "Asia/Kolkata",
     default_time_zone: "Asia/Kolkata",
+    transcription_provider: "local",
   };
   let keys: ApiKeys = { transcription_api_key: "not_set" };
   return {

@@ -18,6 +18,7 @@ mod stop_requests;
 mod store;
 mod stream_rows;
 mod tail;
+mod unsent_rows;
 mod write_mark;
 
 pub use click_requests::{ClickPresses, ClickRequest};

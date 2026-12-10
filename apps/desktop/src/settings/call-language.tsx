@@ -1,5 +1,6 @@
 // The language of this Mac's calls (decision 62). The job host reads it when a call's job starts
-// and pins it for that call, so a change applies to the next call.
+// and pins it for that call, so a change applies to the next call. Only a call without captions
+// is transcribed (decision 151), so the route text speaks of those calls.
 import { AsyncView, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type CallLanguage, type CallRoute, commands } from "../gen/bindings";
@@ -57,15 +58,17 @@ const languageOptions: readonly SelectOption<CallLanguage>[] = languages.map(
 function routeText(route: CallRoute): string {
   switch (route) {
     case "on_mac":
-      return "Transcribed on this Mac. Deepgram gets only the speech this Mac could not transcribe.";
+      return "Calls without captions are transcribed on this Mac. Deepgram gets only the speech this Mac could not transcribe.";
     case "on_mac_only":
-      return "Transcribed on this Mac only. Deepgram does not take this language.";
+      return "Calls without captions are transcribed on this Mac only.";
     case "deepgram":
-      return "Speech goes to Deepgram through your server. Silence is not sent.";
+      return "Speech of calls without captions goes to Deepgram through your server. Silence is not sent.";
     case "needs_speech_model":
       return "Install speech recognition above. Calls wait until it is on this Mac.";
     case "needs_multilingual_model":
       return "Install speech recognition above to transcribe this language.";
+    case "needs_deepgram":
+      return "This Mac cannot transcribe this language. Calls without captions wait until the server's transcription provider is Deepgram.";
     case "models_unreadable":
       return "The models folder could not be read. Install speech recognition again above.";
   }

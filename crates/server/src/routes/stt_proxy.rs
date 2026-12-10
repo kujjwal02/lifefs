@@ -3,6 +3,9 @@
 //! and the query values pass through memory only. The log holds byte counts, statuses and
 //! durations.
 //!
+//! While `transcription.provider` is `local` (decision 151) the route sends nothing to Deepgram
+//! and answers 412, whatever route a Mac pinned for its call.
+//!
 //! Each device token has a request rate and a daily byte budget, so one token cannot spend the
 //! key without limit. Both live in the router's [`SttProxyLimits`] and start full at each server
 //! start.
@@ -19,7 +22,7 @@ use axum::response::{IntoResponse as _, Response};
 use governor::clock::Clock as _;
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use lifefs_core::{TokenId, UPSTREAM_HEADER};
-use lifefs_settings::{SecretKind, SecretSlot};
+use lifefs_settings::{SecretKind, SecretSlot, TranscriptionProvider};
 
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
@@ -101,6 +104,7 @@ static DEEPGRAM_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Clien
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no device scope", body = ApiError),
         (status = 409, description = "The transcription_api_key secret is not set", body = ApiError),
+        (status = 412, description = "transcription.provider is local, so no audio goes to Deepgram", body = ApiError),
         (status = 422, description = "The content type or a query key is not allowed", body = ApiError),
         (status = 429, description = "The token is over its request rate or daily byte budget. Retry-After gives the wait in seconds", body = ApiError),
         (status = 503, description = "Deepgram cannot be reached", body = ApiError),
@@ -117,6 +121,7 @@ pub async fn deepgram_listen(
 ) -> Result<Response, ApiError> {
     check_content_type(&headers)?;
     let allowed_query = allowed_query(&raw_query.unwrap_or_default())?;
+    check_provider(&app).await?;
     let authorization = deepgram_authorization(&app).await?;
     // After the checks and the key read, so a request refused for its form or for a missing key
     // spends nothing.
@@ -270,6 +275,21 @@ fn allowed_query(raw_query: &str) -> Result<String, ApiError> {
         allowed.append_pair(&key, &value);
     }
     Ok(allowed.finish())
+}
+
+/// Refuses the request while `transcription.provider` is `local`.
+async fn check_provider(app: &AppState) -> Result<(), ApiError> {
+    let settings =
+        app.settings.settings().await.map_err(|_error| {
+            ApiError::new(ErrorCode::Internal, "The settings could not be read.")
+        })?;
+    match settings.transcription.provider_in_effect() {
+        TranscriptionProvider::Deepgram => Ok(()),
+        TranscriptionProvider::Local => Err(ApiError::new(
+            ErrorCode::TurnedOffInSettings,
+            "transcription.provider is local, so no audio goes to Deepgram. Set it to deepgram to use the proxy.",
+        )),
+    }
 }
 
 /// The `Authorization` value for Deepgram, marked sensitive.

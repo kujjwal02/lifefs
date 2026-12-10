@@ -53,6 +53,7 @@ pub(super) fn after_done(
         | DesktopJobEvent::RunFailedOverBudget { .. }
         | DesktopJobEvent::RunFailedAwaitingOwner { .. }
         | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
+        | DesktopJobEvent::TranscribeHeldForCaptions { .. }
         | DesktopJobEvent::RunFailedServerDown { .. }
         | DesktopJobEvent::RunFailedForGood { .. }
         | DesktopJobEvent::RequeueRequested
@@ -99,6 +100,7 @@ pub(super) fn after_failed(
         | DesktopJobEvent::RunFailedOverBudget { .. }
         | DesktopJobEvent::RunFailedAwaitingOwner { .. }
         | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
+        | DesktopJobEvent::TranscribeHeldForCaptions { .. }
         | DesktopJobEvent::RunFailedServerDown { .. }
         | DesktopJobEvent::RunFailedForGood { .. }
         | DesktopJobEvent::RetryDue

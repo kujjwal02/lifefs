@@ -153,6 +153,9 @@ pub enum OwnerFix {
     PairDevice,
     /// The server holds no Deepgram key, or Deepgram refused it: set a key on the server.
     SetServerKey,
+    /// The server's `transcription.provider` is `local`, so its proxy sends nothing to Deepgram:
+    /// set the provider to `deepgram`.
+    SetDeepgramProvider,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -174,6 +177,11 @@ pub enum SttError {
     RequestRejected { provider: String, detail: String },
     #[error("the lifefs server holds no key for {provider} (HTTP 409); set it on the server")]
     ProviderKeyNotSet { provider: String },
+    /// The server's `transcription.provider` is `local`, so it sends no audio to {provider}.
+    #[error(
+        "the lifefs server sends no audio to {provider} (HTTP 412); set transcription.provider to deepgram"
+    )]
+    ProviderTurnedOff { provider: String },
     #[error("{provider} refused the call: the rate limit is reached")]
     RateLimited { provider: String },
     /// The lifefs server's own request rate or daily byte budget for this device is spent.
@@ -215,6 +223,9 @@ impl SttError {
             Self::ProviderKeyRefused { .. } | Self::ProviderKeyNotSet { .. } => {
                 FailureClass::AwaitingOwner(OwnerFix::SetServerKey)
             }
+            Self::ProviderTurnedOff { .. } => {
+                FailureClass::AwaitingOwner(OwnerFix::SetDeepgramProvider)
+            }
             Self::OutOfCredit { .. } | Self::RequestRejected { .. } => FailureClass::Refused,
             Self::ReadStem { .. } | Self::Encode { .. } | Self::UnreadableReply { .. } => {
                 FailureClass::Local
@@ -232,6 +243,7 @@ impl SttError {
             Self::OutOfCredit { .. } => "out_of_credit",
             Self::RequestRejected { .. } => "request_rejected",
             Self::ProviderKeyNotSet { .. } => "provider_key_not_set",
+            Self::ProviderTurnedOff { .. } => "provider_turned_off",
             Self::RateLimited { .. } => "rate_limited",
             Self::OverBudget { .. } => "over_budget",
             Self::ServerError { .. } => "server_error",

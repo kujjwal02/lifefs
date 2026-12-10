@@ -318,6 +318,7 @@ impl ServerClient {
                         | ErrorCode::Forbidden
                         | ErrorCode::NotFound
                         | ErrorCode::Conflict
+                        | ErrorCode::TurnedOffInSettings
                         | ErrorCode::Unavailable
                         | ErrorCode::Timeout
                         | ErrorCode::Cancelled

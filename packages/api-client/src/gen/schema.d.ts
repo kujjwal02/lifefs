@@ -79,6 +79,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/calls/captions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the call that owns a capture has captions. Device tokens open it. */
+        get: operations["call_captions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/calls/live": {
         parameters: {
             query?: never;
@@ -1559,6 +1576,20 @@ export interface components {
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             status: components["schemas"]["ConnectionStatus"];
         };
+        /**
+         * @description Whether the call that owns a capture has caption lines.
+         * @enum {string}
+         */
+        CallCaptionState: "captioned" | "uncaptioned" | "unsettled";
+        /** @description The server's part of the caption decision, and the engine a call without captions is heard on. */
+        CallCaptionsReply: {
+            captions: components["schemas"]["CallCaptionState"];
+            /**
+             * @description `transcription.provider` in effect now. The Mac reads it at each run, so a change reaches
+             *     a call that still waits.
+             */
+            provider: components["schemas"]["TranscriptionProviderName"];
+        };
         /** @description A call's media record with every move it made, oldest first. */
         CallMediaDetailView: components["schemas"]["CallMediaView"] & {
             transitions: components["schemas"]["CallMediaTransitionView"][];
@@ -2009,7 +2040,7 @@ export interface components {
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
          * @enum {string}
          */
-        ErrorCode: "invalid_params" | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "unavailable" | "timeout" | "cancelled" | "busy" | "internal";
+        ErrorCode: "invalid_params" | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "turned_off_in_settings" | "unavailable" | "timeout" | "cancelled" | "busy" | "internal";
         ExportView: {
             /** Format: date-time */
             exported_at: string;
@@ -2614,6 +2645,11 @@ export interface components {
             time_zone?: string | null;
             /** @description The IANA zone notes use now: `time_zone`, else the server's default. */
             time_zone_in_effect: string;
+            /**
+             * @description The engine a call without captions is transcribed on: `transcription.provider`, else
+             *     `local` (decision 151).
+             */
+            transcription_provider: components["schemas"]["TranscriptionProviderName"];
         };
         PersonView: {
             display_name: string;
@@ -3067,6 +3103,8 @@ export interface components {
              */
             total_lines: number;
         };
+        /** @enum {string} */
+        TranscriptionProviderName: "local" | "deepgram";
         TrayPartFailedView: {
             kind: components["schemas"]["TrayPartFailure"];
         };
@@ -3478,6 +3516,67 @@ export interface operations {
                 };
             };
             /** @description The database, the backup folder or a Postgres tool is not available */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    call_captions: {
+        parameters: {
+            query: {
+                /** @description The Meet code or the huddle id the capture recorded. */
+                call_key: string;
+                /** @description The wall time of the capture's last sample, as its `transcripts_complete` line says. */
+                capture_ended_at: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call has captions, has none for good, or may still get some */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallCaptionsReply"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The call key or the time is missing or does not parse */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8347,6 +8446,15 @@ export interface operations {
             };
             /** @description The transcription_api_key secret is not set */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description transcription.provider is local, so no audio goes to Deepgram */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };

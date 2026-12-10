@@ -10,12 +10,14 @@ use std::collections::BTreeSet;
 
 use lifefs_core::TokenScope;
 
+mod calls;
 mod drive;
 mod google;
 mod jobs;
 mod notes;
 mod settings;
 
+pub use calls::CallRoute;
 pub use drive::DriveRoute;
 pub use google::GoogleRoute;
 pub use jobs::JobRoute;
@@ -33,14 +35,10 @@ pub enum ApiRoute {
     Journey,
     DebugBundle,
     SourceHealth,
-    LiveCalls,
-    RecentCalls,
+    /// The live and recent calls, a call's transitions, the Stops, and a capture's captions.
+    Calls(CallRoute),
     /// Everything the desktop tray reads on a poll, in one reply.
     TraySummary,
-    CallTransitions,
-    StopCall,
-    /// The Mac menu's Stop of a capture session the server may not have listed (decision 118).
-    StopSession,
     SourceConnections,
     PutReaderState,
     /// The settings routes: the notes folder, the summary runner's health, the owner's
@@ -140,10 +138,7 @@ impl ApiRoute {
             | Self::Journey
             | Self::DebugBundle
             | Self::SourceHealth
-            | Self::LiveCalls
-            | Self::RecentCalls
             | Self::TraySummary
-            | Self::CallTransitions
             | Self::SourceConnections
             | Self::DueReminders
             | Self::CallMedia
@@ -166,9 +161,8 @@ impl ApiRoute {
             Self::Drive(route) => route.method(),
             Self::Jobs(route) => route.method(),
             Self::Google(route) => route.method(),
-            Self::StopCall
-            | Self::StopSession
-            | Self::PauseSource
+            Self::Calls(route) => route.method(),
+            Self::PauseSource
             | Self::ResumeSource
             | Self::ClaimReminder
             | Self::ReminderOutcome
@@ -207,12 +201,8 @@ impl ApiRoute {
             Self::Journey => "/debug/journey/{subject}",
             Self::DebugBundle => "/debug/bundle",
             Self::SourceHealth => "/sources/health",
-            Self::LiveCalls => "/calls/live",
-            Self::RecentCalls => "/calls/recent",
+            Self::Calls(route) => route.template(),
             Self::TraySummary => "/tray/summary",
-            Self::CallTransitions => "/calls/{call_id}/transitions",
-            Self::StopCall => "/calls/{call_id}/stop",
-            Self::StopSession => "/sessions/{source}/{session_id}/stop",
             Self::SourceConnections => "/sources",
             Self::PutReaderState => "/sources/{source}/reader-state",
             Self::Settings(route) => route.template(),
@@ -264,8 +254,6 @@ impl ApiRoute {
         match self {
             Self::Health => EVERY_SCOPE,
             Self::PutObservation
-            | Self::StopCall
-            | Self::StopSession
             | Self::PutReaderState
             | Self::PauseSource
             | Self::ResumeSource
@@ -320,9 +308,9 @@ impl ApiRoute {
             Self::Notes(route) => route.accepts(),
             Self::Settings(route) => route.accepts(),
             // The main window finds a media link's meeting by its folder, and the app checks the
-            // link with its device token before it opens the window. Today in the main window
-            // lists the live calls.
-            Self::MeetingByCallFolder | Self::LiveCalls => EVERY_READER,
+            // link with its device token before it opens the window.
+            Self::MeetingByCallFolder => EVERY_READER,
+            Self::Calls(route) => route.accepts(),
             // Settings reads with the device token and shows the refused purges; the main window
             // shows them too. Never an agent.
             Self::MediaPurgeKept => DEVICE_OR_MAIN_WINDOW,
@@ -331,8 +319,6 @@ impl ApiRoute {
             Self::Jobs(route) => route.accepts(),
             Self::Journey
             | Self::SourceHealth
-            | Self::RecentCalls
-            | Self::CallTransitions
             | Self::SourceConnections => DEVICE_OR_READER,
             // A note edit or a title changes what every later reader sees: control agents, the
             // main window and admin.

@@ -52,8 +52,8 @@ pub use access::{
     ActiveToken, IssuedToken, NewToken, Revocation, TokenGrant, TokenListing, TokenStatus,
 };
 pub use calls::{
-    CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress, RecentCall,
-    SessionStop,
+    CallIntake, CallRecord, CallTransitionRecord, CaptureCall, IdleSweep, IntakeOpen, NoteProgress,
+    RecentCall, SessionStop,
 };
 pub use caption_verdicts::{CaptionVerdictKey, CaptionVerdictWrite, NewCaptionVerdict};
 pub use chats::{

@@ -67,8 +67,18 @@ pub enum DesktopJobError {
     /// The server gave no Drive token: it was out of reach, failed, or sent no grant.
     #[error("could not get a Drive token from the server: {failure}")]
     DriveGrant {
-        failure: crate::drive_grant::GrantFailure,
+        failure: crate::server_failure::ServerFailure,
     },
+    /// The server gave no answer to whether the call has captions: it was out of reach,
+    /// failed, or sent a reply this build cannot read.
+    #[error("could not ask the server whether the call has captions: {failure}")]
+    CallCaptions {
+        failure: crate::server_failure::ServerFailure,
+    },
+    /// The call may still get caption lines, so the transcribe step cannot yet tell whether it
+    /// runs (decision 151). Not a fault: the job asks again.
+    #[error("the call's captions are not settled yet")]
+    CaptionsUnsettled,
     /// A user Stop or resume kept in the queue could not be written to the call folder. No step
     /// may read the folder until it is.
     #[error("could not write a kept user Stop or resume to the call folder: {0}")]
@@ -108,6 +118,12 @@ pub enum DesktopJobError {
     /// a finished run wrote. A new mux would give `call.mp4` hashes the receipt does not hold.
     #[error("the call folder {folder} holds an archive receipt and no media manifest")]
     ManifestMissing { folder: PathBuf },
+    /// The transcript record leaves the spoken-language check pending and the folder holds no
+    /// language pin, though the transcribe step writes the pin first.
+    #[error(
+        "the call folder {folder} leaves the spoken-language check pending with no language pin"
+    )]
+    LanguagePinMissing { folder: PathBuf },
     /// The queue's host lock file could not be opened or locked.
     #[error("could not take the job host lock {path}: {source}")]
     HostLock {
@@ -117,6 +133,10 @@ pub enum DesktopJobError {
     /// The call language needs Parakeet v3 on this Mac, and the loaded model does not cover it.
     #[error("the call language {language} needs the multilingual Parakeet model on this Mac")]
     LanguageNeedsLocalModel { language: &'static str },
+    /// The call language is one Parakeet does not cover, and `transcription.provider` is
+    /// `local`, so no engine may hear the call (decision 151).
+    #[error("the call language {language} needs transcription.provider set to deepgram")]
+    LanguageNeedsDeepgram { language: &'static str },
     #[error("could not start the thread that waits for the app's quit: {0}")]
     QuitWatch(#[source] std::io::Error),
     #[error("could not read the desktop settings: {0}")]
@@ -166,6 +186,8 @@ impl DesktopJobError {
             Self::ModelFiles(error) => error.kind(),
             Self::Archive(error) => error.log_fields().error_kind,
             Self::DriveGrant { .. } => "drive_grant",
+            Self::CallCaptions { .. } => "call_captions",
+            Self::CaptionsUnsettled => "captions_unsettled",
             Self::StopMarkNotHeld(_) => "stop_mark_not_held",
             Self::StopMarkUnreadable { .. } => "stop_mark_unreadable",
             Self::CutAfterFinalize => "cut_after_finalize",
@@ -176,8 +198,10 @@ impl DesktopJobError {
             Self::DeviceTokenRefused => "drive_grant_device_token_refused",
             Self::UnreadableRecord { .. } => "unreadable_record",
             Self::ManifestMissing { .. } => "manifest_missing",
+            Self::LanguagePinMissing { .. } => "language_pin_missing",
             Self::HostLock { .. } => "host_lock",
             Self::LanguageNeedsLocalModel { .. } => "language_needs_local_model",
+            Self::LanguageNeedsDeepgram { .. } => "language_needs_deepgram",
             Self::QuitWatch(_) => "quit_watch",
             Self::Settings(_) => "settings",
             Self::LiveCallHold => "live_call_hold",
@@ -188,10 +212,11 @@ impl DesktopJobError {
 }
 
 impl DesktopJobError {
-    /// Why the Drive grant failed, for the log's `error.type` and `http.response.status_code`.
+    /// Why a server request failed, for the log's `error.type` and
+    /// `http.response.status_code`.
     #[must_use]
-    pub(crate) const fn grant_failure(&self) -> Option<crate::drive_grant::GrantFailure> {
-        if let Self::DriveGrant { failure } = self {
+    pub(crate) const fn server_failure(&self) -> Option<crate::server_failure::ServerFailure> {
+        if let Self::DriveGrant { failure } | Self::CallCaptions { failure } = self {
             Some(*failure)
         } else {
             None

@@ -37,9 +37,14 @@ model {
         description 'Checks a call-audio observation: the body must be a CallAudioLine whose call key and id match the stream key and external id of the upload. The store keeps the line and picks its call by key and time. Audio opens no call and moves none. A transcripts_complete line for an ended call opens a new input revision, which queues transcribe again, and so does a language_check_complete line whose capture holds not_english windows. A capture edge that moves stored lines into another call or capture runs the call book\'s move rule: strip, cover a deleted meeting, transcribe again.'
         summary 'call-audio lines to their call'
       }
+      call-captions = module 'Call captions' {
+        technology 'axum, Rust'
+        description 'GET /calls/captions with a device token (decision 151): finds the call that owns a capture by its call key and end time, and parses the call\'s input lines with the meetings caption parser. It answers captioned when they hold at least one caption, uncaptioned when the call ended for good (a deliberate end, or a drop past its rejoin window) with none, and unsettled while no call owns the capture or the call may still gain lines. The two answers that transcribe carry transcription.provider, local when absent.'
+        summary 'Whether a capture\'s call has captions'
+      }
       stt-proxy = module 'Deepgram proxy' {
         technology 'axum, reqwest'
-        description 'POST /stt/deepgram with a device token: forwards an Ogg Opus body of up to 8 MiB and an allowed set of query keys to Deepgram with the key the server holds, and returns the status and JSON of Deepgram with the header lifefs-upstream: deepgram. Each device token gets 30 requests a minute and 512 MiB a day; over a limit it answers 429 with Retry-After. 409 when the key is unset, 503 when Deepgram is unreachable, 504 after 120 s. The log holds byte counts, statuses and durations.'
+        description 'POST /stt/deepgram with a device token: forwards an Ogg Opus body of up to 8 MiB and an allowed set of query keys to Deepgram with the key the server holds, and returns the status and JSON of Deepgram with the header lifefs-upstream: deepgram. Each device token gets 30 requests a minute and 512 MiB a day; over a limit it answers 429 with Retry-After. 409 when the key is unset, 412 while transcription.provider is local (decision 151), 503 when Deepgram is unreachable, 504 after 120 s. The log holds byte counts, statuses and durations.'
         summary 'Holds the Deepgram key'
       }
       media = module 'Call media' {
@@ -136,6 +141,8 @@ model {
   lifefs.server -> lifefs.device-token 'token file names, owner-only token files for the app'
   lifefs.server -> lifefs.extraction 'standing_notes for GET /meetings/{meeting_id}/notes'
   lifefs.server -> lifefs.backup 'POST and GET /backups, POST /backups/{backup_id}/verify, GET /backups/{backup_id}'
+  lifefs.server.call-captions -> lifefs.store 'capture_call: the owning call and its input lines' { #runtime }
+  lifefs.server.call-captions -> lifefs.meetings 'caption_presence of the input lines' { #runtime }
   lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, POST /media/purge-due, GET /media/purge-kept' { #runtime }
   lifefs.server.guard -> lifefs.server.google-routes 'passes authorized requests' { #runtime }
   lifefs.server.google-routes -> lifefs.google-accounts 'reads and changes accounts, starts sign-ins, Drive tokens of the keeper' { #runtime }

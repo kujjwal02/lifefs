@@ -60,6 +60,20 @@ impl Call {
         }
     }
 
+    /// Whether no session can open the call again at `now`: it ended deliberately, or it ended
+    /// in a drop more than [`CallLimits::rejoin_window`] ago. A late line said before the end
+    /// still joins its record.
+    #[must_use]
+    pub fn has_ended_for_good(&self, now: Timestamp, limits: CallLimits) -> bool {
+        match self {
+            Call::Detected { .. } | Call::Recording { .. } | Call::Paused { .. } => false,
+            Call::Ended { reason, ended_at } => match reason.end_kind() {
+                EndKind::Deliberate => true,
+                EndKind::Drop => now.duration_since(*ended_at) > limits.rejoin_window(),
+            },
+        }
+    }
+
     /// A call a source reported open at `at`.
     #[must_use]
     pub fn detected(at: Timestamp) -> Self {

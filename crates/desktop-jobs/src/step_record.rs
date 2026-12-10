@@ -21,6 +21,9 @@ pub const RECEIPT_FILE_NAME: &str = "archive-receipt.json";
 pub const REPLY_FOLDER_NAME: &str = "stt";
 /// The call language a job pinned at its first run.
 pub const LANGUAGE_FILE_NAME: &str = "stt-language.json";
+/// Whether the call's audio gets speech-to-text, pinned once final (decision 151). It holds a
+/// decision and its reason, no content, so the purge leaves it.
+pub const SPEECH_NEED_FILE_NAME: &str = "speech-need.json";
 
 /// The record at `folder/file_name`, or `None` when the step has not finished.
 ///

@@ -8,13 +8,13 @@ use axum::{Extension, middleware};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::access::{ApiRoute, DriveRoute, JobRoute, NotesRoute, SettingsRoute};
+use crate::access::{ApiRoute, CallRoute, DriveRoute, JobRoute, NotesRoute, SettingsRoute};
 use crate::app::{AppState, guarded};
 use crate::guard::guard;
 use crate::routes::drive_token;
 use crate::routes::{
-    calls, debug_bundle, health, jobs, journey, observations, pipeline_sweep, reminders, search,
-    session_stop, settings, source_pause, sources, stt_proxy, tray_summary,
+    call_captions, calls, debug_bundle, health, jobs, journey, observations, pipeline_sweep,
+    reminders, search, session_stop, settings, source_pause, sources, stt_proxy, tray_summary,
 };
 use crate::routes::{
     export, meeting_notes, meeting_reprocess, meeting_writes, meetings, notes, owner_notes,
@@ -71,19 +71,32 @@ fn job_routes() -> OpenApiRouter<AppState> {
 
 fn call_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .merge(guarded(ApiRoute::LiveCalls, routes!(calls::live_calls)))
-        .merge(guarded(ApiRoute::RecentCalls, routes!(calls::recent_calls)))
+        .merge(guarded(
+            ApiRoute::Calls(CallRoute::Live),
+            routes!(calls::live_calls),
+        ))
+        .merge(guarded(
+            ApiRoute::Calls(CallRoute::Recent),
+            routes!(calls::recent_calls),
+        ))
         .merge(guarded(
             ApiRoute::TraySummary,
             routes!(tray_summary::tray_summary),
         ))
         .merge(guarded(
-            ApiRoute::CallTransitions,
+            ApiRoute::Calls(CallRoute::Transitions),
             routes!(calls::call_transitions),
         ))
-        .merge(guarded(ApiRoute::StopCall, routes!(calls::stop_call)))
         .merge(guarded(
-            ApiRoute::StopSession,
+            ApiRoute::Calls(CallRoute::Captions),
+            routes!(call_captions::call_captions),
+        ))
+        .merge(guarded(
+            ApiRoute::Calls(CallRoute::Stop),
+            routes!(calls::stop_call),
+        ))
+        .merge(guarded(
+            ApiRoute::Calls(CallRoute::StopSession),
             routes!(session_stop::stop_session),
         ))
 }

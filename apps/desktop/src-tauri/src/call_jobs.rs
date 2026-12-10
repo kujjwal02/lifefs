@@ -133,6 +133,10 @@ const fn owner_text(action: OwnerAction) -> OwnerText {
             title: "Install speech recognition",
             instruction: "This call's language needs the full speech recognition set. Install speech recognition in Settings, Recording, then choose Try again in Setup or on the meeting.",
         },
+        OwnerAction::SetDeepgramProvider => OwnerText {
+            title: "Transcription needs Deepgram",
+            instruction: "This call has no captions, and its language is one this Mac cannot transcribe. Set transcription.provider to deepgram on the server, or pick another call language in Settings, Recording; then choose Try again.",
+        },
         OwnerAction::RetryStopCut => OwnerText {
             title: "A call waits for its Stop",
             instruction: "lifefs could not remove what was recorded after you chose Stop, so the call is not transcribed or archived. Check that the disk has free space and the call folder can be written, then choose Try again.",

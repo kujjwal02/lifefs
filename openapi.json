@@ -402,6 +402,91 @@
         ]
       }
     },
+    "/calls/captions": {
+      "get": {
+        "tags": ["calls"],
+        "summary": "Whether the call that owns a capture has captions. Device tokens open it.",
+        "operationId": "call_captions",
+        "parameters": [
+          {
+            "name": "call_key",
+            "in": "query",
+            "description": "The Meet code or the huddle id the capture recorded.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "capture_ended_at",
+            "in": "query",
+            "description": "The wall time of the capture's last sample, as its `transcripts_complete` line says.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The call has captions, has none for good, or may still get some",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallCaptionsReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The call key or the time is missing or does not parse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/calls/live": {
       "get": {
         "tags": ["calls"],
@@ -6605,6 +6690,16 @@
               }
             }
           },
+          "412": {
+            "description": "transcription.provider is local, so no audio goes to Deepgram",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The content type or a query key is not allowed",
             "content": {
@@ -7324,6 +7419,25 @@
           },
           "status": {
             "$ref": "#/components/schemas/ConnectionStatus"
+          }
+        }
+      },
+      "CallCaptionState": {
+        "type": "string",
+        "description": "Whether the call that owns a capture has caption lines.",
+        "enum": ["captioned", "uncaptioned", "unsettled"]
+      },
+      "CallCaptionsReply": {
+        "type": "object",
+        "description": "The server's part of the caption decision, and the engine a call without captions is heard on.",
+        "required": ["captions", "provider"],
+        "properties": {
+          "captions": {
+            "$ref": "#/components/schemas/CallCaptionState"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/TranscriptionProviderName",
+            "description": "`transcription.provider` in effect now. The Mac reads it at each run, so a change reaches\na call that still waits."
           }
         }
       },
@@ -8475,6 +8589,7 @@
           "forbidden",
           "not_found",
           "conflict",
+          "turned_off_in_settings",
           "unavailable",
           "timeout",
           "cancelled",
@@ -9994,7 +10109,8 @@
           "time_zone_in_effect",
           "default_time_zone",
           "media_purge_enabled",
-          "drive_root_folder"
+          "drive_root_folder",
+          "transcription_provider"
         ],
         "properties": {
           "default_time_zone": {
@@ -10023,6 +10139,10 @@
           "time_zone_in_effect": {
             "type": "string",
             "description": "The IANA zone notes use now: `time_zone`, else the server's default."
+          },
+          "transcription_provider": {
+            "$ref": "#/components/schemas/TranscriptionProviderName",
+            "description": "The engine a call without captions is transcribed on: `transcription.provider`, else\n`local` (decision 151)."
           }
         }
       },
@@ -11012,6 +11132,10 @@
             "minimum": 0
           }
         }
+      },
+      "TranscriptionProviderName": {
+        "type": "string",
+        "enum": ["local", "deepgram"]
       },
       "TrayPartFailedView": {
         "type": "object",

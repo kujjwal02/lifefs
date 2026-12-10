@@ -424,11 +424,12 @@ after 6 requests in one minute, from all callers together. The server narrows th
 so the retry starts in the new keeper's Drive, and fails with `DriveNeedsConsent` on
 `needs_consent`. A done job remembers a skipped archive (`ArchiveRun::SkippedCopyOff`).
 
-A grant request that fails is a `GrantFailure`: a status code, a timeout, no connection, or a reply
-that does not read. The run log carries it as `error.type`, with `http.response.status_code` for a
-status, and never the URL or a body. The retry rule in the queue's `job_transitions` counts no run
-for a server that is down: a Mac whose server is down for an hour would otherwise fail every call
-that ends in that hour as `RetriesSpent`, and the owner would choose Try again on each.
+A grant request that fails, like a `GET /calls/captions` request, is a `ServerFailure`: a status
+code, a timeout, no connection, or a reply that does not read. The run log carries it as
+`error.type`, with `http.response.status_code` for a status, and never the URL or a body. The retry
+rule in the queue's `job_transitions` counts no run for a server that is down: a Mac whose server is
+down for an hour would otherwise fail every call that ends in that hour as `RetriesSpent`, and the
+owner would choose Try again on each.
 
 | Archive failure | What the job does |
 |---|---|

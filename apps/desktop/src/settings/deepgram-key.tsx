@@ -45,8 +45,8 @@ function reason(state: ApiKeyState, isNeeded: boolean): string {
       return "The saved key cannot be read on this server. Enter it again.";
     case "not_set":
       return isNeeded
-        ? "Your call language goes to Deepgram, so calls wait until you save a key."
-        : "Optional now. Calls in Hindi or Several languages, and speech this Mac could not transcribe, need it.";
+        ? "Your call language goes to Deepgram, so calls without captions wait until you save a key."
+        : "Optional now. Deepgram is used only when the server's transcription provider is Deepgram: then calls without captions in Hindi or Several languages, and speech this Mac could not transcribe, need it.";
   }
 }
 

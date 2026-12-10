@@ -9,7 +9,7 @@ use lifefs_core::TokenScope;
 use lifefs_store::MAX_CORRECTION_TEXT_CHARS;
 use serde_json::{Map, Value, json};
 
-use crate::access::ApiRoute;
+use crate::access::{ApiRoute, CallRoute};
 
 /// A tool whose scope check passed. Only [`MeetingTool::permit`] and
 /// [`MeetingTool::permit_in_chat`] make one.
@@ -108,7 +108,7 @@ impl MeetingTool {
     #[must_use]
     pub fn permits(self, scopes: &BTreeSet<TokenScope>) -> bool {
         match self.access() {
-            ToolAccess::CallStop => ApiRoute::StopCall.permits(scopes),
+            ToolAccess::CallStop => ApiRoute::Calls(CallRoute::Stop).permits(scopes),
             access @ (ToolAccess::Read | ToolAccess::Control) => {
                 scopes.iter().any(|held| agent_scope_opens(*held, access))
             }

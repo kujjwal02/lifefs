@@ -84,7 +84,7 @@ agent and no main window token opens these routes.
 
 | Route | What it does |
 |---|---|
-| `GET /settings` | The note model (`provider`, `model`, `base_url`), `my_name`, `time_zone` (null when unset), `time_zone_in_effect` (the stored zone, else the default `Asia/Kolkata`), `default_time_zone` (the default, which the General field shows as its fallback), and `media_purge_enabled`, which applies only while the Drive copy is on |
+| `GET /settings` | The note model (`provider`, `model`, `base_url`), `my_name`, `time_zone` (null when unset), `time_zone_in_effect` (the stored zone, else the default `Asia/Kolkata`), `default_time_zone` (the default, which the General field shows as its fallback), `media_purge_enabled`, which applies only while the Drive copy is on, and `transcription_provider`, the engine for a call without captions: `transcription.provider`, else `local` (decision 151) |
 | `PATCH /settings` | One `SettingChange`: `{ "field": "llm" \| "my_name" \| "time_zone" \| "media_purge_enabled" \| "drive_root_folder", "value": ... }`. `llm` takes `{ "provider": "off" }` or `{ "provider": "claude-code", "model": "opus" \| "sonnet" \| "haiku" }` and runs `ChangeLlmEndpoint`; the others run `SetField`. Setting a provider marks every transcript-only note due for extraction |
 | `GET /settings/api-keys` | `set`, `not_set` or `unreadable` for `transcription_api_key` |
 | `PUT /settings/api-keys/{api_key}` | Stores `{ "value" }` through `set_api_key`. The reply holds the states only |

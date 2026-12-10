@@ -20,8 +20,9 @@ use super::window_run::WindowRun;
 use super::{CallEngines, LanguageCheck, TranscriptRecord, enqueue_line, send_window_line};
 use crate::error::DesktopJobError;
 use crate::job::{DesktopJobId, JobStep};
-use crate::language::{CallSpeech, pinned_speech};
+use crate::language::{CallSpeech, saved_speech};
 use crate::queue::ClaimedJob;
+use crate::speech_need::provider_now;
 use crate::stems::{CaptureSpan, StemWindow, call_windows};
 use crate::step_record::{TRANSCRIPT_RECORD_FILE_NAME, save_record, saved_record};
 
@@ -48,7 +49,14 @@ pub(crate) fn check_spoken_language_again(
         LanguageCheck::Pending => {}
     }
     let windows = call_windows(&job.folder)?;
-    let speech = pinned_speech(&job.folder, engines.desktop_settings, engines.parakeet)?;
+    // Under `local` the route is `OnMacOnly`, which the check does not run for.
+    let provider = provider_now(job, engines.captions, capture)?;
+    // The transcribe step pinned the route before it left the check pending.
+    let speech = saved_speech(&job.folder, engines.parakeet, provider)?.ok_or_else(|| {
+        DesktopJobError::LanguagePinMissing {
+            folder: job.folder.clone(),
+        }
+    })?;
     let detection = spoken_language::detected(
         &job.folder,
         speech,

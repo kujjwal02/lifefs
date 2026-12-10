@@ -3,11 +3,11 @@
 
 use jiff::Timestamp;
 pub use lifefs_core::CallId;
-use lifefs_core::{CallAudioLine, PipelineVersion, SourceConnectionEvent, SourceKind};
+use lifefs_core::{CallAudioLine, CallKey, PipelineVersion, SourceConnectionEvent, SourceKind};
 pub use lifefs_source_sdk::{ConnectionKey, StoredConnection};
 pub use lifefs_store::call_audio::AudioLineWrite;
 pub use lifefs_store::{
-    CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress,
+    CallIntake, CallRecord, CallTransitionRecord, CaptureCall, IdleSweep, IntakeOpen, NoteProgress,
     NoteState as StoredNoteState, RecentCall, SessionStop,
 };
 
@@ -122,6 +122,15 @@ pub trait CallStore: Send + Sync + 'static {
         &self,
         id: CallId,
     ) -> Result<Vec<CallTransitionRecord>, CallStoreError>;
+
+    /// The call that owns a capture of `key` whose last sample is at `capture_ended_at`, with
+    /// its input lines, as it stands at `now` (decision 151).
+    async fn capture_call(
+        &self,
+        key: &CallKey,
+        capture_ended_at: Timestamp,
+        now: Timestamp,
+    ) -> Result<CaptureCall, CallStoreError>;
 
     /// Every source connection, by source kind and account.
     async fn source_connections(

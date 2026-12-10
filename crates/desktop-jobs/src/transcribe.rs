@@ -1,6 +1,12 @@
 //! The transcribe step: every window of every stem becomes one `TranscriptWindow` line in the
 //! outbox, then one `TranscriptsComplete` line closes the call's transcript.
 //!
+//! Only a call with no caption line at all is heard (decision 151, `speech_need`). A call with
+//! captions writes no window line: its `TranscriptsComplete` line alone closes an empty
+//! transcript, so the server keeps the captions as they are. The provider of a call without
+//! captions is `transcription.provider`: `local` hears every window on Parakeet alone, and
+//! `deepgram` takes the routes below.
+//!
 //! The call language picks the route (`SpeechRoute`), pinned at the first run. On the Mac,
 //! Parakeet hears each window and Deepgram hears a window Parakeet found speech in and put no
 //! words to, unless Deepgram does not take the language. For a language Parakeet does not
@@ -42,11 +48,13 @@ use lifefs_stt::{DeepgramProxy, SpeechSpan};
 use lifefs_stt_local::{Parakeet, SpeechDetector};
 use serde::{Deserialize, Serialize};
 
+use crate::call_captions::CallCaptionsClient;
 use crate::call_job::JobProgress;
 use crate::error::DesktopJobError;
 use crate::job::{DesktopJobId, JobStep};
 use crate::language::{CallSpeech, pinned_speech};
 use crate::queue::ClaimedJob;
+use crate::speech_need::{CallHearing, call_hearing};
 use crate::stems::{CaptureSpan, StemWindow, call_windows};
 use crate::step_record::{TRANSCRIPT_RECORD_FILE_NAME, save_record, saved_record};
 pub(crate) use language_step::{check_spoken_language_again, language_check, settle_as_english};
@@ -73,25 +81,29 @@ pub(crate) enum LanguageCheck {
     Pending,
 }
 
-/// What the host gives the transcribe step: its two engines and the settings that name the call
-/// language.
+/// What the host gives the transcribe step: its two engines, the server question that decides
+/// whether a call is heard, and the settings that name the call language.
 pub(crate) struct CallEngines<'host> {
     /// `None` when only the voice detector is installed: then only the Deepgram route runs.
     pub parakeet: Option<&'host Parakeet>,
     pub detector: &'host SpeechDetector,
     /// The host's proxy client. Each call asks a copy set to its own language.
     pub deepgram: &'host DeepgramProxy,
+    pub captions: &'host CallCaptionsClient,
     pub desktop_settings: Option<&'host Path>,
 }
 
-/// Runs the transcribe step to its end and returns how many window lines the call has. A folder
-/// that holds the step's record is not transcribed again.
+/// Runs the transcribe step to its end and returns how many window lines the call has: none for
+/// a call with captions. A folder that holds the step's record is not transcribed again.
 ///
 /// # Errors
 ///
-/// Returns the first local error at once, or the first Deepgram failure after every other
-/// window has its line. `Speech` carries the provider's failure, which decides whether the job
-/// is tried again. `LanguageNeedsLocalModel` when the loaded model cannot hear the language.
+/// Returns `CaptionsUnsettled` while the call may still get captions, and `CallCaptions` when
+/// the server gives no answer. Returns the first local error at once, or the first Deepgram
+/// failure after every other window has its line. `Speech` carries the provider's failure,
+/// which decides whether the job is tried again. `LanguageNeedsLocalModel` when the loaded
+/// model cannot hear the language, `LanguageNeedsDeepgram` when only Deepgram can and the
+/// provider is `local`, and `Outbox` when the outbox does not read.
 pub(crate) fn transcribe_call(
     job: &ClaimedJob,
     engines: &CallEngines<'_>,
@@ -110,7 +122,18 @@ pub(crate) fn transcribe_call(
         // A video-only call needs no language or route.
         return close_transcript(job, outbox, capture, window_count, LanguageCheck::Settled);
     }
-    let speech = pinned_speech(&job.folder, engines.desktop_settings, engines.parakeet)?;
+    let provider = match call_hearing(job, engines.captions, outbox, capture, Timestamp::now())? {
+        CallHearing::CaptionsOnly => {
+            return close_transcript(job, outbox, capture, 0, LanguageCheck::Settled);
+        }
+        CallHearing::Transcribe { provider } => provider,
+    };
+    let speech = pinned_speech(
+        &job.folder,
+        engines.desktop_settings,
+        engines.parakeet,
+        provider,
+    )?;
     log_route(job.job_id, speech);
     let language_check = if spoken_language::is_checked(speech) {
         LanguageCheck::Pending

@@ -9,7 +9,7 @@ use axum::extract::rejection::JsonRejection;
 use lifefs_agents::ClaudeModel;
 use lifefs_settings::{
     DEFAULT_TIME_ZONE, FieldChange, LlmProvider, ServerZone, Settings, SettingsCommand,
-    SettingsError,
+    SettingsError, TranscriptionProvider,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -81,6 +81,9 @@ pub struct OwnerSettingsView {
     pub media_purge_enabled: bool,
     /// The folder in My Drive new recordings go to.
     pub drive_root_folder: String,
+    /// The engine a call without captions is transcribed on: `transcription.provider`, else
+    /// `local` (decision 151).
+    pub transcription_provider: TranscriptionProvider,
 }
 
 /// The model that writes notes. Claude Code is the only provider with a runner, so it is the
@@ -150,6 +153,7 @@ pub(crate) fn owner_view(settings: &Settings) -> OwnerSettingsView {
         default_time_zone: DEFAULT_TIME_ZONE.to_owned(),
         media_purge_enabled: settings.media.purge_enabled,
         drive_root_folder: settings.drive.root_folder.clone(),
+        transcription_provider: settings.transcription.provider_in_effect(),
     }
 }
 

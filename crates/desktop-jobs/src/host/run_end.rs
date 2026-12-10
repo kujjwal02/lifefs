@@ -5,11 +5,11 @@ use std::path::Path;
 use jiff::Timestamp;
 
 use crate::call_job::{FailedRun, FinishedRun};
-use crate::drive_grant::GrantFailure;
 use crate::error::DesktopJobError;
 use crate::failure::failure_event;
 use crate::job::{DesktopJobEvent, DesktopJobId, JobFailure, OwnerAction, Unfinished};
 use crate::queue::ClaimedJob;
+use crate::server_failure::ServerFailure;
 use crate::speaker_models::{SpeakerModels, SpeakerStep, SpeakerStepSkip};
 use crate::step_record::{
     DIARIZATION_FILE_NAME, MANIFEST_FILE_NAME, RECEIPT_FILE_NAME, TRANSCRIPT_RECORD_FILE_NAME,
@@ -79,6 +79,15 @@ fn finished_event(job: &ClaimedJob, run: Result<FinishedRun, FailedRun>) -> Desk
             log_held_for_live_call(job.job_id);
             failure_event(&DesktopJobError::LiveCallHold, Timestamp::now(), unfinished)
         }
+        // The transcribe step logged the wait.
+        Err(FailedRun {
+            error: DesktopJobError::CaptionsUnsettled,
+            unfinished,
+        }) => failure_event(
+            &DesktopJobError::CaptionsUnsettled,
+            Timestamp::now(),
+            unfinished,
+        ),
         Err(FailedRun { error, unfinished }) => {
             log_failed_run(job.job_id, &error);
             let event = failure_event(&error, Timestamp::now(), unfinished);
@@ -184,12 +193,12 @@ fn log_hung_finalize() {
 }
 
 pub(super) fn log_failed_run(job_id: DesktopJobId, error: &DesktopJobError) {
-    let grant_failure = error.grant_failure();
+    let server_failure = error.server_failure();
     tracing::warn!(
         job.id = job_id.as_i64(),
         error.kind = error.kind(),
-        error.type = grant_failure.map(GrantFailure::error_type),
-        http.response.status_code = grant_failure.and_then(GrantFailure::status_code),
+        error.type = server_failure.map(ServerFailure::error_type),
+        http.response.status_code = server_failure.and_then(ServerFailure::status_code),
         "call media job failed"
     );
 }

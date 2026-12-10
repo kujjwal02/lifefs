@@ -198,6 +198,8 @@ impl DeepgramProxy {
                 (code @ (401 | 403), _) => SttError::DeviceTokenRefused { status: code },
                 // The proxy route's answer when the server has no Deepgram key.
                 (409, _) => SttError::ProviderKeyNotSet { provider },
+                // The proxy route's answer while `transcription.provider` is `local`.
+                (412, _) => SttError::ProviderTurnedOff { provider },
                 // The proxy route's answer to a device over its request rate or byte budget. It
                 // always names the wait; a 429 without one came from a proxy in front.
                 (429, Some(retry_after_s)) => SttError::OverBudget {

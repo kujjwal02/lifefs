@@ -168,6 +168,7 @@ const fn may_have_heard(error: &SttError) -> bool {
         | SttError::OutOfCredit { .. }
         | SttError::RequestRejected { .. }
         | SttError::ProviderKeyNotSet { .. }
+        | SttError::ProviderTurnedOff { .. }
         | SttError::RateLimited { .. }
         | SttError::OverBudget { .. }
         | SttError::Network { .. }

@@ -2,16 +2,16 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    CallAudioLine, CallTransitionError, ClosedSet as _, PipelineVersion, SourceConnectionEvent,
-    SourceKind, VariantArray as _,
+    CallAudioLine, CallKey, CallTransitionError, ClosedSet as _, PipelineVersion,
+    SourceConnectionEvent, SourceKind, VariantArray as _,
 };
 use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Error;
 
 use crate::call_port::{
     AudioLineWrite, CallId, CallIntake, CallRecord, CallStore, CallStoreError,
-    CallTransitionRecord, ConnectionKey, IdleSweep, IntakeOpen, RecentCall, SessionStop,
-    StoredConnection,
+    CallTransitionRecord, CaptureCall, ConnectionKey, IdleSweep, IntakeOpen, RecentCall,
+    SessionStop, StoredConnection,
 };
 use crate::postgres_store::PostgresStore;
 use crate::store_port::{NewObservation, ObservationWrite};
@@ -133,6 +133,18 @@ impl CallStore for PostgresStore {
     async fn recent_calls(&self, limit: u32) -> Result<Vec<RecentCall>, CallStoreError> {
         self.0
             .recent_calls(limit)
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn capture_call(
+        &self,
+        key: &CallKey,
+        capture_ended_at: Timestamp,
+        now: Timestamp,
+    ) -> Result<CaptureCall, CallStoreError> {
+        self.0
+            .capture_call(key, capture_ended_at, now)
             .await
             .map_err(CallStoreError::from)
     }

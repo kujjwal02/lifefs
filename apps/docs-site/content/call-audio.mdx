@@ -1,8 +1,8 @@
 # Call audio
 
-lifefs records the audio of a Meet call or a Slack huddle on the Mac and turns it into words.
-The words fill the stretches of a call where captions are missing or poor. The audio files stay
-on the Mac. The server receives text lines of source kind `call-audio`.
+lifefs records the audio of a Meet call or a Slack huddle on the Mac. It turns the audio into
+words only when the call has no caption lines at all. The audio files stay on the Mac. The server
+receives text lines of source kind `call-audio`.
 
 <ArchitectureView viewId="call-audio" />
 
@@ -263,6 +263,56 @@ text as `instruction`. The queue file keeps the announced alerts in `owner_alert
 does not announce one again. A notification that does not reach the system is not stored, so the
 next app start sends it.
 
+## Which calls are transcribed
+
+The transcribe step hears a call only when the call has no caption lines (decision 151). A call
+with Meet captions or Slack huddle captions gets no speech-to-text, so the note and the transcript
+come from the captions alone. The clean mic stem, the mix, diarization and the archive still run
+for every call.
+
+The job decides once per call and pins the answer in `speech-need.json` in the call folder. It holds
+no content, so the media purge keeps it. Two sides take part. The server knows which call owns the
+capture and whether that call's lines hold captions. The Mac knows whether caption lines are still
+in its outbox. The job first counts its unsent Meet and Slack huddle rows, then asks
+`GET /calls/captions` with the capture's call key and end time. In that order, a row sent between
+the two reads is on the server when it answers.
+
+| Server reply | Unsent caption rows | Within 2 h of the capture's end | Decision |
+|---|---|---|---|
+| `captioned` | any | any | `captions_only`: pinned, no speech-to-text |
+| `uncaptioned` or `unsettled` | some | any | wait for the outbox |
+| `uncaptioned` (the call ended for good) | none | any | `no_captions`: pinned, transcribe |
+| `unsettled` (the call is open, may rejoin, or is not in the call book yet) | none | yes | wait for the server |
+| `unsettled` | none | no | `captions_never_settled`: pinned, transcribe |
+
+An unsent caption row always means wait, past 2 h too: transcribing past it would give a captioned
+call a second transcript. A call folder whose route an older build pinned in `stt-language.json`
+may hold window lines already. It is `route_pinned_earlier`: pinned, and transcribed to its end
+without a caption check.
+
+A call that ended by a drop counts as ended for good once its rejoin window passes. A wait is
+`WaitingRetry` for 120 s and spends no run. The later steps run in the same run, so a wait holds
+only the transcript. A captioned call sends one `transcripts_complete` line with no windows, so the
+server's transcript keeps the captions and the media still finalizes. The job logs the decision as
+`stt.decision` and `stt.provider`, at info. A wait logs one info line per look.
+
+The server setting `transcription.provider` picks the engine for a call without captions. It is
+`local` when absent: Parakeet on the Mac, and Deepgram hears nothing. `deepgram` keeps the routes in
+the table below. The provider is not pinned. Each run reads it from the `GET /calls/captions`
+reply, so a change reaches calls that already wait. Under `local` a pinned `on_mac` route is heard
+as `on_mac_only`, a pinned `deepgram` route waits for `set_deepgram_provider`, and the server's
+Deepgram proxy answers 412. The Settings pane reads `transcription_provider` from `GET /settings`.
+
+Limits:
+
+- A server older than the app answers `GET /calls/captions` with 404, and every uncaptioned call
+  fails after its retries. Update the server before the app.
+- No Settings control edits the provider. Set `transcription.provider` in the server settings.
+- The app shows a captions wait as `WaitingRetry` with no reason.
+- Caption lines still in the extension's storage are not counted.
+
+## Call language
+
 The desktop setting `call_language` names the language of this Mac's calls. The Settings Recording
 pane sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins
 a route with. The host loads the model again before its next job when an install changed it. A
@@ -273,12 +323,13 @@ read off the main thread. English is the default. A job reads the setting at its
 run, picks the route, and pins both in `stt-language.json` in the call folder. A later change of the
 setting or of the installed model does not mix two routes in one call.
 
-| Call language | Route |
-|---|---|
-| One of the 25 languages the installed Parakeet model covers | Parakeet with Silero VAD, in process, on the Mac |
-| Maltese, with Parakeet v3 installed | On the Mac with no Deepgram fallback: Deepgram nova-3 has no Maltese |
-| Hindi, `multi`, or a language the installed model does not cover | Deepgram, for every window with speech |
-| Maltese, without Parakeet v3 | No route. The job waits for the owner to install v3 |
+| Call language | Provider `local` | Provider `deepgram` |
+|---|---|---|
+| One of the 25 languages the installed Parakeet model covers | Parakeet with Silero VAD, on the Mac only | Parakeet on the Mac, with a Deepgram fallback per window |
+| Maltese, with Parakeet v3 installed | On the Mac only | On the Mac only: Deepgram nova-3 has no Maltese |
+| Hindi or `multi` | No route. The job waits for the owner to set the provider to `deepgram` | Deepgram, for every window with speech |
+| A Parakeet v3 language the installed model does not cover | No route. The job waits for the owner to install v3 | Deepgram, for every window with speech |
+| Maltese, without Parakeet v3 | No route. The job waits for the owner to install v3 | No route. The job waits for the owner to install v3 |
 
 A job whose pinned route is on the Mac waits for the owner when the loaded model no longer covers
 its language. The host loads a new model at its next start.
@@ -316,7 +367,8 @@ lines Parakeet answers and ends without the closing line.
 
 ### Spoken language per window
 
-A call in English on the Mac route first gets the spoken-language check (decision 120). Meet
+A call in English on the `on_mac` route, which only provider `deepgram` gives, first gets the
+spoken-language check (decision 120). A captioned call is not transcribed, so it gets no check. Meet
 writes English captions over Hindi and Hinglish speech, and Parakeet hears that speech as English.
 The check sends at most 120 s of the call's speech to Deepgram in `multi`, which tags each word with
 its language:
@@ -373,6 +425,9 @@ the line and the owner sends refused rows again. The log carries `stt.not_englis
 | No Deepgram key at the server, or Deepgram refuses it | `AwaitingOwner` with `set_server_key`; in the `spoken_language` step it settles English and the job is done |
 | The desktop settings file does not read | `AwaitingOwner` with `fix_settings_file` |
 | The language needs Parakeet v3 and it is not loaded | `AwaitingOwner` with `install_multilingual_model` |
+| Only Deepgram takes the language, and the provider is `local` | `AwaitingOwner` with `set_deepgram_provider` |
+| `GET /calls/captions` fails | As any server failure: a down server waits 120 s and spends no run |
+| The server's 412: the provider is `local` | `AwaitingOwner` with `set_deepgram_provider`; in the `spoken_language` step it settles English and the job is done |
 | Deepgram's 402, or another 4xx | Fails as `Refused`; in the `spoken_language` step it settles English and the job is done |
 
 An `AwaitingOwner` job counts no run. It looks again every 600 s, and a requeue runs it at once.
@@ -478,6 +533,10 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 
 ## Known limits
 
+- A captioned call gets no speech words. Partial caption gaps stay gaps, and a caption the
+  extension sends more than 2 h after the capture ended does not undo a transcript already sent.
+- `lifefs transcribe` (decision 121) on a captioned call reruns the merge with no windows, so the
+  transcript keeps its captions and gains no speech words.
 - A line moved into a deleted meeting's call joins that deletion. A later write that moves it
   back to a live call leaves it hidden from search, and an erased line stays erased.
 - Zoom, Teams and other call apps are not recorded.

@@ -184,7 +184,7 @@ const fn transcription_provider(
         McTranscriptionProvider::Deepgram => Ok(TranscriptionProvider::Deepgram),
         McTranscriptionProvider::Wispr => Err(Error::Invalid {
             field: "transcription.provider",
-            reason: "wispr has no lifefs provider; valid options: deepgram",
+            reason: "wispr has no lifefs provider; valid options: deepgram or local",
         }),
     }
 }

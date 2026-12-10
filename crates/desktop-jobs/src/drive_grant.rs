@@ -2,7 +2,7 @@
 //! refresh token and the OAuth client secret; this process holds one access token in memory
 //! for one run, and asks again when Drive refuses it. A run keeps the account of its first
 //! token: a renewal names it, so one run never spans two Drives. Nothing here logs. A failed
-//! request is a `GrantFailure`, which carries no token, URL or reply body.
+//! request is a `ServerFailure`, which carries no token, URL or reply body.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +15,7 @@ use lifefs_media_archive::{
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
+use crate::server_failure::ServerFailure;
 
 const TOKEN_ROUTE: &str = "google/drive/token";
 
@@ -196,7 +197,7 @@ impl DriveGrantClient {
         }
         if !status.is_success() {
             return Err(DesktopJobError::DriveGrant {
-                failure: GrantFailure::Status(status.as_u16()),
+                failure: ServerFailure::Status(status.as_u16()),
             });
         }
         response
@@ -229,77 +230,7 @@ impl AccessTokenSource for PinnedGrant {
 }
 
 fn grant_failure(error: &reqwest::Error) -> DesktopJobError {
-    let failure = if error.is_timeout() {
-        GrantFailure::Timeout
-    } else if error.is_connect() {
-        GrantFailure::Connect
-    } else if error.is_decode() {
-        GrantFailure::Decode
-    } else {
-        GrantFailure::Request
-    };
-    DesktopJobError::DriveGrant { failure }
-}
-
-/// Why a grant request got no grant. It holds no URL and no reply body, so it can be logged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GrantFailure {
-    /// The server answered with this failure status, other than 401 and 403.
-    Status(u16),
-    /// The server did not answer within `GRANT_TIMEOUT`.
-    Timeout,
-    /// No connection to the server: it is down, or the Mac is offline.
-    Connect,
-    /// The reply did not read as a grant, as from a server of another version.
-    Decode,
-    /// The request failed another way, such as a reply cut off mid-body.
-    Request,
-}
-
-impl GrantFailure {
-    /// The registry's `error.type` value.
-    #[must_use]
-    pub(crate) const fn error_type(self) -> &'static str {
-        match self {
-            Self::Status(_) => "status",
-            Self::Timeout => "timeout",
-            Self::Connect => "connect",
-            Self::Decode => "decode",
-            Self::Request => "request",
-        }
-    }
-
-    /// The registry's `http.response.status_code` value, when the server answered.
-    #[must_use]
-    pub(crate) const fn status_code(self) -> Option<u16> {
-        match self {
-            Self::Status(code) => Some(code),
-            Self::Timeout | Self::Connect | Self::Decode | Self::Request => None,
-        }
-    }
-
-    /// Whether the server was out of reach or overloaded, so the same request works once it is
-    /// back, with no change on this Mac.
-    #[must_use]
-    pub(crate) const fn is_server_down(self) -> bool {
-        match self {
-            // A gateway or an overloaded server; a 500 is a fault inside the server, which a wait
-            // does not clear.
-            Self::Status(code) => matches!(code, 502..=504),
-            Self::Timeout | Self::Connect => true,
-            Self::Decode | Self::Request => false,
-        }
-    }
-}
-
-impl std::fmt::Display for GrantFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Status(code) => write!(formatter, "the server answered {code}"),
-            Self::Timeout => formatter.write_str("the server did not answer in time"),
-            Self::Connect => formatter.write_str("the server could not be reached"),
-            Self::Decode => formatter.write_str("the server's reply is no grant"),
-            Self::Request => formatter.write_str("the request failed"),
-        }
+    DesktopJobError::DriveGrant {
+        failure: ServerFailure::of(error),
     }
 }

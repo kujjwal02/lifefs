@@ -9,6 +9,7 @@
 //! | Running | `RunFailedOverBudget` | `WaitingRetry` until the budget opens, no attempt spent |
 //! | Running | `RunFailedAwaitingOwner` | `AwaitingOwner`, no attempt spent |
 //! | Running | `ArchiveHeldForLiveCall` | `WaitingRetry` for 5 min, no attempt spent |
+//! | Running | `TranscribeHeldForCaptions` | `WaitingRetry` for 2 min, no attempt spent |
 //! | Running | `RunFailedServerDown` | `WaitingRetry` for 5 min, no attempt spent |
 //! | Running | `RunFailedForGood` | Failed |
 //! | Running | `HostRestarted` | Queued, or Failed `Local` after 3 lost runs |
@@ -49,6 +50,10 @@ const OWNER_RECHECK_S: i64 = 600;
 /// How often an archive held for a live call looks again. The run that follows repeats no
 /// finished step, so it costs a folder repair and a lock probe.
 const LIVE_CALL_RECHECK_S: i64 = 300;
+/// How often a job whose call may still get captions asks again (decision 151). The Mac's outbox
+/// drains in seconds and the server settles a call within its idle and rejoin limits, so a short
+/// wait keeps the transcript close to the call's end.
+const CAPTIONS_RECHECK_S: i64 = 120;
 /// How often a job whose server was out of reach, or failed inside, asks again. The wait spends
 /// no attempt and has no end: a server down for hours must not fail every call it ends on, and
 /// each run repeats no finished step, so it costs a folder repair and one request.
@@ -111,6 +116,7 @@ fn after_queued(
         | DesktopJobEvent::RunFailedOverBudget { .. }
         | DesktopJobEvent::RunFailedAwaitingOwner { .. }
         | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
+        | DesktopJobEvent::TranscribeHeldForCaptions { .. }
         | DesktopJobEvent::RunFailedServerDown { .. }
         | DesktopJobEvent::RunFailedForGood { .. }
         | DesktopJobEvent::RequeueRequested
@@ -130,6 +136,13 @@ fn after_running(
 ) -> Option<DesktopJob> {
     // A run that spent no attempt: the next run takes its number again.
     let attempts_done = attempt.saturating_sub(1);
+    let wait_unspent = |at, wait_s| {
+        Some(DesktopJob::WaitingRetry {
+            attempt: attempts_done,
+            interrupted_runs,
+            due_at: later(at, wait_s),
+        })
+    };
     match event {
         DesktopJobEvent::HostRestarted => Some(after_lost_run(attempts_done, interrupted_runs)),
         DesktopJobEvent::HostStopped => Some(DesktopJob::Queued {
@@ -151,25 +164,14 @@ fn after_running(
             unfinished,
         )),
         DesktopJobEvent::RunFailedOverBudget { at, retry_after_s } => {
-            Some(DesktopJob::WaitingRetry {
-                attempt: attempts_done,
-                interrupted_runs,
-                due_at: later(at, i64::try_from(retry_after_s).unwrap_or(MAX_RETRY_WAIT_S)),
-            })
+            wait_unspent(at, i64::try_from(retry_after_s).unwrap_or(MAX_RETRY_WAIT_S))
         }
         DesktopJobEvent::RunFailedAwaitingOwner { at, action } => {
             Some(awaiting_owner(action, attempts_done, interrupted_runs, at))
         }
-        DesktopJobEvent::ArchiveHeldForLiveCall { at } => Some(DesktopJob::WaitingRetry {
-            attempt: attempts_done,
-            interrupted_runs,
-            due_at: later(at, LIVE_CALL_RECHECK_S),
-        }),
-        DesktopJobEvent::RunFailedServerDown { at } => Some(DesktopJob::WaitingRetry {
-            attempt: attempts_done,
-            interrupted_runs,
-            due_at: later(at, SERVER_DOWN_RECHECK_S),
-        }),
+        DesktopJobEvent::ArchiveHeldForLiveCall { at } => wait_unspent(at, LIVE_CALL_RECHECK_S),
+        DesktopJobEvent::RunFailedServerDown { at } => wait_unspent(at, SERVER_DOWN_RECHECK_S),
+        DesktopJobEvent::TranscribeHeldForCaptions { at } => wait_unspent(at, CAPTIONS_RECHECK_S),
         DesktopJobEvent::RunFailedForGood {
             failure,
             unfinished,
@@ -302,6 +304,7 @@ fn after_waiting(
         | DesktopJobEvent::RunFailedOverBudget { .. }
         | DesktopJobEvent::RunFailedAwaitingOwner { .. }
         | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
+        | DesktopJobEvent::TranscribeHeldForCaptions { .. }
         | DesktopJobEvent::RunFailedServerDown { .. }
         | DesktopJobEvent::RunFailedForGood { .. }
         | DesktopJobEvent::ModelInstalled

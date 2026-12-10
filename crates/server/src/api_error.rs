@@ -25,6 +25,9 @@ pub enum ErrorCode {
     NotFound,
     /// Not possible in the current state.
     Conflict,
+    /// A server setting rules the request out, such as the Deepgram proxy while
+    /// `transcription.provider` is `local`.
+    TurnedOffInSettings,
     /// The database or another needed service cannot be reached.
     Unavailable,
     /// The operation took too long.
@@ -46,6 +49,7 @@ impl ErrorCode {
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Conflict => StatusCode::CONFLICT,
+            Self::TurnedOffInSettings => StatusCode::PRECONDITION_FAILED,
             // A shutdown cancels work the client may send again to another start.
             Self::Unavailable | Self::Cancelled => StatusCode::SERVICE_UNAVAILABLE,
             Self::Timeout => StatusCode::GATEWAY_TIMEOUT,

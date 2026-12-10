@@ -206,6 +206,10 @@ pub enum OwnerAction {
     /// pinned the Mac route and the installed model no longer covers the language. The host
     /// loads the new model before its next job.
     InstallMultilingualModel,
+    /// The call language is one Parakeet does not cover, and the server's
+    /// `transcription.provider` is `local`, so no engine may hear a call without captions. The
+    /// owner sets the provider to `deepgram`, or picks a language Parakeet covers.
+    SetDeepgramProvider,
     /// A user Stop's cut did not end the call's media. Nothing is sent or archived until it does.
     RetryStopCut,
 }
@@ -219,6 +223,7 @@ impl OwnerAction {
             Self::SetServerKey => "set_server_key",
             Self::FixSettingsFile => "fix_settings_file",
             Self::InstallMultilingualModel => "install_multilingual_model",
+            Self::SetDeepgramProvider => "set_deepgram_provider",
             Self::RetryStopCut => "retry_stop_cut",
         }
     }
@@ -295,6 +300,9 @@ pub enum DesktopJobEvent {
     /// Every step but the archive ran, and a call records on this Mac now. The job waits and
     /// spends no attempt.
     ArchiveHeldForLiveCall { at: Timestamp },
+    /// The call may still get caption lines, so the transcribe step cannot tell whether it runs
+    /// (decision 151). The job waits and spends no attempt.
+    TranscribeHeldForCaptions { at: Timestamp },
     /// The lifefs server was out of reach or failed inside. The job waits and spends no attempt:
     /// the same request works once the server is back.
     RunFailedServerDown { at: Timestamp },
@@ -335,6 +343,7 @@ impl DesktopJobEvent {
             Self::RunFailedOverBudget { .. } => "run_failed_over_budget",
             Self::RunFailedAwaitingOwner { .. } => "run_failed_awaiting_owner",
             Self::ArchiveHeldForLiveCall { .. } => "archive_held_for_live_call",
+            Self::TranscribeHeldForCaptions { .. } => "transcribe_held_for_captions",
             Self::RunFailedServerDown { .. } => "run_failed_server_down",
             Self::RunFailedForGood { .. } => "run_failed_for_good",
             Self::RequeueRequested => "requeue_requested",

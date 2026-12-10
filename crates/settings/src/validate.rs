@@ -176,7 +176,8 @@ fn is_language_code(language: &str) -> bool {
 }
 
 impl TranscriptionSettings {
-    // Model and language go into the request's query, and a typo would fail every request.
+    // Model and language are query values for a speech provider; refuse a value no provider
+    // could take.
     fn validate(&self) -> Result<(), SettingsError> {
         if let Some(model) = &self.model
             && !is_model_name(model)

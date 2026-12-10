@@ -23,7 +23,7 @@ lifefs-outbox = { path = "../outbox" }
 lifefs-settings = { path = "../settings" }
 lifefs-stt = { path = "../stt" }
 lifefs-stt-local = { path = "../stt-local" }
-reqwest = { workspace = true }
+reqwest = { workspace = true, features = ["blocking"] }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -16,8 +16,10 @@ use std::time::Duration;
 use jiff::Timestamp;
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_outbox::Outbox;
+use lifefs_stt::DeepgramProxy;
 
 use crate::archive_sweep::ArchiveSweep;
+use crate::call_captions::CallCaptionsClient;
 use crate::call_job::{JobContext, run_call_job};
 use crate::drive_grant::DriveGrantClient;
 use crate::engines::{
@@ -66,6 +68,25 @@ pub enum AppLink {
     Detached,
 }
 
+/// The host's clients of the lifefs server. Each reads the device token file before each
+/// request, so a device paired again while the host runs sends its new token.
+struct ServerClients {
+    deepgram: DeepgramProxy,
+    captions: CallCaptionsClient,
+    drive_grants: DriveGrantClient,
+}
+
+impl ServerClients {
+    fn new(options: &HostOptions) -> Result<Self, DesktopJobError> {
+        let device_token = DeviceTokenFile::at(options.device_token_file.clone());
+        Ok(Self {
+            deepgram: deepgram_proxy(&options.server, device_token.clone())?,
+            captions: CallCaptionsClient::new(&options.server, device_token.clone())?,
+            drive_grants: DriveGrantClient::new(&options.server, device_token)?,
+        })
+    }
+}
+
 /// The job the host runs now, shared with the thread that waits for the app's quit.
 #[derive(Debug, Clone, Copy)]
 enum JobSlot {
@@ -86,9 +107,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
     let _host_lock = HostLock::take(&options.queue)?;
     let queue = Arc::new(DesktopJobQueue::open(&options.queue)?);
     let outbox = Outbox::open(&options.outbox)?;
-    let device_token = DeviceTokenFile::at(options.device_token_file.clone());
-    let deepgram = deepgram_proxy(&options.server, device_token.clone())?;
-    let drive_grants = DriveGrantClient::new(&options.server, device_token)?;
+    let server = ServerClients::new(options)?;
     let mut speaker_models = SpeakerModels::new(options.models.clone());
     let mut local_model = LocalModel::NotInstalled;
     let slot: SharedSlot = Arc::new(Mutex::new(JobSlot::Idle));
@@ -103,7 +122,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
         let Some(job) = claim(&queue, &slot)? else {
             requeue_for_installed_models(&queue, options, &speaker_models)?;
             fragment_pass.run_if_due(&queue, &outbox);
-            archive_sweep.run_if_due(&queue, &drive_grants)?;
+            archive_sweep.run_if_due(&queue, &server.drive_grants)?;
             std::thread::sleep(IDLE_POLL);
             continue;
         };
@@ -124,9 +143,10 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
             let context = JobContext {
                 parakeet,
                 detector,
-                deepgram: &deepgram,
+                deepgram: &server.deepgram,
+                captions: &server.captions,
                 outbox: &outbox,
-                drive_grants: &drive_grants,
+                drive_grants: &server.drive_grants,
                 queue: &queue,
                 desktop_settings: options.desktop_settings.as_deref(),
             };
