@@ -19,7 +19,7 @@ pub mod power;
 mod status_press;
 
 #[cfg(target_os = "macos")]
-pub use app_kit::{activate_app, is_option_held};
+pub use app_kit::{activate_app, is_option_held, set_app_icon};
 #[cfg(target_os = "macos")]
 pub use appearance::{MenuBarShade, MenuBarShadeWatch};
 #[cfg(target_os = "macos")]

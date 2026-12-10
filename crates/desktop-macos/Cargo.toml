@@ -17,6 +17,7 @@ objc2-app-kit = { workspace = true, features = [
   "NSButton",
   "NSControl",
   "NSEvent",
+  "NSImage",
   "libc",
   "NSResponder",
   "NSRunningApplication",
@@ -39,6 +40,7 @@ objc2-core-graphics = { workspace = true, features = [
 objc2-foundation = { workspace = true, features = [
   "NSArray",
   "NSBundle",
+  "NSData",
   "NSDictionary",
   "NSError",
   "NSKeyValueObserving",

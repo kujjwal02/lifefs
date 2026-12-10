@@ -301,7 +301,10 @@ fn setup(
     source: &server_source::ServerSource,
 ) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
-    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    {
+        app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+        windows::set_app_icon();
+    }
     if updater::is_configured(app.handle()) {
         app.handle()
             .plugin(tauri_plugin_updater::Builder::new().build())?;

@@ -178,6 +178,18 @@ fn set_dock_icon(app: &AppHandle, is_shown: bool) {
 #[cfg(not(target_os = "macos"))]
 fn set_dock_icon(_app: &AppHandle, _is_shown: bool) {}
 
+/// Gives the Dock and app switcher the lifefs icon. An unbundled dev binary has no `.app` bundle,
+/// so without this macOS shows the generic executable icon. A bundled app gets the same image.
+#[cfg(target_os = "macos")]
+pub fn set_app_icon() {
+    if !lifefs_desktop_macos::set_app_icon(include_bytes!("../icons/icon.png")) {
+        tracing::debug!(
+            error.kind = "window.icon_failed",
+            "could not set the Dock icon image"
+        );
+    }
+}
+
 /// Asks before the main window closes with an unsaved draft, stops its Ask turns when it does
 /// close, reads the permissions when it gains focus, and hides the Dock icon when the last normal
 /// window closes.
