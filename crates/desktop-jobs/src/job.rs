@@ -156,6 +156,9 @@ pub enum JobStep {
     /// Repairs what a dead capture left open. A row written before steps existed reads as this.
     #[default]
     Repair,
+    /// Cancels the far end's echo in each mic stem and suppresses its noise, into the clean
+    /// mic stem that speech-to-text and the mix read.
+    CleanMic,
     /// Speech-to-text of `window` (from 0) out of `windows`.
     Transcribe {
         window: u32,
@@ -175,6 +178,7 @@ impl JobStep {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Repair => "repair",
+            Self::CleanMic => "clean_mic",
             Self::Transcribe { .. } => "transcribe",
             Self::Finalize => "finalize",
             Self::Diarize => "diarize",

@@ -208,6 +208,7 @@ const fn finalize_kind(error: &call_finalize::FinalizeError) -> &'static str {
         FinalizeError::Mp4Write { .. } => "finalize_mp4_write",
         FinalizeError::PartRead { .. } => "finalize_part_read",
         FinalizeError::Record { .. } => "finalize_record",
+        FinalizeError::CleanMic { .. } => "finalize_clean_mic",
         FinalizeError::Unsupported => "finalize_unsupported",
         FinalizeError::Busy => "finalize_busy",
         FinalizeError::Recording => "finalize_recording",

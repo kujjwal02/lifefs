@@ -28,8 +28,9 @@ pub(crate) struct InputStamp {
     video_manifest: Option<FileStamp>,
 }
 
+/// A file's length and last change, as the file system reports them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct FileStamp {
+pub(crate) struct FileStamp {
     modified_at: Timestamp,
     bytes: u64,
 }
@@ -84,7 +85,7 @@ impl InputStamp {
     }
 }
 
-fn file_stamp(path: &Path) -> Result<Option<FileStamp>, FinalizeError> {
+pub(crate) fn file_stamp(path: &Path) -> Result<Option<FileStamp>, FinalizeError> {
     let io_error = |source| FinalizeError::Io {
         path: path.to_owned(),
         source,

@@ -198,3 +198,11 @@ cognitive_complexity = "warn"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# The clean mic step runs the echo canceller over every 10 ms of a call. Unoptimised it takes
+# 100 s for a 13-minute call in a dev build, against 7 s optimised.
+[profile.dev.package.aec3]
+opt-level = 3
+
+[profile.dev.package.rustfft]
+opt-level = 3

@@ -21,8 +21,9 @@ use crate::transcribe::enqueue_line;
 /// # Errors
 ///
 /// Returns `FolderNotUtf8` or `FolderName` for a folder with no usable name, `Finalize` when the
-/// stems cannot be mixed or muxed, `UnreadableRecord` or `WriteFile` for the manifest,
-/// `ManifestMissing` when the archive receipt is there and the manifest is not, or `Outbox`.
+/// mic stems cannot be cleaned or the stems cannot be mixed or muxed, `UnreadableRecord` or
+/// `WriteFile` for the manifest, `ManifestMissing` when the archive receipt is there and the
+/// manifest is not, or `Outbox`.
 pub(crate) fn finalize_call(
     job: &ClaimedJob,
     held: &HeldFolder,

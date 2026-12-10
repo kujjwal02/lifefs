@@ -56,7 +56,8 @@
 //! Before the first delete, the folder gets its purge record (`media-purge.json`), so it still
 //! says what it held and when the media went. Once the media is gone, the records the desktop
 //! job left in the folder go too, through `lifefs_desktop_jobs::delete_job_records`: they hold
-//! words, voice vectors and the call language. The line is written only after both deletes.
+//! words, voice vectors, the call language and the clean mic stems. The line is written only
+//! after both deletes.
 
 mod delete;
 mod erase;

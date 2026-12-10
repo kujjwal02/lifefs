@@ -372,6 +372,11 @@ export type CallJobSpeakers = { outcome: "diarized" } |
 export type CallJobStep = 
 /**  Repairs what a dead capture left open. A row written before steps existed reads as this. */
 { name: "repair" } | 
+/**
+ *  Cancels the far end's echo in each mic stem and suppresses its noise, into the clean
+ *  mic stem that speech-to-text and the mix read.
+ */
+{ name: "clean_mic" } | 
 /**  Speech-to-text of `window` (from 0) out of `windows`. */
 { name: "transcribe"; window: number; windows: number } | { name: "finalize" } | { name: "diarize" } | { name: "archive" } | 
 /**

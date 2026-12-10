@@ -1,8 +1,8 @@
 //! A call folder's stem segments, cut into the 5-minute windows the server merges by.
 //!
-//! Stems stay as the 16 kHz WAV segments the capture helper wrote. A window is a stretch of one
-//! segment file, so its first sample has a wall time: the stem's start in that segment plus the
-//! window's offset.
+//! Stems stay as the 16 kHz WAV segments the capture helper wrote. A mic window reads the
+//! segment's clean mic stem while it is fresh. A window is a stretch of one segment file, so its
+//! first sample has a wall time: the stem's start in that segment plus the window's offset.
 
 use std::path::{Path, PathBuf};
 
@@ -45,8 +45,8 @@ impl StemWindow {
 ///
 /// # Errors
 ///
-/// Returns `Stems` when `audio.json` is unreadable, or `ReadFile` when a stem file it lists
-/// cannot be measured.
+/// Returns `Stems` when `audio.json` is unreadable, `ReadFile` when a stem file it lists
+/// cannot be measured, or `Finalize` when the clean mic stem or its record cannot be looked up.
 pub(crate) fn call_windows(folder: &Path) -> Result<Vec<StemWindow>, DesktopJobError> {
     stem_windows(folder).map(|stems| stems.windows)
 }
@@ -102,7 +102,8 @@ fn stem_windows(folder: &Path) -> Result<StemWindows, DesktopJobError> {
                 stems.unstamped.push((segment.number, stem_record.stem));
                 continue;
             };
-            let wav_path = folder.join(&stem_record.file);
+            // The clean mic stem has the raw stem's samples, so the windows are the same.
+            let wav_path = call_finalize::stem_file_to_read(folder, segment, stem_record)?;
             let file_samples = file_sample_count(&wav_path)?;
             let stem_window_count =
                 u32::try_from(file_samples.div_ceil(WINDOW_SAMPLES)).unwrap_or(u32::MAX);

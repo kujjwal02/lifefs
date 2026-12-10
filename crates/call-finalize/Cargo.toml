@@ -7,6 +7,9 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+# WebRTC's echo canceller and noise suppressor in Rust, for the clean mic stem. Pinned: a new
+# release can change the clean audio, so it is taken on purpose, with the cleaner version raised.
+aec3 = "=0.5.0"
 jiff.workspace = true
 lifefs-core = { path = "../core" }
 serde.workspace = true

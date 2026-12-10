@@ -9,6 +9,10 @@
 //! sample, and rewrites `audio.json` and `video.json` to match. The stem samples and the video
 //! fragments are otherwise left as they are.
 //!
+//! Before the mix and before speech-to-text, `clean_mic_stems` writes a derived clean copy of
+//! each mic stem, with the far end's echo cancelled and the noise suppressed (`clean_mic`). The
+//! mix and the job's stem readers take it in place of the raw mic stem while it is fresh.
+//!
 //! Placing and mixing are portable, in `plan` and `mix`, so a Windows capture can reuse them.
 //! Writing the MP4 is macOS only, in `mac`, through `AVFoundation`: the video passes through as it
 //! was encoded, and only the mix is encoded.
@@ -21,6 +25,7 @@ use lifefs_core::call_media::MediaManifest;
 
 use crate::outcome::FinalizeOutcome;
 
+mod clean_mic;
 mod fragment_release;
 mod held;
 #[cfg(target_os = "macos")]
@@ -31,6 +36,7 @@ mod outcome;
 pub mod plan;
 mod record;
 
+pub use clean_mic::{clean_mic_stems, delete_clean_mic_stems, stem_file_to_read};
 pub use fragment_release::{
     CallFilePlacement, FragmentPurgeError, HeldFragments, PurgedCallRefusal, UnplacedVideo,
     held_fragments, is_purged_already, is_release_pass_due, purge_fragments,
@@ -83,6 +89,9 @@ pub enum FinalizeError {
         #[source]
         source: serde_json::Error,
     },
+    /// The echo canceller refused its settings or a frame.
+    #[error("could not clean the mic stem into {}: {message}", path.display())]
+    CleanMic { path: PathBuf, message: String },
     #[error("call.mp4 is written through AVFoundation, which only macOS has")]
     Unsupported,
     #[error("another reader of the call folder held it for the whole wait")]
@@ -221,7 +230,11 @@ fn finalize_locked(folder: &Path) -> Result<MediaManifest, FinalizeError> {
     // After repair, which rewrites the manifests it fixes.
     let inputs = record::InputStamp::read(folder)?;
     record::write_started(folder, &inputs)?;
-    let timeline = plan_folder(folder)?;
+    // A Stop's cut the repair just ran makes its clean mic stems due; the mix gets them made
+    // again. A fresh one is left as it is.
+    clean_mic::clean_repaired_folder(folder)?;
+    let mut timeline = plan_folder(folder)?;
+    clean_mic::mix_clean_mic(folder, &mut timeline)?;
     let video = media_manifest::video_presence(folder, &timeline)?;
     let outcome = write_timeline(folder, &timeline)?;
     record::write_finished(folder, &inputs, &outcome)?;

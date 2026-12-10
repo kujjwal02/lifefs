@@ -8,6 +8,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 
 | Crate | Version | Licence | Used by |
 |---|---|---|---|
+| `aec3` | 0.5.0 | MIT OR BSD-3-Clause | `lifefs-call-finalize` |
 | `anyhow` | 1.0.104 | MIT OR Apache-2.0 | `lifefs-capture-check`, `lifefs-capture-helper`, `lifefs-cli`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-projector`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt-local` |
 | `async-trait` | 0.1.92 | MIT OR Apache-2.0 | `lifefs-live`, `lifefs-permissions`, `lifefs-server` |
 | `axum` | 0.8.9 | MIT | `lifefs-google-oauth`, `lifefs-live`, `lifefs-server`, `lifefs-source-google-calendar` |

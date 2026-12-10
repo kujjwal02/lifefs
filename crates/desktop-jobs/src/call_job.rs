@@ -1,8 +1,8 @@
-//! One call folder's job: repair, speech-to-text, finalize, diarise, the archive when it is on,
-//! then the spoken-language check when the transcribe step left it pending; a check whose failure
-//! would end the job settles English, and the job is done. The archive waits
-//! while a capture records a call on this Mac, so an upload never competes with a live call for
-//! the uplink.
+//! One call folder's job: repair, the clean mic stem, speech-to-text, finalize, diarise, the
+//! archive when it is on, then the spoken-language check when the transcribe step left it
+//! pending; a check whose failure would end the job settles English, and the job is done. The
+//! archive waits while a capture records a call on this Mac, so an upload never competes with a
+//! live call for the uplink.
 //!
 //! Each step leaves a record in the call folder (`transcript-record.json`,
 //! `media-manifest.json`, `diarization.json`, `archive-receipt.json`) and the outbox keeps one
@@ -13,6 +13,11 @@
 //! repair runs before anything reads the stems: it rewrites `audio.json` and the WAV headers
 //! a dead writer left open, and every line id holds the capture's end time. A run that starts
 //! over then reads the same end time and writes the same ids.
+//!
+//! The clean mic step (`call_finalize::clean_mic_stems`) cancels the far end's echo in each mic
+//! stem and suppresses its noise, into a derived `NNN-mic.clean.wav` that speech-to-text and the
+//! mix read. Both need it, so a failed clean step stops both; diarisation reads the remote stem
+//! alone and still runs.
 //!
 //! Speech-to-text runs before the mux and a failed step does not stop the steps that do not need
 //! its output: a call whose mux fails still gets its transcript and its speakers, and a finalized
@@ -145,8 +150,7 @@ pub(crate) fn run_call_job(
         deepgram: context.deepgram,
         desktop_settings: context.desktop_settings,
     };
-    let transcribed = transcribe_call(job, &engines, context.outbox, &capture, &progress);
-    log_failed_step(job.job_id, "transcribe", &transcribed);
+    let transcribed = clean_and_transcribe(job, context, &held, &progress, &engines, &capture);
     let finalized = progress
         .started(JobStep::Finalize)
         .and_then(|()| ready_to_read())
@@ -191,6 +195,27 @@ pub(crate) fn run_call_job(
         speakers: speaker_step,
         archive,
     })
+}
+
+/// The clean mic step, then the transcribe step, which hears the clean mic stem and so waits
+/// for it. Returns the call's window count.
+fn clean_and_transcribe(
+    job: &ClaimedJob,
+    context: &JobContext<'_>,
+    held: &HeldFolder,
+    progress: &JobProgress<'_>,
+    engines: &CallEngines<'_>,
+    capture: &CaptureSpan,
+) -> Result<u32, DesktopJobError> {
+    let cleaned = progress
+        .started(JobStep::CleanMic)
+        .and_then(|()| ready_to_read(job, context.queue, held))
+        .and_then(|()| call_finalize::clean_mic_stems(held).map_err(DesktopJobError::from));
+    log_failed_step(job.job_id, JobStep::CleanMic.as_str(), &cleaned);
+    cleaned?;
+    let transcribed = transcribe_call(job, engines, context.outbox, capture, progress);
+    log_failed_step(job.job_id, "transcribe", &transcribed);
+    transcribed
 }
 
 /// The archive step of a finalized call. It needs the manifest alone, so a call with no

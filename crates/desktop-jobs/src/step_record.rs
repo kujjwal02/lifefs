@@ -114,14 +114,16 @@ const RECORD_FILE_NAMES: [&str; 3] = [
     LANGUAGE_FILE_NAME,
 ];
 
-/// Deletes every content record and saved reply a job left in `folder`, with the `.partial`
-/// file a crash mid-save left, so no words or voice vectors stay after the purge. A file already gone
-/// is no error.
+/// Deletes every content record, saved reply and clean mic stem a job left in `folder`, with the
+/// `.partial` file a crash mid-save left, so no words, voice vectors or audio stay after the
+/// purge. A file already gone is no error.
 ///
 /// # Errors
 ///
-/// Returns `WriteFile` naming the first file or folder that could not be removed.
+/// Returns `WriteFile` naming the first file or folder that could not be removed, or `Finalize`
+/// when a clean mic stem could not be removed.
 pub fn delete_job_records(folder: &Path) -> Result<(), DesktopJobError> {
+    call_finalize::delete_clean_mic_stems(folder)?;
     for file_name in RECORD_FILE_NAMES {
         remove_if_present(&folder.join(file_name), |path| std::fs::remove_file(path))?;
         remove_if_present(&folder.join(format!("{file_name}.partial")), |path| {

@@ -41,6 +41,8 @@ function stepText(step: CallJobStep): string {
   switch (step.name) {
     case "repair":
       return "Repairing the recording";
+    case "clean_mic":
+      return "Removing echo and noise from your audio";
     case "transcribe":
       return `Transcribing part ${String(step.window + 1)} of ${String(step.windows)}`;
     case "finalize":

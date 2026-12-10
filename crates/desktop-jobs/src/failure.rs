@@ -186,6 +186,7 @@ fn finalize_outcome(error: &FinalizeError) -> RunOutcome {
         | FinalizeError::Mp4Write { .. }
         | FinalizeError::PartRead { .. }
         | FinalizeError::Record { .. }
+        | FinalizeError::CleanMic { .. }
         | FinalizeError::Unsupported
         | FinalizeError::NoMedia
         | FinalizeError::MediaPath(_)

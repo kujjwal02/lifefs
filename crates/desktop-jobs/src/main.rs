@@ -1,7 +1,8 @@
 //! `lifefs-jobs`: the desktop job host. The app spawns it and restarts it when it exits. It runs
 //! the queue's jobs one at a time, oldest first. `lifefs-jobs history` prints one job's state
 //! changes, for a person who reads why a job is where it is. `lifefs-jobs purged-fragments`
-//! deletes, once, the video fragments that purged calls left.
+//! deletes, once, the video fragments that purged calls left. `lifefs-jobs clean-mic` makes the
+//! clean mic stems of one call folder.
 
 mod purged_fragments_command;
 
@@ -45,6 +46,12 @@ enum Command {
     PurgedFragments {
         #[command(subcommand)]
         run: purged_fragments_command::FragmentsRun,
+    },
+    /// Makes the clean mic stems of one call folder, as the job's clean mic step does. A fresh
+    /// one is left as it is. For a check on a copy of a call folder.
+    CleanMic {
+        /// The call folder.
+        folder: PathBuf,
     },
 }
 
@@ -98,6 +105,7 @@ fn main() -> ExitCode {
             }
             purged_fragments_command::run(run)
         }
+        (Some(Command::CleanMic { folder }), _) => clean_mic(&folder),
         (None, Some(host)) => run(host),
         // Clap rejects a line with neither before this match; the arm keeps the match total.
         (None, None) => Arguments::command()
@@ -126,6 +134,22 @@ fn print_history(queue: &std::path::Path, job: DesktopJobId) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+fn clean_mic(folder: &std::path::Path) -> ExitCode {
+    if let Err(error) = init_logging(None, None) {
+        eprintln!("lifefs-jobs: {error}");
+        return ExitCode::FAILURE;
+    }
+    let cleaned =
+        call_finalize::hold_folder(folder).and_then(|held| call_finalize::clean_mic_stems(&held));
+    match cleaned {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("lifefs-jobs: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn run(arguments: HostArguments) -> ExitCode {

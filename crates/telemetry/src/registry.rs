@@ -137,7 +137,7 @@ static FIELDS: &[FieldSpec] = &[
     field("job.id", FieldClass::Id, "Job row id"),
     field("job.kind", FieldClass::Code, "Job kind"),
     field("job.owner_action", FieldClass::Code, "What the owner does so a waiting desktop job can run"),
-    field("job.step", FieldClass::Code, "Step of a desktop job: repair, transcribe, finalize, diarize, archive or spoken_language"),
+    field("job.step", FieldClass::Code, "Step of a desktop job: repair, clean_mic, transcribe, finalize, diarize, archive or spoken_language"),
     field("job.window_count", FieldClass::Count, "Transcript windows a desktop job wrote lines for"),
     field("lifecycle.event", FieldClass::Code, "Event a lifecycle step was given or refused"),
     field("lifecycle.from", FieldClass::Code, "State before a transition"),

@@ -12,6 +12,7 @@ the manifest of the files, and later the archive, purge and erase reports.
 |---|---|---|
 | Record the call window | `lifefs-capture video` | `lifefs-capture-helper`, `lifefs-video-capture` |
 | Start and stop the video with the audio | desktop app | `lifefs-capture-supervisor` |
+| Cancel the echo and noise in the mic stem | `lifefs-jobs` | `lifefs-call-finalize` |
 | Join stems and video into `call.mp4` | `lifefs-jobs` | `lifefs-call-finalize` |
 | Copy the finalized files to Google Drive | `lifefs-jobs` | `lifefs-media-archive` |
 | Keep the media record, mark a purge, ask for an erase | server | `lifefs-server` (call media), `lifefs-store` |
@@ -85,12 +86,12 @@ frame plus the fragments before it, as finalize places it. A window part's first
 through the segment's own clock reading. Finalize may place the part by the stems' reading, which
 agrees within 500 ms, so a window segment is cut 500 ms before the Stop. A Stop cuts a segment
 recorded before the first resume after it, judged by the end of its first fragment: a tab segment's
-first fragment can start just before the resume it records after. The job then runs four steps in
-order: speech-to-text, finalize, diarise, archive. Each step leaves a record in the call folder, and
-a job that runs again skips a step whose record exists. The job saves each record whole and syncs it
-to disk. A record that exists and does not read stops the job as `Local`, so no step muxes or
-uploads twice. Finalize also stops when the archive receipt exists and the manifest does not. The
-queue row names the step that runs now.
+first fragment can start just before the resume it records after. The job then runs five steps in
+order: clean mic, speech-to-text, finalize, diarise, archive. Each step leaves a record in the call
+folder, and a job that runs again skips a step whose record exists. The job saves each record whole
+and syncs it to disk. A record that exists and does not read stops the job as `Local`, so no step
+muxes or uploads twice. Finalize also stops when the archive receipt exists and the manifest does
+not. The queue row names the step that runs now.
 
 Before it reads the folder, the job waits up to 60 s for the capture to release `audio.lock`.
 If the writer still holds it, the repair reports `Recording` and the job retries as before.
@@ -117,9 +118,45 @@ notification for it, and the host queues the job again once the models read.
 A queue row whose state this build cannot read, such as one a newer build wrote, stays as it is.
 The host passes over it, and the job list shows it as unreadable.
 
+### Clean mic stem
+
+On built-in speakers the mic hears the remote voice about 60 ms late, at about -15 dB. A mix of
+the raw stems plays that voice twice, and speech-to-text hears it as the owner's words. The mic
+also picks up room noise. The clean mic step (`clean_mic_stems`) writes a derived copy of each
+closed or recovered segment's mic stem, `NNN-mic.clean.wav`, beside the raw one. It runs after the
+repair and before speech-to-text and the mix.
+
+The step runs `aec3` 0.5.0, a Rust port of WebRTC's AEC3, over the segment in 10 ms frames. The
+remote stem is the far end and the mic stem is the near end. Both stems start on the same host
+clock instant: the remote stem gets silence in front for the time it started after the mic, as
+`audio.json` gives it. The noise suppressor runs at 21 dB. Automatic gain is off. A segment with no
+remote stem, or a silent one, still gets the noise suppression. The clean stem has the raw stem's
+header and sample count. The noise suppressor delays its output by 6 ms, so a file position means
+the same instant in both to within 6 ms. A 13-minute call takes about 7 s of CPU.
+
+The raw stem is never changed. `mic-clean.json` records the size and change time of both stems
+each clean stem was made from, the remote lead in samples, the cleaner version and the clean
+file's own stamp. A reader takes the clean stem only while all of those still match
+(`stem_file_to_read`); otherwise it reads the raw stem. A Stop's cut after the step therefore
+makes the clean stem due, and the finalize run makes it again after its own repair, before the
+mix. The step checks each segment on every run, so a job that runs again skips only the fresh
+ones. A `mic-clean.json` that does not read is logged as `clean_mic.record_unreadable`, and every
+clean stem is made again. The speech-to-text windows of the mic stem, the spoken-language check
+and the mix read the clean stem. Diarisation reads the remote stem alone. A failed clean step stops
+speech-to-text and the mix, and the job fails as `local` until the owner tries it again. The media
+manifest lists the raw stems only, so the archive copies the raw stems, and a restored call reads
+its raw mic stems until a job cleans them. The media purge of every file deletes the clean stems
+and the record with the job's records. `lifefs-jobs clean-mic <folder>` runs the step on one
+folder by hand, to rebuild the clean stems after a cleaner change or to check them on a copy.
+
+The server's text echo pass is unchanged.
+
+### The call file
+
 `finalize_folder` writes `call.mp4`. The video segments become one track, and each part passes
 through as it was encoded unless its codec or size differs from the track's. The mic and remote
-stems become one mixed AAC track. Each input lands at its place in time. A call with no video gets a
+stems become one mixed AAC track, with the clean mic stem in place of the raw one while it is
+fresh. Each input lands at its place in time. A call with no video gets a
 `call.mp4` with the mix alone. AVFoundation writes the file, with no ffmpeg.
 
 The video track writer records, per placed part, the span of frames it appended to `call.mp4`:
