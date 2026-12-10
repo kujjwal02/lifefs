@@ -55,6 +55,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-desktop`, `lifefs-server` |
 | `pgvector` | 0.4.2 | MIT OR Apache-2.0 | `lifefs-speakers` |
 | `plist` | 1.10.4 | MIT | `lifefs-accessibility` |
+| `postgresql_commands` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | `lifefs-embedded-postgres` |
 | `postgresql_embedded` | 0.22.0 | (Apache-2.0 OR MIT) AND PostgreSQL | `lifefs-embedded-postgres` |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-live`, `lifefs-media-archive`, `lifefs-server`, `lifefs-stt`, `lifefs-stt-local` |
 | `rmcp` | 3.11.0 | Apache-2.0 | `lifefs-server` |
