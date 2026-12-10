@@ -39,6 +39,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: just,cargo-deny,cargo-shear,taplo-cli,typos-cli,rumdl,tauri-cli
+      # scripts/run-parallel.sh bounds each check with GNU `timeout`, which macOS lacks.
+      - run: brew install coreutils
       - run: bun install --frozen-lockfile
 
       - name: Check the tag matches the workspace version
