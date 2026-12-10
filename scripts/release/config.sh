@@ -4,10 +4,9 @@
 # shellcheck disable=SC2034  # the scripts that source this file read the names
 
 # The GitHub repository that holds the releases, as "<owner>/<name>". The updater address, the
-# install script, latest.json and the Homebrew cask all come from this one name. It is empty
-# until the repository exists: write the name between the quotes, or set
-# LIFEFS_RELEASE_REPOSITORY (the Release workflow does).
-release_repository="${LIFEFS_RELEASE_REPOSITORY:-}"
+# install script, latest.json and the Homebrew cask all come from this one name.
+# LIFEFS_RELEASE_REPOSITORY overrides it (the Release workflow sets it).
+release_repository="${LIFEFS_RELEASE_REPOSITORY:-kujjwal02/lifefs}"
 
 # The Homebrew tap that holds Casks/lifefs.rb. Empty means "<owner>/homebrew-tap".
 tap_repository="${LIFEFS_TAP_REPOSITORY:-}"
