@@ -133,7 +133,7 @@ column with its transitions in `job_transitions`. Lifecycles known now:
 | Source connection | `NeedsAuth`, `Healthy`, `Degraded`, `Paused` |
 | Source pause (Meet, Slack huddles, on the Mac) | `Recording`, `Paused`, each with its kept earlier spans |
 | Own server (the desktop app's `lifefs-server`) | `Due`, `Starting`, `Ready`, `Unresponsive`, `Restarting`, `Failed`, `Stopping`, `Stopped` |
-| Embedded Postgres | `ClaimingFolder`, `SettingUp`, `CheckingLock`, `ClearingStaleLock`, `StoppingLeftover`, `AddingPgvector`, `Starting`, `CreatingDatabase`, `Running`, `Stopping`, `Stopped` |
+| Embedded Postgres | `ClaimingFolder`, `SettingUp`, `CheckingLock`, `ClearingStaleLock`, `StoppingLeftover` (`Fast`, then `Immediate`), `AddingPgvector`, `Starting`, `CreatingDatabase`, `Running`, `Stopping`, `Stopped` |
 | Action (phase A1) | `Proposed`, `Approved`, `Running`, `Succeeded`, `Failed`, `Cancelled` |
 
 meeting-capture derived job state from six columns and spread the call folder lifecycle over about

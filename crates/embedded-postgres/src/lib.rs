@@ -9,6 +9,7 @@
 
 mod claim;
 mod hba;
+mod leftover;
 mod lifecycle;
 mod lock;
 mod password;
@@ -82,6 +83,14 @@ pub enum PostgresError {
     Postgres {
         phase: &'static str,
         source: postgresql_embedded::Error,
+    },
+    #[error(
+        "the leftover Postgres on {data_dir} still runs after a fast stop and then an immediate \
+         stop; the immediate stop said: {source}"
+    )]
+    LeftoverStillUp {
+        data_dir: PathBuf,
+        source: postgresql_commands::Error,
     },
     #[error(transparent)]
     Refused(#[from] RefusedPostgresEvent),
@@ -214,12 +223,8 @@ async fn start_work(
             lock::clear(&folders.data_dir).map_err(lock_error(folders))?;
             PostgresEvent::Done
         }
-        PostgresLifecycle::StoppingLeftover => {
-            postgres
-                .stop()
-                .await
-                .map_err(failed("stop of the leftover"))?;
-            PostgresEvent::Done
+        PostgresLifecycle::StoppingLeftover(stop) => {
+            leftover::stop(postgres.settings(), stop).await?
         }
         PostgresLifecycle::AddingPgvector => {
             pgvector::add(&folders.pgvector, &postgres.settings().installation_dir)?;

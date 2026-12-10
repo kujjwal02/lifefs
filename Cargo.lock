@@ -3526,6 +3526,7 @@ name = "lifefs-embedded-postgres"
 version = "0.1.1"
 dependencies = [
  "getrandom 0.3.4",
+ "postgresql_commands",
  "postgresql_embedded",
  "sysinfo",
  "tempfile",

@@ -96,6 +96,9 @@ postgresql_embedded = { version = "0.22", default-features = false, features = [
   "tokio",
   "tls-rustls-ring",
 ] }
+# `pg_ctl stop` with a chosen shutdown mode, which `postgresql_embedded` does not expose. It is
+# the crate `postgresql_embedded` runs its own commands with.
+postgresql_commands = { version = "0.22", default-features = false, features = ["tokio"] }
 # Reads an app bundle's Info.plist, XML or binary (`lifefs-accessibility`).
 plist = "1.10"
 # rustls on every platform, so the Linux server needs no OpenSSL.

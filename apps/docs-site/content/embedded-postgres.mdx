@@ -105,7 +105,8 @@ The build puts the Postgres 17.12.0 archive into the `lifefs-server` binary.
 | `SettingUp` | Extracts the release on the first run, and runs initdb on an empty data folder |
 | `CheckingLock` | Reads `postmaster.pid` in the data folder |
 | `ClearingStaleLock` | Removes a lock that names no process id, or a live process that is not Postgres |
-| `StoppingLeftover` | Stops a Postgres that a crashed server left running |
+| `StoppingLeftover(Fast)` | Stops a Postgres that a crashed server left running, with `pg_ctl stop -m fast` and a 30 s wait |
+| `StoppingLeftover(Immediate)` | Stops a leftover that outlived the fast stop, with `pg_ctl stop -m immediate` and a 30 s wait |
 | `AddingPgvector` | Copies `vector.dylib` into `<install>/lib`, and `vector.control` and the `vector--*.sql` scripts into `<install>/share/extension` |
 | `Starting` | Starts Postgres |
 | `CreatingDatabase` | Creates the `lifefs` database when it is missing |
@@ -121,6 +122,11 @@ the leftover only when it is a Postgres and it started when the lock says, withi
 id given out again, even to another cluster's Postgres, is left alone and its lock cleared. A lock
 that names a live process whose program cannot be read stops the start, and the error names the
 lock file and the process id.
+
+A leftover stuck in its shutdown checkpoint, for example on a full disk, never finishes a fast
+stop. The immediate stop skips the checkpoint, and the next start replays the WAL. After either
+stop the start reads the lock again. The start fails only when the leftover still runs after the
+immediate stop, and the error names the data folder and the `pg_ctl` output.
 
 Postgres listens on `127.0.0.1` only, on a port free at start, with no unix socket. Clients sign
 in with SCRAM. The superuser password is 32 random bytes in hex, written once to
